@@ -8,6 +8,7 @@ import 'package:cart_dash/src/format.dart';
 import 'package:cart_dash/src/head_unit_frame.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/shell/car_stage.dart';
 import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
@@ -272,14 +273,12 @@ void main() {
 
     testWidgets(
         'registration API: a registered app gets a home tile, a pane, a '
-        'glance while moving and a status widget', (tester) async {
+        'status widget and the same pane while moving', (tester) async {
       final extra = AppEntry(
         id: 'test.timer',
         label: 'Timer',
         icon: Icons.timer_outlined,
         pane: (_) => const Text('timer pane', key: Key('timer.pane')),
-        glance: (_) => const Text('timer glance',
-            key: Key('timer.glance'), style: TextStyle(fontSize: 30)),
         homeTile: HomeTile(subtitle: (_) => 'Lap 3'),
         status: (_) =>
             const Icon(Icons.timer_outlined, key: Key('timer.status')),
@@ -301,8 +300,7 @@ void main() {
       c.open('test.timer');
       b.put(cruising());
       await tick(tester);
-      expect(find.byKey(const Key('timer.glance')), findsOneWidget);
-      expect(find.byKey(const Key('timer.pane')), findsNothing);
+      expect(find.byKey(const Key('timer.pane')), findsOneWidget);
       c.dispose();
     });
 
@@ -559,12 +557,14 @@ void main() {
       b.put({Keys.speedMph: -0.4});
       await tick(tester);
       expect(find.text('cart is moving'), findsNWidgets(3));
-      // Driving: a glance view only, no hold buttons at all.
+      // Driving: the same pane, controls still shown and still refused.
       b.put({Keys.speedMph: 12.0});
       await tick(tester);
-      expect(find.byKey(const Key('charging.glance')), findsOneWidget);
-      expect(find.byKey(const Key('charging.start')), findsNothing);
-      expect(find.byType(HoldToConfirmButton), findsNothing);
+      expect(find.byKey(const Key('charging.start')), findsOneWidget);
+      expect(find.text('cart is moving'), findsNWidgets(3));
+      await hold(tester, find.byKey(const Key('charging.start')),
+          const Duration(milliseconds: 1800));
+      expect(b.commands, isEmpty);
       c.dispose();
     });
 
@@ -653,10 +653,12 @@ void main() {
     });
   });
 
-  group('moving (spec 7.1)', () {
-    /// Every visible text span on screen (icon glyphs excluded) >= 24 px.
-    void expectMinText(WidgetTester tester, String where) {
-      for (final e in find.byType(RichText).evaluate()) {
+  group('moving (owner decision 2026-10-17: every app stays available)', () {
+    /// Every visible text span under [root] (icon glyphs excluded) >= 24 px.
+    void expectMinText(WidgetTester tester, Finder root, String where) {
+      for (final e in find
+          .descendant(of: root, matching: find.byType(RichText))
+          .evaluate()) {
         final rt = e.widget as RichText;
         rt.text.visitChildren((span) {
           final style = span.style ?? rt.text.style;
@@ -675,8 +677,9 @@ void main() {
 
     for (final night in [false, true]) {
       testWidgets(
-          'everything on screen while moving keeps text >= 24 px, on every '
-          'app (${night ? 'night' : 'day'})', (tester) async {
+          'every enabled app opens its normal pane while moving, and the '
+          'car stage and status bar keep text >= 24 px '
+          '(${night ? 'night' : 'day'})', (tester) async {
         final b = FakeBackend(values: {
           ...cruising(lights: night),
           Keys.faultCodes: [17],
@@ -687,30 +690,21 @@ void main() {
           Keys.ctrlLink: 'lost',
         });
         final c = await pumpDash(tester, controllerFor(b));
-        final shown = [
-          for (final a in c.registry.enabled)
-            if (a.showWhileMoving) a.id
-        ];
-        expect(shown, [
-          'builtin.home',
-          'builtin.media',
-          'builtin.charging',
-          'builtin.lighting'
-        ]);
+        expect(c.registry.enabled, isNotEmpty);
         for (final id in c.registry.enabled.map((a) => a.id)) {
           c.open(id);
           await tick(tester);
           expect(find.byKey(ValueKey('pane.$id')), findsOneWidget);
-          if (!shown.contains(id)) {
-            expect(find.byKey(const Key('pane.hidden')), findsOneWidget,
-                reason: '$id must be hidden while moving');
-          }
-          expectMinText(tester, id);
+          expect(find.byKey(const Key('pane.hidden')), findsNothing,
+              reason: '$id has no moving placeholder');
+          expectMinText(tester, find.byType(CarStage), id);
+          expectMinText(tester, find.byType(StatusBar), id);
         }
         c.openSettings('faults');
         await tick(tester);
-        expect(find.byKey(const Key('pane.hidden')), findsOneWidget);
-        expectMinText(tester, 'settings > faults');
+        expect(find.byKey(const ValueKey('pane.builtin.settings')),
+            findsOneWidget);
+        expect(find.byKey(const Key('pane.hidden')), findsNothing);
         // The bar still shows the fault and the link that is down.
         c.goHome();
         await tick(tester);
@@ -720,15 +714,14 @@ void main() {
       });
     }
 
-    testWidgets('reverse (negative speed) hides apps like forward does',
+    testWidgets('reverse (negative speed) counts as moving and hides nothing',
         (tester) async {
       final b = FakeBackend(values: {...parked(), Keys.speedMph: -3.0});
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.battery'));
-      expect(find.byKey(const Key('pane.hidden')), findsOneWidget);
-      b.put({Keys.speedMph: 0.0});
-      await tick(tester);
       expect(find.byKey(const Key('pane.hidden')), findsNothing);
+      expect(
+          find.byKey(const ValueKey('pane.builtin.battery')), findsOneWidget);
       c.dispose();
     });
 
@@ -984,20 +977,6 @@ void main() {
       await tester.pump();
       expect(c.currentApp, kMediaAppId);
       expect(find.byIcon(Icons.graphic_eq_rounded), findsNothing);
-      c.dispose();
-    });
-
-    testWidgets('while moving: three big buttons and the title',
-        (tester) async {
-      final c = await pumpDash(tester,
-          controllerFor(FakeBackend(values: cruising()), app: 'builtin.media'));
-      for (final k in ['prev', 'play', 'next']) {
-        final s = tester.getSize(find.byKey(Key('media.glance.$k')));
-        expect(s.width, greaterThanOrEqualTo(64));
-        expect(s.height, greaterThanOrEqualTo(64));
-      }
-      expect(find.byKey(const Key('media.glance.title')), findsOneWidget);
-      expect(find.byKey(const Key('media.addPhone')), findsNothing);
       c.dispose();
     });
   });

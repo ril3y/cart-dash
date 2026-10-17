@@ -30,6 +30,8 @@ limited in weird multiple places". Target: the **Atlas golf-cart UI**
 7. **Head-unit ergonomics:** touch targets >= 64 px; while moving, every
    visible text >= 24 px and only glance content (existing rule and test).
 
+> **Note (2026-10-17):** the owner overruled this: all apps are available, and look the same, while moving. Only charger commands (Start/Stop/Equalize) are refused while moving.
+
 ## Layout (landscape)
 
 - **Status bar (top, ~56 px):** battery icon + %, centred small wordmark
@@ -64,6 +66,8 @@ widget (e.g. a now-playing chip). The existing registry (enable/disable,
 order, can't lock yourself out) carries over; Settings is always reachable via
 the rail gear. Media is the first app built on it.
 
+> **Note (2026-10-17):** the owner overruled this: all apps are available, and look the same, while moving. Only charger commands (Start/Stop/Equalize) are refused while moving.
+
 ## Media app (M0: simulated)
 
 Now-playing (art, title, artist, source device, progress), prev/play-pause/
@@ -74,9 +78,13 @@ the head unit's own Bluetooth stack; we read and control it through
 Android MediaSession (`MediaSessionManager`/notification listener). Not BLE.
 While moving: glance view only (3 big buttons + title).
 
+> **Note (2026-10-17):** the owner overruled this: all apps are available, and look the same, while moving. Only charger commands (Start/Stop/Equalize) are refused while moving.
+
 ## Keep
 
 All safety rules: read-only controller; charger start/stop/equalize via
 hold-to-confirm ConfirmedIntent only on the Charging pane, refused while
 moving; apps that browse are hidden while moving; the 24 px moving test; one
 SOC rule (`BusModel` SOC); value smoothing for live numbers.
+
+> **Note (2026-10-17):** the owner overruled this: all apps are available, and look the same, while moving. Only charger commands (Start/Stop/Equalize) are refused while moving.

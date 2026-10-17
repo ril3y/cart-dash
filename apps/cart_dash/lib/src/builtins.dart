@@ -11,9 +11,7 @@ import 'registry.dart';
 
 /// Built-in apps, registered through the same API mini apps will use.
 /// Default order: Home, Media, Charging, Battery, Lighting, Apps, Settings
-/// (Home tiles and the rail follow it). Home, Media, Charging and Lighting
-/// have glance views for driving; Battery, Apps and Settings scroll and use
-/// small text, so they are hidden while moving (spec 7.1).
+/// (Home tiles and the rail follow it).
 List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.home',
@@ -22,7 +20,6 @@ List<AppEntry> builtInApps() => [
         rail: true,
         locked: true,
         pane: (_) => const HomePane(),
-        glance: (_) => const HomeGlance(),
       ),
       AppEntry(
         id: 'builtin.media',
@@ -30,7 +27,6 @@ List<AppEntry> builtInApps() => [
         icon: Icons.play_circle_outline_rounded,
         rail: true,
         pane: (_) => const MediaPane(),
-        glance: (_) => const MediaGlance(),
         homeTile: HomeTile(wide: true, builder: (_) => const MediaTile()),
         status: mediaStatus,
       ),
@@ -39,7 +35,6 @@ List<AppEntry> builtInApps() => [
         label: 'Charging',
         icon: Icons.ev_station_rounded,
         pane: (_) => const ChargingPane(),
-        glance: (_) => const ChargingGlance(),
         homeTile: const HomeTile(subtitle: chargingSubtitle),
       ),
       AppEntry(
@@ -54,7 +49,6 @@ List<AppEntry> builtInApps() => [
         label: 'Lighting',
         icon: Icons.lightbulb_outline_rounded,
         pane: (_) => const LightingPane(),
-        glance: (_) => const LightingPane(glance: true),
         homeTile: const HomeTile(),
       ),
       AppEntry(

@@ -1,5 +1,6 @@
-// Goldens at 1280x720, ratio 1.0: every pane parked and (where it has a
-// glance) moving, day and night, plus charging, a fault, and a red cart.
+// Goldens at 1280x720, ratio 1.0: every pane parked, Home while driving (the
+// only moving shot: apps look the same moving), day and night, plus
+// charging, a fault, and a red cart.
 // Night comes from body.lights (theme Auto), as in the car.
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -40,12 +41,9 @@ void main() {
         Shot('builtin.settings', (l) => parked(lights: l), page: 'display'),
     // Charging seen from Home (the stage turns green).
     'home_charging': Shot('builtin.home', (l) => equalizing(lights: l)),
-    // Moving: glance views (and one hidden app).
+    // Moving: apps look the same as parked; only the stage differs (blue
+    // arch while driving).
     'home_moving': Shot('builtin.home', (l) => cruising(lights: l)),
-    'media_moving': Shot('builtin.media', (l) => cruising(lights: l)),
-    'charging_moving': Shot('builtin.charging', (l) => cruising(lights: l)),
-    'lighting_moving': Shot('builtin.lighting', (l) => cruising(lights: l)),
-    'battery_moving': Shot('builtin.battery', (l) => cruising(lights: l)),
   };
 
   for (final e in shots.entries) {

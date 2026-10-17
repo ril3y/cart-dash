@@ -5,10 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// A built-in app (and later a mini app): what the shell needs to place it.
 ///
-/// - [pane]: the full view in the content pane (parked).
-/// - [glance]: what the pane shows while moving; null hides the app while
-///   moving (a placeholder takes its place). A glance keeps every text at
-///   24 px or more, has no scrolling, and only big targets.
+/// - [pane]: the view in the content pane (the same parked or moving).
 /// - [homeTile]: its tile on Home (null = not on Home).
 /// - [status]: a small status-bar widget shown while the app itself is not
 ///   on screen (e.g. Media's now-playing glyph); return null to hide it.
@@ -19,7 +16,6 @@ class AppEntry {
     required this.label,
     required this.icon,
     required this.pane,
-    this.glance,
     this.homeTile,
     this.status,
     this.rail = false,
@@ -31,7 +27,6 @@ class AppEntry {
   final String label;
   final IconData icon;
   final WidgetBuilder pane;
-  final WidgetBuilder? glance;
   final HomeTile? homeTile;
   final Widget? Function(BuildContext context)? status;
   final bool rail;
@@ -39,9 +34,6 @@ class AppEntry {
   /// Cannot be disabled (Home, Apps and Settings, so the owner can't lock
   /// themselves out; Settings is also always on the rail).
   final bool locked;
-
-  /// Spec 5.3 / 7.1: shown (as its glance) while moving.
-  bool get showWhileMoving => glance != null;
 }
 
 /// An app's tile on Home. [wide] spans both columns. [builder] replaces

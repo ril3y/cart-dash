@@ -336,6 +336,8 @@ UI redraws are capped at 30 Hz regardless of poll rate.
 - High-contrast **day theme** for sun in an open cart, by schedule or GPS sunrise; night swaps only the background.
 - While moving: ≤ 3 numbers per tile, text ≥ 24 px, no scrolling.
 
+> **Note (2026-10-17):** the owner overruled this: all apps are available, and look the same, while moving. Only charger commands (Start/Stop/Equalize) are refused while moving.
+
 ### 7.2 Screens
 - **Drive:** big mph, gear, kW bar centred on zero, SOC and pack V, temperature chip only when warm, and the **limit chip** fed by `ctrl.limit_reason`: "Speed cap 25", "Power limited", "Battery sag", like Tesla's "power reduced".
 - **Charging:** see-through side view of the cart with the generic pack slab under the middle bench filling green (§7.3.6), animated charge-port glow; phase track (bulk/absorb/finish/equalize); time left; live V/A from `Heartbeat`; AC volts; hold-to-confirm start/stop/equalize. Out of range: last charge + health.

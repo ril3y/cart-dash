@@ -1,7 +1,6 @@
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
-import '../bus_model.dart';
 import '../dash_controller.dart';
 import 'car_stage.dart';
 import 'rail.dart';
@@ -46,8 +45,7 @@ class ShellScaffold extends StatelessWidget {
   }
 }
 
-/// The open app: its pane when parked, its glance (or a placeholder) while
-/// moving, by the one moving rule in [BusModel.moving].
+/// The open app's pane: the same whether parked or moving.
 class ContentPane extends StatelessWidget {
   const ContentPane({super.key});
 
@@ -61,7 +59,7 @@ class ContentPane extends StatelessWidget {
       padding: padding,
       child: KeyedSubtree(
         key: ValueKey('pane.$id'),
-        child: AppHost(appId: id, moving: context.bus.moving),
+        child: AppHost(appId: id),
       ),
     );
   }

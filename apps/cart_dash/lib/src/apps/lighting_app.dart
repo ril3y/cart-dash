@@ -10,10 +10,7 @@ import '../shell/pane.dart';
 /// simulator toggle that stands in for the head unit's ILL input. One big
 /// tile; its switch is the state (the stage shows a lamp icon while on).
 class LightingPane extends StatelessWidget {
-  const LightingPane({super.key, this.glance = false});
-
-  /// While moving: no small print, no back chevron.
-  final bool glance;
+  const LightingPane({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +22,7 @@ class LightingPane extends StatelessWidget {
     final on = bus.flag(Keys.bodyLights) ?? false;
     void toggle() => b.setSimLights(!on);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      PaneHeader(title: 'Lighting', back: !glance),
+      const PaneHeader(title: 'Lighting'),
       const SizedBox(height: 8),
       CartTile(
         key: const Key('lighting.tile'),
@@ -47,19 +44,17 @@ class LightingPane extends StatelessWidget {
           ),
         ]),
       ),
-      if (!glance) ...[
-        const SizedBox(height: 14),
-        Text(
-            sim
-                ? 'Simulated: stands in for the head unit\'s ILL input.'
-                : 'Follows the head unit\'s ILL input.',
-            style: t.small),
-        const SizedBox(height: 6),
-        Text(
-            'With Theme on Auto the dash turns to night while the '
-            'headlights are on.',
-            style: t.small),
-      ],
+      const SizedBox(height: 14),
+      Text(
+          sim
+              ? 'Simulated: stands in for the head unit\'s ILL input.'
+              : 'Follows the head unit\'s ILL input.',
+          style: t.small),
+      const SizedBox(height: 6),
+      Text(
+          'With Theme on Auto the dash turns to night while the '
+          'headlights are on.',
+          style: t.small),
     ]);
   }
 }

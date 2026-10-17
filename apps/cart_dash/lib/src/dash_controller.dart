@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cart_core/cart_core.dart';
-import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_source/media_source.dart';
 
@@ -182,44 +181,23 @@ extension DashContext on BuildContext {
   DashController get dashRead => DashScope.read(this);
 }
 
-/// Builds the registry entry [appId] for the content pane: its [glance]
-/// while moving (or a placeholder when it has none), else its pane. The
-/// built-in Charging pane (and nothing else, not even its glance) gets the
+/// Builds the registry entry [appId] for the content pane. Every app is
+/// available whether parked or moving (owner decision 2026-10-17). The
+/// built-in Charging pane (and nothing else) gets the
 /// charger command port through a [ChargerCommandScope]; every other pane,
 /// and later every mini app, sees the bus and read-only views only.
 class AppHost extends StatelessWidget {
-  const AppHost({super.key, required this.appId, required this.moving});
+  const AppHost({super.key, required this.appId});
   final String appId;
-  final bool moving;
 
   @override
   Widget build(BuildContext context) {
     final dash = context.dash;
     final app = dash.registry[appId]!;
-    if (moving) {
-      final glance = app.glance;
-      return glance == null
-          ? HiddenWhileMoving(label: app.label)
-          : glance(context);
-    }
     final child = app.pane(context);
     if (app.id != kChargingAppId) return child;
     return ChargerCommandScope._(port: dash._commands, child: child);
   }
-}
-
-/// What an app without a glance view shows while moving.
-class HiddenWhileMoving extends StatelessWidget {
-  const HiddenWhileMoving({super.key, required this.label});
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        key: const Key('pane.hidden'),
-        child: Text('$label is available when parked',
-            textAlign: TextAlign.center,
-            style: context.type.label.copyWith(fontSize: 26)),
-      );
 }
 
 /// The charger command port, provided only around the built-in Charging

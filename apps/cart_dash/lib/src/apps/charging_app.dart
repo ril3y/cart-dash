@@ -209,41 +209,6 @@ class _ChargingPaneState extends State<ChargingPane> {
   }
 }
 
-/// Charging while moving: what the charger is doing, in big text; no
-/// controls (spec 7.1).
-class ChargingGlance extends StatelessWidget {
-  const ChargingGlance({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final t = context.type;
-    final bus = context.bus;
-    final charging = bus.flag(Keys.chargerCharging) ?? false;
-    final ac = bus.flag(Keys.chargerAcPresent) ?? false;
-    final line = chargeStateLine(
-        released: bus.flag(Keys.chargerReleased) ?? false,
-        stage: bus.text(Keys.chargerStage),
-        charging: charging,
-        plugged: ac,
-        complete: false);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const PaneHeader(title: 'Charging'),
-      const Spacer(),
-      Icon(Icons.ev_station_rounded, size: 64, color: p.textDim),
-      const SizedBox(height: 18),
-      Text(line,
-          textAlign: TextAlign.center, style: t.title.copyWith(fontSize: 30)),
-      const SizedBox(height: 12),
-      Text('Controls are available when parked',
-          key: const Key('charging.glance'),
-          textAlign: TextAlign.center,
-          style: t.label),
-      const Spacer(flex: 2),
-    ]);
-  }
-}
-
 /// Home tile subtitle: only what the stage doesn't already say.
 String? chargingSubtitle(BuildContext context) {
   final bus = context.bus;

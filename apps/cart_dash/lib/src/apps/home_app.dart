@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 
 import '../dash_controller.dart';
 import '../registry.dart';
-import 'media_app.dart';
 
 /// Home: the enabled apps' tiles in registry order, two columns, three rows
 /// a page (a wide tile takes a whole row), paged sideways with dots when
@@ -141,20 +140,5 @@ class HomeTileView extends StatelessWidget {
               ),
             ]),
     );
-  }
-}
-
-/// Home while moving: the now-playing glance when Media is on, else
-/// nothing (the stage carries the drive).
-class HomeGlance extends StatelessWidget {
-  const HomeGlance({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final dash = context.dash;
-    if (!dash.registry.isEnabled(kMediaAppId)) {
-      return const SizedBox.expand(key: Key('home.glance'));
-    }
-    return const MediaGlance(key: Key('home.glance'));
   }
 }

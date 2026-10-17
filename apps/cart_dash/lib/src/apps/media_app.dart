@@ -75,7 +75,7 @@ class _Progress extends StatelessWidget {
 }
 
 /// Previous / play-pause / next. [size] is the touch target (>= 56; 64+
-/// in panes, 96 in the glance).
+/// in panes).
 class Transport extends StatelessWidget {
   const Transport(
       {super.key,
@@ -282,37 +282,6 @@ class MediaPane extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-/// Media while moving: title, artist and three big buttons.
-class MediaGlance extends StatelessWidget {
-  const MediaGlance({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final t = context.type;
-    return _Media(builder: (context, m, s) {
-      return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        AlbumArt(track: s.track, size: 150),
-        const SizedBox(height: 26),
-        Text(s.track?.title ?? 'Nothing playing',
-            key: const Key('media.glance.title'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: t.title.copyWith(fontSize: 30)),
-        const SizedBox(height: 6),
-        if (s.track != null)
-          Text(s.track!.artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.label.copyWith(color: p.textDim)),
-        const SizedBox(height: 30),
-        Transport(media: m, state: s, size: 96, keyPrefix: 'media.glance'),
-      ]);
-    });
   }
 }
 
