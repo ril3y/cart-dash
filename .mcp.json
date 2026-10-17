@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "cart-gfx": {
+      "type": "stdio",
+      "command": "/Volumes/External/projects/binextool/cart-dash/tools/cart-gfx/.venv/bin/python",
+      "args": ["/Volumes/External/projects/binextool/cart-dash/tools/cart-gfx/server.py"],
+      "env": {
+        "CART_GFX_COMFY_URL": "http://192.168.1.152:8188"
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "_doc": "sha256 of the model files ComfyUI loads on zeus (LXC 107). Hashed in place, read-only, with sha256sum over ssh on 2026-10-17 from /fast-pool/comfyui/ComfyUI/models (bind-mounted into the container as /var/lib/comfyui/models). Recipes copy these into model.sha256.",
+  "models": {
+    "RealVisXL_V5.0_fp16.safetensors": {"folder": "checkpoints", "sha256": "6a35a7855770ae9820a3c931d4964c3817b6d9e3c6f9c4dabb5b3a94e5643b80"},
+    "sd_xl_base_1.0.safetensors": {"folder": "checkpoints", "sha256": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b"},
+    "controlnet-union-sdxl-1.0-promax.safetensors": {"folder": "controlnet", "sha256": "9fae2e50cb431bfcbe05822b59ec2228df545ef27f711dea8949e9f4ed9f7cdc"}
+  }
+}
