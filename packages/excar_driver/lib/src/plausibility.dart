@@ -25,13 +25,19 @@ const Map<String, PlausibilityRule> kDefaultRules = {
       PlausibilityRule(min: 0, max: 80, maxRatePerSecond: 150, jumpSlack: 2),
   'CtrlPwrVoltage':
       PlausibilityRule(min: 0, max: 30, maxRatePerSecond: 50, jumpSlack: 1),
-  'DCCurrent': PlausibilityRule(min: -500, max: 700),
-  'MotorCurrent': PlausibilityRule(min: 0, max: 700),
+  // Currents and throttle feed drive.power_kw and the limit chip, and are
+  // read once per cycle (not read twice), so a one-sample spike from two
+  // compensating bit flips needs the confirmSamples agreement too.
+  'DCCurrent': PlausibilityRule(
+      min: -500, max: 700, maxRatePerSecond: 3000, jumpSlack: 20),
+  'MotorCurrent':
+      PlausibilityRule(min: 0, max: 700, maxRatePerSecond: 3000, jumpSlack: 20),
   'MotorSpeed': PlausibilityRule(
       min: -8000, max: 8000, maxRatePerSecond: 10400, jumpSlack: 50),
   'VehSpeedKmh':
       PlausibilityRule(min: -30, max: 80, maxRatePerSecond: 80, jumpSlack: 0.5),
-  'ThroOpening': PlausibilityRule(min: 0, max: 100),
+  'ThroOpening':
+      PlausibilityRule(min: 0, max: 100, maxRatePerSecond: 400, jumpSlack: 5),
   'BatBdiPercentage':
       PlausibilityRule(min: 0, max: 100, maxRatePerSecond: 5, jumpSlack: 1),
   'IGBTTemperature':

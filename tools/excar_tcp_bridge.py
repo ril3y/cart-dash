@@ -34,20 +34,22 @@ SOB = 0x2B
 INVCMD_REPLY = bytes([SOB, 0x81, 0x7F])
 
 # THE whitelist (mirrors packages/excar_protocol/assets/opcode_whitelist.json;
-# --selftest fails if they ever differ). Only commands that cannot change
-# controller state. No write opcode (02/05 WRITEMEM*, E3/E4/F0 WRITEVAR*)
-# and no BREAK (BF) may ever be added here.
+# --selftest fails if they ever differ). Spec 4.2: exactly GETINFO, READMEM
+# and READMEM_EX. GETINFOBRIEF (C8) and the READVAR forms (D0-D2, E0-E2) are
+# reads but not approved. No write opcode (02/05 WRITEMEM*, E3/E4/F0
+# WRITEVAR*) and no BREAK (BF) may ever be added here.
 READ_ONLY_OPCODES = {
     0xC0: "GETINFO",
-    0xC8: "GETINFOBRIEF",
     0x01: "READMEM",
     0x04: "READMEM_EX",
-    0xD0: "READVAR8",
-    0xD1: "READVAR16",
-    0xD2: "READVAR32",
-    0xE0: "READVAR8_EX",
-    0xE1: "READVAR16_EX",
-    0xE2: "READVAR32_EX",
+}
+
+# Exact data length of each slow (LEN-carrying) command: size + addr16 /
+# size + addr32. Anything longer would overrun the controller's 43-byte
+# command buffer, so it is answered locally with INVCMD.
+SLOW_DATA_LEN = {
+    0x01: 3,
+    0x04: 5,
 }
 
 WHITELIST_JSON = (pathlib.Path(__file__).resolve().parents[1]
@@ -153,6 +155,8 @@ def vet(body: bytes) -> tuple[bytes | None, str]:
     data = body[1:-1] if cmd >= 0xC0 else body[2:-1]
     if cmd >= 0xC0 and len(data) != fast_len(cmd):
         return None, "bad fast-command length"
+    if cmd < 0xC0 and len(data) != SLOW_DATA_LEN[cmd]:
+        return None, f"bad LEN {len(data)} for {READ_ONLY_OPCODES[cmd]} (need {SLOW_DATA_LEN[cmd]})"
     frame = encode(cmd, data)
     return frame, ""
 
@@ -348,8 +352,10 @@ def selftest() -> int:
     shared = json.loads(WHITELIST_JSON.read_text())["opcodes"]
     check({int(k, 16): v for k, v in shared.items()} == READ_ONLY_OPCODES,
           "whitelist equals packages/excar_protocol/assets/opcode_whitelist.json")
-    for bad in (0x02, 0x05, 0xE3, 0xE4, 0xF0, 0xBF):
-        check(bad not in READ_ONLY_OPCODES, f"write/break opcode 0x{bad:02X} not whitelisted")
+    check(set(READ_ONLY_OPCODES) == {0xC0, 0x01, 0x04}, "whitelist is exactly C0, 01, 04 (spec 4.2)")
+    check(set(SLOW_DATA_LEN) == {c for c in READ_ONLY_OPCODES if c < 0xC0}, "every slow opcode has an exact LEN")
+    for bad in (0x02, 0x05, 0xE3, 0xE4, 0xF0, 0xBF, 0xC8, 0xD1, 0xE1):
+        check(bad not in READ_ONLY_OPCODES, f"opcode 0x{bad:02X} not whitelisted")
 
     # Encoder vectors shared with the Dart tests.
     check(encode(0xC0) == bytes.fromhex("2bc040"), "GETINFO encodes as 2b c0 40")
@@ -392,7 +398,12 @@ def selftest() -> int:
         seen_before = list(fake.seen)
         for name, hx in (("WRITEMEM", "2b020301000000fa"), ("WRITEMEM_EX", "2b0506010000000000f4"),
                          ("WRITEVAR8", "2be37a000000a3"), ("WRITEVAR32", "2bf07a00000000000000 96".replace(" ", "")),
-                         ("bad checksum READMEM_EX", "2b0405027a0000007c"), ("BREAK", "2bbf0041")):
+                         ("bad checksum READMEM_EX", "2b0405027a0000007c"), ("BREAK", "2bbf0041"),
+                         ("GETINFOBRIEF", "2bc838"), ("READVAR16", "2bd17a00b5"),
+                         ("READVAR16_EX", "2be17a000000a5"),
+                         ("oversize READMEM_EX (LEN 200)", encode(0x04, bytes(200)).hex()),
+                         ("oversize READMEM_EX (LEN 6)", encode(0x04, bytes([2, 0x7A, 0, 0, 0, 0])).hex()),
+                         ("short READMEM (LEN 2)", encode(0x01, bytes([2, 0x7A])).hex())):
             r = ask(bytes.fromhex(hx), 3)
             check(r == INVCMD_REPLY, f"{name} blocked with local INVCMD")
         check(fake.seen == seen_before, "no blocked frame reached the serial side")
@@ -418,7 +429,7 @@ def selftest() -> int:
         text = pathlib.Path(logp).read_text()
         check(" tx 2b c0 40" in text and " rx 2b 00 03 00" in text, "hex log has tx/rx lines")
         check("# " in text and "blocked (opcode 0x02 not whitelisted)" in text, "hex log records blocked frames")
-        check(br.blocked >= 7 and br.forwarded >= 5, f"counters: forwarded {br.forwarded}, blocked {br.blocked}")
+        check(br.blocked >= 13 and br.forwarded >= 5, f"counters: forwarded {br.forwarded}, blocked {br.blocked}")
     print(f"selftest OK ({checks} checks)")
     return 0
 

@@ -14,18 +14,13 @@ import 'serial_link.dart';
 /// time; waiting ones are picked [live] first, then [slow], then [bulk].
 enum TxLane { live, slow, bulk }
 
-/// How the controller reads memory on this connection.
+/// How the controller reads memory on this connection. Spec 4.2 allows only
+/// READMEM and READMEM_EX (no READVAR, no GETINFOBRIEF).
 enum ReadMode {
-  /// READVAR (16-bit address); not yet refused.
-  readVar,
-
-  /// READVAR_EX: the short form was refused.
-  readVarEx,
-
-  /// READMEM: both READVAR forms refused.
+  /// READMEM (16-bit address); not refused by the unknown-firmware probe.
   readMem,
 
-  /// READMEM_EX: READMEM refused too (the CM7 firmware on the owner's cart).
+  /// READMEM_EX: READMEM refused (the CM7 firmware on the owner's cart).
   readMemEx,
 }
 
@@ -93,8 +88,9 @@ class ExcarControllerConfig {
   final int baud;
 
   /// GETINFO description -> read mode to use without probing (spec 4.2:
-  /// known firmware goes straight to READMEM_EX). Empty map = always probe
-  /// READVAR -> READVAR_EX -> READMEM -> READMEM_EX like mcbc12.
+  /// known firmware goes straight to READMEM_EX). An unknown firmware is
+  /// probed once at connect: READMEM 01, and READMEM_EX 04 only when READMEM
+  /// is refused with INVCMD twice in a row.
   final Map<String, ReadMode> knownReadModes;
 
   /// More consecutive failed transactions than this => [needsReconnect].
@@ -120,6 +116,10 @@ class LinkStats {
   int invCmd = 0;
   int verifyMismatches = 0;
 
+  /// Bytes discarded while draining after a timed-out attempt (a reply that
+  /// arrived too late for its own request).
+  int lateBytesDropped = 0;
+
   Map<String, int> toJson() => {
         'transactions': transactions,
         'attempts': attempts,
@@ -128,6 +128,7 @@ class LinkStats {
         'failed_transactions': failedTransactions,
         'invcmd': invCmd,
         'verify_mismatches': verifyMismatches,
+        'late_bytes_dropped': lateBytesDropped,
       };
 
   @override
@@ -151,12 +152,13 @@ class ExcarInfo {
 /// Read-only FreeMASTER client for the EXCAR controller.
 ///
 /// Port of `bintelli-excar/python/excar/controller.py` + `session.py`:
-/// - fallback chain READVAR -> READVAR_EX -> READMEM -> READMEM_EX, each
-///   refusal latched for the connection (mcbc12 latch bits at this+972), with
-///   two hardening rules from the design spec: an INVCMD only counts when it
-///   repeats on an immediate resend (two bit flips can forge one), and the
-///   mode is frozen after [connect] (a mid-session INVCMD is an error, never
-///   a mode change);
+/// - read mode: known firmware goes straight to READMEM_EX; an unknown one
+///   is probed once at connect with READMEM, falling back to READMEM_EX
+///   (latched for the connection) with two hardening rules from the design
+///   spec: an INVCMD only counts when it repeats on an immediate resend (two
+///   bit flips can forge one), and the mode is frozen after [connect] (a
+///   mid-session INVCMD is an error, never a mode change). There is no
+///   READVAR path (spec 4.2 whitelist: C0, 01, 04);
 /// - every frame retried on timeout / bad checksum (15x bulk, 3x live), the
 ///   identical bytes resent, nothing repaired;
 /// - READMEM chunked to cmdBuffSize-1, halved on buffer-size errors;
@@ -184,21 +186,23 @@ class ExcarController {
   final Map<String, num> scales = {};
   final Map<String, int> pointers = {};
 
-  // Latches (per connection).
-  bool _readVarExLatch = false;
-  bool _noReadVar = false;
+  // Latch (per connection).
   bool _readMemExLatch = false;
   bool _modeFrozen = false;
   int _consecutiveFailures = 0;
 
+  /// Expected length of a request whose attempt timed out. Its reply may
+  /// still arrive; replies carry no address, so it would be taken for the
+  /// next request's reply. Set => drain before the next write.
+  int? _lateReplyLength;
+
+  /// Most quiet windows one drain waits through before giving up.
+  static const int _maxDrainWindows = 4;
+
   final _queue = _TxQueue();
 
-  ReadMode get readMode {
-    if (_noReadVar || (info?.noFastReadVar ?? false)) {
-      return _readMemExLatch ? ReadMode.readMemEx : ReadMode.readMem;
-    }
-    return _readVarExLatch ? ReadMode.readVarEx : ReadMode.readVar;
-  }
+  ReadMode get readMode =>
+      _readMemExLatch ? ReadMode.readMemEx : ReadMode.readMem;
 
   /// True once more than [ExcarControllerConfig.maxConsecutiveFailures]
   /// transactions in a row failed: close, reopen and re-identify.
@@ -246,6 +250,7 @@ class ExcarController {
     Object? lastErr;
     for (var a = 0; a < attempts; a++) {
       stats.attempts++;
+      await _drainLateReply();
       await link.flush();
       await link.write(req.frame);
       final reader = ResponseReader(req.expectedLength,
@@ -264,6 +269,7 @@ class ExcarController {
           return r;
         }
         stats.timeouts++;
+        _lateReplyLength = req.expectedLength;
         lastErr = TimeoutException('no reply', limit);
       } on ChecksumException catch (e) {
         stats.checksumErrors++;
@@ -273,6 +279,22 @@ class ExcarController {
     stats.failedTransactions++;
     _consecutiveFailures++;
     throw ExcarTransactionException(req, attempts, lastErr);
+  }
+
+  /// After a timeout: read and discard until the line has been quiet for one
+  /// full reply time of the timed-out request (bounded), so a late reply is
+  /// never decoded as the answer to a different request. Free on the normal
+  /// path (nothing timed out).
+  Future<void> _drainLateReply() async {
+    final len = _lateReplyLength;
+    if (len == null) return;
+    _lateReplyLength = null;
+    final quiet = _attemptTimeout(len);
+    for (var i = 0; i < _maxDrainWindows; i++) {
+      final junk = await link.read(timeout: quiet);
+      if (junk.isEmpty) return;
+      stats.lateBytesDropped += junk.length;
+    }
   }
 
   /// INVCMD only counts when an immediate resend gets INVCMD again.
@@ -300,42 +322,7 @@ class ExcarController {
     return i;
   }
 
-  void _applyMode(ReadMode m) {
-    _readVarExLatch = m.index >= ReadMode.readVarEx.index;
-    _noReadVar = m.index >= ReadMode.readMem.index;
-    _readMemExLatch = m == ReadMode.readMemEx;
-  }
-
-  /// Variable read with the mcbc12 fallback chain (Python `read_var`).
-  Future<Uint8List> readVar(int addr, int size,
-      {TxLane lane = TxLane.bulk}) async {
-    if (_noReadVar ||
-        (info?.noFastReadVar ?? false) ||
-        !const {1, 2, 4}.contains(size)) {
-      return readMem(addr, size, lane: lane);
-    }
-    if (!_readVarExLatch && addr <= 0xFFFF && !_forceEx) {
-      final req = buildReadVar(addr, size, bigEndian: _be);
-      var r = await transact(req, lane: lane);
-      if (r.isInvCmd) r = await _confirmInvCmd(req, lane) ?? r;
-      if (!r.isInvCmd) {
-        if (!r.ok) throw TargetStatusException(r.status);
-        return r.data;
-      }
-      if (_modeFrozen) throw TargetStatusException(r.status);
-      _readVarExLatch = true;
-    }
-    final req = buildReadVar(addr, size, extended: true, bigEndian: _be);
-    var r = await transact(req, lane: lane);
-    if (r.isInvCmd) r = await _confirmInvCmd(req, lane) ?? r;
-    if (r.isInvCmd) {
-      if (_modeFrozen) throw TargetStatusException(r.status);
-      _noReadVar = true;
-      return readMem(addr, size, lane: lane);
-    }
-    if (!r.ok) throw TargetStatusException(r.status);
-    return r.data;
-  }
+  void _applyMode(ReadMode m) => _readMemExLatch = m == ReadMode.readMemEx;
 
   /// Memory read (Python `read_mem`): chunked, READMEM -> READMEM_EX fallback,
   /// chunk halved on buffer-size errors (floor 8).
@@ -414,14 +401,11 @@ class ExcarController {
     );
   }
 
-  /// Identity block (FWID/FWVer select the table). The first read goes
-  /// through [readVar] so an unknown target runs the full fallback probe;
-  /// the 18-byte block is then read twice and must match.
+  /// Identity block (FWID/FWVer select the table), read twice and required
+  /// to match. For an unknown firmware the first READMEM of this block is
+  /// the read-mode probe (READMEM, then READMEM_EX on a confirmed INVCMD).
   Future<ExcarIdentity> identify() async {
     if (info == null) await getInfo();
-    if (!_noReadVar && !(info?.noFastReadVar ?? false)) {
-      await readVar(kIdentityAddr, 2);
-    }
     final block = await readMemVerified(kIdentityAddr, kIdentitySize);
     return identity = ExcarIdentity.fromBlock(block, bigEndian: _be);
   }
@@ -489,7 +473,7 @@ class ExcarController {
 
   // ---------------------------------------------------------- faults -------
 
-  /// Active masks (Python `active`: two u32 via readVar), history (256 B) and
+  /// Active masks (two u32, each read twice), history (256 B) and
   /// counters (128 B), for faults and alarms. All read on the bulk lane and
   /// verified twice.
   Future<ExcarFaults> readFaults() async {
@@ -532,8 +516,8 @@ class ExcarController {
 
   Future<int> _verifiedU32(int addr) async {
     for (var i = 0; i < config.verifyRounds; i++) {
-      final a = await readVar(addr, 4);
-      final b = await readVar(addr, 4);
+      final a = await readMem(addr, 4);
+      final b = await readMem(addr, 4);
       if (_same(a, b)) {
         return ByteData.sublistView(a)
             .getUint32(0, _be ? Endian.big : Endian.little);

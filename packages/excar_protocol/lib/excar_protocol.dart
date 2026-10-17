@@ -14,6 +14,7 @@ export 'src/framing.dart'
         checksumOk,
         stuff,
         encodeCommand,
+        slowDataLength,
         iterFrames,
         hexBytes,
         parseHex,

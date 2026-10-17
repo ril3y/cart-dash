@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -19,26 +20,25 @@ Future<(ExcarController, SimulatedExcarLink)> simController(
 }
 
 void main() {
-  group('fallback chain and latches', () {
+  group('read-mode probe and latch (spec 4.2: C0, 01, 04 only)', () {
     test(
-        'unknown target: READVAR -> READVAR_EX -> READMEM -> READMEM_EX, '
-        'each INVCMD confirmed by a resend, then latched', () async {
+        'unknown target: READMEM probe, INVCMD confirmed by a resend, then '
+        'READMEM_EX latched', () async {
       final (c, link) = await simController(config: probingConfig);
       final info = await c.connect();
       expect(info.readMode, ReadMode.readMemEx);
       final cmds = link.target.commandsSeen;
-      expect(cmds.take(8), [
+      expect(cmds.take(4), [
         cmdGetInfo,
-        cmdReadVar16, cmdReadVar16, // INVCMD, confirmed
-        cmdReadVar16Ex, cmdReadVar16Ex, // INVCMD, confirmed
         cmdReadMem, cmdReadMem, // INVCMD, confirmed
         cmdReadMemEx, // OK
       ]);
       // Latched: nothing but READMEM_EX afterwards.
-      expect(cmds.skip(8).toSet(), {cmdReadMemEx});
+      expect(cmds.skip(4).toSet(), {cmdReadMemEx});
       await c.readValues(['DCVoltage', 'IGBTTemperature']);
-      await c.readVar(0x208, 2);
-      expect(cmds.skip(8).toSet(), {cmdReadMemEx});
+      await c.readMem(0x208, 2);
+      expect(cmds.skip(4).toSet(), {cmdReadMemEx});
+      expect(cmds.where((x) => x == cmdReadMem), hasLength(2));
       expect(link.target.forbiddenSeen, isEmpty);
       expect(info.identity.table, 'TFW-P0301');
     });
@@ -53,27 +53,28 @@ void main() {
       expect(c.stats.invCmd, 0);
     });
 
-    test('permissive target keeps READVAR for single variables', () async {
+    test('permissive target keeps READMEM (16-bit addresses)', () async {
       final (c, link) = await simController(
           config: probingConfig, firmware: SimFirmware.permissive);
       await c.connect();
-      expect(c.readMode, ReadMode.readVar);
-      expect(link.target.commandsSeen[1], cmdReadVar16);
-      final v = await c.readVar(0x208, 2);
-      expect(link.target.commandsSeen.last, cmdReadVar16);
+      expect(c.readMode, ReadMode.readMem);
+      expect(link.target.commandsSeen[1], cmdReadMem);
+      final v = await c.readMem(0x208, 2);
+      expect(link.target.commandsSeen.last, cmdReadMem);
       expect(ByteData.sublistView(v).getUint16(0, Endian.little), 5041);
+      expect(link.target.commandsSeen.toSet(), {cmdGetInfo, cmdReadMem});
     });
 
     test('a single (forged) INVCMD during the probe does not latch', () async {
       final sim = SimulatedExcarLink.fromSeed(await seedJson(),
           firmware: SimFirmware.permissive);
       final link = TamperLink(sim)
-        ..matchNext = ((req) => req[1] == cmdReadVar16)
+        ..matchNext = ((req) => req[1] == cmdReadMem)
         ..tamper = ((_) => encodeResponse(stsInvCmd));
       final c =
           ExcarController(link, await tableStore(), config: probingConfig);
       await c.connect();
-      expect(c.readMode, ReadMode.readVar);
+      expect(c.readMode, ReadMode.readMem);
     });
 
     test(
@@ -82,10 +83,26 @@ void main() {
       final (c, link) = await simController(
           config: probingConfig, firmware: SimFirmware.permissive);
       await c.connect();
-      link.target.firmware = SimFirmware.cm7; // starts refusing READVAR
+      link.target.firmware = SimFirmware.cm7; // starts refusing READMEM
       await expectLater(
-          c.readVar(0x208, 2), throwsA(isA<TargetStatusException>()));
-      expect(c.readMode, ReadMode.readVar);
+          c.readMem(0x208, 2), throwsA(isA<TargetStatusException>()));
+      expect(c.readMode, ReadMode.readMem);
+    });
+
+    test('no driver path can encode READVAR or GETINFOBRIEF', () async {
+      for (final mode in [SimFirmware.cm7, SimFirmware.permissive]) {
+        final (c, link) =
+            await simController(config: probingConfig, firmware: mode);
+        await c.connect();
+        await c.readFaults();
+        await c.readValues(['DCVoltage']);
+        expect(link.target.forbiddenSeen, isEmpty);
+        expect(
+            link.target.commandsSeen
+                .toSet()
+                .difference(kReadOnlyOpcodes.keys.toSet()),
+            isEmpty);
+      }
     });
   });
 
@@ -166,6 +183,33 @@ void main() {
       }
       expect(c2.stats.attempts, 15 + 9);
       expect(c2.needsReconnect, isTrue);
+    });
+
+    test(
+        'a reply that arrives after its attempt timed out is drained, '
+        'never decoded as the next request', () async {
+      final sim = SimulatedExcarLink.fromSeed(await seedJson());
+      final link = _LatencyLink(sim, latency: const Duration(milliseconds: 20));
+      final c = ExcarController(link, await tableStore(),
+          config: const ExcarControllerConfig(
+              responseTimeout: Duration(milliseconds: 40), liveAttempts: 1));
+      await c.connect();
+      final ram = sim.target.ram;
+      // Two addresses whose 2-byte contents differ.
+      const a = 0x208;
+      var b = 0x300;
+      while (ram[b] == ram[a] && ram[b + 1] == ram[a + 1]) {
+        b += 2;
+      }
+      // A's reply comes 50 ms late: after A timed out (~42 ms) and after B
+      // was written, but before B's own reply (20 ms after B).
+      link.holdNext = const Duration(milliseconds: 50);
+      await expectLater(c.readMem(a, 2, lane: TxLane.live),
+          throwsA(isA<ExcarTransactionException>()));
+      final got = await c.readMem(b, 2, lane: TxLane.live);
+      expect(got, ram.sublist(b, b + 2));
+      expect(c.stats.lateBytesDropped, greaterThan(0));
+      expect(c.stats.toJson()['late_bytes_dropped'], c.stats.lateBytesDropped);
     });
 
     test('no GETINFO reply => "turn the key fully on"', () async {
@@ -319,4 +363,32 @@ void main() {
     expect([for (final b in blocks) (b.start, b.size)],
         [(0x02, 28), (0xC0, 12), (0x988, 2), (0xB10, 16), (0xB38, 8)]);
   });
+}
+
+/// Delivers every reply after [latency]; [holdNext] delays the next one
+/// further (a reply that arrives after its attempt timed out).
+class _LatencyLink implements SerialLink {
+  _LatencyLink(this.sim, {required this.latency});
+  final SimulatedExcarLink sim;
+  final Duration latency;
+  Duration? holdNext;
+  final _rx = RxBuffer();
+
+  @override
+  Future<void> write(Uint8List data) async {
+    final reply = sim.target.handle(data);
+    final d = holdNext ?? latency;
+    holdNext = null;
+    Timer(d, () => _rx.add(reply));
+  }
+
+  @override
+  Future<Uint8List> read({required Duration timeout, int maxBytes = 512}) =>
+      _rx.read(timeout, maxBytes);
+
+  @override
+  Future<void> flush() async => _rx.clear();
+
+  @override
+  Future<void> close() async {}
 }

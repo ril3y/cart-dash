@@ -39,8 +39,10 @@ Uint8List stuff(List<int> body) {
 ///
 /// Throws [ForbiddenOpcodeException] for any [cmd] outside
 /// [kReadOnlyOpcodes] - this is the one gate every outgoing byte passes.
-/// Throws [ArgumentError] when [data] has the wrong length for a fast command
-/// or is longer than 255 bytes.
+/// Throws [ArgumentError] when [data] does not have the exact shape of its
+/// command: none for GETINFO, `size, addr16` (3 bytes) for READMEM,
+/// `size, addr32` (5 bytes) for READMEM_EX. An oversize frame would overrun
+/// the controller's 43-byte command buffer, so it is never built.
 Uint8List encodeCommand(int cmd, [List<int> data = const []]) {
   if (cmd < 0 || cmd > 0xFF || !isReadOnlyOpcode(cmd)) {
     throw ForbiddenOpcodeException(cmd & 0xFF);
@@ -55,7 +57,11 @@ Uint8List encodeCommand(int cmd, [List<int> data = const []]) {
       ..add(cmd)
       ..addAll(data);
   } else {
-    if (data.length > 0xFF) throw ArgumentError('payload too long');
+    final want = slowDataLength(cmd);
+    if (data.length != want) {
+      throw ArgumentError('${opcodeName(cmd)} needs $want data bytes, '
+          'got ${data.length}');
+    }
     body
       ..add(cmd)
       ..add(data.length)
@@ -67,6 +73,13 @@ Uint8List encodeCommand(int cmd, [List<int> data = const []]) {
   body.add(checksum(body));
   return Uint8List.fromList([sob, ...stuff(body)]);
 }
+
+/// Exact data length of a whitelisted slow command (READMEM 3, READMEM_EX 5).
+int slowDataLength(int cmd) => switch (cmd) {
+      cmdReadMem => readMemDataLength,
+      cmdReadMemEx => readMemExDataLength,
+      _ => throw ForbiddenOpcodeException(cmd & 0xFF),
+    };
 
 /// A de-stuffed host->target frame as seen by a target, simulator or bridge.
 class HostFrame {

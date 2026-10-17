@@ -15,9 +15,7 @@ List<CaptureLine> capture(String name) => parseHexCapture(
 int expectedLen(HostFrame f) => switch (f.cmd) {
       cmdGetInfo => getInfoReplyLength,
       cmdReadMem || cmdReadMemEx => f.data[0],
-      cmdReadVar8 || cmdReadVar8Ex => 1,
-      cmdReadVar16 || cmdReadVar16Ex => 2,
-      cmdReadVar32 || cmdReadVar32Ex => 4,
+      0xD1 || 0xE1 => 2, // READVAR16(_EX): the Python workbench's probe
       _ => throw StateError('unexpected ${f.cmd}'),
     };
 
@@ -60,7 +58,18 @@ void main() {
             reason: 'opcode 0x${cmd.toRadixString(16)}');
         refused++;
       }
-      expect(refused, 256 - 10);
+      expect(refused, 256 - 3);
+    });
+
+    test('is exactly GETINFO, READMEM, READMEM_EX (spec 4.2)', () {
+      expect(kReadOnlyOpcodes.keys.toSet(), {0xC0, 0x01, 0x04});
+      // GETINFOBRIEF and every READVAR form are reads, but not approved.
+      for (final cmd in [0xC8, 0xD0, 0xD1, 0xD2, 0xE0, 0xE1, 0xE2]) {
+        expect(
+            () => encodeCommand(cmd, List.filled(fastPayloadLength(cmd), 0)),
+            throwsA(isA<ForbiddenOpcodeException>()),
+            reason: '0x${cmd.toRadixString(16)}');
+      }
     });
 
     test('known FreeMASTER write opcodes are refused', () {
@@ -75,16 +84,32 @@ void main() {
     });
 
     test('fast command payload length is enforced', () {
-      expect(() => encodeCommand(cmdReadVar16, [1]), throwsArgumentError);
       expect(() => encodeCommand(cmdGetInfo, [0]), throwsArgumentError);
+    });
+
+    test('READMEM / READMEM_EX need exactly size+addr (3 / 5 data bytes)', () {
+      // Oversize frames would overrun the controller's 43-byte buffer.
+      expect(() => encodeCommand(cmdReadMemEx, List.filled(200, 0)),
+          throwsArgumentError);
+      expect(() => encodeCommand(cmdReadMemEx, List.filled(255, 0)),
+          throwsArgumentError);
+      expect(() => encodeCommand(cmdReadMemEx, [2, 0x7A, 0, 0]),
+          throwsArgumentError);
+      expect(() => encodeCommand(cmdReadMemEx, [2, 0x7A, 0, 0, 0, 0]),
+          throwsArgumentError);
+      expect(() => encodeCommand(cmdReadMem, [2, 0x7A, 0, 0, 0]),
+          throwsArgumentError);
+      expect(() => encodeCommand(cmdReadMem, const []), throwsArgumentError);
+      expect(hexBytes(encodeCommand(cmdReadMemEx, [2, 0x7A, 0, 0, 0])),
+          '2b 04 05 02 7a 00 00 00 7b');
+      expect(hexBytes(encodeCommand(cmdReadMem, [2, 0x7A, 0])),
+          '2b 01 03 02 7a 00 80');
     });
   });
 
   group('encoder vectors', () {
     final vectors = <String, Uint8List Function()>{
       '2b c0 40': () => buildGetInfo().frame,
-      '2b d1 7a 00 b5': () => buildReadVar(0x7A, 2).frame,
-      '2b e1 7a 00 00 00 a5': () => buildReadVar(0x7A, 2, extended: true).frame,
       '2b 01 03 02 7a 00 80': () => buildReadMem(0x7A, 2).frame,
       '2b 04 05 02 7a 00 00 00 7b': () =>
           buildReadMem(0x7A, 2, extended: true).frame,
@@ -95,8 +120,6 @@ void main() {
       '2b 04 05 0c c0 00 00 00 2b 2b': () =>
           buildReadMem(0xC0, 12, extended: true).frame,
       '2b 01 03 20 00 10 cc': () => buildReadMem(0x1000, 32).frame,
-      // Address byte 0x2B stuffed (protocol.md example).
-      '2b d1 2b 2b 00 04': () => buildReadVar(0x2B, 2).frame,
       '2b 04 05 1c 02 00 00 00 d9': () =>
           buildReadMem(0x02, 28, extended: true).frame,
     };
@@ -113,7 +136,7 @@ void main() {
 
     test('every tx frame in every real capture re-encodes byte-identically',
         () {
-      var n = 0;
+      var n = 0, probes = 0;
       for (final name in [
         'info',
         'info2',
@@ -129,12 +152,21 @@ void main() {
           expect(bodies, hasLength(1));
           final f = parseHostBody(bodies.single)!;
           expect(f.checksumOk, isTrue);
+          if (f.cmd == 0xD1 || f.cmd == 0xE1) {
+            // The Python workbench probed READVAR16(_EX) once per session;
+            // the Dart encoder refuses both.
+            expect(() => encodeCommand(f.cmd, f.data),
+                throwsA(isA<ForbiddenOpcodeException>()));
+            probes++;
+            continue;
+          }
           expect(f.isReadOnly, isTrue);
           expect(hexBytes(encodeCommand(f.cmd, f.data)), hexBytes(line.bytes));
           n++;
         }
       }
-      expect(n, 309);
+      expect(n, 297);
+      expect(probes, 12);
     });
   });
 

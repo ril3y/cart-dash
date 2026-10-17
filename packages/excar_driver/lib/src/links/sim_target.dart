@@ -6,11 +6,11 @@ import 'package:excar_protocol/target.dart';
 
 /// How the fake target reacts to the read commands.
 enum SimFirmware {
-  /// Like the owner's CM7 controller: every READVAR form and READMEM -> INVCMD,
-  /// only READMEM_EX answers (verified on hardware 2026-10-17).
+  /// Like the owner's CM7 controller: READMEM -> INVCMD, only READMEM_EX
+  /// answers (verified on hardware 2026-10-17).
   cm7,
 
-  /// Answers every whitelisted read (generic FreeMASTER v3 target).
+  /// Answers READMEM and READMEM_EX (generic FreeMASTER v3 target).
   permissive,
 }
 
@@ -109,23 +109,13 @@ class SimTarget {
     switch (f.cmd) {
       case cmdGetInfo:
         return encodeResponse(stsOk, getInfoData());
-      case cmdReadVar8 || cmdReadVar16 || cmdReadVar32:
-        if (cm7) return encodeResponse(stsInvCmd);
-        final n = 1 << (f.cmd - cmdReadVar8);
-        final a = bd.getUint16(0, Endian.little);
-        return _mem(a, n);
-      case cmdReadVar8Ex || cmdReadVar16Ex || cmdReadVar32Ex:
-        if (cm7) return encodeResponse(stsInvCmd);
-        final n = 1 << (f.cmd - cmdReadVar8Ex);
-        final a = bd.getUint32(0, Endian.little);
-        return _mem(a, n);
       case cmdReadMem:
         if (cm7) return encodeResponse(stsInvCmd);
         return _readMem(f.data[0], bd.getUint16(1, Endian.little));
       case cmdReadMemEx:
         return _readMem(f.data[0], bd.getUint32(1, Endian.little));
       default:
-        // GETINFOBRIEF etc.: whitelisted but not implemented here.
+        // Unreachable while the whitelist is {C0, 01, 04}.
         return encodeResponse(stsInvCmd);
     }
   }

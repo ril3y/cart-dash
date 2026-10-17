@@ -48,20 +48,6 @@ Uint8List addressBytes(int addr,
 ReadRequest buildGetInfo() =>
     ReadRequest(cmdGetInfo, const [], getInfoReplyLength);
 
-/// READVAR8/16/32 (16-bit address) or READVAR*_EX (32-bit address).
-ReadRequest buildReadVar(int addr, int size,
-    {bool extended = false, bool bigEndian = false}) {
-  final base = switch (size) {
-    1 => cmdReadVar8,
-    2 => cmdReadVar16,
-    4 => cmdReadVar32,
-    _ => throw ArgumentError('READVAR size must be 1, 2 or 4, got $size'),
-  };
-  final cmd = base + (extended ? 0x10 : 0);
-  return ReadRequest(
-      cmd, addressBytes(addr, extended: extended, bigEndian: bigEndian), size);
-}
-
 /// READMEM `01 03 size addr16` or READMEM_EX `04 05 size addr32`.
 ReadRequest buildReadMem(int addr, int size,
     {bool extended = false, bool bigEndian = false}) {

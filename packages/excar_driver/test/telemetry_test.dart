@@ -137,6 +137,41 @@ void main() {
       expect(s2['DCVoltage']!.status, ReadingStatus.fresh);
     });
 
+    test(
+        'compensating flips on the current bytes (fast lane, read once) are '
+        'gated, not shown', () async {
+      final rig = await Rig.create();
+      final p = rig.poller();
+      final s0 = await p.pollOnce();
+      expect(s0['MotorCurrent']!.value, 0);
+      expect(s0['DCCurrent']!.value, 0);
+      rig.clock.advance(const Duration(milliseconds: 100));
+      // F1 = READMEM_EX 24 @0x208: DCCurrent at +10, MotorCurrent at +14.
+      // High bytes +0x10 / -0x10 (+-409.6 A): in range, checksum unchanged.
+      rig.tamper
+        ..matchNext = ((req) =>
+            req[1] == cmdReadMemEx && req[4] == 0x08 && req[5] == 0x02)
+        ..tamper = ((r) {
+          final body = Uint8List.fromList(iterFrames(r).single);
+          body[1 + 15] = (body[1 + 15] + 0x10) & 0xFF;
+          body[1 + 11] = (body[1 + 11] - 0x10) & 0xFF;
+          expect(checksumOk(body), isTrue);
+          return Uint8List.fromList([sob, ...stuff(body)]);
+        });
+      final s = await p.pollOnce();
+      expect(rig.controller.stats.checksumErrors, 0);
+      for (final n in ['MotorCurrent', 'DCCurrent']) {
+        expect(s[n]!.status, ReadingStatus.stale, reason: n);
+        expect(s[n]!.value, 0, reason: n);
+        expect(s[n]!.note, startsWith('rejected'), reason: n);
+      }
+      rig.clock.advance(const Duration(milliseconds: 100));
+      final s2 = await p.pollOnce();
+      expect(s2['MotorCurrent']!.status, ReadingStatus.fresh);
+      expect(s2['DCCurrent']!.status, ReadingStatus.fresh);
+      expect(s2['MotorCurrent']!.value, 0);
+    });
+
     test('gate: range, enum, jump with confirmation', () {
       final g = PlausibilityGate(const PlausibilityRule(
           min: -30, max: 80, maxRatePerSecond: 80, jumpSlack: 0.5));
@@ -204,14 +239,28 @@ void main() {
       expect(at(35)['DCVoltage']!.value, lessThan(43.33));
       expect(at(50)['DCCurrent']!.value, lessThan(0));
       expect(at(59)['VehSpeedKmh']!.value, 0);
-      // Real motion must never be gated out: every fast sample fresh.
+      // Real motion is never gated out: every fast sample fresh, except that
+      // an instant step (the scenario jumps throttle 0 -> 100 % and motor
+      // current 0 -> 350 A between two samples) is held for one sample until
+      // the next read confirms it. Speed and pack voltage are never held.
+      var held = 0;
+      final prev = <String, ReadingStatus>{};
       for (final e in samples.entries) {
         for (final n in kFastVars) {
-          expect(e.value[n]!.status, ReadingStatus.fresh,
-              reason: '$n at ${e.key}s');
+          final st = e.value[n]!.status;
+          if (st == ReadingStatus.stale &&
+              const {'ThroOpening', 'MotorCurrent', 'DCCurrent'}.contains(n)) {
+            expect(prev[n], ReadingStatus.fresh,
+                reason: '$n held two samples in a row at ${e.key}s');
+            held++;
+          } else {
+            expect(st, ReadingStatus.fresh, reason: '$n at ${e.key}s');
+          }
+          prev[n] = st;
         }
       }
-      expect(p.rejectedSamples, 0);
+      expect(held, inInclusiveRange(1, 6));
+      expect(p.rejectedSamples, held);
       expect((at(59)['TotalMeater']!.value as num), greaterThan(232.8));
       expect(rig.link.target.forbiddenSeen, isEmpty);
     });
