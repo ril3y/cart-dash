@@ -1,7 +1,8 @@
 /// Cart Dash design system.
 ///
-/// - [CartPalette] (night = charcoal, day = high-contrast light) and
-///   [CartType] (Inter, tabular figures), provided by [CartTheme].
+/// - [CartPalette] (light first, with a matching dark palette) and
+///   [CartType] (Montserrat, tabular figures), provided by [CartTheme].
+/// - The car stage: [GroundGrid], [StageArch], [GearCircle], cart art.
 /// - Widgets take plain values; nothing here reads the vehicle bus or
 ///   imports a driver.
 library;
@@ -13,4 +14,5 @@ export 'src/hold_to_confirm.dart';
 export 'src/pack_slab.dart';
 export 'src/smooth.dart';
 export 'src/sparkline.dart';
+export 'src/stage.dart';
 export 'src/tokens.dart';

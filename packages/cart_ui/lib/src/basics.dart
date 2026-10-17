@@ -2,32 +2,101 @@ import 'package:flutter/material.dart';
 
 import 'tokens.dart';
 
-/// A rounded panel one step lighter than the background.
+/// A borderless soft panel (sheets and dialogs). Not for stats: stats are
+/// plain text.
 class CartPanel extends StatelessWidget {
   const CartPanel({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(20),
     this.color,
-    this.borderColor,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final Color? color;
-  final Color? borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: color ?? context.palette.surface,
+        borderRadius: BorderRadius.circular(CartMetrics.tileRadius),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// The soft rounded tile for tappable things (home tiles, app tiles, list
+/// rows that open something). Darkens while pressed; a faint top highlight
+/// and a soft drop shadow in the light theme, flat at night.
+class CartTile extends StatefulWidget {
+  const CartTile({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.padding = const EdgeInsets.all(18),
+    this.selected = false,
+    this.radius = CartMetrics.tileRadius,
+    this.semanticLabel,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
+  final bool selected;
+  final double radius;
+  final String? semanticLabel;
+
+  @override
+  State<CartTile> createState() => _CartTileState();
+}
+
+class _CartTileState extends State<CartTile> {
+  bool _down = false;
+
+  void _set(bool v) {
+    if (_down != v) setState(() => _down = v);
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ?? p.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor ?? p.line.withValues(alpha: .6)),
+    final pressed = _down || widget.selected;
+    return Semantics(
+      button: widget.onTap != null,
+      label: widget.semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapDown: widget.onTap == null ? null : (_) => _set(true),
+        onTapUp: (_) => _set(false),
+        onTapCancel: () => _set(false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 90),
+          padding: widget.padding,
+          decoration: BoxDecoration(
+            color: pressed ? p.surfaceHigh : p.surface,
+            borderRadius: BorderRadius.circular(widget.radius),
+            boxShadow: p.isNight
+                ? null
+                : [
+                    BoxShadow(
+                        color: p.shadow.withValues(alpha: .06),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2)),
+                  ],
+            border: p.isNight
+                ? null
+                : Border(
+                    top: BorderSide(
+                        color: Colors.white.withValues(alpha: .7), width: 1)),
+          ),
+          child: widget.child,
+        ),
       ),
-      child: child,
     );
   }
 }
@@ -43,6 +112,7 @@ class ValueText extends StatelessWidget {
     this.unitStyle,
     this.stale = false,
     this.color,
+    this.gap = ' ',
   });
 
   final String? value;
@@ -52,76 +122,26 @@ class ValueText extends StatelessWidget {
   final bool stale;
   final Color? color;
 
+  /// Between the value and the unit ('' for "75%").
+  final String gap;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final base = style ?? context.type.numberM;
     final c = stale ? p.textFaint : (color ?? base.color);
-    final u = (unitStyle ?? context.type.label)
+    final u = (unitStyle ?? context.type.unit)
         .copyWith(color: stale ? p.textFaint : null);
     return Text.rich(
       TextSpan(children: [
         TextSpan(text: value ?? '—', style: base.copyWith(color: c)),
         if (unit != null && value != null) ...[
-          const TextSpan(text: ' '),
+          if (gap.isNotEmpty) TextSpan(text: gap, style: u),
           TextSpan(text: unit, style: u),
         ],
       ]),
       maxLines: 1,
       softWrap: false,
-    );
-  }
-}
-
-/// A tile with a label and at most a few numbers (Drive: <= 3).
-class StatTile extends StatelessWidget {
-  const StatTile({
-    super.key,
-    required this.label,
-    required this.value,
-    this.unit,
-    this.stale = false,
-    this.icon,
-    this.valueColor,
-    this.footer,
-  });
-
-  final String label;
-  final String? value;
-  final String? unit;
-  final bool stale;
-  final IconData? icon;
-  final Color? valueColor;
-  final Widget? footer;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return CartPanel(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(children: [
-            if (icon != null) ...[
-              Icon(icon, size: 24, color: p.textDim),
-              const SizedBox(width: 8),
-            ],
-            Flexible(
-              child: Text(label,
-                  style: context.type.label, overflow: TextOverflow.ellipsis),
-            ),
-          ]),
-          const SizedBox(height: 6),
-          ValueText(value,
-              unit: unit,
-              stale: stale,
-              color: valueColor,
-              style: context.type.numberL),
-          if (footer != null) ...[const SizedBox(height: 6), footer!],
-        ],
-      ),
     );
   }
 }
@@ -136,181 +156,185 @@ Color toneColor(CartPalette p, ChipTone t) => switch (t) {
       ChipTone.fault => p.fault,
     };
 
-/// A pill with an optional icon. [large] is the Drive-screen size (24 px
-/// text); [dense] keeps the 24 px text but trims the padding so the chip
-/// fits the 40 px status strip.
-class StatusChip extends StatelessWidget {
-  const StatusChip({
-    super.key,
-    required this.label,
-    this.icon,
-    this.tone = ChipTone.neutral,
-    this.large = false,
-    this.dense = false,
-    this.filled = false,
-  });
-
-  final String label;
-  final IconData? icon;
-  final ChipTone tone;
-  final bool large;
-  final bool dense;
-  final bool filled;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final c = toneColor(p, tone);
-    final fg = filled ? CartPalette.stage : c;
-    final big = large || dense;
-    final style = (big ? context.type.label : context.type.caption).copyWith(
-        color: fg, fontWeight: FontWeight.w600, height: dense ? 1.1 : null);
-    return Container(
-      padding: EdgeInsets.symmetric(
-          horizontal: dense ? 12 : (large ? 18 : 12),
-          vertical: dense ? 2 : (large ? 10 : 5)),
-      decoration: BoxDecoration(
-        color: filled ? c : c.withValues(alpha: .14),
-        borderRadius: BorderRadius.circular(100),
-        border: Border.all(color: c.withValues(alpha: filled ? 1 : .45)),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) ...[
-          Icon(icon, size: dense ? 24 : (large ? 26 : 18), color: fg),
-          SizedBox(width: big ? 8 : 6),
-        ],
-        Text(label, style: style),
-      ]),
-    );
-  }
-}
-
-/// The active-limit chip ("Speed cap 25", "Power limited", "Battery sag",
-/// "Thermal"), like a car's "power reduced". Hidden when [reason] is null.
-class LimitChip extends StatelessWidget {
-  const LimitChip(
-      {super.key,
-      required this.reason,
-      this.stale = false,
-      this.dense = false});
-  final String? reason;
+/// The circled gear letter (R / N / F), as on the Atlas dash.
+class GearCircle extends StatelessWidget {
+  const GearCircle(
+      {super.key, required this.gear, this.stale = false, this.size = 58});
+  final String? gear;
   final bool stale;
-
-  /// Status-strip size (24 px text, slim padding).
-  final bool dense;
-
-  static IconData iconFor(String reason) {
-    final r = reason.toLowerCase();
-    if (r.startsWith('speed')) return Icons.speed_rounded;
-    if (r.startsWith('battery')) return Icons.battery_alert_rounded;
-    if (r.startsWith('thermal')) return Icons.device_thermostat_rounded;
-    return Icons.bolt_rounded;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final r = reason;
-    if (r == null) return const SizedBox.shrink();
-    return Opacity(
-      opacity: stale ? .45 : 1,
-      child: StatusChip(
-          label: r,
-          icon: iconFor(r),
-          tone: ChipTone.warn,
-          large: !dense,
-          dense: dense),
-    );
-  }
-}
-
-/// SIM / REPLAY / LIVE badge.
-class SourceBadge extends StatelessWidget {
-  const SourceBadge({super.key, required this.label, this.live = false});
-  final String label;
-  final bool live;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final c = live ? p.charge : p.warn;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: c, width: 1.5),
-      ),
-      // 24 px: the strip is on screen while driving (spec 7.1).
-      child: Text(label,
-          style: context.type.label.copyWith(
-              color: c,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
-              height: 1.1)),
-    );
-  }
-}
-
-/// One dock entry.
-class DockButton extends StatelessWidget {
-  const DockButton({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.badge,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  /// Small coloured dot (e.g. faults active).
-  final Color? badge;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final c = selected ? p.accent : p.textDim;
+    final c = stale ? p.textFaint : p.text;
     return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          decoration: BoxDecoration(
-            color: selected ? p.accent.withValues(alpha: .12) : null,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Stack(clipBehavior: Clip.none, children: [
-              Icon(icon, size: 30, color: c),
-              if (badge != null)
-                Positioned(
-                  right: -3,
-                  top: -2,
-                  child: Container(
-                    width: 11,
-                    height: 11,
-                    decoration: BoxDecoration(
-                        color: badge,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: p.surface, width: 2)),
-                  ),
-                ),
-            ]),
-            const SizedBox(width: 10),
-            Text(label,
-                style: context.type.label.copyWith(
-                    color: c,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500)),
-          ]),
+      label: 'Gear ${gear ?? 'unknown'}',
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: c, width: 2.5),
         ),
+        child: Text(gear ?? '—',
+            style: context.type.title
+                .copyWith(color: c, fontWeight: FontWeight.w800, height: 1)),
       ),
     );
   }
+}
+
+/// Status-bar battery: an outline with a fill at [level] (0..100, null =
+/// unknown) and a bolt while [charging]. No number: the SOC is on the arch.
+class BatteryGlyph extends StatelessWidget {
+  const BatteryGlyph(
+      {super.key, required this.level, this.charging = false, this.color});
+  final double? level;
+  final bool charging;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Semantics(
+      label: level == null ? 'Battery' : 'Battery ${level!.round()} percent',
+      child: CustomPaint(
+        size: const Size(46, 22),
+        painter: _BatteryPainter(
+            level: level,
+            ink: color ?? p.text,
+            fill: charging ? p.charge : (color ?? p.text),
+            bolt: charging ? p.background : null),
+      ),
+    );
+  }
+}
+
+class _BatteryPainter extends CustomPainter {
+  _BatteryPainter(
+      {required this.level, required this.ink, required this.fill, this.bolt});
+  final double? level;
+  final Color ink, fill;
+  final Color? bolt;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final body = Rect.fromLTWH(1, 1, size.width - 7, size.height - 2);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(body, const Radius.circular(5)),
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(body.right + 1.5, size.height / 2 - 4, 3.5, 8),
+            const Radius.circular(1.5)),
+        Paint()..color = ink);
+    final l = level;
+    if (l != null) {
+      final inner = body.deflate(3.5);
+      final w = inner.width * (l.clamp(0, 100) / 100);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(inner.left, inner.top, w, inner.height),
+              const Radius.circular(2)),
+          Paint()..color = fill);
+    }
+    final b = bolt;
+    if (b != null) {
+      final c = body.center;
+      final path = Path()
+        ..moveTo(c.dx + 2, c.dy - 7)
+        ..lineTo(c.dx - 4, c.dy + 1)
+        ..lineTo(c.dx, c.dy + 1)
+        ..lineTo(c.dx - 2, c.dy + 7)
+        ..lineTo(c.dx + 4, c.dy - 1)
+        ..lineTo(c.dx, c.dy - 1)
+        ..close();
+      canvas.drawPath(path, Paint()..color = b);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BatteryPainter o) =>
+      o.level != level || o.ink != ink || o.fill != fill || o.bolt != bolt;
+}
+
+/// Page indicator dots under paged home tiles.
+class PageDots extends StatelessWidget {
+  const PageDots({super.key, required this.count, required this.index});
+  final int count;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (var i = 0; i < count; i++)
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          margin: const EdgeInsets.symmetric(horizontal: 5),
+          width: 9,
+          height: 9,
+          decoration: BoxDecoration(
+            color: i == index ? p.text : p.textFaint.withValues(alpha: .5),
+            shape: BoxShape.circle,
+          ),
+        ),
+    ]);
+  }
+}
+
+/// The low-beam telltale (a lamp "D" with beams to its left), as on a car
+/// cluster. Material has no headlamp symbol.
+class HeadlampIcon extends StatelessWidget {
+  const HeadlampIcon({super.key, this.size = 32, this.color, this.label});
+  final double size;
+  final Color? color;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: CustomPaint(
+          size: Size(size * 1.2, size),
+          painter: _HeadlampPainter(color ?? context.palette.text),
+        ),
+      );
+}
+
+class _HeadlampPainter extends CustomPainter {
+  _HeadlampPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height, w = size.width;
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = h * .085
+      ..strokeCap = StrokeCap.round;
+    // The lamp: flat face on the left, round back on the right.
+    final top = h * .18, bottom = h * .82, left = w * .48;
+    final lamp = Path()
+      ..moveTo(left, top)
+      ..lineTo(left + h * .12, top)
+      ..arcToPoint(Offset(left + h * .12, bottom),
+          radius: Radius.circular((bottom - top) / 2))
+      ..lineTo(left, bottom)
+      ..close();
+    canvas.drawPath(lamp, pen);
+    // Low beams, angled down.
+    for (final y in [.3, .5, .7]) {
+      canvas.drawLine(Offset(w * .06, h * y + h * .06),
+          Offset(w * .36, h * y), pen);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HeadlampPainter o) => o.color != color;
 }

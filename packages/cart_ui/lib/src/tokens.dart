@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Colour tokens. "Tesla-like, not Tesla": charcoal surfaces at night, a
-/// high-contrast light theme for sun in an open cart, one cool accent,
-/// green for charge/regen, amber for derate/alarms, red only for faults.
+/// Colour tokens. Light first (the Atlas look: light grey, near-black ink,
+/// one blue accent); night is the same layout on charcoal. Green only for
+/// charging and regen, amber/red only for real warnings and faults.
 @immutable
 class CartPalette {
   const CartPalette({
@@ -11,6 +11,7 @@ class CartPalette {
     required this.surface,
     required this.surfaceHigh,
     required this.line,
+    required this.grid,
     required this.text,
     required this.textDim,
     required this.textFaint,
@@ -18,88 +19,110 @@ class CartPalette {
     required this.charge,
     required this.warn,
     required this.fault,
+    required this.archFill,
+    required this.shadow,
   });
 
   final Brightness brightness;
 
-  /// Page background (#0E0F11 at night).
+  /// Page background: the car stage, the panes and the bars share it.
   final Color background;
 
-  /// Panels, one step lighter (#16181B at night).
+  /// Soft tiles and buttons (tappable things only).
   final Color surface;
+
+  /// A pressed or selected tile.
   final Color surfaceHigh;
+
+  /// Hairlines: rail separator, list dividers, slider tracks.
   final Color line;
+
+  /// The wireframe ground grid under the cart.
+  final Color grid;
+
   final Color text;
   final Color textDim;
 
   /// Also used for stale values.
   final Color textFaint;
 
-  /// The one cool accent.
+  /// The one accent (Atlas blue): the arch, active rail icon, sliders.
   final Color accent;
 
   /// Charging and regen.
   final Color charge;
 
-  /// Derate, limits, alarms.
+  /// Real warnings and alarms.
   final Color warn;
 
   /// Faults only.
   final Color fault;
 
-  /// The art stage behind cart renders: always charcoal, in both themes,
-  /// because the renders are lit on a dark studio backdrop.
-  static const Color stage = Color(0xFF0E0F11);
-  static const Color stageHigh = Color(0xFF16181B);
+  /// The soft glow inside the arch (fades downward).
+  final Color archFill;
+
+  /// Tile and car contact shadows.
+  final Color shadow;
 
   bool get isNight => brightness == Brightness.dark;
 
-  static const night = CartPalette(
-    brightness: Brightness.dark,
-    background: Color(0xFF0E0F11),
-    surface: Color(0xFF16181B),
-    surfaceHigh: Color(0xFF1F2226),
-    line: Color(0xFF2B2F35),
-    text: Color(0xFFF2F4F7),
-    textDim: Color(0xFFA3AAB4),
-    textFaint: Color(0xFF5E656F),
-    accent: Color(0xFF5CB8FF),
-    charge: Color(0xFF3DD68C),
-    warn: Color(0xFFFFB547),
-    fault: Color(0xFFFF5A5F),
-  );
-
   static const day = CartPalette(
     brightness: Brightness.light,
-    background: Color(0xFFEDEEF1),
-    surface: Color(0xFFFFFFFF),
-    surfaceHigh: Color(0xFFE3E6EA),
-    line: Color(0xFFCDD2D8),
-    text: Color(0xFF0E0F11),
-    textDim: Color(0xFF454B54),
-    textFaint: Color(0xFF8D949E),
-    accent: Color(0xFF0A72CC),
-    charge: Color(0xFF0E9A55),
-    warn: Color(0xFFB86E00),
-    fault: Color(0xFFD12A30),
+    background: Color(0xFFECECEC),
+    surface: Color(0xFFE2E2E3),
+    surfaceHigh: Color(0xFFD6D7D9),
+    line: Color(0xFFD2D3D5),
+    grid: Color(0xFF8E9196),
+    text: Color(0xFF111214),
+    textDim: Color(0xFF5F6368),
+    textFaint: Color(0xFF9A9DA2),
+    accent: Color(0xFF4BB3E6),
+    charge: Color(0xFF23A061),
+    warn: Color(0xFFC36F12),
+    fault: Color(0xFFD23C3C),
+    archFill: Color(0xFFFFFFFF),
+    shadow: Color(0xFF000000),
+  );
+
+  static const night = CartPalette(
+    brightness: Brightness.dark,
+    background: Color(0xFF111315),
+    surface: Color(0xFF1C1F22),
+    surfaceHigh: Color(0xFF272B2F),
+    line: Color(0xFF2C3035),
+    grid: Color(0xFF6C737C),
+    text: Color(0xFFF1F2F4),
+    textDim: Color(0xFFA0A6AE),
+    textFaint: Color(0xFF636A73),
+    accent: Color(0xFF4BB3E6),
+    charge: Color(0xFF3DD68C),
+    warn: Color(0xFFF2A93B),
+    fault: Color(0xFFFF5C5F),
+    archFill: Color(0xFF4BB3E6),
+    shadow: Color(0xFF000000),
   );
 }
 
-/// Inter with tabular figures. Sizes are logical pixels at ratio 1.0.
+/// Montserrat, tabular lining figures. Sizes are logical pixels at ratio
+/// 1.0. Everything that can be on screen while moving uses 24 px or more
+/// ([speed], [numberXL], [numberL], [numberM], [title], [label], [unit]);
+/// [body], [small] and [caption] are for parked-only panes.
 @immutable
 class CartType {
   const CartType(this.p);
   final CartPalette p;
 
-  static const String family = 'Inter';
-  static const String displayFamily = 'InterDisplay';
+  static const String family = 'Montserrat';
   static const String package = 'cart_ui';
-  static const List<FontFeature> tabular = [FontFeature.tabularFigures()];
+  static const List<FontFeature> tabular = [
+    FontFeature.tabularFigures(),
+    FontFeature.liningFigures(),
+  ];
 
   TextStyle _t(double size, FontWeight w, Color c,
-          {String f = family, double? height, double? spacing}) =>
+          {double? height, double? spacing}) =>
       TextStyle(
-        fontFamily: f,
+        fontFamily: family,
         package: package,
         fontSize: size,
         fontWeight: w,
@@ -109,25 +132,40 @@ class CartType {
         fontFeatures: tabular,
       );
 
-  /// Drive speed digits.
-  TextStyle get speed => _t(168, FontWeight.w300, p.text,
-      f: displayFamily, height: 1.0, spacing: -4);
+  /// The speed inside the arch (~130 px).
+  TextStyle get speed =>
+      _t(132, FontWeight.w800, p.text, height: 1.0, spacing: -3);
 
-  /// CarCard speed digits (spec 6.3: >= 120 px).
-  TextStyle get cardSpeed => _t(120, FontWeight.w300, p.text,
-      f: displayFamily, height: 1.0, spacing: -3);
-  TextStyle get numberXL =>
-      _t(72, FontWeight.w300, p.text, f: displayFamily, height: 1.0);
-  TextStyle get numberL =>
-      _t(48, FontWeight.w500, p.text, f: displayFamily, height: 1.05);
-  TextStyle get numberM => _t(32, FontWeight.w500, p.text, height: 1.1);
-  TextStyle get title => _t(28, FontWeight.w600, p.text, height: 1.2);
-  TextStyle get body => _t(24, FontWeight.w400, p.text, height: 1.25);
+  /// Big pane numbers (battery grade).
+  TextStyle get numberXL => _t(64, FontWeight.w700, p.text, height: 1.0);
+
+  /// The SOC on the arch, stage readouts.
+  TextStyle get numberL => _t(28, FontWeight.w700, p.text, height: 1.1);
+  TextStyle get numberM => _t(24, FontWeight.w600, p.text, height: 1.15);
+
+  /// Pane titles.
+  TextStyle get title => _t(28, FontWeight.w700, p.text, height: 1.15);
+
+  /// The smallest moving-safe text (24 px).
   TextStyle get label => _t(24, FontWeight.w500, p.textDim, height: 1.2);
 
-  /// Off the Drive screen only (Drive keeps text >= 24 px).
-  TextStyle get small => _t(20, FontWeight.w400, p.textDim, height: 1.3);
-  TextStyle get caption => _t(18, FontWeight.w500, p.textDim, height: 1.3);
+  /// "MPH", "%": letter-spaced units.
+  TextStyle get unit =>
+      _t(24, FontWeight.w600, p.textDim, height: 1.1, spacing: 2.5);
+
+  /// Parked-only panes.
+  TextStyle get body => _t(21, FontWeight.w500, p.text, height: 1.3);
+  TextStyle get small => _t(18, FontWeight.w500, p.textDim, height: 1.35);
+  TextStyle get caption => _t(16, FontWeight.w500, p.textDim, height: 1.35);
+}
+
+/// Shared radii and sizes.
+abstract final class CartMetrics {
+  /// Soft tiles (home tiles, buttons, list tiles).
+  static const double tileRadius = 20;
+
+  /// Minimum touch target.
+  static const double touch = 64;
 }
 
 /// Palette + type for a subtree.
@@ -160,10 +198,21 @@ ThemeData cartMaterialTheme(CartPalette p) {
     brightness: p.brightness,
   ).copyWith(
     primary: p.accent,
-    surface: p.surface,
+    onPrimary: Colors.white,
+    surface: p.background,
     onSurface: p.text,
+    surfaceContainerHighest: p.surface,
+    secondaryContainer: p.surfaceHigh,
+    onSecondaryContainer: p.text,
+    outline: p.line,
+    outlineVariant: p.line,
     error: p.fault,
   );
+  final font = TextStyle(
+      fontFamily: CartType.family,
+      package: CartType.package,
+      fontSize: 17,
+      fontWeight: FontWeight.w600);
   return ThemeData(
     useMaterial3: true,
     brightness: p.brightness,
@@ -172,5 +221,60 @@ ThemeData cartMaterialTheme(CartPalette p) {
     fontFamily: 'packages/${CartType.package}/${CartType.family}',
     dividerColor: p.line,
     splashFactory: NoSplash.splashFactory,
+    highlightColor: Colors.transparent,
+    dialogTheme: DialogThemeData(
+      backgroundColor: p.background,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(CartMetrics.tileRadius)),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+          minimumSize: const Size(CartMetrics.touch, CartMetrics.touch)),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((s) =>
+          s.contains(WidgetState.selected) ? Colors.white : p.textFaint),
+      trackColor: WidgetStateProperty.resolveWith((s) =>
+          s.contains(WidgetState.selected) ? p.accent : p.surfaceHigh),
+      trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+    ),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: p.accent,
+      inactiveTrackColor: p.line,
+      thumbColor: p.accent,
+      overlayShape: SliderComponentShape.noOverlay,
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        // Segments take padding and density from here, not min/fixed size:
+        // 22 px top and bottom around 17 px text gives a 64 px target.
+        padding: WidgetStateProperty.all(
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 22)),
+        side: WidgetStateProperty.all(BorderSide(color: p.line)),
+        backgroundColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? p.surfaceHigh : p.background),
+        foregroundColor: WidgetStateProperty.all(p.text),
+        textStyle: WidgetStateProperty.all(font),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(CartMetrics.touch, CartMetrics.touch),
+        backgroundColor: p.surface,
+        foregroundColor: p.text,
+        disabledBackgroundColor: p.surface.withValues(alpha: .5),
+        textStyle: font,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CartMetrics.tileRadius)),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(CartMetrics.touch, CartMetrics.touch),
+        foregroundColor: p.text,
+        textStyle: font,
+      ),
+    ),
   );
 }

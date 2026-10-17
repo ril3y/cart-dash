@@ -112,23 +112,22 @@ class _HoldToConfirmButtonState extends State<HoldToConfirmButton>
           height: 64,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: p.surfaceHigh,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: c.withValues(alpha: disabled ? .3 : .7)),
+            color: _down ? p.surfaceHigh : p.surface,
+            borderRadius: BorderRadius.circular(CartMetrics.tileRadius),
           ),
           child: Stack(children: [
             Positioned.fill(
               child: FractionallySizedBox(
                 alignment: Alignment.centerLeft,
                 widthFactor: _progress,
-                child: ColoredBox(color: c.withValues(alpha: .28)),
+                child: ColoredBox(color: c.withValues(alpha: .26)),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(children: [
                 Icon(widget.icon, size: 28, color: c),
-                const SizedBox(width: 10),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -139,9 +138,9 @@ class _HoldToConfirmButtonState extends State<HoldToConfirmButton>
                           overflow: TextOverflow.ellipsis,
                           style: context.type.label.copyWith(
                               color: disabled ? p.textFaint : p.text,
-                              fontSize: 22,
+                              fontSize: 21,
                               height: 1.15,
-                              fontWeight: FontWeight.w600)),
+                              fontWeight: FontWeight.w700)),
                       Text(sub,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

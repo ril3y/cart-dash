@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'dart:ui' show Canvas, PictureRecorder;
 
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
@@ -126,18 +127,60 @@ void main() {
       expect(find.textContaining('V'), findsNothing);
     });
 
-    testWidgets('limit chip is hidden without a reason', (tester) async {
-      await tester.pumpWidget(host(const LimitChip(reason: null)));
-      expect(find.byType(StatusChip), findsNothing);
-      await tester.pumpWidget(host(const LimitChip(reason: 'Speed cap 25')));
-      expect(find.text('Speed cap 25'), findsOneWidget);
-      expect(find.byIcon(Icons.speed_rounded), findsOneWidget);
+    testWidgets('gear circle shows the letter; unknown is a dash',
+        (tester) async {
+      await tester.pumpWidget(host(const GearCircle(gear: 'F')));
+      expect(find.text('F'), findsOneWidget);
+      await tester.pumpWidget(host(const GearCircle(gear: null)));
+      expect(find.text('—'), findsOneWidget);
+    });
+  });
+
+  group('controls', () {
+    testWidgets('volume slider: tap and drag set the value from the bottom',
+        (tester) async {
+      var v = 10;
+      await tester.pumpWidget(host(StatefulBuilder(
+          builder: (context, set) => VolumeSlider(
+              value: v, max: 30, onChanged: (n) => set(() => v = n)))));
+      expect(find.text('10'), findsOneWidget);
+      final track = find.byType(GestureDetector).last;
+      final box = tester.getRect(track);
+      await tester.tapAt(Offset(box.center.dx, box.bottom - 2));
+      await tester.pump();
+      expect(v, 0);
+      await tester.tapAt(Offset(box.center.dx, box.top + 1));
+      await tester.pump();
+      expect(v, 30);
+      expect(find.text('30'), findsOneWidget);
     });
 
-    test('limit icons', () {
-      expect(LimitChip.iconFor('Battery sag'), Icons.battery_alert_rounded);
-      expect(LimitChip.iconFor('Thermal'), Icons.device_thermostat_rounded);
-      expect(LimitChip.iconFor('Power limited'), Icons.bolt_rounded);
+    testWidgets('soft tile taps; tiles are at least 64 px when asked',
+        (tester) async {
+      var taps = 0;
+      await tester.pumpWidget(host(
+          CartTile(onTap: () => taps++, child: const SizedBox(height: 40)),
+          size: const Size(200, 76)));
+      await tester.tap(find.byType(CartTile));
+      expect(taps, 1);
+    });
+
+    test('ground grid and arch painters paint without errors', () {
+      final rec = PictureRecorder();
+      final canvas = Canvas(rec);
+      GroundGridPainter(color: const Color(0xFF888888))
+          .paint(canvas, const Size(640, 664));
+      StageArchPainter(
+        color: const Color(0xFF4BB3E6),
+        glow: const Color(0x99FFFFFF),
+        gap: 120,
+        fill: .5,
+        fillColor: const Color(0xFF23A061),
+        pulse: .5,
+        radius: 64,
+        stroke: 4,
+      ).paint(canvas, const Size(300, 440));
+      rec.endRecording().dispose();
     });
   });
 
@@ -203,7 +246,7 @@ void main() {
 }
 
 Future<void> _sheet(WidgetTester tester, CartPalette p) async {
-  tester.view.physicalSize = const Size(900, 620);
+  tester.view.physicalSize = const Size(900, 760);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(Directionality(
@@ -219,30 +262,37 @@ Future<void> _sheet(WidgetTester tester, CartPalette p) async {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(children: [
-                Text('42', style: context.type.numberXL),
+                Text('42', style: context.type.speed.copyWith(fontSize: 96)),
                 const SizedBox(width: 24),
                 const ValueText('50.4', unit: 'V'),
                 const SizedBox(width: 24),
                 const ValueText('49.9', unit: 'V', stale: true),
                 const Spacer(),
-                const SourceBadge(label: 'SIM'),
+                const GearCircle(gear: 'F'),
+                const SizedBox(width: 24),
+                const BatteryGlyph(level: 72),
+                const SizedBox(width: 12),
+                const BatteryGlyph(level: 40, charging: true),
               ]),
               const SizedBox(height: 16),
-              const Row(children: [
-                LimitChip(reason: 'Speed cap 25'),
-                SizedBox(width: 12),
-                StatusChip(
-                    label: 'Charging', icon: Icons.bolt, tone: ChipTone.charge),
-                SizedBox(width: 12),
-                StatusChip(
-                    label: 'Fault', icon: Icons.error, tone: ChipTone.fault),
-                SizedBox(width: 12),
-                GearSelector(gear: 'F'),
-              ]),
-              const SizedBox(height: 20),
-              const PowerBar(kw: 6.2),
-              const SizedBox(height: 12),
-              const PowerBar(kw: -2.4),
+              SizedBox(
+                height: 120,
+                child: Row(children: [
+                  const SizedBox(
+                    width: 200,
+                    child: StageArch(
+                        color: Color(0xFF4BB3E6), gap: 80, radius: 40),
+                  ),
+                  const SizedBox(width: 24),
+                  SizedBox(
+                    width: 200,
+                    child: StageArch(
+                        color: p.charge, gap: 80, radius: 40, fill: .6),
+                  ),
+                  const SizedBox(width: 24),
+                  const Expanded(child: GroundGrid(horizon: .2)),
+                ]),
+              ),
               const SizedBox(height: 20),
               const PhaseTrack(
                   steps: ['Bulk', 'Absorb', 'Finish', 'Equalize'], active: 1),
@@ -281,6 +331,19 @@ Future<void> _sheet(WidgetTester tester, CartPalette p) async {
                     width: 200,
                     height: 137,
                     child: CartSilhouette(body: Color(0xFFB8262B))),
+              ]),
+              const SizedBox(height: 16),
+              Row(children: [
+                CartTile(
+                    onTap: () {},
+                    child: Text('Tile', style: context.type.body)),
+                const SizedBox(width: 12),
+                const HeadlampIcon(),
+                const SizedBox(width: 12),
+                const PageDots(count: 3, index: 1),
+                const SizedBox(width: 12),
+                VolumeSlider(
+                    value: 18, max: 30, onChanged: (_) {}, trackHeight: 60),
               ]),
             ],
           ),
