@@ -7,8 +7,9 @@ with per-part masks so the app can recolour the body at runtime.
 
 ```
 Blender -b -P build_cart.py                         # -> cart.blend (about 0.5 MB)
-Blender -b -P render_views.py -- [views] [--samples 128] [--scale 1.0]
+Blender -b -P render_views.py -- [views] [--samples 128] [--scale 1.0] [--out DIR] [--quick]
         views: front front34 side side_xray top top_open   (default: all)
+        --out writes previews elsewhere; --quick skips masks and shadows (iteration only)
 ```
 Blender 5.2.2, Cycles on the Metal GPU. Units are metres. The origin is at ground
 centre, +Y points forward, +Z up and +X is the cart's right.
@@ -27,8 +28,8 @@ centre, +Y points forward, +Z up and +X is the cart's right.
 
 All beauty PNGs are RGBA with a transparent background (`film_transparent`; the
 glass is transparent too). The lights_on variants have the emissive LED strips and
-projectors switched on. Bloom and a soft beam cone are added in post (numpy), and
-the glow is written into the alpha channel so it stays visible on any background.
+projectors switched on. A tight bloom is added in post (numpy) from Cycles' emission pass,
+and its core is written into the alpha channel so it stays visible on any background.
 
 ### Mask groups
 Each material carries a `mask` custom property, and render_views.py writes one
@@ -81,13 +82,13 @@ Sources (reference only, no third-party images are stored in this repo):
 size, the lift, the seat layout (2 forward benches + a rear-facing bench over the
 rear axle with grab bars and a footrest) and the battery bay under the middle bench.
 The colour split also matches: white body/roof, black frame/trim/rockers/flares/guard,
-black seats with white ribs and stripes. So do the windshield leaning back about 15°
+black pleated seats with thin white piping, gloss-black split-spoke dish rims. So do the windshield leaning back about 15°
 with its black frame, the roof overhang, the post layout (front, behind the front
 bench, between the back-to-back benches), the wide black mesh grille between
 wraparound headlights, and the brush guard hugging the bumper.
 
-**Approximate:** the exact wheelbase and track, the hood surface detail (a soft
-raised centre panel instead of the real crease lines), the headlight internals (a
+**Approximate:** the exact wheelbase and track, the hood surface detail (creased centre
+panel and pinstripes, but no fine panel gaps), the headlight internals (a
 chrome lens plus an LED strip and a projector bowl, not the real optics), the seat
 stitching, the wheel spoke profile, the mid-post dogleg shape, the underbody, and
 the rear body styling. There are no logos or text anywhere, by design.

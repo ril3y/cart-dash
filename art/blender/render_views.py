@@ -1,10 +1,11 @@
 """Studio product renders + per-part masks of cart.blend.
 
-Run:  Blender -b -P render_views.py -- [views...] [--samples N] [--scale 0.5]
-      views: front front34 side side_xray top   (default: all)
+Run:  Blender -b -P render_views.py -- [views...] [--samples N] [--scale 0.5] [--out DIR] [--quick]
+      views: front front34 side side_xray top top_open   (default: all)
+      --out DIR   write somewhere else (iteration previews); --quick skips masks and shadows
 Outputs (art/blender/out/):
   <view>.png                      beauty, RGBA, transparent background
-  <view>_lights_on.png            front / front34 only: headlights on + beam glow
+  <view>_lights_on.png            front / front34 only: headlights on + tight bloom
   <view>_shadow.png               soft contact shadow only (black + alpha), composite under the beauty
   masks/<view>/<group>.png        8-bit greyscale coverage per part group
 Mask groups come from each material's 'mask' custom property (see build_cart.py):
@@ -19,25 +20,28 @@ import time
 import bpy
 import numpy as np
 import OpenImageIO as oiio
-from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, 'out')
-TMP = os.path.join(OUT, '.tmp')
-os.makedirs(os.path.join(OUT, 'masks'), exist_ok=True)
-os.makedirs(TMP, exist_ok=True)
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-SAMPLES, SCALE, VIEWS = 160, 1.0, []
+SAMPLES, SCALE, VIEWS, QUICK = 160, 1.0, [], False
 i = 0
 while i < len(argv):
     if argv[i] == '--samples':
         SAMPLES = int(argv[i + 1]); i += 2
     elif argv[i] == '--scale':
         SCALE = float(argv[i + 1]); i += 2
+    elif argv[i] == '--out':
+        OUT = os.path.abspath(argv[i + 1]); i += 2
+    elif argv[i] == '--quick':
+        QUICK = True; i += 1
     else:
         VIEWS.append(argv[i]); i += 1
+TMP = os.path.join(OUT, '.tmp')
+os.makedirs(os.path.join(OUT, 'masks'), exist_ok=True)
+os.makedirs(TMP, exist_ok=True)
 ALL = ['front', 'front34', 'side', 'side_xray', 'top', 'top_open']
 VIEWS = VIEWS or ALL
 
@@ -337,50 +341,47 @@ def blur(img, sigma):
     return out
 
 
-def add_glow(png_on, view, lamp_mask):
-    """Post bloom + soft beam cones in front of the headlights (premultiplied add)."""
+def read_emission(exr):
+    """Emission pass (linear RGB) from the multilayer EXR, or None."""
+    inp = oiio.ImageInput.open(exr)
+    out, k = None, 0
+    while inp.seek_subimage(k, 0):
+        sp = inp.spec()
+        idx = [ci for ci, n in enumerate(sp.channelnames) if n.split('.')[-2:-1] in (['Emit'], ['Emission'])]
+        if len(idx) >= 3:
+            out = inp.read_image(k, 0, idx[0], idx[0] + 3, 'float')
+        k += 1
+    inp.close()
+    return out
+
+
+def add_glow(png_on, emit):
+    """Post bloom around the emitting LED strips / projectors (premultiplied add).
+
+    The bloom source is Cycles' emission pass, so only light-emitting pixels glow
+    (not white paint or chrome highlights). The glow stays tight: on a transparent
+    background any glow outside the silhouette becomes a floating translucent shape,
+    which is what produced the cream blob in round 4 (beam cones + 40 px bloom)."""
     a = read_png(png_on)
     H, W = a.shape[:2]
     rgb = a[:, :, :3] * a[:, :, 3:4]
     alpha = a[:, :, 3].copy()
-    # bloom source: only the saturated (emitting) pixels inside the lamp mask
-    lum = a[:, :, :3].mean(axis=2)
-    m = lamp_mask * np.clip((lum - 0.90) / 0.08, 0, 1)
+    src = np.clip(emit.mean(axis=2) / 4.0, 0, 1)
     s = W / 1600.0
-    glow = blur(m, 3 * s) * 0.8 + blur(m, 12 * s) * 0.6 + blur(m, 40 * s) * 0.35
-    # beam cones: from each lamp along its projected forward direction
-    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    beam = np.zeros((H, W), np.float32)
-    for sx in (-1, 1):
-        p0 = Vector((sx * 0.43, 1.70, 0.79))
-        p1 = p0 + Vector((sx * 0.35, 3.2, -0.40))
-        a0 = world_to_camera_view(scene, cam, p0)
-        a1 = world_to_camera_view(scene, cam, p1)
-        if a0.z <= 0 or a1.z <= 0:
-            continue
-        x0, y0 = a0.x * W, (1 - a0.y) * H
-        x1, y1 = a1.x * W, (1 - a1.y) * H
-        L = math.hypot(x1 - x0, y1 - y0)
-        if L < 40 * s:      # beam points at the camera: halo only
-            continue
-        ux, uy = (x1 - x0) / L, (y1 - y0) / L
-        t = ((xx - x0) * ux + (yy - y0) * uy) / L
-        dperp = np.abs(-(xx - x0) * uy + (yy - y0) * ux)
-        width = 14 * s + t * L * 0.32
-        cone = np.exp(-(dperp / np.maximum(width, 1)) ** 2) * np.clip(1 - t, 0, 1) ** 1.6
-        cone[t < 0] = 0
-        beam += cone * 0.30
-    beam = blur(beam, 8 * s)
-    col = np.array([1.0, 0.97, 0.90], np.float32)
-    add = (glow + beam)[:, :, None] * col
-    rgb = rgb + add
-    alpha = np.clip(np.maximum(alpha, alpha + (glow + beam) * (1 - alpha)), 0, 1)
+    glow = blur(src, 2 * s) * 0.7 + blur(src, 6 * s) * 0.5 + blur(src, 16 * s) * 0.3
+    glow = np.clip(glow, 0, 1)
+    col = np.array([1.0, 0.98, 0.94], np.float32)
+    rgb = rgb + glow[:, :, None] * col
+    # outside the silhouette only the core of the halo is kept (no wide haze in the alpha)
+    alpha = np.clip(alpha + np.clip(glow * 1.5 - 0.06, 0, 1) * (1 - alpha), 0, 1)
     out = np.zeros_like(a)
-    out[:, :, :3] = np.where(alpha[:, :, None] > 1e-4, rgb / np.maximum(alpha[:, :, None], 1e-4), 0)
-    out[:, :, 3] = alpha
+    keep = alpha > 0.5 / 255
+    out[:, :, :3] = np.where(keep[:, :, None], np.clip(rgb / np.maximum(alpha[:, :, None], 1e-4), 0, 1), 0)
+    out[:, :, 3] = np.where(keep, alpha, 0)
     write_png(png_on, out)
 
 
+vl.use_pass_emit = True
 TIMES = {}
 for view in VIEWS:
     setup_view(view)
@@ -389,32 +390,30 @@ for view in VIEWS:
     set_emission(False)
     base = os.path.join(OUT, view + ('_lights_off' if view in ('front', 'front34') else '') + '.png')
     exr = os.path.join(TMP, view + '.exr')
-    TIMES[view] = round(render(base, exr), 1)
-    extract_masks(exr, view, ['glass'])
-    # masks: AOVs only record the first surface hit, so re-render quickly with the
-    # glass invisible to camera rays -> seats / wheel etc. masks behind the windshield
-    for o in GLASS:
-        o.visible_camera = False
-    scene.cycles.samples, scene.cycles.use_denoising = 24, False
-    t0 = time.time()
-    render(os.path.join(TMP, view + '_noglass.png'), os.path.join(TMP, view + '_noglass.exr'))
-    TIMES[view + '_masks'] = round(time.time() - t0, 1)
-    extract_masks(os.path.join(TMP, view + '_noglass.exr'), view, [g for g in GROUPS if g != 'glass'])
-    for o in GLASS:
-        o.visible_camera = True
-    scene.cycles.samples, scene.cycles.use_denoising = SAMPLES, True
+    TIMES[view] = round(render(base, None if QUICK else exr), 1)
+    if not QUICK:
+        extract_masks(exr, view, ['glass'])
+        # masks: AOVs only record the first surface hit, so re-render quickly with the
+        # glass invisible to camera rays -> seats / wheel etc. masks behind the windshield
+        for o in GLASS:
+            o.visible_camera = False
+        scene.cycles.samples, scene.cycles.use_denoising = 24, False
+        t0 = time.time()
+        render(os.path.join(TMP, view + '_noglass.png'), os.path.join(TMP, view + '_noglass.exr'))
+        TIMES[view + '_masks'] = round(time.time() - t0, 1)
+        extract_masks(os.path.join(TMP, view + '_noglass.exr'), view, [g for g in GROUPS if g != 'glass'])
+        for o in GLASS:
+            o.visible_camera = True
+        scene.cycles.samples, scene.cycles.use_denoising = SAMPLES, True
     print(f'[{view}] beauty {TIMES[view]}s')
     if view in ('front', 'front34'):
         set_emission(True)
         on = os.path.join(OUT, view + '_lights_on.png')
-        TIMES[view + '_lights_on'] = round(render(on), 1)
-        mp = os.path.join(OUT, 'masks', view, 'headlights.png')
-        i = oiio.ImageInput.open(mp)
-        lm = i.read_image(0, 0, 0, 1, 'float')[:, :, 0]
-        i.close()
-        add_glow(on, view, lm)
+        exr_on = os.path.join(TMP, view + '_on.exr')
+        TIMES[view + '_lights_on'] = round(render(on, exr_on), 1)
+        add_glow(on, read_emission(exr_on))
         set_emission(False)
-    if view != 'side_xray':
+    if view != 'side_xray' and not QUICK:
         # contact shadow only: cart invisible to camera, still casting
         floor.hide_render = False
         for o in CART:

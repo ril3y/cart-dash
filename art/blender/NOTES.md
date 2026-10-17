@@ -81,11 +81,42 @@ like mudguards.
 - Added `top_open` (roof hidden, same scale as `top`) for fault overlays, since the
   plain top view is almost all roof.
 
+## Round 5: seats, rims, hood, glow
+Owner-approved fixes, checked on grey composites at full resolution (32-sample
+previews via the new `--quick --out` options, then the full set at 128 samples).
+- Seats: the fat white bars are gone. Each cushion is now five black pleats across
+  the bench with thin white piping cords (15 mm) in the grooves plus a front piping.
+  Each backrest half has four vertical black pleats with three thin white pipes. The
+  pipes sit below the pleat tops and stop short of the cushion sides, so they don't
+  show as white dots in the side profile.
+- Rims: rebuilt as a gloss-black dish alloy (clear coat, base 0.018). There are 5 pairs
+  of split spokes with flat faces (`spoke()`), joined at a hub recessed 4 cm behind
+  the lip and fanning out to a wide stepped lip. There are also 5 lug nuts and a
+  centre cap. The windows open onto the pure-black dish, so they read dark in the
+  side and 3/4 views.
+- Body: the front shell has tighter top radii (0.04 to 0.065 instead of 0.08 to 0.13) and
+  two more stations at the nose, so the hood edge and nose hold their shape under
+  subsurf. The raised centre panel's edges carry a subsurf crease (0.85) and converge
+  from the windshield corners (x ±0.40) towards the grille (±0.22), as the real hood
+  lines do. A thin black pinstripe is ray-cast onto each crease (trim, so it stays black
+  when the body is recoloured). The front fascia changed from a plain rounded box to a
+  loft that wraps round the nose corners into the flares.
+- Cream glow blob (front34_lights_on, and a faint halo around front_lights_on). Root
+  cause: in the post glow, the beam cones were drawn across the transparent background
+  and written into alpha, which left a floating translucent wedge in 3/4. The 40 px
+  bloom did the same around the cart. Because the PNG is straight alpha, pixels
+  whose alpha rounded to 0 still carried full cream RGB, which shows as a cream
+  outline in viewers that ignore alpha. Fixes: the beam cones are removed. The bloom
+  source is now the Cycles emission pass, so only the LED strips and projectors glow,
+  not chrome or white-paint highlights. The bloom is tight (2/6/16 px), only its core
+  extends the alpha, and RGB is zeroed wherever alpha is 0.
+- Mask alignment is unchanged: the union of the masks against the beauty alpha has
+  IoU 0.89 front, 0.88 front34 and 0.999 side/top (front views are lower because the
+  masks include seats behind the transparent glass; side_xray is lower by design).
+
 ## Still open / next
-- The real hood has two distinct crease lines and a black pinstripe. Ours is a soft
-  raised panel.
-- Headlight internals and the bumper shape are simplified. The front fascia is a
-  plain rounded box, while the real one has fog-light pockets and a lower lip.
+- Headlight internals are simplified (a chrome band with an LED strip, not the real
+  projector housing). The fascia wraps but has no fog-light pockets.
 - The seat backs are rounded rectangles. The real backs are more "D"-shaped with
   stitched bolsters and the seat-belt hardware.
 - Rear body: no rear quarter scoop or tail-lamp shapes. There is no roof underside

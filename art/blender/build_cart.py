@@ -82,7 +82,7 @@ principled('trim', (0.014, 0.014, 0.015), rough=0.62, mask='frame_trim')
 principled('seats_white', (0.82, 0.81, 0.78), rough=0.38, mask='seats', **{'Sheen Weight': 0.2})
 principled('seats_black', (0.02, 0.02, 0.02), rough=0.36, mask='seats', **{'Sheen Weight': 0.2})
 principled('glass', (0.92, 0.95, 0.96), rough=0.02, **{'Transmission Weight': 1.0, 'IOR': 1.49})
-principled('wheels', (0.06, 0.06, 0.065), rough=0.32, metal=0.6)
+principled('wheels', (0.018, 0.018, 0.02), rough=0.22, coat=1.0, **{'Coat Roughness': 0.04})   # gloss black alloy
 principled('tyres', (0.035, 0.035, 0.036), rough=0.9, mask='wheels')
 principled('wheel_well', (0.0, 0.0, 0.0), rough=1.0, mask='wheels')
 principled('headlights', (0.72, 0.74, 0.77), rough=0.12, metal=1.0, coat=1.0,
@@ -147,8 +147,9 @@ def rbox(name, center, size, mat, collection, bev=0.02, segs=4, rot=(0, 0, 0), p
     return ob
 
 
-def rloop(hw, zb, zt, rb, rt, crown=0.0, k=3, ridge=0.0):
-    """Closed rounded-rectangle loop in (x, z). Same point count for any args."""
+def rloop(hw, zb, zt, rb, rt, crown=0.0, k=3, ridge=0.0, rx=None):
+    """Closed rounded-rectangle loop in (x, z). Same point count for any args.
+    Points k+2 and k+4 of the top (indices 2k+3, 2k+5) are the hood crease lines at +-rx."""
     pts = [(0.0, zb)]
 
     def arc(cx, cz, r, a0, a1):
@@ -157,7 +158,7 @@ def rloop(hw, zb, zt, rb, rt, crown=0.0, k=3, ridge=0.0):
             pts.append((cx + r * math.cos(a), cz + r * math.sin(a)))
     arc(hw - rb, zb + rb, rb, -math.pi / 2, 0)
     arc(hw - rt, zt - rt, rt, 0, math.pi / 2)
-    rx = 0.42 * hw          # raised centre panel edge -> soft crease lines after subsurf
+    rx = 0.42 * hw if rx is None else rx    # raised centre panel edge -> hood crease lines
     pts += [(rx, zt + crown * 0.7 + ridge), (0.0, zt + crown + ridge), (-rx, zt + crown * 0.7 + ridge)]
     arc(-hw + rt, zt - rt, rt, math.pi / 2, math.pi)
     arc(-hw + rb, zb + rb, rb, math.pi, 1.5 * math.pi)
@@ -184,6 +185,19 @@ def loft(name, sections, mat, collection, subd=2):
     if subd:
         subsurf(ob, subd)
     return ob
+
+
+def crease_lines(ob, n_sections, n, idx, value=1.0):
+    """Subsurf crease on the lengthwise edges through loop point(s) idx of a loft."""
+    me = ob.data
+    at = me.attributes.get('crease_edge') or me.attributes.new('crease_edge', 'FLOAT', 'EDGE')
+    want = set()
+    for s in range(n_sections - 1):
+        for i in idx:
+            want.add(frozenset((s * n + i, (s + 1) * n + i)))
+    for e in me.edges:
+        if frozenset(e.vertices) in want:
+            at.data[e.index].value = value
 
 
 def _signed_volume(me):
@@ -380,26 +394,52 @@ def ring_x(name, r0, r1, x0, x1, mat, collection, n=64):
     return ob
 
 
+def spoke(name, a0, a1, r0, r1, x0, x1, w0, w1, h, side):
+    """Flat-faced spoke from (r0, a0, x0) at the hub to (r1, a1, x1) at the lip.
+    w = tangential width (root, tip), h = axial depth. Face points outward (+side)."""
+    def corner(r, a, x, w, dh):
+        c = Vector((x, r * math.cos(a), r * math.sin(a)))
+        t = Vector((0.0, -math.sin(a), math.cos(a)))
+        return c + t * w, c - t * w, c - t * w + Vector((-dh, 0, 0)), c + t * w + Vector((-dh, 0, 0))
+    a = corner(r0, a0, x0, w0 / 2, h)
+    b = corner(r1, a1, x1, w1 / 2, h)
+    verts = [(v.x * side, v.y, v.z) for v in a + b]
+    faces = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+    ob = mesh_obj(name, verts, faces, 'wheels', 'wheels')
+    if _signed_volume(ob.data) < 0:
+        ob.data.flip_normals()
+    bevel(ob, 0.004, 2)
+    return ob
+
+
 def rim_parts(name, side):
-    """14in matte-black alloy: 5 pairs of thin split spokes reaching the lip, small cap, dished face."""
+    """14in gloss-black dish alloy: a wide stepped lip, 5 pairs of split spokes that join
+    at a recessed hub and fan out to the lip (deep dish), lug nuts and a centre cap.
+    Behind the spokes sits a pure-black dish so the windows read dark."""
     r = DIM['rim_d'] / 2
     S = side
-    objs = [ring_x(name + '_barrel', r - 0.014, r - 0.004, -0.10 * S, 0.068 * S, 'wheels', 'wheels', n=72)]
-    objs.append(cylinder_x(name + '_dish', 0, 0, r - 0.012, -0.07 * S, -0.04 * S, 'wheel_well', 'wheels', n=72))
-    lip = ring_x(name + '_lip', r - 0.020, r + 0.006, 0.066 * S, 0.084 * S, 'wheels', 'wheels', n=72)
+    objs = [ring_x(name + '_barrel', r - 0.014, r - 0.004, -0.10 * S, 0.060 * S, 'wheels', 'wheels', n=72)]
+    objs.append(cylinder_x(name + '_dish', 0, 0, r - 0.012, -0.075 * S, -0.045 * S, 'wheel_well', 'wheels', n=72))
+    lip = ring_x(name + '_lip', r - 0.030, r + 0.006, 0.062 * S, 0.082 * S, 'wheels', 'wheels', n=96)
     bevel(lip, 0.006, 3)
     objs.append(lip)
-    hub = cylinder_x(name + '_hub', 0, 0, 0.056, 0.035 * S, 0.074 * S, 'wheels', 'wheels', n=40)
+    hub = cylinder_x(name + '_hub', 0, 0, 0.062, 0.010 * S, 0.046 * S, 'wheels', 'wheels', n=40)
     bevel(hub, 0.012, 3)
     objs.append(hub)
-    objs.append(cylinder_x(name + '_cap', 0, 0, 0.030, 0.074 * S, 0.080 * S, 'trim', 'wheels', n=32))
+    cap = cylinder_x(name + '_cap', 0, 0, 0.034, 0.046 * S, 0.056 * S, 'wheels', 'wheels', n=32)
+    bevel(cap, 0.006, 2)
+    objs.append(cap)
     for i in range(5):
         a = 2 * math.pi * i / 5 + math.pi / 2
+        # spokes: a pair per arm, joined at the hub, opening to a gap at the lip
         for k in (-1, 1):
-            a0, a1 = a + k * 0.10, a + k * 0.085
-            p0 = Vector((0.064 * S, 0.044 * math.cos(a0), 0.044 * math.sin(a0)))   # recessed at the hub
-            p1 = Vector((0.074 * S, (r - 0.016) * math.cos(a1), (r - 0.016) * math.sin(a1)))
-            objs.append(beam(f'{name}_spoke{i}{"ab"[k > 0]}', p0, p1, 0.020, 0.024, 'wheels', 'wheels', bev=0.005))
+            objs.append(spoke(f'{name}_spoke{i}{"ab"[k > 0]}', a + k * 0.20, a + k * 0.19,
+                              0.052, r - 0.026, 0.040, 0.076, 0.036, 0.040, 0.030, S))
+        # lug nut between the arms
+        b = a + math.pi / 5
+        nut = cylinder_x(f'{name}_nut{i}', 0.040 * math.cos(b), 0.040 * math.sin(b), 0.008,
+                         0.040 * S, 0.054 * S, 'wheels', 'wheels', n=6)
+        objs.append(nut)
     return objs
 
 
@@ -432,17 +472,45 @@ WS_TOP = (0.70, ROOF_Z - 0.01)
 # --------------------------------------------------------------------------
 # BODY (white panels)
 # --------------------------------------------------------------------------
-# front cowl / hood / front fenders, one lofted shell; high flat hood, near-vertical nose
-front = loft('body_front', [
-    (COWL_Y, rloop(HW, 0.44, 1.05, 0.05, 0.06, 0.0)),
-    (1.05, rloop(HW + 0.005, 0.44, 1.035, 0.05, 0.10, 0.015, ridge=0.012)),
-    (1.30, rloop(HW + 0.005, 0.46, 1.005, 0.05, 0.12, 0.03, ridge=0.016)),
-    (1.50, rloop(HW - 0.005, 0.50, 0.975, 0.05, 0.13, 0.03, ridge=0.016)),
-    (1.60, rloop(HW - 0.03, 0.53, 0.95, 0.05, 0.13, 0.025, ridge=0.012)),
-    (1.655, rloop(HW - 0.07, 0.56, 0.90, 0.05, 0.11, 0.02)),
-    (NOSE_Y, rloop(HW - 0.14, 0.60, 0.84, 0.04, 0.08, 0.01)),
-], 'body_paint', 'body')
+# front cowl / hood / front fenders, one lofted shell; high flat hood, near-vertical nose.
+# Tight top radii and closely spaced stations near the nose keep the edges crisp under
+# subsurf; the raised centre panel's edges are creased into the two hood lines, which
+# converge from the windshield corners towards the grille.
+FRONT_ST = [
+    (COWL_Y, rloop(HW, 0.44, 1.05, 0.04, 0.05, 0.0, ridge=0.004, rx=0.40)),
+    (1.05, rloop(HW + 0.005, 0.44, 1.035, 0.04, 0.055, 0.010, ridge=0.012, rx=0.375)),
+    (1.30, rloop(HW + 0.005, 0.46, 1.005, 0.04, 0.06, 0.018, ridge=0.016, rx=0.33)),
+    (1.50, rloop(HW, 0.50, 0.978, 0.04, 0.065, 0.020, ridge=0.016, rx=0.29)),
+    (1.60, rloop(HW - 0.015, 0.53, 0.960, 0.04, 0.065, 0.018, ridge=0.014, rx=0.262)),
+    (1.645, rloop(HW - 0.04, 0.555, 0.938, 0.04, 0.06, 0.015, ridge=0.011, rx=0.245)),
+    (1.665, rloop(HW - 0.07, 0.575, 0.905, 0.035, 0.05, 0.010, ridge=0.006, rx=0.23)),
+    (NOSE_Y, rloop(HW - 0.10, 0.595, 0.875, 0.03, 0.04, 0.006, ridge=0.002, rx=0.22)),
+]
+front = loft('body_front', FRONT_ST, 'body_paint', 'body')
+crease_lines(front, len(FRONT_ST), len(FRONT_ST[0][1]), (9, 11), 0.85)
 cut_arches(front, FA, 0.375, 'cut_front_arch')
+
+
+def hood_pinstripes():
+    """Thin black pinstripe on each hood crease, ray-cast down onto the evaluated hood."""
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromObject(front, bpy.context.evaluated_depsgraph_get())
+    ys = [y for y, _ in FRONT_ST]
+    rxs = [loop[9][0] for _, loop in FRONT_ST]
+    for s in (-1, 1):
+        pts = []
+        for i in range(25):
+            y = COWL_Y + 0.06 + (NOSE_Y - 0.012 - COWL_Y - 0.06) * i / 24
+            j = max(k for k in range(len(ys) - 1) if ys[k] <= y)
+            t = (y - ys[j]) / (ys[j + 1] - ys[j])
+            x = s * (rxs[j] + (rxs[j + 1] - rxs[j]) * t)
+            hit, nrm, _, _ = tree.ray_cast(Vector((x, y, 2.0)), Vector((0, 0, -1)), 3.0)
+            if hit is not None:
+                pts.append(tuple(hit + nrm.normalized() * 0.0015))
+        tube(f'hood_pinstripe_{"LR"[s > 0]}', pts, 0.0035, 'trim', 'trim', r_fillet=0)
+
+
+hood_pinstripes()
 
 # seat pedestals: front bench box and the battery box under the middle bench
 rbox('box_front_seat', (0, SEAT_F, (BOX_TOP + 0.42) / 2), (2 * HW - 0.03, 0.56, BOX_TOP - 0.42), 'body_paint', 'body', bev=0.035)
@@ -463,8 +531,15 @@ cut_arches(rear, RA, 0.37, 'cut_rear_arch')
 rbox('floor_deck', (0, -0.40, DIM['floor_z'] - 0.03), (1.10, 2.60, 0.06), 'trim', 'trim', bev=0.01)
 rk = rbox('rocker', (HW - 0.005, -0.05, 0.42), (0.075, 1.86, 0.18), 'trim', 'trim', bev=0.03)
 mirror(rk)
-# front fascia / lower bumper cover
-rbox('front_fascia', (0, 1.62, 0.55), (1.10, 0.18, 0.22), 'trim', 'trim', bev=0.06)
+# front fascia / lower bumper cover: wraps round the nose corners into the flares,
+# flat top shelf under the white nose, slight forward lip at the bottom
+loft('front_fascia', [
+    (1.44, rloop(HW + 0.02, 0.42, 0.66, 0.03, 0.03, 0.0, ridge=0.0, rx=0.3)),
+    (1.58, rloop(HW + 0.015, 0.42, 0.665, 0.03, 0.035, 0.0, ridge=0.0, rx=0.3)),
+    (1.665, rloop(HW - 0.03, 0.425, 0.665, 0.035, 0.04, 0.0, ridge=0.0, rx=0.3)),
+    (1.705, rloop(HW - 0.075, 0.43, 0.655, 0.035, 0.035, 0.0, ridge=0.0, rx=0.3)),
+    (1.725, rloop(HW - 0.11, 0.44, 0.64, 0.03, 0.03, 0.0, ridge=0.0, rx=0.3)),
+], 'trim', 'trim', subd=2)
 # fender flares
 arch('flare_front', FA, TR, 0.365, 0.415, HW - 0.03, HW + 0.04, 0.05, math.pi - 0.05, 'trim', 'trim')
 arch('flare_rear', RA, TR, 0.36, 0.41, HW - 0.03, HW + 0.04, 0.05, math.pi - 0.05, 'trim', 'trim')
@@ -581,17 +656,25 @@ roof = loft('roof', [
 # SEATS (white with black stripes and black sides)
 # --------------------------------------------------------------------------
 def bench(name, y, facing, z_base, back_h=0.60, tilt=0.12):
-    """Black bench; white ribs across the cushion, two white vertical stripes per backrest."""
+    """Black pleated bench with thin white piping (stripes): five pleats across the
+    cushion, four vertical pleats per backrest half, white piping cords between them."""
     root = bpy.data.objects.new(name, None)
     link(root, 'seats')
     root.location = (0, y, z_base)
     root.rotation_euler = (0, 0, 0 if facing > 0 else math.pi)
     W, D, T = 2 * HW - 0.02, 0.50, 0.16
     rbox(name + '_base', (0, 0.0, -0.03), (W - 0.04, D - 0.04, 0.06), 'seats_black', 'seats', bev=0.02, parent=root)
-    rbox(name + '_cushion', (0, 0.02, T / 2), (W, D, T), 'seats_black', 'seats', bev=0.06, segs=6, parent=root)
-    for yy in (-0.09, 0.02, 0.13):
-        rbox(f'{name}_rib{yy:+.2f}', (0, 0.02 + yy, T - 0.002), (W - 0.10, 0.055, 0.02),
-             'seats_white', 'seats', bev=0.009, segs=3, parent=root)
+    rbox(name + '_cushion', (0, 0.02, T / 2 - 0.01), (W, D, T - 0.02), 'seats_black', 'seats', bev=0.06, segs=6, parent=root)
+    # cushion: pleats run across the bench; piping between them and along the front edge
+    py = [-0.16 + 0.072 * j for j in range(6)]
+    for j in range(5):
+        rbox(f'{name}_pleat{j}', (0, 0.02 + (py[j] + py[j + 1]) / 2, T - 0.022), (W - 0.16, 0.062, 0.036),
+             'seats_black', 'seats', bev=0.017, segs=4, parent=root)
+    for j, yy in enumerate(py):
+        rbox(f'{name}_pipe{j}', (0, 0.02 + yy, T - 0.016), (W - 0.20, 0.015, 0.018),
+             'seats_white', 'seats', bev=0.0072, segs=3, parent=root)
+    rbox(name + '_pipe_front', (0, 0.02 + D / 2 - 0.035, T - 0.006), (W - 0.10, 0.016, 0.016),
+         'seats_white', 'seats', bev=0.0075, segs=3, parent=root)
     piv = bpy.data.objects.new(name + '_back_pivot', None)
     link(piv, 'seats')
     piv.parent = root
@@ -600,8 +683,13 @@ def bench(name, y, facing, z_base, back_h=0.60, tilt=0.12):
     for xc in (-0.275, 0.275):
         rbox(f'{name}_back{xc:+.2f}', (xc, -0.05, back_h / 2 + 0.01), (0.53, 0.14, back_h), 'seats_black', 'seats',
              bev=0.10, segs=6, parent=piv)
-        for dx, w in ((-0.075, 0.075), (0.075, 0.075)):
-            rbox(f'{name}_back_stripe{xc:+.2f}{dx:+.3f}', (xc + dx, 0.018, back_h / 2 + 0.02), (w, 0.016, back_h - 0.16),
+        ph = back_h - 0.17
+        px = [-0.165 + 0.0825 * j for j in range(5)]
+        for j in range(4):
+            rbox(f'{name}_back_pleat{xc:+.2f}{j}', (xc + (px[j] + px[j + 1]) / 2, 0.016, back_h / 2 + 0.02),
+                 (0.074, 0.03, ph), 'seats_black', 'seats', bev=0.016, segs=4, parent=piv)
+        for j, dx in enumerate(px[1:-1]):
+            rbox(f'{name}_back_pipe{xc:+.2f}{j}', (xc + dx, 0.022, back_h / 2 + 0.02), (0.015, 0.02, ph + 0.01),
                  'seats_white', 'seats', bev=0.007, segs=3, parent=piv)
     return root
 
