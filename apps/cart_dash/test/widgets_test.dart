@@ -27,10 +27,14 @@ CartPalette shellPalette(WidgetTester t) => t
         .first)
     .palette;
 
-/// Bus batches reach widgets on the next fake-async turn: pump twice.
+/// Bus batches reach widgets on the next fake-async turn: pump twice, then
+/// let eased values (SmoothNumber, ~130 ms) settle on the new targets.
 Future<void> tick(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 200));
   await tester.pump(const Duration(milliseconds: 200));
+  for (var i = 0; i < 15; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 Future<void> hold(WidgetTester tester, Finder f, Duration d) async {
@@ -213,6 +217,32 @@ void main() {
       final stale = tester.widget<Text>(find.byKey(const Key('drive.speed')));
       expect(stale.style!.color, isNot(fresh.style!.color));
       expect(stale.style!.color, CartPalette.day.textFaint);
+      c.dispose();
+    });
+
+    testWidgets('speed and kW ease between bus updates; gear does not',
+        (tester) async {
+      final b = FakeBackend(values: {...cruising(), Keys.speedMph: 10.0});
+      final c = await pumpDash(tester, controllerFor(b));
+      String speed(String k) => tester.widget<Text>(find.byKey(Key(k))).data!;
+      expect(speed('drive.speed'), '10');
+      b.put({Keys.speedMph: 14.0, Keys.powerKw: 8.0, Keys.gear: 'R'});
+      // The batch lands; the digits then count 11, 12, 13 instead of
+      // jumping, and the gear switches at once.
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(speed('car.gear'), 'R', reason: 'discrete: no easing');
+      expect(int.parse(speed('drive.speed')), lessThan(14));
+      final seen = <String>{};
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        seen.add(speed('drive.speed'));
+        expect(speed('car.speed'), speed('drive.speed'));
+      }
+      expect(seen, containsAll(['11', '12', '13', '14']));
+      await tick(tester);
+      expect(speed('drive.speed'), '14');
+      expect(speed('drive.kw'), '8.0 kW');
       c.dispose();
     });
 

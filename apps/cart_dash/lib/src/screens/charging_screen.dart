@@ -244,7 +244,10 @@ class _SideView extends StatelessWidget {
               return Stack(fit: StackFit.expand, children: [
                 // "See-through": the render in the cart's colour (body-paint
                 // mask), dimmed so the pack slab reads through it.
-                Opacity(
+                // Own layer: the pulsing slab and port glow repaint every
+                // frame; the render behind them does not need to.
+                RepaintBoundary(
+                    child: Opacity(
                   opacity: .55,
                   child: RecolorableImage(
                     key: const Key('charging.side'),
@@ -253,7 +256,7 @@ class _SideView extends StatelessWidget {
                     tint: tint,
                     fallback: CartSilhouette(body: tint),
                   ),
-                ),
+                )),
                 if (port != null)
                   Positioned(
                     left: port.dx * box.width - 26,
@@ -270,12 +273,17 @@ class _SideView extends StatelessWidget {
                   ),
                 Positioned.fromRect(
                   rect: slab,
-                  child: PackSlab(
-                      key: const Key('charging.pack'),
-                      soc: soc,
-                      charging: charging,
-                      pulse: pulse,
-                      stale: stale),
+                  child: SmoothNumber(
+                    value: soc,
+                    snap: stale,
+                    snapDelta: kSnapSoc,
+                    builder: (context, v) => PackSlab(
+                        key: const Key('charging.pack'),
+                        soc: v,
+                        charging: charging,
+                        pulse: pulse,
+                        stale: stale),
+                  ),
                 ),
                 Positioned(
                   left: slab.left,
@@ -283,12 +291,17 @@ class _SideView extends StatelessWidget {
                   top: slab.top - 64,
                   height: 56,
                   child: FittedBox(
-                    child: ValueText(fixed(soc),
-                        key: const Key('charging.soc'),
-                        unit: '%',
-                        stale: stale,
-                        style: CartType(CartPalette.night).numberL,
-                        unitStyle: CartType(CartPalette.night).label),
+                    child: SmoothNumber(
+                      value: soc,
+                      snap: stale,
+                      snapDelta: kSnapSoc,
+                      builder: (context, v) => ValueText(fixed(v),
+                          key: const Key('charging.soc'),
+                          unit: '%',
+                          stale: stale,
+                          style: CartType(CartPalette.night).numberL,
+                          unitStyle: CartType(CartPalette.night).label),
+                    ),
                   ),
                 ),
               ]);
@@ -348,7 +361,13 @@ class _ChargeFacts extends StatelessWidget {
             tone: tone,
             icon: charging ? Icons.bolt_rounded : Icons.power_rounded),
         const SizedBox(height: 14),
-        ValueText(fixed(soc), unit: '%', stale: socStale, style: t.numberXL),
+        SmoothNumber(
+          value: soc,
+          snap: socStale,
+          snapDelta: kSnapSoc,
+          builder: (context, v) => ValueText(fixed(v),
+              unit: '%', stale: socStale, style: t.numberXL),
+        ),
         Text(socFromCharger ? 'charger estimate' : 'pack (controller)',
             style: t.caption),
         if (stageText != null) ...[
@@ -356,29 +375,41 @@ class _ChargeFacts extends StatelessWidget {
           Text(stageText, style: t.small.copyWith(color: p.text)),
         ],
         const Spacer(),
-        _Fact(
-            label: 'Charger',
-            value: _va(
-                bus.number(Keys.chargerVolts), bus.number(Keys.chargerAmps)),
-            stale: bus.stale(Keys.chargerVolts)),
+        // Charger values step at 4 Hz (the charger's poll); eased.
+        SmoothNumber(
+          value: bus.number(Keys.chargerVolts),
+          snap: bus.stale(Keys.chargerVolts),
+          builder: (context, v) => SmoothNumber(
+            value: bus.number(Keys.chargerAmps),
+            snap: bus.stale(Keys.chargerAmps),
+            builder: (context, a) => _Fact(
+                label: 'Charger',
+                value: _va(v, a),
+                stale: bus.stale(Keys.chargerVolts)),
+          ),
+        ),
         _Fact(
             label: 'Time to full',
             value: charging
                 ? durationText(bus.number(Keys.chargerMinutesLeft))
                 : null,
             stale: bus.stale(Keys.chargerMinutesLeft)),
-        _Fact(
-            label: 'AC line',
-            value: fixed(bus.number(Keys.chargerAcVolts)) == null
-                ? null
-                : '${fixed(bus.number(Keys.chargerAcVolts))} V',
-            stale: bus.stale(Keys.chargerAcVolts)),
-        _Fact(
-            label: 'Put in',
-            value: bus.number(Keys.chargerAmpHours) == null
-                ? null
-                : '${fixed(bus.number(Keys.chargerAmpHours), 1)} Ah',
-            stale: bus.stale(Keys.chargerAmpHours)),
+        SmoothNumber(
+          value: bus.number(Keys.chargerAcVolts),
+          snap: bus.stale(Keys.chargerAcVolts),
+          builder: (context, v) => _Fact(
+              label: 'AC line',
+              value: v == null ? null : '${fixed(v)} V',
+              stale: bus.stale(Keys.chargerAcVolts)),
+        ),
+        SmoothNumber(
+          value: bus.number(Keys.chargerAmpHours),
+          snap: bus.stale(Keys.chargerAmpHours),
+          builder: (context, ah) => _Fact(
+              label: 'Put in',
+              value: ah == null ? null : '${fixed(ah, 1)} Ah',
+              stale: bus.stale(Keys.chargerAmpHours)),
+        ),
       ]),
     );
   }

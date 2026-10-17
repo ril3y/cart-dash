@@ -36,3 +36,20 @@ String faultDisplayName(String name) {
       w.length > 1 && w == w.toUpperCase() ? w : w.toLowerCase(),
   ].join(' ');
 }
+
+/// Jumps larger than these are shown at once instead of eased
+/// ([SmoothNumber.snapDelta]): a source switch or a first reading, not
+/// motion. Speed in mph, SOC in %, volts, °C, miles.
+const double kSnapMph = 15;
+const double kSnapSoc = 5;
+const double kSnapVolts = 6;
+const double kSnapTempC = 10;
+const double kSnapMiles = 1;
+
+/// Drive kW readout: "6.4 kW", "−2.4 kW" (regen), "— kW" when unknown.
+/// Values that round to zero read "0.0 kW", never "−0.0 kW".
+String kwText(double? kw) {
+  if (kw == null) return '— kW';
+  final s = kw.abs().toStringAsFixed(1);
+  return '${kw < 0 && s != '0.0' ? '−' : ''}$s kW';
+}

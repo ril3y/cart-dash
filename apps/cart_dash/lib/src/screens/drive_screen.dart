@@ -44,11 +44,16 @@ class DriveScreen extends StatelessWidget {
         Expanded(
           child: Center(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(
-                speedText(bus.number(Keys.speedMph)) ?? '—',
-                key: const Key('drive.speed'),
-                style: t.speed.copyWith(
-                    color: bus.stale(Keys.speedMph) ? p.textFaint : p.text),
+              SmoothNumber(
+                value: bus.number(Keys.speedMph),
+                snap: bus.stale(Keys.speedMph),
+                snapDelta: kSnapMph,
+                builder: (context, mph) => Text(
+                  speedText(mph) ?? '—',
+                  key: const Key('drive.speed'),
+                  style: t.speed.copyWith(
+                      color: bus.stale(Keys.speedMph) ? p.textFaint : p.text),
+                ),
               ),
               Text('mph', style: t.label),
               const SizedBox(height: 14),
@@ -60,56 +65,75 @@ class DriveScreen extends StatelessWidget {
         Row(children: [
           Text('Regen', style: t.label.copyWith(color: p.charge)),
           const Spacer(),
-          Text(
-            kw == null
-                ? '— kW'
-                : '${kw < 0 ? '−' : ''}${kw.abs().toStringAsFixed(1)} kW',
-            key: const Key('drive.kw'),
-            style: t.numberM.copyWith(
-                color: kwStale
-                    ? p.textFaint
-                    : (kw != null && kw < 0 ? p.charge : p.text)),
+          SmoothNumber(
+            value: kw,
+            snap: kwStale,
+            builder: (context, kw) => Text(
+              kwText(kw),
+              key: const Key('drive.kw'),
+              style: t.numberM.copyWith(
+                  color: kwStale
+                      ? p.textFaint
+                      : (kw != null && kw < -0.05 ? p.charge : p.text)),
+            ),
           ),
           const Spacer(),
           Text('Power', style: t.label),
         ]),
         const SizedBox(height: 10),
-        PowerBar(
-            kw: kw,
-            stale: kwStale,
-            maxDrawKw: profile.maxDrawKw,
-            maxRegenKw: profile.maxRegenKw),
+        SmoothNumber(
+          value: kw,
+          snap: kwStale,
+          builder: (context, kw) => PowerBar(
+              kw: kw,
+              stale: kwStale,
+              maxDrawKw: profile.maxDrawKw,
+              maxRegenKw: profile.maxRegenKw),
+        ),
         const SizedBox(height: 22),
         SizedBox(
           height: 128,
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
-              child: StatTile(
-                  label: 'Battery',
-                  icon: Icons.battery_std_rounded,
-                  value: fixed(soc.value),
-                  unit: '%',
-                  stale: soc.stale),
+              child: SmoothNumber(
+                value: soc.value,
+                snap: soc.stale,
+                snapDelta: kSnapSoc,
+                builder: (context, v) => StatTile(
+                    label: 'Battery',
+                    icon: Icons.battery_std_rounded,
+                    value: fixed(v),
+                    unit: '%',
+                    stale: soc.stale),
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: StatTile(
-                  label: 'Pack',
-                  icon: Icons.electric_bolt_rounded,
-                  value: fixed(bus.number(Keys.packVoltage), 1),
-                  unit: 'V',
-                  stale: bus.stale(Keys.packVoltage)),
+              child: SmoothNumber(
+                value: bus.number(Keys.packVoltage),
+                snap: bus.stale(Keys.packVoltage),
+                snapDelta: kSnapVolts,
+                builder: (context, v) => StatTile(
+                    label: 'Pack',
+                    icon: Icons.electric_bolt_rounded,
+                    value: fixed(v, 1),
+                    unit: 'V',
+                    stale: bus.stale(Keys.packVoltage)),
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: StatTile(
-                  label: 'Odometer',
-                  icon: Icons.route_rounded,
-                  value: odoKm == null
-                      ? null
-                      : (odoKm / kmPerMile).toStringAsFixed(1),
-                  unit: 'mi',
-                  stale: bus.stale(Keys.ctrlOdometerKm)),
+              child: SmoothNumber(
+                value: odoKm == null ? null : odoKm / kmPerMile,
+                snap: bus.stale(Keys.ctrlOdometerKm),
+                snapDelta: kSnapMiles,
+                builder: (context, mi) => StatTile(
+                    label: 'Odometer',
+                    icon: Icons.route_rounded,
+                    value: fixed(mi, 1),
+                    unit: 'mi',
+                    stale: bus.stale(Keys.ctrlOdometerKm)),
+              ),
             ),
           ]),
         ),
@@ -130,13 +154,16 @@ class _TempChip extends StatelessWidget {
     final hotIgbt = igbt != null && igbt >= kWarmIgbtC;
     final hotMotor = motor != null && motor >= kWarmMotorC;
     if (!hotIgbt && !hotMotor) return const SizedBox.shrink();
-    final label =
-        hotMotor ? 'Motor ${motor.round()}°C' : 'Controller ${igbt!.round()}°C';
-    return StatusChip(
-        key: const Key('drive.temp'),
-        label: label,
-        icon: Icons.device_thermostat_rounded,
-        tone: ChipTone.warn,
-        large: true);
+    // Shown/hidden on the raw reading; only the number is eased.
+    return SmoothNumber(
+      value: hotMotor ? motor : igbt,
+      snapDelta: kSnapTempC,
+      builder: (context, c) => StatusChip(
+          key: const Key('drive.temp'),
+          label: '${hotMotor ? 'Motor' : 'Controller'} ${c!.round()}°C',
+          icon: Icons.device_thermostat_rounded,
+          tone: ChipTone.warn,
+          large: true),
+    );
   }
 }

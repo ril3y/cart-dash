@@ -35,7 +35,10 @@ class CarCard extends StatelessWidget {
           child: ColoredBox(
             color: CartPalette.stage,
             child: Stack(fit: StackFit.expand, children: [
-              Padding(
+              // The art (image, recolour layer, blurred beams) repaints only
+              // when it changes, not with every frame of the eased readout.
+              RepaintBoundary(
+                  child: Padding(
                 padding: const EdgeInsets.only(bottom: _Readout.height - 8),
                 child: CartArtFrame(
                   aspect: hero.aspect,
@@ -50,7 +53,7 @@ class CarCard extends StatelessWidget {
                         beamTo: hero.beamTo),
                   ]),
                 ),
-              ),
+              )),
               // Under-glows over the art, spanning the card width (not just the
               // art box), so they have no visible side edges.
               Positioned(
@@ -130,6 +133,17 @@ class _Readout extends StatelessWidget {
 
   static const double height = 162;
 
+  /// Width of "88" in [style] (tabular figures: every two-digit speed).
+  static double _twoDigits(TextStyle style) {
+    final tp = TextPainter(
+        text: TextSpan(text: '88', style: style),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    final w = tp.width;
+    tp.dispose();
+    return w.ceilToDouble();
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -151,10 +165,23 @@ class _Readout extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(speedText(bus.number(Keys.speedMph)) ?? '—',
-              key: const Key('car.speed'),
-              style: t.cardSpeed.copyWith(
-                  color: bus.stale(Keys.speedMph) ? p.textFaint : p.text)),
+          // Two digits wide, right-aligned, so the gear and "mph" don't
+          // shift when the speed crosses 10.
+          SizedBox(
+            width: _twoDigits(t.cardSpeed),
+            child: SmoothNumber(
+              value: bus.number(Keys.speedMph),
+              snap: bus.stale(Keys.speedMph),
+              snapDelta: kSnapMph,
+              builder: (context, mph) => Text(speedText(mph) ?? '—',
+                  key: const Key('car.speed'),
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: t.cardSpeed.copyWith(
+                      color: bus.stale(Keys.speedMph) ? p.textFaint : p.text)),
+            ),
+          ),
           const SizedBox(width: 10),
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
@@ -176,30 +203,44 @@ class _Readout extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ValueText(fixed(soc.value),
-                      key: const Key('car.soc'),
-                      unit: '%',
-                      stale: soc.stale,
-                      style: t.numberM.copyWith(color: p.text),
-                      unitStyle: t.label.copyWith(color: p.textDim)),
+                  SmoothNumber(
+                    value: soc.value,
+                    snap: soc.stale,
+                    snapDelta: kSnapSoc,
+                    builder: (context, v) => ValueText(fixed(v),
+                        key: const Key('car.soc'),
+                        unit: '%',
+                        stale: soc.stale,
+                        style: t.numberM.copyWith(color: p.text),
+                        unitStyle: t.label.copyWith(color: p.textDim)),
+                  ),
                   const SizedBox(height: 4),
-                  ValueText(fixed(bus.number(Keys.packVoltage), 1),
-                      key: const Key('car.packV'),
-                      unit: 'V',
-                      stale: bus.stale(Keys.packVoltage),
-                      style: t.numberM.copyWith(color: p.text),
-                      unitStyle: t.label.copyWith(color: p.textDim)),
+                  SmoothNumber(
+                    value: bus.number(Keys.packVoltage),
+                    snap: bus.stale(Keys.packVoltage),
+                    snapDelta: kSnapVolts,
+                    builder: (context, v) => ValueText(fixed(v, 1),
+                        key: const Key('car.packV'),
+                        unit: 'V',
+                        stale: bus.stale(Keys.packVoltage),
+                        style: t.numberM.copyWith(color: p.text),
+                        unitStyle: t.label.copyWith(color: p.textDim)),
+                  ),
                 ]),
           ),
         ]),
         const SizedBox(height: 10),
-        PowerBar(
-            key: const Key('car.power'),
-            kw: kw,
-            stale: bus.stale(Keys.powerKw),
-            height: 12,
-            maxDrawKw: profile.maxDrawKw,
-            maxRegenKw: profile.maxRegenKw),
+        SmoothNumber(
+          value: kw,
+          snap: bus.stale(Keys.powerKw),
+          builder: (context, v) => PowerBar(
+              key: const Key('car.power'),
+              kw: v,
+              stale: bus.stale(Keys.powerKw),
+              height: 12,
+              maxDrawKw: profile.maxDrawKw,
+              maxRegenKw: profile.maxRegenKw),
+        ),
       ]),
     );
   }

@@ -11,5 +11,6 @@ export 'src/cart_art.dart';
 export 'src/gauges.dart';
 export 'src/hold_to_confirm.dart';
 export 'src/pack_slab.dart';
+export 'src/smooth.dart';
 export 'src/sparkline.dart';
 export 'src/tokens.dart';
