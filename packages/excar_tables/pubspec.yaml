@@ -1,0 +1,23 @@
+name: excar_tables
+description: >-
+  Slim EXCAR controller variable and fault tables (TFW-P0300..P0304) generated
+  from the vendor tables, plus a safe scale-formula evaluator (no eval).
+  Pure Dart.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dev_dependencies:
+  crypto: ^3.0.6
+  lints: ^5.0.0
+  test: ^1.25.0
+
+# Flutter apps that depend on this package can load the tables as
+# `packages/excar_tables/assets/...`.
+flutter:
+  assets:
+    - assets/
+    - assets/tables/
+    - assets/faults/
