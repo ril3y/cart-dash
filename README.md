@@ -1,0 +1,44 @@
+# Cart Dash
+
+A Flutter launcher/dashboard for the HIZPO QF001 Android head unit
+(1280x720) in a 2023 Bintelli Beyond: live motor-controller data (EXCAR,
+read-only), Lester charger data over BLE, and modular mini apps.
+
+Private. Design: `docs/specs/2026-10-17-cart-dash-design.md`.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `apps/cart_dash` | The dash app (macOS for development, Android for the head unit) |
+| `packages/vehicle_bus` | Signal model and bus; no driver imports |
+| `packages/cart_core` | The only package that imports drivers |
+| `packages/cart_ui` | Design system and dash widgets |
+| `packages/excar_*` | Read-only EXCAR controller protocol, tables and driver |
+| `tools/excar_tcp_bridge.py` | Mac-side read-only serial bridge (TCP 5331) |
+| `tools/cart-gfx` | MCP server for cart art on ComfyUI (see its README) |
+| `art/` | Reference photos, chosen renders and their recipes |
+
+## Checkout
+
+`cart_core` depends on [charger-kit](https://github.com/ril3y/charger-kit)
+by relative path, so clone both side by side:
+
+```
+git clone git@github.com:ril3y/cart-dash.git
+git clone git@github.com:ril3y/charger-kit.git
+```
+
+## Run on the Mac (simulated data)
+
+```
+cd apps/cart_dash
+flutter run -d macos
+```
+
+## Safety
+
+The controller is read-only: the protocol encoder, the driver and the TCP
+bridge all refuse anything but the READ opcodes C0, 01 and 04. Charger
+commands (start, stop, equalize) need a 1.5 s hold and are refused while
+the cart is moving; in sim mode they are only logged.
