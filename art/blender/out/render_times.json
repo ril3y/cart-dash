@@ -1,0 +1,37 @@
+{
+ "samples": 128,
+ "scale": 1.0,
+ "device": "Apple M4 GPU (Metal)",
+ "seconds": {
+  "front": 21.2,
+  "front_masks": 3.9,
+  "front_lights_on": 21.8,
+  "front_shadow": 29.3,
+  "front34": 19.6,
+  "front34_masks": 4.3,
+  "front34_lights_on": 25.8,
+  "front34_shadow": 33.3,
+  "side": 13.7,
+  "side_masks": 3.3,
+  "side_shadow": 8.1,
+  "side_xray": 24.8,
+  "side_xray_masks": 4.5,
+  "top": 16.1,
+  "top_masks": 3.6,
+  "top_shadow": 38.4,
+  "top_open": 18.1,
+  "top_open_masks": 3.4,
+  "top_open_shadow": 38.7
+ },
+ "groups": [
+  "body_paint",
+  "frame_trim",
+  "glass",
+  "headlights",
+  "pack",
+  "roof",
+  "seats",
+  "taillights",
+  "wheels"
+ ]
+}
