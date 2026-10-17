@@ -6,10 +6,12 @@ import 'package:excar_tables/excar_tables.dart';
 import 'package:lester_protocol/lester_protocol.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'battery_health.dart';
 import 'charger_source.dart';
 import 'charging_script.dart';
 import 'confirmed_intent.dart';
 import 'excar_source.dart';
+import 'fault_views.dart';
 import 'lights.dart';
 import 'source_mode.dart';
 
@@ -26,6 +28,39 @@ class CartAssets {
 
   /// Parsed `.hex` captures (EXCAR replay mode).
   final List<List<CaptureLine>>? replayCaptures;
+
+  /// Files an app must bundle for [fromReader], as
+  /// `bundle path -> (package, path inside that package)`.
+  static final Map<String, (String, String)> bundleFiles = Map.unmodifiable({
+    'excar_tables/dash_map.json': ('excar_tables', 'assets/dash_map.json'),
+    'excar_tables/manifest.json': ('excar_tables', 'assets/manifest.json'),
+    for (final t in kKnownTables) ...{
+      'excar_tables/tables/$t.json': ('excar_tables', 'assets/tables/$t.json'),
+      'excar_tables/faults/$t.json': ('excar_tables', 'assets/faults/$t.json'),
+    },
+    'excar_driver/sim/cm7-2026-10-17.seed.json': (
+      'excar_driver',
+      'assets/sim/cm7-2026-10-17.seed.json'
+    ),
+  });
+
+  /// Firmware tables bundled for apps.
+  static const List<String> kKnownTables = [
+    'TFW-P0300',
+    'TFW-P0301',
+    'TFW-P0302',
+    'TFW-P0303',
+    'TFW-P0304',
+  ];
+
+  /// Assets through [read] (e.g. Flutter's `rootBundle.loadString` under a
+  /// prefix), with paths as the keys of [bundleFiles].
+  static Future<CartAssets> fromReader(
+          Future<String> Function(String bundlePath) read) async =>
+      CartAssets(
+        tables: ExcarTableStore((p) => read('excar_tables/$p')),
+        simSeedJson: await read('excar_driver/sim/cm7-2026-10-17.seed.json'),
+      );
 }
 
 /// Opens the TCP link to `tools/excar_tcp_bridge.py`.
@@ -264,6 +299,47 @@ class CartCore {
       if (!_started) break;
       await Future<void>.delayed(reconnectDelay);
     }
+  }
+
+  // ---- read-only views for the built-in screens ---------------------------
+
+  /// Fault names / effects / remedies for the identified firmware table
+  /// (TFW-P0301 until the controller has been identified).
+  Future<FaultCatalog> faultCatalog() async {
+    final name = _excar?.info?.table ?? 'TFW-P0301';
+    return faultCatalogFromTable(await _assets.tables.faultTable(name));
+  }
+
+  /// Reads the controller's fault and alarm history (bulk lane, every block
+  /// read twice; READMEM only). Analog history fields are not exposed.
+  /// Throws [StateError] when the controller is not connected.
+  Future<FaultHistoryView> readFaultHistory() async {
+    final src = _excar;
+    if (src == null || src.info == null) {
+      throw StateError('controller not connected');
+    }
+    final f = await src.controller.readFaults();
+    final catalog = faultCatalogFromTable(f.faults.table);
+    return faultHistoryFromDriver(f, catalog, _now());
+  }
+
+  /// Battery health from the charge history with `charger_health`.
+  ///
+  /// Sim: demo history from a separate in-memory simulator. Other modes
+  /// need the read-only history sync (M2) and throw [UnsupportedError].
+  Future<BatteryHealthView> batteryHealth(
+      {List<WateringLog> watering = const []}) async {
+    if (config.charger != SourceMode.sim) {
+      throw UnsupportedError('battery health needs the charge-history sync '
+          '(M2); only sim history is wired in M0');
+    }
+    final (history, total) = await simulatedChargeHistory();
+    return evaluateBatteryHealth(
+        history: history,
+        now: _now(),
+        totalCharges: total,
+        watering: watering,
+        source: 'charger.sim (demo history)');
   }
 
   /// "Release charger": drops the BLE link so the phone app can connect.

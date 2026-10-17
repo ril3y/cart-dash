@@ -60,6 +60,21 @@ a second (simulators only).
 reported as the `com.qf.action.headlight_state` broadcast through
 `cart_platform` (verify in M1).
 
+## Read-only views for the app
+
+- `CartAssets.fromReader(read)`: tables + sim seed through one reader
+  (Flutter: `rootBundle` under a prefix); `CartAssets.bundleFiles` lists
+  what to bundle, `io.dart`'s `bundledAssetSources()` resolves it on disk.
+- `faultCatalog()`: name / effect / remedy per code (`FaultInfo`).
+- `readFaultHistory()`: fault + alarm history (bulk lane, read twice,
+  READMEM only) as `FaultHistoryEntry` (code, slot, approximate runtime,
+  state). The unverified analog snapshot is not exposed at all.
+- `batteryHealth(watering:)`: `charger_health` over the charge history ->
+  `BatteryHealthView` (grade A-D from the worst finding, watering and
+  equalize lines, cycle series). Sim: demo history from a separate
+  in-memory `SimulatedCharger` read with the normal history request; other
+  modes throw until the read-only history sync exists (M2).
+
 ## Tests
 
-`dart test`: 34 tests.
+`dart test`: 42 tests.

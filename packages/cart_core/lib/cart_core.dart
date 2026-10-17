@@ -15,9 +15,13 @@ library;
 export 'package:vehicle_bus/vehicle_bus.dart';
 
 export 'src/cart_core.dart' show CartCore, CartAssets, BridgeConnector;
+export 'src/battery_health.dart'
+    show BatteryHealthView, CycleSample, HealthFindingView, WateringLog;
 export 'src/charger_source.dart' show chargerStage;
 export 'src/charging_script.dart' show ChargeStage, ChargeFrame;
 export 'src/clock_sync.dart';
 export 'src/confirmed_intent.dart';
+export 'src/fault_views.dart'
+    show FaultCatalog, FaultHistoryEntry, FaultHistoryView, FaultInfo;
 export 'src/lights.dart';
 export 'src/source_mode.dart';

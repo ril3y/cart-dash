@@ -18,6 +18,8 @@ dependencies:
   excar_tables:
     path: ../excar_tables
   # charger-kit (separate repo, sibling of cart-dash).
+  charger_health:
+    path: ../../../charger-kit/packages/charger_health
   lester_protocol:
     path: ../../../charger-kit/packages/lester_protocol
   vehicle_bus:

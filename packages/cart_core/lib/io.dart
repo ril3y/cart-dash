@@ -2,6 +2,9 @@
 /// Flutter apps load the same assets with `rootBundle` instead.
 library;
 
+import 'dart:io';
+import 'dart:isolate';
+
 import 'package:excar_driver/io.dart';
 import 'package:excar_tables/io.dart';
 
@@ -17,3 +20,27 @@ Future<CartAssets> loadPackageAssets() async => CartAssets(
 /// Connects to `tools/excar_tcp_bridge.py` (default port 5331).
 Future<TcpSerialLink> tcpBridgeConnector(String host, int port) =>
     TcpSerialLink.connect(host, port: port);
+
+/// `CartAssets.bundleFiles` resolved to files on disk:
+/// bundle path -> absolute source path (for the app's asset sync tool).
+Future<Map<String, String>> bundledAssetSources() async {
+  final tablesAssets = await packageAssetsDir();
+  final out = <String, String>{};
+  for (final e in CartAssets.bundleFiles.entries) {
+    final (pkg, path) = e.value;
+    final base = switch (pkg) {
+      'excar_tables' => Directory(tablesAssets).parent.path,
+      'excar_driver' => await _driverDir(),
+      _ => throw StateError('unknown package $pkg'),
+    };
+    out[e.key] = '$base/$path';
+  }
+  return out;
+}
+
+Future<String> _driverDir() async {
+  final uri = await Isolate.resolvePackageUri(
+      Uri.parse('package:excar_driver/excar_driver.dart'));
+  if (uri == null) throw StateError('package:excar_driver not resolvable');
+  return File.fromUri(uri).parent.parent.path;
+}
