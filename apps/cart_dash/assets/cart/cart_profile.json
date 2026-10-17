@@ -1,5 +1,5 @@
 {
-  "_doc": "Per-cart config. Fractions are of the art image (0..1, origin top-left). Art: tool/prepare_art.py (cart-gfx renders front34 s302, side s404; recipes in art/recipes/).",
+  "_doc": "Per-cart config. Fractions are of the art image (0..1, origin top-left); beams = one end point per headlight, so the beams run parallel. Art: tool/prepare_art.py (cart-gfx renders front34 s302, side s404; recipes in art/recipes/).",
   "name": "White 6-seater (2023)",
   "defaultColor": "#FFFFFF",
   "hero": {
@@ -8,10 +8,11 @@
     "width": 416,
     "height": 520,
     "headlights": [[0.505, 0.646], [0.796, 0.604]],
-    "beamTo": [0.99, 0.97]
+    "beams": [[0.80, 0.97], [1.09, 0.93]]
   },
   "side": {
     "image": "assets/art/side_xray.webp",
+    "mask": "assets/art/side_xray_body.webp",
     "width": 640,
     "height": 438,
     "pack": {"left": 0.585, "top": 0.545, "width": 0.19, "height": 0.06},

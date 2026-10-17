@@ -7,9 +7,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'cart_profile.dart';
 
-/// Day/night: auto follows `body.lights` (headlights on = night), as in a
-/// car; day/night force one.
+/// Day/night: auto is night while the headlights are on (`body.lights`, as
+/// in a car) or, with them off, by a fixed schedule ([kNightFrom] to
+/// [kDayFrom] local time; spec 7.1 "by schedule or GPS sunrise", GPS later);
+/// day/night force one.
 enum ThemeChoice { auto, day, night }
+
+/// Fixed M0 schedule for [ThemeChoice.auto]: night from 19:00 ...
+const int kNightFrom = 19;
+
+/// ... until 07:00.
+const int kDayFrom = 7;
+
+/// Night by the fixed schedule at [t] (local time).
+bool nightBySchedule(DateTime t) => t.hour >= kNightFrom || t.hour < kDayFrom;
 
 /// Owner settings, persisted with shared_preferences (`settings.v1`).
 class DashSettings extends ChangeNotifier {

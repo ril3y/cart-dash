@@ -25,8 +25,10 @@ class AppEntry {
   /// themselves out).
   final bool locked;
 
-  /// Spec 5.3: apps not marked safe are replaced by a placeholder above
-  /// 2 mph. All built-ins are safe.
+  /// Spec 5.3 / 7.1: apps not marked safe are replaced by a placeholder
+  /// above 2 mph (either direction). Only apps whose moving view keeps all
+  /// text >= 24 px with no scrolling may set this (Drive, and Charging with
+  /// its glance view); Battery, Faults, Apps and Settings do not.
   final bool showWhileMoving;
 }
 

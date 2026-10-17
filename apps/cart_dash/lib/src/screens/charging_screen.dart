@@ -76,15 +76,35 @@ class _ChargingScreenState extends State<ChargingScreen> {
     final charging = bus.flag(Keys.chargerCharging) ?? false;
     final ac = bus.flag(Keys.chargerAcPresent) ?? false;
     final released = bus.flag(Keys.chargerReleased) ?? false;
-    final chargerSoc = bus.number(Keys.chargerSocPct);
-    final soc = charging
-        ? (chargerSoc ?? bus.number(Keys.packSocPct))
-        : (bus.number(Keys.packSocPct) ?? chargerSoc);
-    final socStale =
-        charging ? bus.stale(Keys.chargerSocPct) : bus.stale(Keys.packSocPct);
+    // One SOC for the whole dash: the charger's while charging or plugged
+    // in, so a finished charge stays at the charger's 100 %.
+    final shown = bus.displaySoc;
+    final soc = shown.value;
+    final socStale = shown.stale;
     final idx = phaseIndex(stage);
     final pulse = stage == 'equalize' || stage == 'balance';
     final complete = !charging && ac && (soc ?? 0) >= 99.5;
+    final side = _SideView(
+      side: dash.profile.side,
+      soc: soc,
+      charging: charging,
+      pulse: pulse,
+      stale: socStale,
+      plugged: ac,
+    );
+
+    // While moving (spec 7.1: text >= 24 px, no controls to aim at): a
+    // glance view only, no phase track or hold buttons.
+    if (bus.speedMagnitude > 2) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: side),
+        const SizedBox(height: 16),
+        Text('Charging controls are available when parked',
+            key: const Key('charging.glance'),
+            textAlign: TextAlign.center,
+            style: t.label),
+      ]);
+    }
 
     String? reason(ChargerCommand c) {
       if (port == null) return 'not available here';
@@ -104,16 +124,7 @@ class _ChargingScreenState extends State<ChargingScreen> {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: _SideView(
-                      side: dash.profile.side,
-                      soc: soc,
-                      charging: charging,
-                      pulse: pulse,
-                      stale: socStale,
-                      plugged: ac,
-                    ),
-                  ),
+                  Expanded(child: side),
                   const SizedBox(height: 18),
                   PhaseTrack(
                       key: const Key('charging.phases'),
@@ -133,7 +144,7 @@ class _ChargingScreenState extends State<ChargingScreen> {
               plugged: ac,
               released: released,
               complete: complete,
-              socFromCharger: charging && chargerSoc != null,
+              socFromCharger: shown.fromCharger,
             ),
           ),
         ]),
@@ -231,39 +242,30 @@ class _SideView extends StatelessWidget {
                   r.width * box.width, r.height * box.height);
               final port = side.chargePort;
               return Stack(fit: StackFit.expand, children: [
-                // "See-through": the render, desaturated and dimmed.
+                // "See-through": the render in the cart's colour (body-paint
+                // mask), dimmed so the pack slab reads through it.
                 Opacity(
-                  opacity: .5,
-                  child: ColorFiltered(
-                    colorFilter: const ColorFilter.matrix(_greyMatrix),
-                    child: Image.asset(
-                      side.image,
-                      key: const Key('charging.side'),
-                      fit: BoxFit.fill,
-                      errorBuilder: (_, __, ___) => CartSilhouette(body: tint),
-                    ),
+                  opacity: .55,
+                  child: RecolorableImage(
+                    key: const Key('charging.side'),
+                    image: AssetImage(side.image),
+                    mask: side.mask == null ? null : AssetImage(side.mask!),
+                    tint: tint,
+                    fallback: CartSilhouette(body: tint),
                   ),
                 ),
                 if (port != null)
                   Positioned(
-                    left: port.dx * box.width - 22,
-                    top: port.dy * box.height - 22,
-                    width: 44,
-                    height: 44,
-                    child: AnimatedOpacity(
-                      opacity: plugged ? 1 : 0,
-                      duration: const Duration(milliseconds: 300),
-                      child: DecoratedBox(
-                        key: const Key('charging.port'),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: RadialGradient(colors: [
-                            (charging ? green : CartPalette.night.textDim)
-                                .withValues(alpha: .9),
-                            green.withValues(alpha: 0),
-                          ]),
-                        ),
-                      ),
+                    left: port.dx * box.width - 26,
+                    top: port.dy * box.height - 26,
+                    width: 52,
+                    height: 52,
+                    child: ChargePortGlow(
+                      key: const Key('charging.port'),
+                      plugged: plugged,
+                      charging: charging,
+                      color: green,
+                      idleColor: CartPalette.night.textDim,
                     ),
                   ),
                 Positioned.fromRect(
@@ -297,13 +299,6 @@ class _SideView extends StatelessWidget {
     );
   }
 }
-
-const _greyMatrix = <double>[
-  0.30, 0.59, 0.11, 0, 0, //
-  0.30, 0.59, 0.11, 0, 0, //
-  0.30, 0.59, 0.11, 0, 0, //
-  0, 0, 0, 1, 0,
-];
 
 class _ChargeFacts extends StatelessWidget {
   const _ChargeFacts({

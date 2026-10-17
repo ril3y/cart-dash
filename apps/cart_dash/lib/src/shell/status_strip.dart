@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
 
-/// 40 px strip: clock, lights, charger link, controller link, alerts,
-/// source-mode badge.
+/// 40 px strip (spec 6.3): clock, lights, charger link, controller link,
+/// active-limit chip, faults and alarms, source-mode badge. On screen while
+/// driving, so every text is >= 24 px (spec 7.1); while moving the link
+/// labels collapse to their icons to leave room for the limit chip.
 class StatusStrip extends StatelessWidget {
   const StatusStrip({super.key});
 
@@ -21,6 +23,8 @@ class StatusStrip extends StatelessWidget {
     final dash = context.dash;
     final faults = bus.list(Keys.faultCodes).length;
     final alarms = bus.list(Keys.alarmCodes).length;
+    final compact = bus.moving;
+    final limit = bus.text(Keys.ctrlLimitReason);
     return Container(
       height: height,
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -38,20 +42,35 @@ class StatusStrip extends StatelessWidget {
         ],
         _ChargerLink(
             state: bus.text(Keys.chargerLink),
-            otherClient: bus.flag(Keys.chargerOtherClient) ?? false),
+            otherClient: bus.flag(Keys.chargerOtherClient) ?? false,
+            compact: compact),
         const SizedBox(width: 18),
-        _ControllerLink(state: bus.text(Keys.ctrlLink)),
+        _ControllerLink(state: bus.text(Keys.ctrlLink), compact: compact),
         const SizedBox(width: 18),
-        if (faults > 0)
+        if (limit != null) ...[
+          LimitChip(
+              key: const Key('status.limit'),
+              reason: limit,
+              stale: bus.stale(Keys.ctrlLimitReason),
+              dense: true),
+          const SizedBox(width: 10),
+        ],
+        if (faults > 0) ...[
           StatusChip(
+              key: const Key('status.faults'),
               label: '$faults fault${faults == 1 ? '' : 's'}',
               icon: Icons.error_rounded,
-              tone: ChipTone.fault)
-        else if (alarms > 0)
+              tone: ChipTone.fault,
+              dense: true),
+          const SizedBox(width: 10),
+        ],
+        if (alarms > 0)
           StatusChip(
+              key: const Key('status.alarms'),
               label: '$alarms alarm${alarms == 1 ? '' : 's'}',
               icon: Icons.warning_amber_rounded,
-              tone: ChipTone.warn),
+              tone: ChipTone.warn,
+              dense: true),
         const Spacer(),
         sourceBadge(dash.backend.config),
       ]),
@@ -111,24 +130,35 @@ class _ClockState extends State<_Clock> {
 }
 
 class _Link extends StatelessWidget {
-  const _Link(this.icon, this.label, this.color, {super.key});
+  const _Link(this.icon, this.label, this.color,
+      {super.key, this.compact = false});
   final IconData icon;
   final String label;
   final Color color;
 
+  /// Icon only (while moving); the label stays as the semantics label.
+  final bool compact;
+
   @override
-  Widget build(BuildContext context) =>
-      Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 22, color: color),
-        const SizedBox(width: 6),
-        Text(label, style: context.type.caption.copyWith(color: color)),
-      ]);
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 24, color: color),
+          if (!compact) ...[
+            const SizedBox(width: 6),
+            Text(label,
+                style: context.type.label.copyWith(color: color, height: 1.1)),
+          ],
+        ]),
+      );
 }
 
 class _ChargerLink extends StatelessWidget {
-  const _ChargerLink({required this.state, required this.otherClient});
+  const _ChargerLink(
+      {required this.state, required this.otherClient, this.compact = false});
   final String? state;
   final bool otherClient;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -136,25 +166,27 @@ class _ChargerLink extends StatelessWidget {
     const k = Key('status.charger');
     if (otherClient) {
       return _Link(Icons.phonelink_ring_rounded, 'Charger: phone', p.warn,
-          key: k);
+          key: k, compact: compact);
     }
     return switch (state) {
-      'ready' =>
-        _Link(Icons.bluetooth_connected_rounded, 'Charger', p.accent, key: k),
-      'connecting' ||
-      'reconnecting' =>
-        _Link(Icons.bluetooth_searching_rounded, 'Charger…', p.textDim, key: k),
+      'ready' => _Link(Icons.bluetooth_connected_rounded, 'Charger', p.accent,
+          key: k, compact: compact),
+      'connecting' || 'reconnecting' => _Link(
+          Icons.bluetooth_searching_rounded, 'Charger…', p.textDim,
+          key: k, compact: compact),
       'released' => _Link(
           Icons.bluetooth_disabled_rounded, 'Charger released', p.textDim,
-          key: k),
-      _ => _Link(Icons.bluetooth_rounded, 'No charger', p.textFaint, key: k),
+          key: k, compact: compact),
+      _ => _Link(Icons.bluetooth_rounded, 'No charger', p.textFaint,
+          key: k, compact: compact),
     };
   }
 }
 
 class _ControllerLink extends StatelessWidget {
-  const _ControllerLink({required this.state});
+  const _ControllerLink({required this.state, this.compact = false});
   final String? state;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -163,13 +195,15 @@ class _ControllerLink extends StatelessWidget {
     return switch (state) {
       'connected' => _Link(
           Icons.settings_input_component_rounded, 'Controller', p.accent,
-          key: k),
-      'connecting' =>
-        _Link(Icons.sync_rounded, 'Controller…', p.textDim, key: k),
-      'lost' =>
-        _Link(Icons.link_off_rounded, 'Controller lost', p.warn, key: k),
-      'off' => _Link(Icons.key_off_rounded, 'Key off', p.textDim, key: k),
-      _ => _Link(Icons.link_off_rounded, 'No controller', p.textFaint, key: k),
+          key: k, compact: compact),
+      'connecting' => _Link(Icons.sync_rounded, 'Controller…', p.textDim,
+          key: k, compact: compact),
+      'lost' => _Link(Icons.link_off_rounded, 'Controller lost', p.warn,
+          key: k, compact: compact),
+      'off' => _Link(Icons.key_off_rounded, 'Key off', p.textDim,
+          key: k, compact: compact),
+      _ => _Link(Icons.link_off_rounded, 'No controller', p.textFaint,
+          key: k, compact: compact),
     };
   }
 }

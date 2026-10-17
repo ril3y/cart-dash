@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'tokens.dart';
@@ -167,19 +168,23 @@ class _TintPainter extends CustomPainter {
       o.base != base || o.mask != mask || o.tint != tint;
 }
 
-/// Headlight glow + soft beam, drawn over the hero when the lights are on.
-/// [lamps] and [beamTo] are fractions of the art box.
+/// Headlight glow + soft beams, drawn over the hero when the lights are on.
+/// [lamps] and [beams] (one end point per lamp, so the beams run parallel)
+/// are fractions of the art box; [beamTo] is the older single shared end
+/// point, used when [beams] is not given.
 class HeadlightGlow extends StatelessWidget {
   const HeadlightGlow({
     super.key,
     required this.on,
     required this.lamps,
+    this.beams,
     this.beamTo,
     this.color = const Color(0xFFFFF1C9),
   });
 
   final bool on;
   final List<Offset> lamps;
+  final List<Offset>? beams;
   final Offset? beamTo;
   final Color color;
 
@@ -191,7 +196,13 @@ class HeadlightGlow extends StatelessWidget {
         duration: const Duration(milliseconds: 350),
         child: CustomPaint(
           size: Size.infinite,
-          painter: _GlowPainter(lamps, beamTo, color),
+          painter: _GlowPainter(
+              lamps,
+              [
+                for (var i = 0; i < lamps.length; i++)
+                  (beams != null && i < beams!.length) ? beams![i] : beamTo,
+              ],
+              color),
         ),
       ),
     );
@@ -199,48 +210,67 @@ class HeadlightGlow extends StatelessWidget {
 }
 
 class _GlowPainter extends CustomPainter {
-  _GlowPainter(this.lamps, this.beamTo, this.color);
+  _GlowPainter(this.lamps, this.beams, this.color);
   final List<Offset> lamps;
-  final Offset? beamTo;
+  final List<Offset?> beams;
   final Color color;
+
+  /// Blur of the beam cone, as a fraction of the box's short side.
+  static const double beamBlur = .045;
 
   @override
   void paint(Canvas canvas, Size size) {
     Offset at(Offset f) => Offset(f.dx * size.width, f.dy * size.height);
-    final r = size.shortestSide * .16;
-    final b = beamTo;
-    for (final l in lamps) {
-      final c = at(l);
+    final r = size.shortestSide * .10;
+    for (var i = 0; i < lamps.length; i++) {
+      final c = at(lamps[i]);
+      final b = beams[i];
       if (b != null) {
         final t = at(b);
-        final dir = (t - c);
-        final n = Offset(-dir.dy, dir.dx) / dir.distance;
-        final spread = dir.distance * .32;
-        final path = Path()
-          ..moveTo(c.dx, c.dy)
-          ..lineTo(t.dx + n.dx * spread, t.dy + n.dy * spread)
-          ..lineTo(t.dx - n.dx * spread, t.dy - n.dy * spread)
-          ..close();
-        canvas.drawPath(
-            path,
-            Paint()
-              ..shader = ui.Gradient.linear(c, t, [
-                color.withValues(alpha: .30),
-                color.withValues(alpha: 0),
-              ])
-              ..blendMode = BlendMode.plus);
+        final dir = t - c;
+        final len = dir.distance;
+        if (len > 0) {
+          final n = Offset(-dir.dy, dir.dx) / len;
+          final spread = len * .30;
+          // A cone that starts at the lens width and widens; blurred, with
+          // a radial falloff from the lamp, so it reads as light on the
+          // ground rather than a wedge.
+          final lens = r * .35;
+          final path = Path()
+            ..moveTo(c.dx + n.dx * lens, c.dy + n.dy * lens)
+            ..lineTo(t.dx + n.dx * spread, t.dy + n.dy * spread)
+            ..quadraticBezierTo(t.dx + dir.dx * .12, t.dy + dir.dy * .12,
+                t.dx - n.dx * spread, t.dy - n.dy * spread)
+            ..lineTo(c.dx - n.dx * lens, c.dy - n.dy * lens)
+            ..close();
+          canvas.drawPath(
+              path,
+              Paint()
+                ..shader = ui.Gradient.radial(c, len * 1.1, [
+                  color.withValues(alpha: .26),
+                  color.withValues(alpha: .10),
+                  color.withValues(alpha: 0),
+                ], [
+                  0,
+                  .45,
+                  1
+                ])
+                ..maskFilter = MaskFilter.blur(
+                    BlurStyle.normal, size.shortestSide * beamBlur)
+                ..blendMode = BlendMode.plus);
+        }
       }
       canvas.drawCircle(
           c,
           r,
           Paint()
             ..shader = ui.Gradient.radial(c, r, [
-              color.withValues(alpha: .95),
-              color.withValues(alpha: .35),
+              color.withValues(alpha: .70),
+              color.withValues(alpha: .22),
               color.withValues(alpha: 0),
             ], [
               0,
-              .18,
+              .22,
               1
             ])
             ..blendMode = BlendMode.plus);
@@ -249,7 +279,9 @@ class _GlowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GlowPainter o) =>
-      o.lamps != lamps || o.beamTo != beamTo || o.color != color;
+      !listEquals(o.lamps, lamps) ||
+      !listEquals(o.beams, beams) ||
+      o.color != color;
 }
 
 /// Soft coloured glow along the bottom of the art (charging = green,

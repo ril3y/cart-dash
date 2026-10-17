@@ -28,9 +28,13 @@ class CartProfile {
         aspect: (h['width'] as num) / (h['height'] as num),
         headlights: [for (final p in h['headlights'] as List) _offset(p)],
         beamTo: h['beamTo'] == null ? null : _offset(h['beamTo']),
+        beams: h['beams'] == null
+            ? null
+            : [for (final p in h['beams'] as List) _offset(p)],
       ),
       side: SideArt(
         image: s['image'] as String,
+        mask: s['mask'] as String?,
         aspect: (s['width'] as num) / (s['height'] as num),
         pack: Rect.fromLTWH(
           (pack['left'] as num).toDouble(),
@@ -65,6 +69,7 @@ class HeroArt {
     this.mask,
     this.headlights = const [],
     this.beamTo,
+    this.beams,
   });
   final String image;
 
@@ -73,6 +78,9 @@ class HeroArt {
   final double aspect;
   final List<Offset> headlights;
   final Offset? beamTo;
+
+  /// One beam end point per headlight (parallel beams); else [beamTo].
+  final List<Offset>? beams;
 }
 
 class SideArt {
@@ -81,8 +89,12 @@ class SideArt {
     required this.aspect,
     required this.pack,
     this.chargePort,
+    this.mask,
   });
   final String image;
+
+  /// Body-paint mask for the side view (recolour), same size as [image].
+  final String? mask;
   final double aspect;
 
   /// The generic pack slab under the middle bench, as fractions.

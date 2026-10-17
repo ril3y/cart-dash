@@ -87,7 +87,7 @@ class _DisplaySection extends StatelessWidget {
     return _Section(title: 'Display', children: [
       _Row(
         label: 'Theme',
-        sub: 'Auto switches to night when the headlights are on',
+        sub: 'Auto: night with the headlights on, or 7 PM to 7 AM',
         trailing: SegmentedButton<ThemeChoice>(
           key: const Key('settings.theme'),
           segments: const [
@@ -143,8 +143,8 @@ class _DisplaySection extends StatelessWidget {
         Text(hexColor(s.cartColor), style: context.type.caption),
       ]),
       Text(
-          'Recolour uses the body-paint mask over the render. The current '
-          'mask is a placeholder until cart-gfx renders per-part masks.',
+          'Recolour tints the body-paint mask from cart-gfx (hood, cowl and '
+          'side panels; never the seats or roof). Edges are approximate.',
           style: context.type.caption.copyWith(color: p.textFaint)),
     ]);
   }

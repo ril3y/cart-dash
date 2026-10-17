@@ -26,6 +26,7 @@ class DriveScreen extends StatelessWidget {
     final kw = bus.number(Keys.powerKw);
     final kwStale = bus.stale(Keys.powerKw);
     final odoKm = bus.number(Keys.ctrlOdometerKm);
+    final soc = bus.displaySoc;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -86,9 +87,9 @@ class DriveScreen extends StatelessWidget {
               child: StatTile(
                   label: 'Battery',
                   icon: Icons.battery_std_rounded,
-                  value: fixed(bus.number(Keys.packSocPct)),
+                  value: fixed(soc.value),
                   unit: '%',
-                  stale: bus.stale(Keys.packSocPct)),
+                  stale: soc.stale),
             ),
             const SizedBox(width: 14),
             Expanded(

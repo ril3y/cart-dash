@@ -112,6 +112,10 @@ class CartType {
   /// Drive speed digits.
   TextStyle get speed => _t(168, FontWeight.w300, p.text,
       f: displayFamily, height: 1.0, spacing: -4);
+
+  /// CarCard speed digits (spec 6.3: >= 120 px).
+  TextStyle get cardSpeed => _t(120, FontWeight.w300, p.text,
+      f: displayFamily, height: 1.0, spacing: -3);
   TextStyle get numberXL =>
       _t(72, FontWeight.w300, p.text, f: displayFamily, height: 1.0);
   TextStyle get numberL =>

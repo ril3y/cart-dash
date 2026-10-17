@@ -1,11 +1,14 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/format.dart';
 import 'package:cart_dash/src/head_unit_frame.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/screens/battery_screen.dart';
 import 'package:cart_dash/src/screens/charging_screen.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/shell/car_card.dart';
+import 'package:cart_dash/src/shell/shell_scaffold.dart';
 import 'package:cart_dash/src/shell/status_strip.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
@@ -186,7 +189,13 @@ void main() {
         (tester) async {
       final b = FakeBackend(values: cruising());
       final c = await pumpDash(tester, controllerFor(b));
-      expect(find.text('Speed cap 25'), findsOneWidget);
+      // On the Drive pane and in the status strip (spec 6.3).
+      expect(find.text('Speed cap 25'), findsNWidgets(2));
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('status.limit')),
+              matching: find.text('Speed cap 25')),
+          findsOneWidget);
       expect(find.byKey(const Key('drive.temp')), findsNothing);
       b.put({Keys.ctrlIgbtTempC: 66});
       await tick(tester);
@@ -283,8 +292,10 @@ void main() {
 
     testWidgets('refused while moving: reason shown, nothing sent',
         (tester) async {
+      // Creeping (under the 2 mph glance threshold): controls shown, refused.
       final b = FakeBackend(values: {
-        ...cruising(),
+        ...parked(),
+        Keys.speedMph: 0.4,
         Keys.chargerAcPresent: true,
       });
       final c =
@@ -293,6 +304,47 @@ void main() {
       await hold(tester, find.byKey(const Key('charging.start')),
           const Duration(milliseconds: 1800));
       expect(b.commands, isEmpty);
+      // Reversing counts as moving too.
+      b.put({Keys.speedMph: -0.4});
+      await tick(tester);
+      expect(find.text('cart is moving'), findsNWidgets(3));
+      // Driving: a glance view only, no hold buttons at all.
+      b.put({Keys.speedMph: 12.0});
+      await tick(tester);
+      expect(find.byKey(const Key('charging.glance')), findsOneWidget);
+      expect(find.byKey(const Key('charging.start')), findsNothing);
+      expect(find.byKey(const Key('charging.pack')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets(
+        'done phase: AC on, charger 100 %, pack 96 % -> Charge complete',
+        (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.chargerCharging: false,
+        Keys.chargerPhase: -1,
+        Keys.chargerStage: 'done',
+        Keys.chargerAcPresent: true,
+        Keys.chargerSocPct: 100,
+        Keys.packSocPct: 96,
+      });
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
+      expect(find.text('Charge complete'), findsOneWidget);
+      // The card and the Charging pane show the same number.
+      expect(
+          find.byWidgetPredicate((w) =>
+              w is ValueText &&
+              w.key == const Key('car.soc') &&
+              w.value == '100'),
+          findsOneWidget);
+      expect(
+          find.byWidgetPredicate((w) =>
+              w is ValueText &&
+              w.key == const Key('charging.soc') &&
+              w.value == '100'),
+          findsOneWidget);
       c.dispose();
     });
 
@@ -355,6 +407,126 @@ void main() {
     });
   });
 
+  group('moving (spec 7.1)', () {
+    /// Every visible text span under [of] (icon glyphs excluded) >= 24 px.
+    void expectMinText(WidgetTester tester, Finder of, String where) {
+      for (final e in find
+          .descendant(of: of, matching: find.byType(RichText))
+          .evaluate()) {
+        final rt = e.widget as RichText;
+        rt.text.visitChildren((span) {
+          final style = span.style ?? rt.text.style;
+          final size = style?.fontSize;
+          final icon = (style?.fontFamily ?? '').contains('MaterialIcons');
+          if (!icon &&
+              span is TextSpan &&
+              (span.text?.trim().isNotEmpty ?? false)) {
+            expect(size, greaterThanOrEqualTo(24),
+                reason: '$where: "${span.text}" is $size px');
+          }
+          return true;
+        });
+      }
+    }
+
+    for (final night in [false, true]) {
+      testWidgets(
+          'every pane shown while moving, the status strip and the car card '
+          'keep text >= 24 px (${night ? 'night' : 'day'})', (tester) async {
+        final b = FakeBackend(values: {
+          ...cruising(lights: night),
+          Keys.faultCodes: [17],
+          Keys.alarmCodes: [23],
+          Keys.chargerAcPresent: true,
+          Keys.chargerSocPct: 88,
+        });
+        final c = await pumpDash(tester, controllerFor(b));
+        final shown = [
+          for (final a in c.registry.enabled)
+            if (a.showWhileMoving) a.id
+        ];
+        expect(shown, ['builtin.drive', 'builtin.charging']);
+        for (final id in c.registry.enabled.map((a) => a.id)) {
+          c.open(id);
+          await tick(tester);
+          final pane = find.byKey(ValueKey('pane.$id'));
+          expect(pane, findsOneWidget);
+          if (!shown.contains(id)) {
+            expect(find.byKey(const Key('pane.hidden')), findsOneWidget,
+                reason: '$id must be hidden while moving');
+          }
+          expectMinText(tester, pane, id);
+          expectMinText(tester, find.byType(StatusStrip), 'status strip');
+          expectMinText(tester, find.byType(CarCard), 'car card');
+          expectMinText(tester, find.byType(Dock), 'dock');
+        }
+        // The strip shows the limit chip and both the fault and the alarm.
+        expect(find.byKey(const Key('status.limit')), findsOneWidget);
+        expect(find.byKey(const Key('status.faults')), findsOneWidget);
+        expect(find.byKey(const Key('status.alarms')), findsOneWidget);
+        c.dispose();
+      });
+    }
+
+    testWidgets('reverse (negative speed) hides apps like forward does',
+        (tester) async {
+      final b = FakeBackend(values: {...parked(), Keys.speedMph: -3.0});
+      final c = await pumpDash(tester, controllerFor(b, app: 'builtin.faults'));
+      expect(find.byKey(const Key('pane.hidden')), findsOneWidget);
+      expect(find.text('Driving'), findsOneWidget, reason: 'car card state');
+      b.put({Keys.speedMph: 0.0});
+      await tick(tester);
+      expect(find.byKey(const Key('pane.hidden')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('card speed digits are >= 120 px; power bar and pack V shown',
+        (tester) async {
+      final c = await pumpDash(
+          tester, controllerFor(FakeBackend(values: cruising())));
+      final speed = tester.widget<Text>(find.byKey(const Key('car.speed')));
+      expect(speed.style!.fontSize, greaterThanOrEqualTo(120));
+      expect(speed.data, '25');
+      expect(find.byKey(const Key('car.power')), findsOneWidget);
+      expect(
+          find.byWidgetPredicate((w) =>
+              w is ValueText &&
+              w.key == const Key('car.packV') &&
+              w.value == '47.9'),
+          findsOneWidget);
+      c.dispose();
+    });
+  });
+
+  group('status strip', () {
+    testWidgets('one fault and one alarm: both counts shown', (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.faultCodes: [17],
+        Keys.alarmCodes: [23],
+      });
+      final c = await pumpDash(tester, controllerFor(b));
+      expect(find.text('1 fault'), findsOneWidget);
+      expect(find.text('1 alarm'), findsOneWidget);
+      b.put({Keys.faultCodes: <int>[]});
+      await tick(tester);
+      expect(find.text('1 fault'), findsNothing);
+      expect(find.text('1 alarm'), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('parked: link labels; moving: icons only', (tester) async {
+      final b = FakeBackend(values: parked());
+      final c = await pumpDash(tester, controllerFor(b));
+      expect(find.text('Controller'), findsOneWidget);
+      b.put(cruising());
+      await tick(tester);
+      expect(find.text('Controller'), findsNothing);
+      expect(find.byKey(const Key('status.controller')), findsOneWidget);
+      c.dispose();
+    });
+  });
+
   group('faults', () {
     testWidgets('active faults with remedies; history approx., no analog',
         (tester) async {
@@ -364,7 +536,8 @@ void main() {
         Keys.alarmCodes: [23]
       }, history: sampleHistory());
       final c = await pumpDash(tester, controllerFor(b, app: 'builtin.faults'));
-      expect(find.text('UnderVoltage'), findsOneWidget);
+      expect(find.text('Under voltage'), findsOneWidget);
+      expect(find.text('Under voltage cutback'), findsOneWidget);
       expect(
           find.textContaining('Battery resistance too high'), findsOneWidget);
       expect(find.text('1 fault'), findsOneWidget);
@@ -393,6 +566,38 @@ void main() {
       expect(find.byKey(const Key('faults.none')), findsOneWidget);
       c.dispose();
     });
+  });
+
+  group('theme schedule', () {
+    test('auto: night 19:00-07:00 by the fixed schedule', () {
+      expect(nightBySchedule(DateTime(2026, 10, 17, 14, 41)), isFalse);
+      expect(nightBySchedule(DateTime(2026, 10, 17, 19)), isTrue);
+      expect(nightBySchedule(DateTime(2026, 10, 17, 6, 59)), isTrue);
+      expect(nightBySchedule(DateTime(2026, 10, 17, 7)), isFalse);
+    });
+
+    testWidgets('auto at 21:00 with the lights off is night', (tester) async {
+      final b = FakeBackend(values: parked());
+      final c = DashController(
+        backend: b,
+        settings: DashSettings.memory(),
+        registry: AppRegistry.memory(builtInApps()),
+        profile: loadProfile(),
+        clock: () => DateTime(2026, 10, 17, 21),
+      );
+      await pumpDash(tester, c);
+      final ctx = tester.element(find.byType(StatusStrip));
+      expect(CartTheme.of(ctx).palette, CartPalette.night);
+      c.dispose();
+    });
+  });
+
+  test('fault names read as words', () {
+    expect(faultDisplayName('UnderVoltageCutback'), 'Under voltage cutback');
+    expect(faultDisplayName('GearFault'), 'Gear fault');
+    expect(faultDisplayName('HPD/SRO Fault'), 'HPD/SRO Fault');
+    expect(faultDisplayName('IGBTOverTemp'), 'IGBT over temp');
+    expect(faultDisplayName('Overcurrent'), 'Overcurrent');
   });
 
   group('settings', () {

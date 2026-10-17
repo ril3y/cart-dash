@@ -136,7 +136,9 @@ Color toneColor(CartPalette p, ChipTone t) => switch (t) {
       ChipTone.fault => p.fault,
     };
 
-/// A pill with an optional icon. [large] is the Drive-screen size.
+/// A pill with an optional icon. [large] is the Drive-screen size (24 px
+/// text); [dense] keeps the 24 px text but trims the padding so the chip
+/// fits the 40 px status strip.
 class StatusChip extends StatelessWidget {
   const StatusChip({
     super.key,
@@ -144,6 +146,7 @@ class StatusChip extends StatelessWidget {
     this.icon,
     this.tone = ChipTone.neutral,
     this.large = false,
+    this.dense = false,
     this.filled = false,
   });
 
@@ -151,6 +154,7 @@ class StatusChip extends StatelessWidget {
   final IconData? icon;
   final ChipTone tone;
   final bool large;
+  final bool dense;
   final bool filled;
 
   @override
@@ -158,11 +162,13 @@ class StatusChip extends StatelessWidget {
     final p = context.palette;
     final c = toneColor(p, tone);
     final fg = filled ? CartPalette.stage : c;
-    final style = (large ? context.type.label : context.type.caption)
-        .copyWith(color: fg, fontWeight: FontWeight.w600);
+    final big = large || dense;
+    final style = (big ? context.type.label : context.type.caption).copyWith(
+        color: fg, fontWeight: FontWeight.w600, height: dense ? 1.1 : null);
     return Container(
       padding: EdgeInsets.symmetric(
-          horizontal: large ? 18 : 12, vertical: large ? 10 : 5),
+          horizontal: dense ? 12 : (large ? 18 : 12),
+          vertical: dense ? 2 : (large ? 10 : 5)),
       decoration: BoxDecoration(
         color: filled ? c : c.withValues(alpha: .14),
         borderRadius: BorderRadius.circular(100),
@@ -170,8 +176,8 @@ class StatusChip extends StatelessWidget {
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null) ...[
-          Icon(icon, size: large ? 26 : 18, color: fg),
-          SizedBox(width: large ? 10 : 6),
+          Icon(icon, size: dense ? 24 : (large ? 26 : 18), color: fg),
+          SizedBox(width: big ? 8 : 6),
         ],
         Text(label, style: style),
       ]),
@@ -182,9 +188,16 @@ class StatusChip extends StatelessWidget {
 /// The active-limit chip ("Speed cap 25", "Power limited", "Battery sag",
 /// "Thermal"), like a car's "power reduced". Hidden when [reason] is null.
 class LimitChip extends StatelessWidget {
-  const LimitChip({super.key, required this.reason, this.stale = false});
+  const LimitChip(
+      {super.key,
+      required this.reason,
+      this.stale = false,
+      this.dense = false});
   final String? reason;
   final bool stale;
+
+  /// Status-strip size (24 px text, slim padding).
+  final bool dense;
 
   static IconData iconFor(String reason) {
     final r = reason.toLowerCase();
@@ -201,7 +214,11 @@ class LimitChip extends StatelessWidget {
     return Opacity(
       opacity: stale ? .45 : 1,
       child: StatusChip(
-          label: r, icon: iconFor(r), tone: ChipTone.warn, large: true),
+          label: r,
+          icon: iconFor(r),
+          tone: ChipTone.warn,
+          large: !dense,
+          dense: dense),
     );
   }
 }
@@ -217,14 +234,18 @@ class SourceBadge extends StatelessWidget {
     final p = context.palette;
     final c = live ? p.charge : p.warn;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: c, width: 1.5),
       ),
+      // 24 px: the strip is on screen while driving (spec 7.1).
       child: Text(label,
-          style: context.type.caption.copyWith(
-              color: c, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
+          style: context.type.label.copyWith(
+              color: c,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.2,
+              height: 1.1)),
     );
   }
 }

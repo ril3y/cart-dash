@@ -25,13 +25,21 @@ flutter run -d macos --dart-define=EXCAR_SOURCE=bridge --dart-define=EXCAR_BRIDG
 ## Layout (spec 6.3)
 
 `ShellScaffold`: StatusStrip 40 px (clock, lights icon when `body.lights`,
-charger link, controller link, fault/alarm count, SIM/REPLAY/LIVE badge) /
-CarCard 440 px (always visible hero) + AppPane 840 px / Dock 72 px (Drive,
-Charging, Battery, Faults, Apps, Settings).
+charger link, controller link, active-limit chip, fault count and alarm
+count side by side, SIM/REPLAY/LIVE badge; all 24 px, link labels collapse
+to icons while moving) / CarCard 440 px (always visible hero with speed in
+120 px digits, gear, power bar, SOC and pack V) + AppPane 840 px / Dock
+72 px (Drive, Charging, Battery, Faults, Apps, Settings).
 
 Built-ins register through `AppRegistry` (enable/disable/order, persisted
 with shared_preferences under `registry.v1`; Apps and Settings are always
-on). Mini-app loading (rfw) is not in M0.
+on). Above 2 mph (either direction) only Drive and Charging (glance view)
+stay open; Battery, Faults, Apps and Settings show a placeholder. A test
+checks that every pane shown while moving, the strip, the card and the dock
+keep text >= 24 px. Mini-app loading (rfw) is not in M0.
+
+One SOC everywhere (`BusModel.displaySoc`): the charger's estimate while
+charging or plugged in, the controller's pack SOC otherwise.
 
 ## Screens
 
@@ -40,16 +48,18 @@ on). Mini-app loading (rfw) is not in M0.
   temperature chip only when warm (controller >= 65 °C or motor >= 110 °C:
   estimates, not controller settings). Text >= 24 px (tested), <= 3
   numbers per tile, no scrolling.
-- **Charging:** see-through side view with one generic pack slab under the
-  middle bench (never real batteries) that fills with SOC and pulses during
-  equalize/balance; big %, charger V/A, AC volts, Ah in, time to full, phase
-  track Bulk/Absorb/Finish/Equalize; hold-to-confirm Start/Stop/Equalize
-  (1.5 s, `IntentIssuer.minHold`, timed by cart_core's issuer from
-  finger-down to release, never by the caller) that mint a `ConfirmedIntent`.
-  Only the Charging screen gets the command port (`ChargerCommandScope`). M0: sim
-  mode only, and `cart_core` logs the command without sending anything.
-  SOC shown: the charger's estimate while charging, the controller's pack
-  SOC otherwise.
+- **Charging:** see-through side view (the render in the cart's colour,
+  dimmed) with one generic pack slab under the middle bench (never real
+  batteries) that fills with SOC and pulses during equalize/balance, and a
+  charge-port glow that breathes while charging; big %, charger V/A, AC
+  volts, Ah in, time to full, phase track Bulk/Absorb/Finish/Equalize;
+  hold-to-confirm Start/Stop/Equalize (1.5 s, `IntentIssuer.minHold`, timed
+  by cart_core's issuer from finger-down to release, never by the caller)
+  that mint a `ConfirmedIntent`. Only the Charging screen gets the command
+  port (`ChargerCommandScope`). M0: sim mode only, and `cart_core` logs the
+  command without sending anything. Above 2 mph it shows a glance view
+  (side view and %, no controls). SOC: `BusModel.displaySoc`, so a finished
+  charge still on AC shows "Charge complete".
 - **Battery:** grade from `charger_health` findings (A none/info, B advice,
   C warning, D critical; `charger_health` itself has no grade), watering
   and equalize lines, compact "Log watering" row (date picker + confirm,
@@ -60,41 +70,44 @@ on). Mini-app loading (rfw) is not in M0.
   times marked "approx."; the analog snapshot stored with each record is
   never exposed by `cart_core`, so it cannot be shown.
 - **Settings:** theme Auto/Day/Night (Auto = night while the headlights are
-  on), cart colour swatches + hue slider (white default), headlights sim
-  toggle, Release charger, sources, about.
+  on, or by a fixed 19:00-07:00 schedule), cart colour swatches + hue
+  slider (white default), headlights sim toggle, Release charger, sources,
+  about.
 
 ## Art and recolour
 
-`tool/prepare_art.py` (run with `../../tools/cart-gfx/.venv/bin/python`)
-builds `assets/art/` at 1x as WebP from the chosen M0 cart-gfx renders
-(recipes in `art/recipes/<stem>.json`, re-runnable with cart-gfx
-`rerender`):
+`tool/prepare_art.py` (Pillow + numpy + OpenCV) builds `assets/art/` at 1x
+as WebP from the chosen M0 cart-gfx renders (recipes in
+`art/recipes/<stem>.json`, re-runnable with cart-gfx `rerender`):
 
 | file | source (`art/out/...`) | size |
 |---|---|---|
 | `hero_front34.webp` | `front34/base/front34_base_full_s302_20261017T184227Z.png` (grey backdrop, seed 302) | 416x520 |
-| `hero_front34_body.webp` | cart-gfx `make_mask(part="body")` of that render, clipped to the cart outline | 416x520 |
+| `hero_front34_body.webp` | body-paint mask built by the script from that render | 416x520 |
 | `side_xray.webp` | `side/base/side_base_full_s404_20261017T184846Z.png` (charcoal backdrop, seed 404) | 640x438 |
+| `side_xray_body.webp` | body-paint mask built by the script from that render | 640x438 |
 
-The script paints out emblems SDXL still draws (one cowl badge on the side
-render), then pulls the background towards the stage colour through a
-feathered cart mask (cart-gfx `remove_background` GrabCut cut-out plus a
-hand-drawn outline). The art ships opaque: the GrabCut cut-outs are too
-rough for alpha until BiRefNet is installed on zeus. The hero is sized to
-the CarCard's portrait art box rather than spec 7.3.7's ~800x450; the side
-render is a three-quarter view, so it keeps its 1216x832 aspect at 640 wide.
+Hero: a GrabCut matte seeded by cart-gfx's rough cut-out, the outline, the
+lower body and the roof, eroded 2 px and feathered, composited onto the
+flat stage colour with a soft vignette (no halo of the old wall); the
+windshield is pulled towards the stage as tinted glass. Side: the outline
+under a wide feather, keeping half of the near-black studio floor, with
+the borders faded to the stage so no backdrop rectangle shows. The art
+ships opaque; BiRefNet on zeus would allow a true alpha cut later.
 
 Recolour: `RecolorableImage` (cart_ui) draws the render, then multiplies
 the masked region by the chosen colour in its own layer, so shading
-survives and white leaves the render untouched. The body mask is cart-gfx's
-v1 colour-rule mask (white, low-saturation pixels inside the body prior):
-it covers the cowl, side panels and seat bases, and misses some shaded
-panel edges. Swap in a better mask at the same size; nothing else changes.
-If a render is missing the vector `CartSilhouette` is drawn instead.
+survives and white leaves the render untouched. The body masks are
+white-paint pixels inside hand-drawn panel polygons (hood/cowl, side boxes,
+rear panels; never the seats, roof or grille). Check
+`test/goldens/drive_red_warm_night.png` after changing them. If a render is
+missing the vector `CartSilhouette` is drawn instead.
 
-Headlight glow, charging and fault under-glows are overlay layers placed
-by fractions from `assets/cart/cart_profile.json` (per-cart config: art
-files, headlight points, pack slab rectangle, charge port, power-bar range).
+Headlight glow (blurred, parallel beams with a radial falloff, one end
+point per lamp), charging and fault under-glows and the Charging pane's
+pulsing charge-port glow are overlay layers placed by fractions from
+`assets/cart/cart_profile.json` (per-cart config: art files, headlight
+points and beams, pack slab rectangle, charge port, power-bar range).
 
 ## Assets from other packages
 

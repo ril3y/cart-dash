@@ -305,7 +305,8 @@ Future<void> settle(WidgetTester tester) async {
     for (final a in [
       p.hero.image,
       if (p.hero.mask != null) p.hero.mask!,
-      p.side.image
+      p.side.image,
+      if (p.side.mask != null) p.side.mask!,
     ]) {
       await precacheImage(AssetImage(a), ctx);
     }

@@ -37,7 +37,8 @@ class ShellScaffold extends StatelessWidget {
 }
 
 /// The open app. Apps not marked `showWhileMoving` are replaced by a
-/// placeholder above 2 mph (all built-ins are marked safe).
+/// placeholder above 2 mph in either direction (Battery, Faults, Apps and
+/// Settings among the built-ins).
 class AppPane extends StatelessWidget {
   const AppPane({super.key});
 
@@ -53,6 +54,7 @@ class AppPane extends StatelessWidget {
         key: ValueKey('pane.${app.id}'),
         child: moving && !app.showWhileMoving
             ? Center(
+                key: const Key('pane.hidden'),
                 child: Text('${app.label} is hidden while driving',
                     style: context.type.title))
             : AppHost(appId: app.id),

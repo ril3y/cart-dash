@@ -7,9 +7,11 @@ import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 
-/// Always-visible hero: the cart render (recoloured live), headlight glow
-/// when `body.lights` is on, a green under-glow while charging, a red one
-/// for active faults, and a compact readout.
+/// Always-visible hero (spec 6.3): the cart render (recoloured live),
+/// headlight glow when `body.lights` is on, a green under-glow while
+/// charging, a red one for active faults, and the readout: speed with
+/// 120 px digits, gear, the power bar (regen left of zero, draw right),
+/// SOC and pack V. Every text is >= 24 px (on screen while driving).
 class CarCard extends StatelessWidget {
   const CarCard({super.key});
 
@@ -34,24 +36,35 @@ class CarCard extends StatelessWidget {
             color: CartPalette.stage,
             child: Stack(fit: StackFit.expand, children: [
               Padding(
-                padding: const EdgeInsets.only(bottom: 70),
+                padding: const EdgeInsets.only(bottom: _Readout.height - 8),
                 child: CartArtFrame(
                   aspect: hero.aspect,
                   builder: (context, box) =>
                       Stack(fit: StackFit.expand, children: [
                     HeroArtLayer(hero: hero, tint: dash.settings.cartColor),
-                    UnderGlow(color: CartPalette.night.charge, on: charging),
-                    UnderGlow(color: CartPalette.night.fault, on: faulted),
                     HeadlightGlow(
                         key: const Key('car.headlights'),
                         on: lights,
                         lamps: hero.headlights,
+                        beams: hero.beams,
                         beamTo: hero.beamTo),
                   ]),
                 ),
               ),
+              // Under-glows over the art, spanning the card width (not just the
+              // art box), so they have no visible side edges.
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: _Readout.height - 8,
+                child: Stack(fit: StackFit.expand, children: [
+                  UnderGlow(color: CartPalette.night.charge, on: charging),
+                  UnderGlow(color: CartPalette.night.fault, on: faulted),
+                ]),
+              ),
               const Positioned(left: 0, right: 0, bottom: 0, child: _Readout()),
-              Positioned(top: 16, left: 18, child: _StateLine()),
+              Positioned(top: 12, left: 14, child: _StateLine()),
             ]),
           ),
         ),
@@ -104,42 +117,89 @@ class _StateLine extends StatelessWidget {
       _ => ('Parked', ChipTone.neutral, Icons.local_parking_rounded),
     };
     return StatusChip(
-        key: const Key('car.state'), label: label, icon: icon, tone: tone);
+        key: const Key('car.state'),
+        label: label,
+        icon: icon,
+        tone: tone,
+        dense: true);
   }
 }
 
 class _Readout extends StatelessWidget {
   const _Readout();
 
+  static const double height = 162;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
     final bus = context.bus;
-    final soc = bus.number(Keys.packSocPct);
+    final profile = context.dash.profile;
+    final soc = bus.displaySoc;
+    final kw = bus.number(Keys.powerKw);
     return Container(
-      height: 70,
-      padding: const EdgeInsets.symmetric(horizontal: 22),
+      height: height,
+      padding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
       decoration: const BoxDecoration(
-        color: CartPalette.stageHigh,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x0016181B), CartPalette.stageHigh],
+          stops: [0, .16],
+        ),
       ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        ValueText(speedText(bus.number(Keys.speedMph)),
-            unit: 'mph',
-            stale: bus.stale(Keys.speedMph),
-            style: t.numberL.copyWith(color: p.text),
-            unitStyle: t.label.copyWith(color: p.textDim)),
-        const SizedBox(width: 16),
-        Text(bus.text(Keys.gear) ?? '',
-            style: t.title.copyWith(color: p.textDim)),
-        const Spacer(),
-        Icon(Icons.battery_std_rounded, size: 26, color: p.textDim),
-        const SizedBox(width: 6),
-        ValueText(fixed(soc),
-            unit: '%',
-            stale: bus.stale(Keys.packSocPct),
-            style: t.numberM.copyWith(color: p.text),
-            unitStyle: t.label.copyWith(color: p.textDim)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(speedText(bus.number(Keys.speedMph)) ?? '—',
+              key: const Key('car.speed'),
+              style: t.cardSpeed.copyWith(
+                  color: bus.stale(Keys.speedMph) ? p.textFaint : p.text)),
+          const SizedBox(width: 10),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(bus.text(Keys.gear) ?? '',
+                      key: const Key('car.gear'),
+                      style: t.title.copyWith(
+                          color: bus.stale(Keys.gear) ? p.textFaint : p.text)),
+                  Text('mph', style: t.label.copyWith(color: p.textDim)),
+                ]),
+          ),
+          const Spacer(),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ValueText(fixed(soc.value),
+                      key: const Key('car.soc'),
+                      unit: '%',
+                      stale: soc.stale,
+                      style: t.numberM.copyWith(color: p.text),
+                      unitStyle: t.label.copyWith(color: p.textDim)),
+                  const SizedBox(height: 4),
+                  ValueText(fixed(bus.number(Keys.packVoltage), 1),
+                      key: const Key('car.packV'),
+                      unit: 'V',
+                      stale: bus.stale(Keys.packVoltage),
+                      style: t.numberM.copyWith(color: p.text),
+                      unitStyle: t.label.copyWith(color: p.textDim)),
+                ]),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        PowerBar(
+            key: const Key('car.power'),
+            kw: kw,
+            stale: bus.stale(Keys.powerKw),
+            height: 12,
+            maxDrawKw: profile.maxDrawKw,
+            maxRegenKw: profile.maxRegenKw),
       ]),
     );
   }

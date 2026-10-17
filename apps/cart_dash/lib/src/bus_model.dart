@@ -53,6 +53,21 @@ class BusModel extends ChangeNotifier {
   /// Moving in either direction.
   bool get moving => speedMagnitude > 0.5;
 
+  /// The one state-of-charge every screen shows (CarCard, Drive, Charging),
+  /// so two numbers never disagree on screen. While charging or plugged in
+  /// the charger's estimate wins (the controller's BatBdiPercentage is not
+  /// updated during a charge, and would jump back to a stale value when the
+  /// charge finishes); otherwise the controller's pack SOC.
+  DisplaySoc get displaySoc {
+    final charging = flag(Keys.chargerCharging) ?? false;
+    final plugged = flag(Keys.chargerAcPresent) ?? false;
+    final c = number(Keys.chargerSocPct), p = number(Keys.packSocPct);
+    final fromCharger =
+        (charging || plugged) ? c != null : p == null && c != null;
+    final key = fromCharger ? Keys.chargerSocPct : Keys.packSocPct;
+    return DisplaySoc(fromCharger ? c : p, stale(key), fromCharger);
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -61,6 +76,16 @@ class BusModel extends ChangeNotifier {
     lights.dispose();
     super.dispose();
   }
+}
+
+/// See [BusModel.displaySoc].
+class DisplaySoc {
+  const DisplaySoc(this.value, this.stale, this.fromCharger);
+  final double? value;
+  final bool stale;
+
+  /// True when the value is the charger's estimate.
+  final bool fromCharger;
 }
 
 /// Provides the [BusModel]; dependents rebuild on every batch.

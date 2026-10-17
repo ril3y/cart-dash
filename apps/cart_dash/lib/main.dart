@@ -81,20 +81,24 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets) {
   return CoreBackend.create(c, assets, bridgeConnector: tcpBridgeConnector);
 }
 
-/// macOS: a fixed 1280x720 window with no title bar, so the content area is
-/// exactly the head unit's screen.
+/// The Mac window: exactly the head unit's 1280x720, no title bar and no
+/// traffic-light buttons (they would sit on the status strip's clock).
+const kHeadUnitWindow = WindowOptions(
+  size: kHeadUnitSize,
+  minimumSize: kHeadUnitSize,
+  maximumSize: kHeadUnitSize,
+  center: true,
+  title: 'Cart Dash',
+  titleBarStyle: TitleBarStyle.hidden,
+  // Hidden title bar keeps the traffic-light buttons by default
+  // (window_manager: fullSizeContentView); they would sit on the clock.
+  windowButtonVisibility: false,
+  backgroundColor: Colors.black,
+);
+
 Future<void> _fixedWindow() async {
   await windowManager.ensureInitialized();
-  const options = WindowOptions(
-    size: kHeadUnitSize,
-    minimumSize: kHeadUnitSize,
-    maximumSize: kHeadUnitSize,
-    center: true,
-    title: 'Cart Dash',
-    titleBarStyle: TitleBarStyle.hidden,
-    backgroundColor: Colors.black,
-  );
-  await windowManager.waitUntilReadyToShow(options, () async {
+  await windowManager.waitUntilReadyToShow(kHeadUnitWindow, () async {
     await windowManager.setResizable(false);
     await windowManager.show();
     await windowManager.focus();

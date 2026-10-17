@@ -3,7 +3,7 @@
 import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
-import 'package:cart_dash/main.dart' show makeBackend;
+import 'package:cart_dash/main.dart' show kHeadUnitWindow, makeBackend;
 import 'package:cart_dash/src/app.dart';
 import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
@@ -13,6 +13,7 @@ import 'package:cart_dash/src/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../tool/bundle_sources.dart';
 import 'helpers.dart';
@@ -59,7 +60,7 @@ void main() {
     final speed = tester.widget<Text>(find.byKey(const Key('drive.speed')));
     expect(speed.data, isNot('—'));
     expect(find.text('SIM'), findsOneWidget);
-    expect(find.text('Controller'), findsOneWidget);
+    expect(find.byKey(const Key('status.controller')), findsOneWidget);
 
     // The controller holds the one charger command port; nothing else that
     // reaches the backend can claim it.
@@ -109,5 +110,12 @@ void main() {
       expect(cat.table, 'TFW-P0301');
       await b.dispose();
     });
+  });
+
+  test('Mac window: 1280x720, hidden title bar, no traffic-light buttons', () {
+    expect(kHeadUnitWindow.size, const Size(1280, 720));
+    expect(kHeadUnitWindow.titleBarStyle, TitleBarStyle.hidden);
+    // window_manager 0.5.2 keeps the buttons unless this is false.
+    expect(kHeadUnitWindow.windowButtonVisibility, isFalse);
   });
 }

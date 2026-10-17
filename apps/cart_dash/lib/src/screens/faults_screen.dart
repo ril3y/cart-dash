@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../backend.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
+import '../format.dart';
 
 /// Faults: active faults/alarms with name, effect and remedy from the
 /// controller's fault table; the stored history on request, in ring-slot
@@ -149,7 +150,8 @@ class _FaultCard extends StatelessWidget {
               color: c, size: 24),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(info?.name ?? 'Code $code',
+            child: Text(
+                info == null ? 'Code $code' : faultDisplayName(info!.name),
                 style: t.body.copyWith(fontWeight: FontWeight.w600)),
           ),
           Text(alarm ? 'Alarm $code' : 'Fault $code', style: t.caption),
@@ -265,12 +267,22 @@ class _HistoryRow extends StatelessWidget {
             color: e.alarm ? p.warn : p.fault),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(e.name,
+          child: Text(faultDisplayName(e.name),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: t.small.copyWith(color: p.text)),
         ),
-        Text(e.approxRuntime, style: t.caption),
+        // Fixed time column with a gap, so a long name never runs into it.
+        const SizedBox(width: 12),
+        SizedBox(
+          width: 176,
+          child: Text(e.approxRuntime,
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.fade,
+              style: t.caption),
+        ),
       ]),
     );
   }

@@ -13,3 +13,26 @@ String? durationText(num? minutes) {
 }
 
 const double kmPerMile = 1.609344;
+
+/// Controller fault names for display: `UnderVoltageCutback` ->
+/// `Under voltage cutback`, `GearFault` -> `Gear fault`. Acronyms and
+/// names with separators (`HPD/SRO Fault`) keep their capitals, so a
+/// title wraps between words instead of mid-word.
+String faultDisplayName(String name) {
+  if (name.contains(' ') || name.contains('/') || name.contains('_')) {
+    return name;
+  }
+  final words = name
+      .replaceAllMapped(
+          RegExp(r'(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])'),
+          (_) => ' ')
+      .split(' ')
+      .where((w) => w.isNotEmpty)
+      .toList();
+  if (words.length < 2) return name;
+  return [
+    words.first,
+    for (final w in words.skip(1))
+      w.length > 1 && w == w.toUpperCase() ? w : w.toLowerCase(),
+  ].join(' ');
+}
