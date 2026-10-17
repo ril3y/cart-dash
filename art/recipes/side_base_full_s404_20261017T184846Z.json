@@ -1,0 +1,326 @@
+{
+  "id": "side_base_full_s404_20261017T184846Z",
+  "tool": "cart-gfx 0.1.0",
+  "created": "2026-10-17T18:48:46+00:00",
+  "view": "side",
+  "state": "base",
+  "layer": "full",
+  "seed": 404,
+  "model": {
+    "checkpoint": "RealVisXL_V5.0_fp16.safetensors",
+    "sha256": "6a35a7855770ae9820a3c931d4964c3817b6d9e3c6f9c4dabb5b3a94e5643b80"
+  },
+  "prompt": "studio product render of a lifted white electric golf cart, six seats in three rows, front and middle benches facing forward, rear bench seat facing backward, (flat solid white roof canopy:1.3) on a black frame with black roll bars, black and white striped two-tone seats, glass windshield with wiper, black brush guard bumper, (plain black mesh grille:1.1), LED headlights, large black knobby off-road tires on black wheels, side profile view, driver side, full length of the cart, neutral even studio lighting, headlights off, isolated on a dark charcoal seamless studio background, soft rim lighting, subtle floor reflection, photorealistic, automotive photography, high detail, black roof support posts and black frame, roof seen edge-on, complete cart fully in frame with space around it",
+  "negative": "logo, badge, emblem, brand name, text, letters, words, numbers, writing, signature, watermark, license plate, sticker, decal, people, person, garage, shelves, clutter, tools, cartoon, lowres, blurry, deformed, extra wheels, missing wheels, two seats only",
+  "extra_prompt": "black roof support posts and black frame, roof seen edge-on, complete cart fully in frame with space around it",
+  "sampler": {
+    "steps": 30,
+    "cfg": 5.5,
+    "sampler_name": "dpmpp_2m",
+    "scheduler": "karras",
+    "width": 1216,
+    "height": 832
+  },
+  "controlnet": {
+    "model": "controlnet-union-sdxl-1.0-promax.safetensors",
+    "sha256": "9fae2e50cb431bfcbe05822b59ec2228df545ef27f711dea8949e9f4ed9f7cdc",
+    "union_type": "canny/lineart/anime_lineart/mlsd",
+    "strength": 0.8,
+    "start": 0.0,
+    "end": 0.55,
+    "edge_sha256": "57b52ae2588c2c4801de48107ea29b69e73ebc6ad95c568efc662f56a5c29033",
+    "edge_file": "art/recipes/edges/side_57b52ae2588c2c48.png"
+  },
+  "ref": {
+    "ref": "side",
+    "ref_file": "ref_side.png",
+    "ref_sha256": "6e20cf687fbef1636c9b4aa9470397d3d56ac9a45c33650b4faa115293303f07",
+    "edge_params": {
+      "ref_file": "ref_side.png",
+      "canny": [
+        100,
+        200
+      ],
+      "blur": 3,
+      "include": [
+        [
+          [
+            0.0,
+            0.62
+          ],
+          [
+            0.08,
+            0.53
+          ],
+          [
+            0.2,
+            0.31
+          ],
+          [
+            0.22,
+            0.26
+          ],
+          [
+            0.955,
+            0.27
+          ],
+          [
+            0.955,
+            0.6
+          ],
+          [
+            0.94,
+            0.72
+          ],
+          [
+            0.8,
+            0.7
+          ],
+          [
+            0.25,
+            0.89
+          ],
+          [
+            0.04,
+            0.89
+          ],
+          [
+            0.0,
+            0.78
+          ]
+        ]
+      ],
+      "exclude": [
+        [
+          [
+            0.92,
+            0.46
+          ],
+          [
+            0.99,
+            0.46
+          ],
+          [
+            0.99,
+            0.53
+          ],
+          [
+            0.92,
+            0.53
+          ]
+        ],
+        [
+          [
+            0.4,
+            0.95
+          ],
+          [
+            0.6,
+            0.95
+          ],
+          [
+            0.6,
+            1.0
+          ],
+          [
+            0.4,
+            1.0
+          ]
+        ],
+        [
+          [
+            0.83,
+            0.51
+          ],
+          [
+            0.93,
+            0.51
+          ],
+          [
+            0.93,
+            0.575
+          ],
+          [
+            0.83,
+            0.575
+          ]
+        ],
+        [
+          [
+            0.72,
+            0.64
+          ],
+          [
+            0.78,
+            0.64
+          ],
+          [
+            0.78,
+            0.68
+          ],
+          [
+            0.72,
+            0.68
+          ]
+        ]
+      ],
+      "framing": "bbox",
+      "margin": 0.04,
+      "width": 1216,
+      "height": 832
+    },
+    "framing": {
+      "crop_x": 0.0,
+      "crop_y": 141.3496,
+      "scale": 2.0312460327225925,
+      "offset_x": 127.85081279138126,
+      "offset_y": 0.0,
+      "width": 1216,
+      "height": 832
+    }
+  },
+  "output": "art/out/side/base/side_base_full_s404_20261017T184846Z.png",
+  "text_check": {
+    "flagged": false,
+    "score": 0.0,
+    "method": "heuristic (not OCR): edge-density text lines + glyph-row grouping"
+  },
+  "comfy_graph": {
+    "4": {
+      "class_type": "CheckpointLoaderSimple",
+      "inputs": {
+        "ckpt_name": "RealVisXL_V5.0_fp16.safetensors"
+      }
+    },
+    "6": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "studio product render of a lifted white electric golf cart, six seats in three rows, front and middle benches facing forward, rear bench seat facing backward, (flat solid white roof canopy:1.3) on a black frame with black roll bars, black and white striped two-tone seats, glass windshield with wiper, black brush guard bumper, (plain black mesh grille:1.1), LED headlights, large black knobby off-road tires on black wheels, side profile view, driver side, full length of the cart, neutral even studio lighting, headlights off, isolated on a dark charcoal seamless studio background, soft rim lighting, subtle floor reflection, photorealistic, automotive photography, high detail, black roof support posts and black frame, roof seen edge-on, complete cart fully in frame with space around it",
+        "clip": [
+          "4",
+          1
+        ]
+      }
+    },
+    "7": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "logo, badge, emblem, brand name, text, letters, words, numbers, writing, signature, watermark, license plate, sticker, decal, people, person, garage, shelves, clutter, tools, cartoon, lowres, blurry, deformed, extra wheels, missing wheels, two seats only",
+        "clip": [
+          "4",
+          1
+        ]
+      }
+    },
+    "5": {
+      "class_type": "EmptyLatentImage",
+      "inputs": {
+        "width": 1216,
+        "height": 832,
+        "batch_size": 1
+      }
+    },
+    "10": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "cartgfx_side_57b52ae2588c2c48_canny.png"
+      }
+    },
+    "13": {
+      "class_type": "ControlNetLoader",
+      "inputs": {
+        "control_net_name": "controlnet-union-sdxl-1.0-promax.safetensors"
+      }
+    },
+    "14": {
+      "class_type": "SetUnionControlNetType",
+      "inputs": {
+        "control_net": [
+          "13",
+          0
+        ],
+        "type": "canny/lineart/anime_lineart/mlsd"
+      }
+    },
+    "15": {
+      "class_type": "ControlNetApplyAdvanced",
+      "inputs": {
+        "positive": [
+          "6",
+          0
+        ],
+        "negative": [
+          "7",
+          0
+        ],
+        "control_net": [
+          "14",
+          0
+        ],
+        "image": [
+          "10",
+          0
+        ],
+        "strength": 0.8,
+        "start_percent": 0.0,
+        "end_percent": 0.55,
+        "vae": [
+          "4",
+          2
+        ]
+      }
+    },
+    "3": {
+      "class_type": "KSampler",
+      "inputs": {
+        "seed": 404,
+        "steps": 30,
+        "cfg": 5.5,
+        "sampler_name": "dpmpp_2m",
+        "scheduler": "karras",
+        "denoise": 1.0,
+        "model": [
+          "4",
+          0
+        ],
+        "positive": [
+          "15",
+          0
+        ],
+        "negative": [
+          "15",
+          1
+        ],
+        "latent_image": [
+          "5",
+          0
+        ]
+      }
+    },
+    "8": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "3",
+          0
+        ],
+        "vae": [
+          "4",
+          2
+        ]
+      }
+    },
+    "9": {
+      "class_type": "PreviewImage",
+      "inputs": {
+        "images": [
+          "8",
+          0
+        ]
+      }
+    }
+  },
+  "backdrop": "charcoal",
+  "comfy_prompt_id": "1f019578-334d-49c0-80fa-026f6376f419",
+  "output_sha256": "825b820627a0850f327761f0d3d737c8e3b45dc1e6a2a7c4fd17f4f1ec37020f"
+}
