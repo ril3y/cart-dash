@@ -13,6 +13,7 @@ import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/shell/car_stage.dart';
 import 'package:cart_dash/src/shell/status_bar.dart';
+import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -235,12 +236,13 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('apps.builtin.lighting.up')));
       await tester.pump();
-      expect(c.registry.all.map((a) => a.id).take(5).toList(), [
+      expect(c.registry.all.map((a) => a.id).take(6).toList(), [
         'builtin.home',
         'builtin.media',
         'builtin.charging',
-        'builtin.lighting',
         'builtin.battery',
+        'builtin.lighting',
+        'builtin.trip',
       ]);
       // Locked apps have no switch: Home, Apps and Settings stay on.
       for (final id in ['home', 'apps', 'settings']) {
@@ -703,6 +705,134 @@ void main() {
       expect(phaseIndex('equalize'), 3);
       expect(phaseIndex('balance'), 3);
       expect(phaseIndex('idle'), isNull);
+    });
+  });
+
+  group('trip', () {
+    testWidgets(
+        'both trips side by side; regen in green; the basis, not the '
+        'range, in the pane', (tester) async {
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: cruising()),
+              app: 'builtin.trip', trip: sampleTrip()));
+      expect(text(tester, 'trip.miles.drive'), '3.4 mi');
+      expect(text(tester, 'trip.miles.charge'), '9.0 mi');
+      expect(text(tester, 'trip.used.charge'), '1.50 kWh');
+      expect(text(tester, 'trip.regen.drive'), '83 Wh');
+      expect(text(tester, 'trip.whmi.drive'), '139');
+      expect(text(tester, 'trip.started.charge'), 'Oct 16');
+      expect(
+          tester
+              .widget<Text>(find.byKey(const Key('trip.regen.drive')))
+              .style!
+              .color,
+          CartPalette.day.charge);
+      expect(text(tester, 'trip.basis'), contains('148 Wh/mi (last 10 mi)'));
+      // Range once: on the stage only.
+      final range = valueText(tester, 'stage.range');
+      expect(screenTexts(tester).where((t) => t.contains('$range mi')),
+          hasLength(1));
+      c.dispose();
+    });
+
+    testWidgets('reset asks first; This drive restarts, Since charge stays',
+        (tester) async {
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              app: 'builtin.trip', trip: sampleTrip()));
+      await tap(tester, 'trip.reset');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(text(tester, 'trip.miles.drive'), '3.4 mi');
+      await tap(tester, 'trip.reset');
+      await tap(tester, 'trip.reset.confirm');
+      await tester.pumpAndSettle();
+      expect(text(tester, 'trip.miles.drive'), '0.0 mi');
+      expect(text(tester, 'trip.whmi.drive'), '—');
+      expect(text(tester, 'trip.miles.charge'), '9.0 mi');
+      expect(c.trip.meter.drive.startedAt, kNow);
+      c.dispose();
+    });
+
+    testWidgets('home tile: this drive miles and Wh/mi', (tester) async {
+      final c = await pumpDash(tester,
+          controllerFor(FakeBackend(values: parked()), trip: sampleTrip()));
+      expect(text(tester, 'home.builtin.trip.sub'), '3.4 mi · 139 Wh/mi');
+      c.dispose();
+    });
+
+    testWidgets(
+        'stage range: SOC x usable / Wh/mi beside the SOC; gone when the '
+        'SOC is stale and while charging', (tester) async {
+      final b = FakeBackend(values: cruising());
+      final c = await pumpDash(tester, controllerFor(b, trip: sampleTrip()));
+      // 88 % x 5280 Wh / 148 Wh/mi = 31.4 mi.
+      expect(valueText(tester, 'stage.range'), '31');
+      expect(tester.getCenter(find.byKey(const Key('stage.range'))).dx,
+          greaterThan(tester.getCenter(find.byKey(const Key('stage.soc'))).dx));
+      b.put({Keys.packSocPct: 88.0}, stale: {Keys.packSocPct});
+      await tick(tester);
+      expect(find.byKey(const Key('stage.range')), findsNothing);
+      b.put({...equalizing()});
+      await tick(tester);
+      expect(find.byKey(const Key('stage.range')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('no learned Wh/mi yet: the profile default', (tester) async {
+      final c = await pumpDash(
+          tester, controllerFor(FakeBackend(values: cruising())));
+      // 88 % x 5280 Wh / 150 Wh/mi = 31.0 mi.
+      expect(valueText(tester, 'stage.range'), '31');
+      c.open('builtin.trip');
+      await tick(tester);
+      expect(text(tester, 'trip.basis'), contains('default'));
+      c.dispose();
+    });
+
+    testWidgets(
+        'the tracker integrates the live bus (packSign applied) and '
+        'saves to shared_preferences', (tester) async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final prefs = SharedPreferencesAsync();
+      var now = kNow;
+      DateTime clock() => now;
+      final profile = loadProfile();
+      final trip = await tester.runAsync(() => TripTracker.load(
+          prefs, tripConfigFor(profile),
+          clock: clock, saveEvery: const Duration(seconds: 5)));
+      final b = FakeBackend(values: cruising());
+      final c = DashController(
+        backend: b,
+        settings: DashSettings.memory(theme: ThemeChoice.day),
+        registry: AppRegistry.memory(builtInApps()),
+        profile: profile,
+        clock: clock,
+        trip: trip,
+      );
+      // 20 s at 25 mph and 133.6 A. The same values every time, so the bus
+      // sends no batch after the first: the tracker's timer still samples.
+      for (var i = 0; i < 200; i++) {
+        now = now.add(const Duration(milliseconds: 100));
+        b.put({
+          Keys.speedMph: 25.0,
+          Keys.packCurrent: 133.6,
+          Keys.packVoltage: 47.9,
+        });
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final d = trip!.meter.drive;
+      expect(d.miles, closeTo(25 * 20 / 3600, .01));
+      expect(d.whOut, closeTo(47.9 * 133.6 * 20 / 3600, 2));
+      expect(d.whIn, 0);
+      await tester.runAsync(() => trip.save());
+      final back = await tester.runAsync(
+          () => TripTracker.load(prefs, tripConfigFor(profile), clock: clock));
+      expect(back!.meter.drive.whOut, closeTo(d.whOut, 1e-6));
+      c.dispose();
     });
   });
 

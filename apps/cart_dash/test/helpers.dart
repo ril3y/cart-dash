@@ -8,6 +8,7 @@ import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,8 +16,9 @@ import 'package:media_source/media_source.dart';
 
 final kNow = DateTime(2026, 10, 17, 14, 41);
 
-CartProfile loadProfile() =>
-    CartProfile.parse(File(CartProfile.assetPath).readAsStringSync());
+String loadProfileJson() => File(CartProfile.assetPath).readAsStringSync();
+
+CartProfile loadProfile() => CartProfile.parse(loadProfileJson());
 
 /// A [DashBackend] over a plain bus with fixed values (goldens, widget
 /// tests). Records confirmed commands instead of executing anything.
@@ -277,13 +279,19 @@ DashController controllerFor(
   Color? color,
   DashSettings? settings,
   AppRegistry? registry,
+  TripMeter? trip,
+  DateTime Function()? clock,
 }) =>
     DashController(
       backend: backend,
       settings: settings ?? DashSettings.memory(theme: theme, cartColor: color),
       registry: registry ?? AppRegistry.memory(builtInApps()),
       profile: loadProfile(),
-      clock: () => kNow,
+      clock: clock ?? () => kNow,
+      trip: trip == null
+          ? null
+          : TripTracker.memory(trip.config,
+              meter: trip, clock: clock ?? () => kNow),
       initialApp: app,
       initialSettingsPage: page,
       media: SimMediaSource(),
@@ -320,3 +328,35 @@ Future<void> settle(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 120));
   }
 }
+
+/// A trip in progress: 3.4 mi this drive (since 14:05), 9.0 mi since the
+/// charge that finished last night, 148 Wh/mi learned over 40 mi.
+TripMeter sampleTrip() => TripMeter.fromJson(tripConfigFor(loadProfile()), {
+      'total': {
+        'km': 14.48,
+        'ahOut': 31.2,
+        'ahIn': 3.9,
+        'whOut': 1495.0,
+        'whIn': 196.0,
+        'movingSeconds': 2460.0,
+      },
+      'drive': {
+        'startedAt': DateTime(2026, 10, 17, 14, 5).toIso8601String(),
+        'base': {
+          'km': 9.0,
+          'ahOut': 19.6,
+          'ahIn': 2.3,
+          'whOut': 940.0,
+          'whIn': 113.0,
+          'movingSeconds': 1500.0,
+        },
+      },
+      'sinceCharge': {
+        'startedAt': DateTime(2026, 10, 16, 21, 12).toIso8601String(),
+        'base': <String, Object?>{},
+      },
+      'lastDataAt': kNow.toIso8601String(),
+      'lastSoc': 88.0,
+      'whPerMile': 148.0,
+      'learnedMiles': 40.0,
+    });

@@ -7,11 +7,14 @@ import 'apps/home_app.dart';
 import 'apps/lighting_app.dart';
 import 'apps/media_app.dart';
 import 'apps/settings_app.dart';
+import 'apps/trip_app.dart';
 import 'registry.dart';
 
 /// Built-in apps, registered through the same API mini apps will use.
-/// Default order: Home, Media, Charging, Battery, Lighting, Apps, Settings
-/// (Home tiles and the rail follow it).
+/// Default order: Home, Media, Charging, Battery, Trip, Lighting, Apps,
+/// Settings (Home tiles and the rail follow it). Settings has no Home tile:
+/// its gear is always on the rail, and the brief's Home is Media,
+/// Charging, Battery, Lighting and the registered apps.
 List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.home',
@@ -45,6 +48,13 @@ List<AppEntry> builtInApps() => [
         homeTile: const HomeTile(),
       ),
       AppEntry(
+        id: 'builtin.trip',
+        label: 'Trip',
+        icon: Icons.route_rounded,
+        pane: (_) => const TripPane(),
+        homeTile: const HomeTile(subtitle: tripSubtitle),
+      ),
+      AppEntry(
         id: 'builtin.lighting',
         label: 'Lighting',
         icon: Icons.lightbulb_outline_rounded,
@@ -66,6 +76,5 @@ List<AppEntry> builtInApps() => [
         rail: true,
         locked: true,
         pane: (_) => const SettingsPane(),
-        homeTile: const HomeTile(),
       ),
     ];

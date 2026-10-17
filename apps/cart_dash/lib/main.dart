@@ -16,6 +16,7 @@ import 'src/dash_controller.dart';
 import 'src/head_unit_frame.dart';
 import 'src/registry.dart';
 import 'src/settings.dart';
+import 'src/trip/trip_tracker.dart';
 
 /// Sources from --dart-define (CHARGER_SOURCE, EXCAR_SOURCE, SIM_SCENARIO,
 /// EXCAR_BRIDGE); a choice saved in Settings wins.
@@ -38,6 +39,7 @@ Future<void> main() async {
   final settings =
       await DashSettings.load(prefs, defaultColor: profile.defaultColor);
   final registry = await AppRegistry.load(prefs, builtInApps());
+  final trip = await TripTracker.load(prefs, tripConfigFor(profile));
 
   DashBackend make(SourceConfig c) => makeBackend(c, assets);
   final fromEnv = SourceConfig.fromEnvironment(_env);
@@ -56,6 +58,7 @@ Future<void> main() async {
       settings: settings,
       registry: registry,
       profile: profile,
+      trip: trip,
       backendFactory: make,
     ),
   ));

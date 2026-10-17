@@ -9,6 +9,7 @@ import 'bus_model.dart';
 import 'cart_profile.dart';
 import 'registry.dart';
 import 'settings.dart';
+import 'trip/trip_tracker.dart';
 
 /// Builds an UNSTARTED backend; the controller starts it once the previous
 /// one has stopped.
@@ -22,9 +23,9 @@ const String kHomeAppId = 'builtin.home';
 const String kSettingsAppId = 'builtin.settings';
 const String kMediaAppId = 'builtin.media';
 
-/// App state: the backend (one CartCore), its bus model, the media source,
-/// settings, the app registry, which app is open in the content pane and
-/// which Settings page.
+/// App state: the backend (one CartCore), its bus model, the trip meter,
+/// the media source, settings, the app registry, which app is open in the
+/// content pane and which Settings page.
 class DashController extends ChangeNotifier {
   DashController({
     required DashBackend backend,
@@ -32,6 +33,7 @@ class DashController extends ChangeNotifier {
     required this.registry,
     required this.profile,
     MediaSource? media,
+    TripTracker? trip,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -40,7 +42,10 @@ class DashController extends ChangeNotifier {
         _commands = backend.claimChargerCommands(),
         _bus = BusModel(backend.bus),
         media = media ?? SimMediaSource(),
-        now = clock ?? DateTime.now {
+        now = clock ?? DateTime.now,
+        trip =
+            trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock) {
+    this.trip.attach(_bus, profile);
     backend.start();
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
@@ -58,6 +63,9 @@ class DashController extends ChangeNotifier {
   /// Now playing, transport, phones and the head-unit volume (not vehicle
   /// data: never on the bus).
   final MediaSource media;
+
+  /// Trip accounting (This drive / Since charge, range), fed from [bus].
+  final TripTracker trip;
 
   DashBackend _backend;
 
@@ -135,6 +143,7 @@ class DashController extends ChangeNotifier {
       _backend = next;
       _commands = commands;
       _bus = BusModel(next.bus);
+      trip.attach(_bus, profile);
       _sourceError = null;
       settings.sources = config;
       notifyListeners();
@@ -149,6 +158,7 @@ class DashController extends ChangeNotifier {
   void dispose() {
     registry.removeListener(_registryChanged);
     settings.removeListener(notifyListeners);
+    trip.dispose();
     _bus.dispose();
     media.dispose();
     unawaited(_backend.dispose());

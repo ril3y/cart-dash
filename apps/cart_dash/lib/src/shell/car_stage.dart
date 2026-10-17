@@ -10,7 +10,9 @@ import '../format.dart';
 /// The persistent car stage (left 640 px): the cart on a wireframe ground
 /// grid inside the arch frame. Each fact appears here once:
 ///
-/// - SOC on top of the arch (inside it, big, while charging);
+/// - SOC on top of the arch (inside it, big, while charging), and beside
+///   it the range estimate from the Trip meter (not while charging, and
+///   only while the SOC is known and fresh);
 /// - speed + MPH inside the arch, and the limit reason as one quiet line
 ///   under MPH only while something limits;
 /// - the circled gear letter top right, a headlight icon beside it only
@@ -48,6 +50,8 @@ class CarStage extends StatelessWidget {
     // The Lighting pane's switch shows the state while it is open.
     final lamp = lights && dash.currentApp != 'builtin.lighting';
     final archColor = chargeMode ? p.charge : p.accent;
+    final range =
+        chargeMode || soc.stale ? null : dash.trip.meter.rangeMiles(soc.value);
 
     return ClipRect(
       child: Stack(clipBehavior: Clip.none, children: [
@@ -60,7 +64,7 @@ class CarStage extends StatelessWidget {
           child: _Arch(
             key: const Key('stage.arch'),
             color: archColor,
-            gap: chargeMode ? 64 : 150,
+            gap: chargeMode ? 64 : (range == null ? 150 : 264),
             fill: chargeMode ? (soc.value ?? 0) / 100 : null,
             pulse: pulse,
           ),
@@ -112,7 +116,7 @@ class CarStage extends StatelessWidget {
           child: Center(
               child: chargeMode
                   ? _ChargeGlyph(color: p.charge)
-                  : _ArchSoc(soc: soc)),
+                  : _ArchSoc(soc: soc, rangeMiles: range)),
         ),
         Positioned(
           left: archLeft,
@@ -236,8 +240,11 @@ class _ArchState extends State<_Arch> with SingleTickerProviderStateMixin {
 }
 
 class _ArchSoc extends StatelessWidget {
-  const _ArchSoc({required this.soc});
+  const _ArchSoc({required this.soc, this.rangeMiles});
   final DisplaySoc soc;
+
+  /// Miles left (Trip meter); null hides it.
+  final double? rangeMiles;
 
   @override
   Widget build(BuildContext context) {
@@ -265,6 +272,19 @@ class _ArchSoc extends StatelessWidget {
             style: t.numberL,
             unitStyle: t.numberL.copyWith(color: p.text)),
       ),
+      if (rangeMiles case final mi?) ...[
+        const SizedBox(width: 14),
+        Container(width: 2, height: 24, color: p.line),
+        const SizedBox(width: 14),
+        Semantics(
+          label: 'Range',
+          child: ValueText(fixed(mi),
+              key: const Key('stage.range'),
+              unit: 'mi',
+              style: t.numberL.copyWith(fontWeight: FontWeight.w600),
+              unitStyle: t.label),
+        ),
+      ],
     ]);
   }
 }

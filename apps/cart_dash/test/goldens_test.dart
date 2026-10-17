@@ -12,11 +12,15 @@ import 'helpers.dart';
 typedef Values = Map<String, Object?> Function(bool lights);
 
 class Shot {
-  const Shot(this.app, this.values, {this.page, this.readHistory = false});
+  const Shot(this.app, this.values,
+      {this.page, this.readHistory = false, this.trip = false});
   final String app;
   final Values values;
   final String? page;
   final bool readHistory;
+
+  /// Seed the trip meter with [sampleTrip] (else it is new: default Wh/mi).
+  final bool trip;
 }
 
 Map<String, Object?> withFault(bool l) => {
@@ -33,6 +37,7 @@ void main() {
     'charging': Shot('builtin.charging', (l) => equalizing(lights: l)),
     'battery': Shot('builtin.battery', (l) => parked(lights: l)),
     'lighting': Shot('builtin.lighting', (l) => parked(lights: l)),
+    'trip': Shot('builtin.trip', (l) => parked(lights: l), trip: true),
     'apps': Shot('builtin.apps', (l) => parked(lights: l)),
     'settings': Shot('builtin.settings', withFault),
     'settings_faults':
@@ -43,7 +48,7 @@ void main() {
     'home_charging': Shot('builtin.home', (l) => equalizing(lights: l)),
     // Moving: apps look the same as parked; only the stage differs (blue
     // arch while driving).
-    'home_moving': Shot('builtin.home', (l) => cruising(lights: l)),
+    'home_moving': Shot('builtin.home', (l) => cruising(lights: l), trip: true),
   };
 
   for (final e in shots.entries) {
@@ -58,6 +63,7 @@ void main() {
         final c = controllerFor(b,
             app: s.app,
             page: s.page,
+            trip: s.trip ? sampleTrip() : null,
             theme: night ? ThemeChoice.auto : ThemeChoice.day);
         await pumpDash(tester, c);
         if (s.readHistory) {

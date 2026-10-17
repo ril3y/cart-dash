@@ -14,6 +14,7 @@ class CartProfile {
     this.maxDrawKw = 10,
     this.maxRegenKw = 5,
     this.invertPackCurrent = false,
+    this.battery = const PackSpec(),
   });
 
   factory CartProfile.fromJson(Map<String, dynamic> j) {
@@ -50,6 +51,8 @@ class CartProfile {
       maxDrawKw: (limits['maxDrawKw'] as num?)?.toDouble() ?? 10,
       maxRegenKw: (limits['maxRegenKw'] as num?)?.toDouble() ?? 5,
       invertPackCurrent: limits['invertPackCurrent'] as bool? ?? false,
+      battery: PackSpec.fromJson(
+          (j['battery'] as Map<String, dynamic>?) ?? const {}),
     );
   }
 
@@ -81,6 +84,44 @@ class CartProfile {
   /// Pack current or pack power (`pack.current`, `drive.power_kw`) as
   /// shown: draw positive, regen negative. The one place the sign is set.
   double? packSign(double? v) => v == null || !invertPackCurrent ? v : -v;
+
+  /// The traction pack, for the Trip app's range estimate.
+  final PackSpec battery;
+}
+
+/// `battery` in the profile: rated capacity, nominal voltage, how much of
+/// it is usable, and the Wh/mi the range uses before the dash has learned
+/// one. Defaults: the owner's 8 x 6 V flooded lead-acid pack.
+class PackSpec {
+  const PackSpec({
+    this.nominalV = 48,
+    this.ratedAh = 220,
+    this.usableFraction = .5,
+    this.defaultWhPerMile = 150,
+  });
+
+  factory PackSpec.fromJson(Map<String, dynamic> j) {
+    double d(String k, double or) => (j[k] as num?)?.toDouble() ?? or;
+    return PackSpec(
+      nominalV: d('nominalV', 48),
+      ratedAh: d('ratedAh', 220),
+      usableFraction: d('usableFraction', .5),
+      defaultWhPerMile: d('defaultWhPerMile', 150),
+    );
+  }
+
+  final double nominalV;
+
+  /// Rated capacity (20 h rate).
+  final double ratedAh;
+
+  /// Share of the rated capacity treated as usable between 100 % and 0 %
+  /// on the dash's SOC (flooded lead-acid: about half, to spare the pack).
+  final double usableFraction;
+  final double defaultWhPerMile;
+
+  /// Usable energy at 100 % SOC.
+  double get usableWh => ratedAh * nominalV * usableFraction;
 }
 
 class StageArt {
