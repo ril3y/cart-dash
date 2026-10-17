@@ -1,0 +1,151 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Cart Dash mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #ececec; --ink: #111; --muted: #8a8a8a; --tile: #e2e2e2;
+    --line: #d4d4d4; --accent: #4bb3e6; --good: #2fae6a;
+  }
+  html, body { margin: 0; background: #2a2a2a; }
+  .stage { display: flex; gap: 40px; padding: 30px; flex-wrap: wrap; }
+  .screen {
+    width: 1280px; height: 720px; background: var(--bg); color: var(--ink);
+    font-family: Montserrat, sans-serif; position: relative; overflow: hidden;
+    display: grid; grid-template-columns: 1fr 96px; grid-template-rows: 56px 1fr;
+  }
+  .label { color: #ddd; font: 14px Montserrat, sans-serif; margin: 0 0 8px; }
+  /* status bar */
+  .status {
+    grid-column: 1 / 3; display: flex; align-items: center;
+    padding: 0 28px; font-size: 22px; font-weight: 500; gap: 18px;
+  }
+  .batt { width: 50px; height: 22px; border: 2px solid var(--ink); border-radius: 5px; position: relative; }
+  .batt::before { content: ""; position: absolute; inset: 3px; right: 30%; background: var(--ink); border-radius: 2px; }
+  .batt::after { content: ""; position: absolute; right: -6px; top: 6px; width: 4px; height: 8px; background: var(--ink); border-radius: 0 2px 2px 0; }
+  .status .logo { flex: 1; text-align: center; font-weight: 800; letter-spacing: 6px; font-size: 16px; }
+  /* main */
+  .main { display: grid; grid-template-columns: 640px 1fr; position: relative; }
+  .car-stage { position: relative; }
+  .grid {
+    position: absolute; left: -200px; right: -200px; bottom: -40px; height: 330px;
+    background:
+      repeating-linear-gradient(90deg, rgba(0,0,0,.13) 0 1px, transparent 1px 34px),
+      repeating-linear-gradient(0deg, rgba(0,0,0,.13) 0 1px, transparent 1px 34px);
+    transform: perspective(380px) rotateX(62deg);
+    transform-origin: bottom center;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 100%, #000 30%, transparent 72%);
+            mask-image: radial-gradient(ellipse at 50% 100%, #000 30%, transparent 72%);
+  }
+  .arch {
+    position: absolute; left: 170px; top: 40px; width: 300px; height: 460px;
+    border: 4px solid var(--accent); border-bottom: none; border-radius: 60px 60px 0 0;
+    -webkit-mask-image: linear-gradient(#000 55%, transparent);
+            mask-image: linear-gradient(#000 55%, transparent);
+    background: linear-gradient(#fff6 0%, transparent 70%);
+  }
+  .soc {
+    position: absolute; left: 50%; top: 22px; transform: translateX(-50%);
+    background: var(--bg); padding: 0 14px; font-weight: 600; font-size: 26px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .soc .bolt { width: 26px; height: 26px; border: 2.5px solid var(--accent); border-radius: 50%;
+    color: var(--accent); font-size: 15px; display: grid; place-items: center; }
+  .speed { position: absolute; left: 170px; width: 300px; top: 78px; text-align: center; }
+  .speed .n { font-size: 132px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .speed .u { font-size: 20px; font-weight: 600; letter-spacing: 2px; margin-top: 6px; }
+  .cart { position: absolute; left: 175px; top: 250px; width: 290px; filter: drop-shadow(0 18px 14px rgba(0,0,0,.25)); }
+  .cart-note { position: absolute; left: 20px; bottom: 12px; font-size: 12px; color: var(--muted); }
+  .side-stats { position: absolute; left: 28px; top: 20px; font-size: 26px; font-weight: 500; }
+  .side-stats small { font-size: 14px; vertical-align: super; }
+  .gear { position: absolute; right: 30px; top: 20px; display: flex; gap: 22px; align-items: center; }
+  .gear .g { width: 56px; height: 56px; border: 2.5px solid var(--ink); border-radius: 50%;
+    display: grid; place-items: center; font-weight: 800; font-size: 26px; }
+  .lamp { font-size: 26px; }
+  .odo { position: absolute; right: 40px; top: 190px; text-align: center; font-weight: 600; font-size: 24px; }
+  .odo div { font-size: 13px; color: var(--muted); letter-spacing: 2px; }
+  .power { position: absolute; right: 40px; top: 270px; text-align: center; font-weight: 600; font-size: 24px; }
+  .power div { font-size: 13px; color: var(--muted); letter-spacing: 2px; }
+  /* tiles */
+  .tiles { padding: 24px 24px 0 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 170px; gap: 20px; align-content: start; }
+  .tile {
+    background: var(--tile); border-radius: 18px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; font-size: 22px; font-weight: 500;
+    box-shadow: inset 0 1px 0 #fff8, 0 1px 3px rgba(0,0,0,.06);
+  }
+  .tile svg { width: 40px; height: 40px; stroke: var(--ink); fill: none; stroke-width: 1.6; }
+  .tile .sub { font-size: 15px; color: var(--muted); margin-top: -8px; }
+  .tile.media { grid-column: 1 / 3; flex-direction: row; justify-content: flex-start; padding: 0 24px; gap: 22px; }
+  .art { width: 120px; height: 120px; border-radius: 12px; background: linear-gradient(135deg,#7aa7c7,#2f4f6b); }
+  .track { flex: 1; }
+  .track b { display: block; font-size: 24px; } .track span { color: var(--muted); font-size: 18px; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 16px; }
+  .bar i { display: block; width: 38%; height: 100%; background: var(--ink); border-radius: 2px; }
+  .ctl { display: flex; gap: 26px; font-size: 34px; }
+  .dots { position: absolute; bottom: 16px; left: 640px; right: 0; text-align: center; letter-spacing: 6px; color: #bbb; font-size: 18px; }
+  .dots b { color: var(--ink); }
+  /* rail */
+  .rail { border-left: 1.5px solid var(--line); display: flex; flex-direction: column; align-items: center; padding-top: 20px; gap: 30px; }
+  .rail svg { width: 34px; height: 34px; stroke: var(--ink); fill: none; stroke-width: 1.8; }
+  .rail .sep { width: 50px; border-top: 1.5px solid var(--line); }
+  .vol { margin-top: auto; margin-bottom: 22px; display: flex; flex-direction: column; align-items: center; gap: 12px; font-weight: 600; font-size: 22px; }
+  .vol .track2 { width: 10px; height: 170px; background: var(--line); border-radius: 5px; position: relative; }
+  .vol .track2 i { position: absolute; bottom: 0; left: 0; right: 0; height: 45%; background: var(--ink); border-radius: 5px; }
+  .alert { position: absolute; left: 28px; top: 70px; font-size: 16px; color: #c9771a; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="stage">
+<div>
+<p class="label">Drive (home), day. Car art is a stand-in until the accurate render exists (should be a head-on front view).</p>
+<div class="screen">
+  <div class="status">
+    <div class="batt"></div><span>75%</span>
+    <div class="logo">BINTELLI</div>
+    <span title="Bluetooth">&#x2733;</span>
+    <span>2:41</span>
+  </div>
+  <div class="main">
+    <div class="car-stage">
+      <div class="grid"></div>
+      <div class="side-stats">68<small>&deg;F</small></div>
+      <div class="arch"></div>
+      <div class="soc"><span class="bolt">&#x26A1;</span>75%</div>
+      <div class="speed"><div class="n">18</div><div class="u">MPH</div></div>
+      <img class="cart" src="standin_cart.png" alt="">
+      <div class="gear"><span class="lamp" title="Headlights on">&#x1F526;</span><div class="g">F</div></div>
+      <div class="odo">144.7<div>ODO</div></div>
+      <div class="power">3.2 kW<div>POWER</div></div>
+    </div>
+    <div class="tiles">
+      <div class="tile media">
+        <div class="art"></div>
+        <div class="track"><b>Song title</b><span>Artist &middot; iPhone</span><div class="bar"><i></i></div></div>
+        <div class="ctl">&#x23EE; &#x23EF; &#x23ED;</div>
+      </div>
+      <div class="tile">
+        <svg viewBox="0 0 24 24"><rect x="3" y="7" width="15" height="10" rx="2"/><path d="M20 10v4"/><path d="M8 10l-2 4h4l-2 4"/></svg>
+        Charging<div class="sub">Charge complete</div>
+      </div>
+      <div class="tile">
+        <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></svg>
+        Lighting<div class="sub">Headlights on</div>
+      </div>
+    </div>
+    <div class="dots"><b>&bull;</b> &bull; &bull;</div>
+  </div>
+  <div class="rail">
+    <svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></svg>
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg>
+    <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 4v16"/></svg>
+    <div class="sep"></div>
+    <div class="vol"><span>18</span><div class="track2"><i></i></div><span>&#x1F50A;</span></div>
+  </div>
+</div>
+</div>
+</div>
+</body>
+</html>
