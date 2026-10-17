@@ -44,7 +44,9 @@ on). Mini-app loading (rfw) is not in M0.
   middle bench (never real batteries) that fills with SOC and pulses during
   equalize/balance; big %, charger V/A, AC volts, Ah in, time to full, phase
   track Bulk/Absorb/Finish/Equalize; hold-to-confirm Start/Stop/Equalize
-  (1.5 s, `IntentIssuer.minHold`) that mint a `ConfirmedIntent`. M0: sim
+  (1.5 s, `IntentIssuer.minHold`, timed by cart_core's issuer from
+  finger-down to release, never by the caller) that mint a `ConfirmedIntent`.
+  Only the Charging screen gets the command port (`ChargerCommandScope`). M0: sim
   mode only, and `cart_core` logs the command without sending anything.
   SOC shown: the charger's estimate while charging, the controller's pack
   SOC otherwise.

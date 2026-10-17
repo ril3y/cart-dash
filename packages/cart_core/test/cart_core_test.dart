@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart';
+import 'package:excar_driver/excar_driver.dart' show SerialLink;
 import 'package:lester_protocol/lester_protocol.dart';
 import 'package:test/test.dart';
 
@@ -43,6 +47,7 @@ void main() {
 
   test('charging scenario: commands are logged, never sent; release / reclaim',
       () async {
+    var now = DateTime.now();
     final sim =
         SimulatedCharger(responseDelay: const Duration(milliseconds: 1));
     final core = CartCore.create(
@@ -50,6 +55,7 @@ void main() {
         assets: assets,
         simCharger: sim,
         simChargeLength: const Duration(seconds: 100),
+        clock: () => now,
         simElapsed: () => const Duration(seconds: 60)); // absorb
     core.start();
     final bus = core.bus;
@@ -64,8 +70,15 @@ void main() {
     final cyclesBefore = sim.totalChargeCycles;
     for (final c in ChargerCommand.values) {
       expect(core.chargerCommands.blockedReason(c), isNull);
-      await core.chargerCommands.execute(
-          core.intentIssuer.confirm(c, heldFor: const Duration(seconds: 2)));
+      final hold = core.intentIssuer.beginHold(c);
+      // Releasing at once is refused: the issuer times the hold itself.
+      expect(() => core.intentIssuer.release(hold),
+          throwsA(isA<IntentRejected>()));
+    }
+    for (final c in ChargerCommand.values) {
+      final hold = core.intentIssuer.beginHold(c);
+      now = now.add(IntentIssuer.minHold);
+      await core.chargerCommands.execute(core.intentIssuer.release(hold));
     }
     expect(core.chargerCommands.log, hasLength(3));
     expect(sim.totalChargeCycles, cyclesBefore, reason: 'stop never sent');
@@ -82,6 +95,25 @@ void main() {
     await waitFor(() => bus.text(Keys.chargerLink) == 'ready',
         what: 'reclaimed');
     expect(bus.value(Keys.chargerReleased), isFalse);
+    await core.stop();
+  });
+
+  test('released before start: the new core never connects to the charger',
+      () async {
+    final sim =
+        SimulatedCharger(responseDelay: const Duration(milliseconds: 1));
+    final core = CartCore.create(
+        config: const SourceConfig(), assets: assets, simCharger: sim);
+    await core.releaseCharger();
+    core.start();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(core.chargerReleased, isTrue);
+    expect(core.bus.value(Keys.chargerReleased), isTrue);
+    expect(core.bus.text(Keys.chargerLink), 'released');
+    expect(sim.linkState, LinkState.disconnected);
+    core.reclaimCharger();
+    await waitFor(() => core.bus.text(Keys.chargerLink) == 'ready',
+        what: 'reclaimed');
     await core.stop();
   });
 
@@ -113,4 +145,93 @@ void main() {
     final core = CartCore.create(config: const SourceConfig(), assets: assets);
     expect(core.bus.claimWriter, throwsStateError);
   });
+
+  group('stop() while the controller link is opening or connecting', () {
+    for (final ms in [0, 1, 5, 20, 60]) {
+      test('sim: stop() $ms ms after start() returns and polling ends',
+          () async {
+        final core =
+            CartCore.create(config: const SourceConfig(), assets: assets);
+        core.start();
+        if (ms > 0) await Future<void>.delayed(Duration(milliseconds: ms));
+        await core.stop().timeout(const Duration(seconds: 3));
+        final at = core.bus.latest(Keys.speedMph)?.timestamp;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(core.bus.latest(Keys.speedMph)?.timestamp, at,
+            reason: 'no polling after stop');
+        expect(core.bus.text(Keys.ctrlLink), anyOf(isNull, 'off'));
+        // A stopped core does not come back.
+        core.start();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(core.bus.latest(Keys.speedMph)?.timestamp, at);
+      });
+    }
+
+    test('bridge: stop() while the connect is still pending', () async {
+      final pending = Completer<SerialLink>();
+      var opened = 0;
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.bridge),
+          assets: assets,
+          bridgeConnector: BridgeConnector((h, p) {
+            opened++;
+            return pending.future;
+          }));
+      core.start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(opened, 1);
+      final stopped = core.stop();
+      // The connect completes only after stop() was called.
+      final link = _ClosableLink();
+      pending.complete(link);
+      await stopped.timeout(const Duration(seconds: 3));
+      expect(link.closed, isTrue, reason: 'late link closed, never polled');
+      expect(link.writes, 0);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(opened, 1, reason: 'no reconnect after stop');
+    });
+
+    test('bridge: stop() mid-connect closes the link so connect fails fast',
+        () async {
+      final link = _ClosableLink(silent: true);
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.bridge),
+          assets: assets,
+          bridgeConnector: BridgeConnector((h, p) async => link));
+      core.start();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(link.writes, greaterThan(0), reason: 'GETINFO in flight');
+      await core.stop().timeout(const Duration(seconds: 2));
+      expect(link.closed, isTrue);
+    });
+  });
+}
+
+/// A link that never answers; records writes and close.
+class _ClosableLink implements SerialLink {
+  _ClosableLink({this.silent = true});
+  final bool silent;
+  int writes = 0;
+  bool closed = false;
+
+  @override
+  Future<void> write(Uint8List data) async {
+    if (closed) throw StateError('link closed');
+    writes++;
+  }
+
+  @override
+  Future<Uint8List> read(
+      {required Duration timeout, int maxBytes = 512}) async {
+    if (closed) throw StateError('link closed');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    if (closed) throw StateError('link closed');
+    return Uint8List(0);
+  }
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  Future<void> close() async => closed = true;
 }

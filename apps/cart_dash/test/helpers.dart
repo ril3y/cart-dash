@@ -8,6 +8,7 @@ import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -36,7 +37,17 @@ class FakeBackend implements DashBackend {
   late final BusWriter _w = bus.claimWriter();
   final BatteryHealthView? health;
   final FaultHistoryView? history;
-  final commands = <(ChargerCommand, Duration)>[];
+
+  /// Charger commands go through a real gate (sim: logged only) whose
+  /// issuer times the hold on the test's fake clock.
+  late final ChargerCommandGate gate = ChargerCommandGate(
+      mode: SourceMode.sim,
+      bus: bus,
+      chargerReleased: () => _released,
+      clock: clock.now);
+  bool _claimed = false;
+  bool started = false;
+  List<CommandLogEntry> get commands => gate.log;
   final healthRequests = <List<WateringLog>>[];
   bool _released = false;
   bool _lights = false;
@@ -58,24 +69,21 @@ class FakeBackend implements DashBackend {
   }
 
   @override
-  String? blockedReason(ChargerCommand command) {
-    final s = bus.latest(Keys.speedMph)?.asDouble;
-    if (s != null && s > 0) return 'cart is moving';
-    if (_released) return 'charger released to the phone';
-    return null;
+  ChargerCommandPort claimChargerCommands() {
+    if (_claimed) throw StateError('charger commands already claimed');
+    _claimed = true;
+    return GateCommandPort(gate);
   }
 
   @override
-  Future<String> confirmCommand(
-      ChargerCommand command, Duration heldFor) async {
-    if (heldFor < IntentIssuer.minHold) {
-      throw const IntentRejected('held too briefly');
-    }
-    final b = blockedReason(command);
-    if (b != null) throw IntentRejected(b);
-    commands.add((command, heldFor));
-    return 'M0 sim: logged only, nothing sent';
+  void start() {
+    events?.add('start ${config.scenario.name}');
+    started = true;
   }
+
+  /// Shared event log across backends (ordering tests).
+  List<String>? events;
+  bool disposed = false;
 
   @override
   Future<BatteryHealthView> batteryHealth(
@@ -114,7 +122,10 @@ class FakeBackend implements DashBackend {
   void setSimLights(bool on) => put({Keys.bodyLights: on});
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    events?.add('dispose ${config.scenario.name}');
+    disposed = true;
+  }
 }
 
 final kCatalog = FaultCatalog('TFW-P0301', {

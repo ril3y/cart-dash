@@ -36,7 +36,7 @@ void main() {
     final assets = (await tester.runAsync(bundled))!;
     late DashBackend backend;
     await tester.runAsync(() async {
-      backend = makeBackend(const SourceConfig(), assets);
+      backend = makeBackend(const SourceConfig(), assets)..start();
       final end = DateTime.now().add(const Duration(seconds: 10));
       while (backend.bus.latest(Keys.speedMph) == null ||
           backend.bus.latest(Keys.ctrlLink)?.value != 'connected') {
@@ -61,10 +61,9 @@ void main() {
     expect(find.text('SIM'), findsOneWidget);
     expect(find.text('Controller'), findsOneWidget);
 
-    // Charger commands are refused while the scripted drive is moving or
-    // allowed (and only logged) when parked; never sent anywhere.
-    final reason = backend.blockedReason(ChargerCommand.start);
-    expect(reason, anyOf(isNull, 'cart is moving'));
+    // The controller holds the one charger command port; nothing else that
+    // reaches the backend can claim it.
+    expect(backend.claimChargerCommands, throwsStateError);
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
@@ -94,7 +93,8 @@ void main() {
     final assets = (await tester.runAsync(bundled))!;
     await tester.runAsync(() async {
       final b = makeBackend(
-          const SourceConfig(scenario: SimScenario.charging), assets);
+          const SourceConfig(scenario: SimScenario.charging), assets)
+        ..start();
       final h = await b.batteryHealth();
       expect(h.grade, isNotNull);
       expect(h.cycles, hasLength(30));

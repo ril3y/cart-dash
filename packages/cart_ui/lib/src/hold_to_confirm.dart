@@ -6,15 +6,20 @@ import 'tokens.dart';
 
 /// A button that must be held for [hold] before letting go confirms it.
 ///
-/// [onConfirmed] gets the measured hold time (frame clock), called when the
-/// finger lifts after the fill completed. Lifting early cancels. When
-/// [disabledReason] is set the button is greyed and shows the reason.
+/// [onHoldStart] fires when the finger goes down, [onConfirmed] when it lifts
+/// after the fill completed (with the hold time on the frame clock, for
+/// display only: a command gate must time the hold itself, from
+/// [onHoldStart]), and [onHoldCancel] when it lifts early or the gesture is
+/// cancelled. When [disabledReason] is set the button is greyed and shows
+/// the reason.
 class HoldToConfirmButton extends StatefulWidget {
   const HoldToConfirmButton({
     super.key,
     required this.label,
     required this.icon,
     required this.onConfirmed,
+    this.onHoldStart,
+    this.onHoldCancel,
     this.hold = const Duration(milliseconds: 1500),
     this.disabledReason,
     this.tone = ChipTone.accent,
@@ -23,6 +28,8 @@ class HoldToConfirmButton extends StatefulWidget {
   final String label;
   final IconData icon;
   final void Function(Duration heldFor) onConfirmed;
+  final VoidCallback? onHoldStart;
+  final VoidCallback? onHoldCancel;
   final Duration hold;
   final String? disabledReason;
   final ChipTone tone;
@@ -56,6 +63,7 @@ class _HoldToConfirmButtonState extends State<HoldToConfirmButton>
       _held = Duration.zero;
     });
     _ticker.start();
+    widget.onHoldStart?.call();
   }
 
   void _end({required bool cancelled}) {
@@ -66,7 +74,11 @@ class _HoldToConfirmButtonState extends State<HoldToConfirmButton>
       _down = false;
       _held = Duration.zero;
     });
-    if (!cancelled && held >= widget.hold) widget.onConfirmed(held);
+    if (!cancelled && held >= widget.hold) {
+      widget.onConfirmed(held);
+    } else {
+      widget.onHoldCancel?.call();
+    }
   }
 
   @override

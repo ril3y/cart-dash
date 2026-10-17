@@ -17,17 +17,24 @@ import 'source_mode.dart';
 
 /// Data files the sources need. Flutter apps load them with `rootBundle`;
 /// desktop tools and tests use `package:cart_core/io.dart`.
+///
+/// The table store and captures go in and stay in: there is no getter for
+/// them, so no driver object leaves cart_core through this class.
 class CartAssets {
   const CartAssets(
-      {required this.tables, this.simSeedJson, this.replayCaptures});
+      {required ExcarTableStore tables,
+      this.simSeedJson,
+      List<List<CaptureLine>>? replayCaptures})
+      : _tables = tables,
+        _replayCaptures = replayCaptures;
 
-  final ExcarTableStore tables;
+  final ExcarTableStore _tables;
 
   /// `excar_driver/assets/sim/cm7-2026-10-17.seed.json` (EXCAR sim mode).
   final String? simSeedJson;
 
   /// Parsed `.hex` captures (EXCAR replay mode).
-  final List<List<CaptureLine>>? replayCaptures;
+  final List<List<CaptureLine>>? _replayCaptures;
 
   /// Files an app must bundle for [fromReader], as
   /// `bundle path -> (package, path inside that package)`.
@@ -63,8 +70,15 @@ class CartAssets {
       );
 }
 
-/// Opens the TCP link to `tools/excar_tcp_bridge.py`.
-typedef BridgeConnector = Future<SerialLink> Function(String host, int port);
+/// Opens the TCP link to `tools/excar_tcp_bridge.py`. Opaque: an app gets
+/// one from `package:cart_core/io.dart` (`tcpBridgeConnector`) and hands it
+/// to [CartCore.create]; it has no public member that returns a link.
+final class BridgeConnector {
+  const BridgeConnector(Future<SerialLink> Function(String host, int port) open)
+      : _open = open;
+
+  final Future<SerialLink> Function(String host, int port) _open;
+}
 
 /// The one object that owns the drivers. Everything else in the app reads
 /// [bus]; only the built-in Charging screen receives [intentIssuer].
@@ -100,7 +114,7 @@ class CartCore {
   /// Builds the bus and the sources for [config].
   ///
   /// - EXCAR: `sim` (needs [CartAssets.simSeedJson]), `replay` (needs
-  ///   [CartAssets.replayCaptures]), `bridge` (needs [bridgeConnector]);
+  ///   `CartAssets(replayCaptures:)`), `bridge` (needs [bridgeConnector]);
   ///   `live` is not wired before M2 and throws [UnsupportedError].
   /// - Charger: `sim` ([simCharger] or a new [SimulatedCharger]), `live`
   ///   (needs [liveChargerTransport], e.g. lester_ble from the Flutter app);
@@ -137,13 +151,13 @@ class CartCore {
             (throw ArgumentError('EXCAR sim needs CartAssets.simSeedJson'));
         excarLink = () async {
           final table = config.scenario == SimScenario.drive
-              ? await assets.tables.varTable('TFW-P0301')
+              ? await assets._tables.varTable('TFW-P0301')
               : null;
           return SimulatedExcarLink.fromSeed(seed,
               scenarioTable: table, elapsed: elapsed);
         };
       case SourceMode.replay:
-        final caps = assets.replayCaptures ??
+        final caps = assets._replayCaptures ??
             (throw ArgumentError(
                 'EXCAR replay needs CartAssets.replayCaptures'));
         excarLink = () async => ReplayLink(caps);
@@ -151,7 +165,7 @@ class CartCore {
         final connect = bridgeConnector ??
             (throw ArgumentError('EXCAR bridge needs a bridgeConnector '
                 '(package:cart_core/io.dart: tcpBridgeConnector)'));
-        excarLink = () => connect(config.bridgeHost, config.bridgePort);
+        excarLink = () => connect._open(config.bridgeHost, config.bridgePort);
       case SourceMode.live:
         throw UnsupportedError('EXCAR live (USB serial) is wired in M2; '
             'use sim, replay or bridge');
@@ -238,9 +252,12 @@ class CartCore {
   final ExcarControllerConfig _controllerConfig;
   final LimitSettings _limits;
   ExcarBusSource? _excar;
+  SerialLink? _excarLink;
   Timer? _sweep;
   Timer? _scriptTimer;
   bool _started = false;
+  bool _stopped = false;
+  final Completer<void> _stopSignal = Completer<void>();
   Future<void>? _excarLoop;
 
   /// Hand ONLY to the built-in Charging screen's hold-to-confirm dialog.
@@ -251,12 +268,9 @@ class CartCore {
 
   bool get chargerReleased => _charger.released;
 
-  /// The controller source of the current connection (null before the
-  /// first connect).
-  ExcarBusSource? get excar => _excar;
-
+  /// A core runs once: after [stop] it cannot be started again.
   void start() {
-    if (_started) return;
+    if (_started || _stopped) return;
     _started = true;
     _lights.start();
     _charger.start();
@@ -271,33 +285,41 @@ class CartCore {
   }
 
   Future<void> _runExcar() async {
+    final source = 'excar.${config.excar.name}';
     while (_started) {
       SerialLink? link;
       try {
         link = await _excarLinkFactory();
+        _excarLink = link;
+        // stop() may have landed while the link was opening.
+        if (!_started) break;
         final src = _excar = ExcarBusSource(
             link: link,
-            tables: _assets.tables,
+            tables: _assets._tables,
             writer: _writer,
             mode: config.excar,
             limits: _limits,
             controllerConfig: _controllerConfig,
             clock: _now);
-        if (await src.connect()) await src.run();
+        // ... or while the controller was being identified.
+        if (await src.connect() && _started) await src.run();
       } on Object {
-        _writer.put(Keys.ctrlLink, 'lost',
-            quality: config.excar.quality,
-            source: 'excar.${config.excar.name}',
-            at: _now());
-        _writer.markStale(source: 'excar.${config.excar.name}');
-      }
-      try {
-        await link?.close();
-      } on Object {
-        // Already closed.
+        if (_started) {
+          _writer.put(Keys.ctrlLink, 'lost',
+              quality: config.excar.quality, source: source, at: _now());
+          _writer.markStale(source: source);
+        }
+      } finally {
+        _excarLink = null;
+        try {
+          await link?.close();
+        } on Object {
+          // Already closed.
+        }
       }
       if (!_started) break;
-      await Future<void>.delayed(reconnectDelay);
+      await Future.any(
+          [Future<void>.delayed(reconnectDelay), _stopSignal.future]);
     }
   }
 
@@ -306,8 +328,8 @@ class CartCore {
   /// Fault names / effects / remedies for the identified firmware table
   /// (TFW-P0301 until the controller has been identified).
   Future<FaultCatalog> faultCatalog() async {
-    final name = _excar?.info?.table ?? 'TFW-P0301';
-    return faultCatalogFromTable(await _assets.tables.faultTable(name));
+    final name = _excar?.tableName ?? 'TFW-P0301';
+    return faultCatalogFromTable(await _assets._tables.faultTable(name));
   }
 
   /// Reads the controller's fault and alarm history (bulk lane, every block
@@ -315,10 +337,10 @@ class CartCore {
   /// Throws [StateError] when the controller is not connected.
   Future<FaultHistoryView> readFaultHistory() async {
     final src = _excar;
-    if (src == null || src.info == null) {
+    if (src == null || src.tableName == null) {
       throw StateError('controller not connected');
     }
-    final f = await src.controller.readFaults();
+    final f = await src.readFaults();
     final catalog = faultCatalogFromTable(f.faults.table);
     return faultHistoryFromDriver(f, catalog, _now());
   }
@@ -348,12 +370,24 @@ class CartCore {
   /// Takes the charger link back.
   void reclaimCharger() => _charger.reclaim();
 
+  /// Stops every source and waits until the controller loop has ended. Safe
+  /// at any moment, including while the controller link is still opening
+  /// or connecting: the loop re-checks after each await, the source's stop
+  /// is sticky, and the current link is closed so a pending connect fails
+  /// fast instead of polling on.
   Future<void> stop() async {
     if (!_started) return;
     _started = false;
+    _stopped = true;
+    if (!_stopSignal.isCompleted) _stopSignal.complete();
     _sweep?.cancel();
     _scriptTimer?.cancel();
     _excar?.stop();
+    try {
+      await _excarLink?.close();
+    } on Object {
+      // Already closed.
+    }
     await _excarLoop;
     await _excar?.close();
     await _lights.stop();

@@ -61,8 +61,14 @@ class ChargerBusSource {
       ..add(_session.heartbeats.listen(_onHeartbeat))
       ..add(_session.otherClientSuspectedChanges
           .listen((v) => _put(Keys.chargerOtherClient, v)));
-    _put(Keys.chargerReleased, false);
+    _put(Keys.chargerReleased, _released);
     _put(Keys.chargerOtherClient, false);
+    // Released before start (a source switch after "Release charger"): stay
+    // off the charger until reclaimed.
+    if (_released) {
+      _put(Keys.chargerLink, 'released');
+      return;
+    }
     _session.start();
   }
 
@@ -76,10 +82,12 @@ class ChargerBusSource {
   }
 
   /// "Release charger" (spec 0.2): drop the BLE link so the phone can
-  /// connect. Values stay on the bus as stale (last known).
+  /// connect. Values stay on the bus as stale (last known). Before [start]
+  /// it only marks the source released, so [start] never connects.
   Future<void> release() async {
     if (_released) return;
     _released = true;
+    if (!_started) return;
     await _session.stop();
     _writer.markStale(namespace: Namespace.charger);
     _put(Keys.chargerLink, 'released');
@@ -90,6 +98,7 @@ class ChargerBusSource {
   void reclaim() {
     if (!_released) return;
     _released = false;
+    if (!_started) return;
     _put(Keys.chargerReleased, false);
     _session.start();
   }

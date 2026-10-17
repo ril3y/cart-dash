@@ -45,7 +45,8 @@ class AppPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final dash = context.dash;
     final app = dash.registry[dash.currentApp]!;
-    final moving = (context.bus.number(Keys.speedMph) ?? 0) > 2;
+    // Either direction: reverse speed is negative.
+    final moving = context.bus.speedMagnitude > 2;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 12, 16, 12),
       child: KeyedSubtree(
@@ -54,7 +55,7 @@ class AppPane extends StatelessWidget {
             ? Center(
                 child: Text('${app.label} is hidden while driving',
                     style: context.type.title))
-            : app.builder(context),
+            : AppHost(appId: app.id),
       ),
     );
   }

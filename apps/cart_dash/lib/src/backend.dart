@@ -5,19 +5,18 @@ import 'package:cart_core/cart_core.dart';
 /// What the dash needs from the car side. The real one wraps [CartCore];
 /// tests and goldens use a fake over a plain [VehicleBus].
 ///
-/// There is deliberately no generic command method: the only actions are
-/// the three confirmed charger commands, release/reclaim, and the lights
-/// simulator toggle.
+/// There is deliberately no generic command method and no command method at
+/// all on this interface: the three confirmed charger commands live behind a
+/// [ChargerCommandPort] that is claimed once (by the `DashController`) and
+/// handed only to the built-in Charging screen. The other actions are
+/// release/reclaim and the lights simulator toggle.
 abstract class DashBackend {
   SourceConfig get config;
   VehicleBus get bus;
 
-  /// Why [command] cannot be confirmed now, or null.
-  String? blockedReason(ChargerCommand command);
-
-  /// Mints a [ConfirmedIntent] from a completed hold and executes it.
-  /// Returns a short note for the user. Throws [IntentRejected].
-  Future<String> confirmCommand(ChargerCommand command, Duration heldFor);
+  /// The charger command port. Can be claimed once; a second call throws
+  /// [StateError], so a pane that reaches the backend cannot get it.
+  ChargerCommandPort claimChargerCommands();
 
   Future<BatteryHealthView> batteryHealth({List<WateringLog> watering});
   Future<FaultCatalog> faultCatalog();
@@ -30,70 +29,120 @@ abstract class DashBackend {
   bool? get simLights;
   void setSimLights(bool on);
 
+  /// Starts the sources (a backend is built unstarted, so the previous one
+  /// can be stopped first). Idempotent.
+  void start();
+
   Future<void> dispose();
 }
 
-/// [DashBackend] over the one [CartCore].
-class CoreBackend implements DashBackend {
-  CoreBackend(this.core);
+/// An opaque hold in progress (finger down on a hold-to-confirm button).
+abstract final class ChargerHold {
+  ChargerCommand get command;
+}
 
-  final CartCore core;
+/// Start / stop / equalize, only through a hold that cart_core times
+/// itself: [beginHold] when the finger goes down, [release] when it lifts.
+abstract class ChargerCommandPort {
+  /// Why [command] cannot be confirmed now, or null.
+  String? blockedReason(ChargerCommand command);
 
-  /// Builds and starts a core for [config].
-  static CoreBackend start(SourceConfig config, CartAssets assets,
-      {BridgeConnector? bridgeConnector}) {
-    final core = CartCore.create(
-        config: config, assets: assets, bridgeConnector: bridgeConnector)
-      ..start();
-    return CoreBackend(core);
-  }
+  ChargerHold beginHold(ChargerCommand command);
+
+  /// Mints a [ConfirmedIntent] from [hold] (rejected when it was held under
+  /// [IntentIssuer.minHold] by the issuer's clock) and executes it. Returns
+  /// a short note for the user. Throws [IntentRejected].
+  Future<String> release(ChargerHold hold);
+}
+
+final class _GateHold implements ChargerHold {
+  _GateHold(this.token, this.port);
+  final HoldToken token;
+  final GateCommandPort port;
+  @override
+  ChargerCommand get command => token.command;
+}
+
+/// [ChargerCommandPort] over a [ChargerCommandGate] and its issuer.
+class GateCommandPort implements ChargerCommandPort {
+  GateCommandPort(this._gate);
+  final ChargerCommandGate _gate;
 
   @override
-  SourceConfig get config => core.config;
-  @override
-  VehicleBus get bus => core.bus;
+  String? blockedReason(ChargerCommand command) => _gate.blockedReason(command);
 
   @override
-  String? blockedReason(ChargerCommand command) =>
-      core.chargerCommands.blockedReason(command);
+  ChargerHold beginHold(ChargerCommand command) =>
+      _GateHold(_gate.issuer.beginHold(command), this);
 
   @override
-  Future<String> confirmCommand(
-      ChargerCommand command, Duration heldFor) async {
-    final intent = core.intentIssuer.confirm(command, heldFor: heldFor);
-    final entry = await core.chargerCommands.execute(intent);
+  Future<String> release(ChargerHold hold) async {
+    if (hold is! _GateHold || !identical(hold.port, this)) {
+      throw const IntentRejected('hold was not started here');
+    }
+    final entry = await _gate.execute(_gate.issuer.release(hold.token));
     return entry.note;
+  }
+}
+
+/// [DashBackend] over the one [CartCore]. The core is private: nothing that
+/// reaches the backend can reach the issuer or the gate.
+class CoreBackend implements DashBackend {
+  CoreBackend(CartCore core) : _core = core;
+
+  final CartCore _core;
+  bool _claimed = false;
+
+  /// Builds a core for [config] (not started: call [start]).
+  static CoreBackend create(SourceConfig config, CartAssets assets,
+          {BridgeConnector? bridgeConnector}) =>
+      CoreBackend(CartCore.create(
+          config: config, assets: assets, bridgeConnector: bridgeConnector));
+
+  @override
+  SourceConfig get config => _core.config;
+  @override
+  VehicleBus get bus => _core.bus;
+
+  @override
+  ChargerCommandPort claimChargerCommands() {
+    if (_claimed) throw StateError('charger commands already claimed');
+    _claimed = true;
+    return GateCommandPort(_core.chargerCommands);
   }
 
   @override
   Future<BatteryHealthView> batteryHealth(
           {List<WateringLog> watering = const []}) =>
-      core.batteryHealth(watering: watering);
+      _core.batteryHealth(watering: watering);
 
   @override
-  Future<FaultCatalog> faultCatalog() => core.faultCatalog();
+  Future<FaultCatalog> faultCatalog() => _core.faultCatalog();
 
   @override
-  Future<FaultHistoryView> readFaultHistory() => core.readFaultHistory();
+  Future<FaultHistoryView> readFaultHistory() => _core.readFaultHistory();
 
   @override
-  bool get chargerReleased => core.chargerReleased;
+  bool get chargerReleased => _core.chargerReleased;
 
   @override
   Future<void> setChargerReleased(bool released) async {
     if (released) {
-      await core.releaseCharger();
+      await _core.releaseCharger();
     } else {
-      core.reclaimCharger();
+      _core.reclaimCharger();
     }
   }
 
   @override
-  bool? get simLights => core.simLights?.current;
+  bool? get simLights => _core.simLights?.current;
 
   @override
-  void setSimLights(bool on) => core.simLights?.set(on);
+  void setSimLights(bool on) => _core.simLights?.set(on);
 
   @override
-  Future<void> dispose() => core.stop();
+  void start() => _core.start();
+
+  @override
+  Future<void> dispose() => _core.stop();
 }

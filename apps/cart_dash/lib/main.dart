@@ -61,7 +61,8 @@ Future<void> main() async {
   ));
 }
 
-/// Builds a backend, turning M0's unwired modes into readable errors.
+/// Builds an unstarted backend (the DashController starts it), turning M0's
+/// unwired modes into readable errors.
 DashBackend makeBackend(SourceConfig c, CartAssets assets) {
   if (c.excar == SourceMode.replay) {
     throw UnsupportedError('Controller replay: captures are not bundled '
@@ -77,7 +78,7 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets) {
   if (c.charger != SourceMode.sim) {
     throw UnsupportedError('Charger ${c.charger.name} is not wired in M0');
   }
-  return CoreBackend.start(c, assets, bridgeConnector: tcpBridgeConnector);
+  return CoreBackend.create(c, assets, bridgeConnector: tcpBridgeConnector);
 }
 
 /// macOS: a fixed 1280x720 window with no title bar, so the content area is

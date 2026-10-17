@@ -76,6 +76,36 @@ void main() {
       await g.up();
     });
 
+    testWidgets('onHoldStart on finger down; onHoldCancel on an early lift',
+        (tester) async {
+      final events = <String>[];
+      await tester.pumpWidget(host(
+          HoldToConfirmButton(
+            label: 'Start',
+            icon: Icons.play_arrow_rounded,
+            onHoldStart: () => events.add('start'),
+            onHoldCancel: () => events.add('cancel'),
+            onConfirmed: (_) => events.add('confirm'),
+          ),
+          size: const Size(300, 64)));
+      var g = await tester
+          .startGesture(tester.getCenter(find.byType(HoldToConfirmButton)));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(events, ['start']);
+      await tester.pump(const Duration(milliseconds: 400));
+      await g.up();
+      await tester.pump();
+      expect(events, ['start', 'cancel']);
+      g = await tester
+          .startGesture(tester.getCenter(find.byType(HoldToConfirmButton)));
+      for (var i = 0; i < 34; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await g.up();
+      await tester.pump();
+      expect(events, ['start', 'cancel', 'start', 'confirm']);
+    });
+
     testWidgets('an early release does nothing', (tester) async {
       expect(await hold(tester, const Duration(milliseconds: 900)), isEmpty);
     });

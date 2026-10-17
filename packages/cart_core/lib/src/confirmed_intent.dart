@@ -8,8 +8,9 @@ import 'source_mode.dart';
 enum ChargerCommand { start, stop, equalize }
 
 /// Proof that the driver held the confirm control on the built-in Charging
-/// screen. Only an [IntentIssuer] can mint one; it is single-use, expires
-/// after [IntentIssuer.ttl], and is bound to one command and one issuer.
+/// screen. Only an [IntentIssuer] can mint one, from a [HoldToken] it timed
+/// itself; it is single-use, expires after [IntentIssuer.ttl], and is bound
+/// to one command and one issuer.
 final class ConfirmedIntent {
   ConfirmedIntent._(this.command, this.issuedAt, this._issuer, this.serial);
 
@@ -23,6 +24,23 @@ final class ConfirmedIntent {
 
   @override
   String toString() => 'ConfirmedIntent(#$serial ${command.name})';
+}
+
+/// A hold in progress on the confirm control. Only
+/// [IntentIssuer.beginHold] makes one; the issuer stamps the start with its
+/// own clock, so the caller never reports how long it was held.
+final class HoldToken {
+  HoldToken._(this.command, this._startedAt, this._issuer);
+
+  final ChargerCommand command;
+  final DateTime _startedAt;
+  final IntentIssuer _issuer;
+  bool _released = false;
+
+  bool get released => _released;
+
+  @override
+  String toString() => 'HoldToken(${command.name})';
 }
 
 class IntentRejected implements Exception {
@@ -41,19 +59,38 @@ final class IntentIssuer {
   /// How long the confirm control must be held.
   static const Duration minHold = Duration(milliseconds: 1500);
 
+  /// A hold longer than this is treated as abandoned (start again).
+  static const Duration maxHold = Duration(seconds: 30);
+
   /// How long a minted intent stays valid.
   static const Duration ttl = Duration(seconds: 10);
 
   final DateTime Function() _now;
   int _serial = 0;
 
-  /// Called by the hold-to-confirm dialog when the user lets go.
-  ConfirmedIntent confirm(ChargerCommand command, {required Duration heldFor}) {
-    if (heldFor < minHold) {
-      throw IntentRejected('held ${heldFor.inMilliseconds} ms; '
+  /// Called by the hold-to-confirm control when the finger goes down.
+  HoldToken beginHold(ChargerCommand command) =>
+      HoldToken._(command, _now(), this);
+
+  /// Called when the finger lifts. The hold time is measured here, with the
+  /// issuer's clock, from [beginHold]; anything under [minHold] (or over
+  /// [maxHold]) is rejected. A token can be released once.
+  ConfirmedIntent release(HoldToken token) {
+    if (!identical(token._issuer, this)) {
+      throw const IntentRejected('hold was not started by this issuer');
+    }
+    if (token._released) throw const IntentRejected('hold already released');
+    token._released = true;
+    final now = _now();
+    final held = now.difference(token._startedAt);
+    if (held < minHold) {
+      throw IntentRejected('held ${held.inMilliseconds} ms; '
           'hold at least ${minHold.inMilliseconds} ms to confirm');
     }
-    return ConfirmedIntent._(command, _now(), this, ++_serial);
+    if (held > maxHold) {
+      throw const IntentRejected('hold too long; press and hold again');
+    }
+    return ConfirmedIntent._(token.command, now, this, ++_serial);
   }
 }
 
@@ -76,8 +113,8 @@ class CommandLogEntry {
 /// [UnsupportedError] until the charger is wired for real (M2+).
 ///
 /// Refused when: the intent is foreign, spent or expired; the cart is
-/// moving (`drive.speed_mph > 0`, last known value, even if stale); or the
-/// charger link has been released to the phone.
+/// moving (`|drive.speed_mph| > 0`, either direction, last known value, even
+/// if stale); or the charger link has been released to the phone.
 class ChargerCommandGate {
   ChargerCommandGate(
       {required this.mode,
@@ -105,7 +142,8 @@ class ChargerCommandGate {
   /// or null when it may be confirmed.
   String? blockedReason(ChargerCommand command) {
     final speed = _bus.latest(Keys.speedMph)?.asDouble;
-    if (speed != null && speed > 0) return 'cart is moving';
+    // Reverse is negative: any non-zero magnitude counts as moving.
+    if (speed != null && speed.abs() > 0) return 'cart is moving';
     if (_released()) return 'charger released to the phone';
     if (mode != SourceMode.sim) {
       return 'charger commands are not enabled in this build';

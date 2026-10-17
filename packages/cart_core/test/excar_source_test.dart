@@ -4,6 +4,8 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart';
 import 'package:cart_core/src/excar_source.dart';
 import 'package:excar_driver/excar_driver.dart';
+import 'package:excar_tables/excar_tables.dart';
+import 'package:excar_tables/io.dart';
 import 'package:test/test.dart';
 
 import 'helpers.dart';
@@ -57,18 +59,25 @@ class MuteLink implements SerialLink {
 
 void main() {
   late CartAssets assets;
-  setUpAll(() async => assets = await loadPackageAssets());
+  late ExcarTableStore tables;
+  setUpAll(() async {
+    assets = await loadPackageAssets();
+    tables = await packageTableStore();
+  });
+
+  late MuteLink lastLink;
 
   Future<(ExcarBusSource, VehicleBus, FakeClock)> rig(
       {bool drive = true}) async {
     final clock = FakeClock();
-    final table = await assets.tables.varTable('TFW-P0301');
+    final table = await tables.varTable('TFW-P0301');
     final link = MuteLink(SimulatedExcarLink.fromSeed(assets.simSeedJson!,
         scenarioTable: drive ? table : null, elapsed: () => clock.elapsed));
+    lastLink = link;
     final bus = VehicleBus();
     final src = ExcarBusSource(
         link: link,
-        tables: assets.tables,
+        tables: tables,
         writer: bus.claimWriter(),
         mode: SourceMode.sim,
         controllerConfig: fastController,
@@ -157,16 +166,25 @@ void main() {
     clock.advance(const Duration(milliseconds: 100));
     await src.step();
     expect(bus.latest(Keys.packVoltage)!.isFresh, isTrue);
-    (src.link as MuteLink).mute = true;
+    lastLink.mute = true;
     clock.advance(const Duration(milliseconds: 100));
     await src.step();
     expect(bus.latest(Keys.packVoltage)!.isStale, isTrue);
     expect(bus.number(Keys.packVoltage), 50.41, reason: 'last good value');
     expect(bus.latest(Keys.ctrlLimitReason)!.isStale, isTrue);
     await src.run(); // returns once the controller needs a reconnect
-    expect(src.controller.needsReconnect, isTrue);
+    expect(src.needsReconnect, isTrue);
     expect(bus.text(Keys.ctrlLink), 'lost');
     expect(bus.latest(Keys.speedMph)!.isStale, isTrue);
     expect(bus.latest(Keys.ctrlIgbtTempC)!.isStale, isTrue);
+  });
+
+  test('a stop before run() is sticky: run() returns at once', () async {
+    final (src, _, _) = await rig(drive: false);
+    src.stop();
+    await src.run().timeout(const Duration(seconds: 1));
+    expect(src.isRunning, isFalse);
+    expect(src.stopRequested, isTrue);
+    await src.close();
   });
 }

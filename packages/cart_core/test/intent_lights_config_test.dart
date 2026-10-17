@@ -26,20 +26,50 @@ void main() {
 
     const hold = Duration(seconds: 2);
 
-    test('hold-to-confirm: too short a hold mints nothing', () {
+    /// A real hold: begin, let [hold] pass on the issuer's clock, release.
+    ConfirmedIntent held(ChargerCommandGate g, ChargerCommand c) {
+      final t = g.issuer.beginHold(c);
+      clock.advance(hold);
+      return g.issuer.release(t);
+    }
+
+    test('hold-to-confirm: the issuer measures the hold itself', () {
       final g = gate();
-      expect(
-          () => g.issuer.confirm(ChargerCommand.start,
-              heldFor: const Duration(milliseconds: 1499)),
-          throwsA(isA<IntentRejected>()));
       expect(IntentIssuer.minHold, const Duration(milliseconds: 1500));
+      final t = g.issuer.beginHold(ChargerCommand.start);
+      clock.advance(const Duration(milliseconds: 1499));
+      expect(() => g.issuer.release(t), throwsA(isA<IntentRejected>()));
+      // The token is spent even when rejected: no second try on it.
+      clock.advance(const Duration(seconds: 1));
+      expect(() => g.issuer.release(t), throwsA(isA<IntentRejected>()));
+      expect(t.released, isTrue);
+
+      final ok = g.issuer.beginHold(ChargerCommand.stop);
+      clock.advance(IntentIssuer.minHold);
+      final i = g.issuer.release(ok);
+      expect(i.command, ChargerCommand.stop);
+    });
+
+    test(
+        'hold-to-confirm: no hold, a foreign token or an abandoned hold '
+        'mints nothing', () {
+      final a = gate(), b = gate();
+      // Released immediately: 0 ms on the issuer's clock.
+      expect(() => a.issuer.release(a.issuer.beginHold(ChargerCommand.start)),
+          throwsA(isA<IntentRejected>()));
+      final t = a.issuer.beginHold(ChargerCommand.start);
+      clock.advance(hold);
+      expect(() => b.issuer.release(t), throwsA(isA<IntentRejected>()));
+      final old = a.issuer.beginHold(ChargerCommand.start);
+      clock.advance(IntentIssuer.maxHold + const Duration(seconds: 1));
+      expect(() => a.issuer.release(old), throwsA(isA<IntentRejected>()));
     });
 
     test('sim mode: start / stop / equalize are logged only', () async {
       final g = gate();
       for (final c in ChargerCommand.values) {
         expect(g.blockedReason(c), isNull);
-        final e = await g.execute(g.issuer.confirm(c, heldFor: hold));
+        final e = await g.execute(held(g, c));
         expect(e.command, c);
         expect(e.mode, SourceMode.sim);
         expect(e.note, contains('logged only'));
@@ -52,7 +82,7 @@ void main() {
 
     test('an intent is single-use', () async {
       final g = gate();
-      final i = g.issuer.confirm(ChargerCommand.stop, heldFor: hold);
+      final i = held(g, ChargerCommand.stop);
       await g.execute(i);
       expect(i.spent, isTrue);
       expect(() => g.execute(i), throwsA(isA<IntentRejected>()));
@@ -61,7 +91,7 @@ void main() {
 
     test('an intent expires after 10 s', () async {
       final g = gate();
-      final i = g.issuer.confirm(ChargerCommand.start, heldFor: hold);
+      final i = held(g, ChargerCommand.start);
       clock.advance(const Duration(seconds: 11));
       expect(() => g.execute(i), throwsA(isA<IntentRejected>()));
       expect(g.log, isEmpty);
@@ -69,7 +99,7 @@ void main() {
 
     test('an intent from another gate is refused', () async {
       final a = gate(), b = gate();
-      final i = a.issuer.confirm(ChargerCommand.start, heldFor: hold);
+      final i = held(a, ChargerCommand.start);
       expect(() => b.execute(i), throwsA(isA<IntentRejected>()));
       expect(i.spent, isFalse, reason: 'still usable at its own gate');
       await a.execute(i);
@@ -82,10 +112,14 @@ void main() {
           quality: SignalQuality.sim, source: 't', at: clock.now());
       expect(g.blockedReason(ChargerCommand.start), 'cart is moving');
       await expectLater(
-          g.execute(g.issuer.confirm(ChargerCommand.start, heldFor: hold)),
+          g.execute(held(g, ChargerCommand.start)),
           throwsA(isA<IntentRejected>()
               .having((e) => e.reason, 'reason', 'cart is moving')));
       writer.markStale(namespace: Namespace.drive);
+      expect(g.blockedReason(ChargerCommand.start), 'cart is moving');
+      // Reverse (negative speed) is moving too.
+      writer.put(Keys.speedMph, -3.0,
+          quality: SignalQuality.sim, source: 't', at: clock.now());
       expect(g.blockedReason(ChargerCommand.start), 'cart is moving');
       writer.put(Keys.speedMph, 0.0,
           quality: SignalQuality.sim, source: 't', at: clock.now());
@@ -98,9 +132,7 @@ void main() {
       released = true;
       expect(g.blockedReason(ChargerCommand.equalize),
           'charger released to the phone');
-      expect(
-          () => g.execute(
-              g.issuer.confirm(ChargerCommand.equalize, heldFor: hold)),
+      expect(() => g.execute(held(g, ChargerCommand.equalize)),
           throwsA(isA<IntentRejected>()));
     });
 
@@ -108,9 +140,7 @@ void main() {
       for (final m in [SourceMode.live, SourceMode.bridge, SourceMode.replay]) {
         final g = gate(m);
         expect(g.blockedReason(ChargerCommand.start), isNotNull);
-        expect(
-            () => g
-                .execute(g.issuer.confirm(ChargerCommand.start, heldFor: hold)),
+        expect(() => g.execute(held(g, ChargerCommand.start)),
             throwsUnsupportedError);
         expect(g.log, isEmpty);
       }

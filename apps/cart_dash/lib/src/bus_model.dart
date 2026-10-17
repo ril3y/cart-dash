@@ -47,7 +47,11 @@ class BusModel extends ChangeNotifier {
   /// True when the key has a value and it is stale.
   bool stale(String key) => _values[key]?.isStale ?? false;
 
-  bool get moving => (number(Keys.speedMph) ?? 0) > 0.5;
+  /// Speed magnitude in mph (reverse is negative on the bus).
+  double get speedMagnitude => (number(Keys.speedMph) ?? 0).abs();
+
+  /// Moving in either direction.
+  bool get moving => speedMagnitude > 0.5;
 
   @override
   void dispose() {

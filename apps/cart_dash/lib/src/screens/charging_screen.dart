@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../bus_model.dart';
 import '../cart_profile.dart';
+import '../backend.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 
@@ -32,10 +33,18 @@ class _ChargingScreenState extends State<ChargingScreen> {
   String? _note;
   bool _noteIsError = false;
 
-  Future<void> _confirm(ChargerCommand c, Duration held) async {
-    final backend = context.dashRead.backend;
+  /// The hold in progress; cart_core times it from here to the release.
+  ChargerHold? _hold;
+
+  void _begin(ChargerCommandPort? port, ChargerCommand c) =>
+      _hold = port?.beginHold(c);
+
+  Future<void> _confirm(ChargerCommandPort? port, ChargerCommand c) async {
+    final hold = _hold;
+    _hold = null;
+    if (port == null || hold == null || hold.command != c) return;
     try {
-      final note = await backend.confirmCommand(c, held);
+      final note = await port.release(hold);
       if (!mounted) return;
       setState(() {
         _note = '${_label(c)}: $note';
@@ -62,7 +71,7 @@ class _ChargingScreenState extends State<ChargingScreen> {
     final t = context.type;
     final bus = context.bus;
     final dash = context.dash;
-    final backend = dash.backend;
+    final port = ChargerCommandScope.of(context);
     final stage = bus.text(Keys.chargerStage);
     final charging = bus.flag(Keys.chargerCharging) ?? false;
     final ac = bus.flag(Keys.chargerAcPresent) ?? false;
@@ -78,7 +87,8 @@ class _ChargingScreenState extends State<ChargingScreen> {
     final complete = !charging && ac && (soc ?? 0) >= 99.5;
 
     String? reason(ChargerCommand c) {
-      final r = backend.blockedReason(c);
+      if (port == null) return 'not available here';
+      final r = port.blockedReason(c);
       if (r != null) return r;
       if (c == ChargerCommand.start && charging) return 'already charging';
       if (c == ChargerCommand.stop && !charging) return 'not charging';
@@ -138,7 +148,9 @@ class _ChargingScreenState extends State<ChargingScreen> {
             tone: ChipTone.charge,
             hold: IntentIssuer.minHold,
             disabledReason: reason(ChargerCommand.start),
-            onConfirmed: (h) => _confirm(ChargerCommand.start, h),
+            onHoldStart: () => _begin(port, ChargerCommand.start),
+            onHoldCancel: () => _hold = null,
+            onConfirmed: (_) => _confirm(port, ChargerCommand.start),
           ),
         ),
         const SizedBox(width: 12),
@@ -150,7 +162,9 @@ class _ChargingScreenState extends State<ChargingScreen> {
             tone: ChipTone.warn,
             hold: IntentIssuer.minHold,
             disabledReason: reason(ChargerCommand.stop),
-            onConfirmed: (h) => _confirm(ChargerCommand.stop, h),
+            onHoldStart: () => _begin(port, ChargerCommand.stop),
+            onHoldCancel: () => _hold = null,
+            onConfirmed: (_) => _confirm(port, ChargerCommand.stop),
           ),
         ),
         const SizedBox(width: 12),
@@ -162,7 +176,9 @@ class _ChargingScreenState extends State<ChargingScreen> {
             tone: ChipTone.accent,
             hold: IntentIssuer.minHold,
             disabledReason: reason(ChargerCommand.equalize),
-            onConfirmed: (h) => _confirm(ChargerCommand.equalize, h),
+            onHoldStart: () => _begin(port, ChargerCommand.equalize),
+            onHoldCancel: () => _hold = null,
+            onConfirmed: (_) => _confirm(port, ChargerCommand.equalize),
           ),
         ),
       ]),

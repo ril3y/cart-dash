@@ -17,9 +17,12 @@ const double _kmhPerMph = 1.609344;
 /// Poll plan: the driver's fast lane (~10 Hz) and slow lane (round-robin),
 /// plus the active fault/alarm masks (8 bytes each, read twice) every
 /// [maskEveryCycles] cycles. Nothing a subscriber does changes this plan.
+///
+/// Internal to cart_core: never handed out (the link and the controller are
+/// private), so nothing outside can issue its own reads.
 class ExcarBusSource {
   ExcarBusSource({
-    required this.link,
+    required SerialLink link,
     required ExcarTableStore tables,
     required BusWriter writer,
     required this.mode,
@@ -30,10 +33,9 @@ class ExcarBusSource {
     DateTime Function()? clock,
   })  : _writer = writer,
         _now = clock ?? DateTime.now,
-        controller = ExcarController(link, tables, config: controllerConfig);
+        _controller = ExcarController(link, tables, config: controllerConfig);
 
-  final SerialLink link;
-  final ExcarController controller;
+  final ExcarController _controller;
   final SourceMode mode;
   final LimitSettings limits;
   final int maskEveryCycles;
@@ -45,36 +47,49 @@ class ExcarBusSource {
   ExcarInfo? info;
   int _cycle = 0;
   bool _running = false;
+
+  /// Sticky: once [stop] is called, [run] never (re)starts polling.
+  bool _stopRequested = false;
   List<ActiveFault> _faults = const [];
   List<ActiveFault> _alarms = const [];
 
   String get source => 'excar.${mode.name}';
   bool get isRunning => _running;
+  bool get stopRequested => _stopRequested;
+
+  /// More consecutive failed transactions than allowed: reconnect.
+  bool get needsReconnect => _controller.needsReconnect;
+
+  /// Firmware table of the identified controller (null before [connect]).
+  String? get tableName => info?.table;
+
+  /// Fault and alarm history + counters (bulk lane, read twice).
+  Future<ExcarFaults> readFaults() => _controller.readFaults();
   List<ActiveFault> get activeFaults => _faults;
   List<ActiveFault> get activeAlarms => _alarms;
 
-  void _link(String state) => _writer.put(Keys.ctrlLink, state,
+  void _linkState(String state) => _writer.put(Keys.ctrlLink, state,
       quality: mode.quality, source: source, at: _now());
 
   /// GETINFO, identity, table, scales, pointers. False (and `ctrl.link` =
   /// `off`) when the controller does not answer, e.g. key off.
   Future<bool> connect() async {
-    _link('connecting');
+    _linkState('connecting');
     try {
-      info = await controller.connect();
+      info = await _controller.connect();
     } on ExcarNoTargetException {
-      _link('off');
+      _linkState('off');
       return false;
     } on ExcarTransactionException {
-      _link('lost');
+      _linkState('lost');
       return false;
     } on ExcarProtocolException {
-      _link('lost');
+      _linkState('lost');
       return false;
     }
-    _poller = ExcarPoller(controller, config: pollerConfig, clock: _now);
+    _poller = ExcarPoller(_controller, config: pollerConfig, clock: _now);
     _cycle = 0;
-    _link('connected');
+    _linkState('connected');
     return true;
   }
 
@@ -95,13 +110,13 @@ class ExcarBusSource {
   /// `ctrl.link` = `lost`, controller values go stale, and the owner of the
   /// link decides when to reconnect).
   Future<void> run() async {
-    if (_running) return;
+    if (_running || _stopRequested) return;
     _running = true;
     try {
-      while (_running) {
+      while (_running && !_stopRequested) {
         final sw = Stopwatch()..start();
         await step();
-        if (controller.needsReconnect) {
+        if (_controller.needsReconnect) {
           _lost();
           return;
         }
@@ -113,28 +128,33 @@ class ExcarBusSource {
     }
   }
 
-  void stop() => _running = false;
+  /// Ends [run] after the current cycle and keeps it from starting again
+  /// (a stop that lands before [run] is not undone by it).
+  void stop() {
+    _stopRequested = true;
+    _running = false;
+  }
 
   void _lost() {
-    _link('lost');
+    _linkState('lost');
     for (final ns in [Namespace.drive, Namespace.pack, Namespace.fault]) {
       _writer.markStale(namespace: ns);
     }
     _writer.markStale(source: source);
-    _link('lost');
+    _linkState('lost');
   }
 
   Future<void> _readMasks() async {
-    final ft = controller.faultTable;
+    final ft = _controller.faultTable;
     if (ft == null) return;
     Future<List<ActiveFault>?> read(String ptr, {required bool alarms}) async {
-      final addr = controller.pointers[ptr];
+      final addr = _controller.pointers[ptr];
       if (addr == null) return null;
       try {
-        final b = await controller.readMemVerified(addr, 8, lane: TxLane.slow);
+        final b = await _controller.readMemVerified(addr, 8, lane: TxLane.slow);
         final bd = ByteData.sublistView(b);
         final e =
-            (controller.info?.bigEndian ?? false) ? Endian.big : Endian.little;
+            (_controller.info?.bigEndian ?? false) ? Endian.big : Endian.little;
         return decodeActive(bd.getUint32(0, e), bd.getUint32(4, e), ft,
             alarms: alarms);
       } on ExcarTransactionException {
@@ -253,7 +273,11 @@ class ExcarBusSource {
 
   Future<void> close() async {
     stop();
-    await controller.close();
-    _link('off');
+    try {
+      await _controller.close();
+    } on Object {
+      // Already closed.
+    }
+    _linkState('off');
   }
 }

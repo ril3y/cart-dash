@@ -7,11 +7,33 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 final _driverName = RegExp(r'^(lester_\w*|excar_\w*|serial_link\w*)$');
-final _driverImport = RegExp(
-    r'''^\s*(?:import|export)\s+['"]package:(lester_\w*|excar_\w*|serial_link\w*)/''',
-    multiLine: true);
+
+/// Every import / export / part directive and its URI (multi-line safe).
+final _directive =
+    RegExp(r'''^\s*(import|export|part)\s+['"]([^'"]+)['"]''', multiLine: true);
+final _driverPackageUri =
+    RegExp(r'^package:(lester_\w*|excar_\w*|serial_link\w*)/');
+
+/// A relative or file path that reaches into a driver package directory
+/// (`.../excar_driver/lib/...`) or into the charger-kit checkout.
+final _driverPath = RegExp(
+    r'(?:^|[/\\])(lester_\w*|excar_\w*|serial_link\w*|charger-kit)[/\\]');
 final _driverDep =
     RegExp(r'^\s+(lester_\w*|excar_\w*|serial_link\w*)\s*:', multiLine: true);
+
+/// `path:` dependency values pointing at a driver package or charger-kit.
+final _pathDep = RegExp(r'''^\s+path:\s*['"]?([^\s'"#]+)''', multiLine: true);
+
+/// Why [uri] (from an import/export/part directive) is a driver reference,
+/// or null.
+String? driverReference(String uri) {
+  final pkg = _driverPackageUri.firstMatch(uri);
+  if (pkg != null) return 'package:${pkg.group(1)}';
+  if (uri.startsWith('package:') || uri.startsWith('dart:')) return null;
+  final m = _driverPath.firstMatch(uri);
+  return m == null ? null : 'path into ${m.group(1)}';
+}
+
 const _skipDirs = {'.dart_tool', 'build', '.git', 'node_modules', '.pub-cache'};
 
 bool _allowed(String? package) =>
@@ -31,6 +53,12 @@ List<String> findViolations(Directory root) {
         for (final m in _driverDep.allMatches(text)) {
           out.add('${pubspec.path}: depends on ${m.group(1)}');
         }
+        for (final m in _pathDep.allMatches(text)) {
+          final d = _driverPath.firstMatch('${m.group(1)}/');
+          if (d != null) {
+            out.add('${pubspec.path}: path dependency into ${d.group(1)}');
+          }
+        }
       }
     }
     for (final e in dir.listSync(followLinks: false)) {
@@ -38,9 +66,12 @@ List<String> findViolations(Directory root) {
       if (e is Directory) {
         if (!_skipDirs.contains(name)) walk(e, package);
       } else if (e is File && name.endsWith('.dart') && !_allowed(package)) {
-        for (final m in _driverImport.allMatches(e.readAsStringSync())) {
-          out.add('${e.path}: imports package:${m.group(1)} '
-              '(in ${package ?? 'no package'})');
+        for (final m in _directive.allMatches(e.readAsStringSync())) {
+          final why = driverReference(m.group(2)!);
+          if (why != null) {
+            out.add('${e.path}: ${m.group(1)}s $why '
+                '(in ${package ?? 'no package'})');
+          }
         }
       }
     }
@@ -106,12 +137,53 @@ void main() {
       File('${tmp.path}/tool.dart')
           .writeAsStringSync("import 'package:lester_protocol/x.dart';");
       final v = findViolations(tmp);
-      expect(v.where((s) => s.contains('vehicle_bus')), hasLength(3));
+      // vehicle_bus: the dependency (by name and by path), lib and test.
+      expect(v.where((s) => s.contains('vehicle_bus')), hasLength(4));
       expect(v.where((s) => s.contains('cart_dash')), hasLength(1));
       expect(v.where((s) => s.contains('tool.dart')), hasLength(1));
       expect(v.where((s) => s.contains('cart_core')), isEmpty);
       expect(v.where((s) => s.contains('excar_driver/lib')), isEmpty);
-      expect(v, hasLength(5));
+      expect(v, hasLength(6));
+    });
+
+    test('flags relative-path imports, parts and path deps into drivers', () {
+      pkg('packages/excar_driver', 'excar_driver',
+          files: {'lib/excar_driver.dart': '// driver'});
+      pkg('apps/cart_dash', 'cart_dash',
+          deps: '\t  sneaky:\n      path:   ../../packages/excar_driver\n'
+              '  kit:\n    path: "../../../charger-kit/packages/x"\n'
+              '  ok:\n    path: ../../packages/vehicle_bus\n',
+          files: {
+            'lib/a.dart':
+                "import '../../../packages/excar_driver/lib/excar_driver.dart';",
+            'lib/b.dart': "export '../../../../charger-kit/packages/"
+                "lester_protocol/lib/lester_protocol.dart' show X;",
+            'lib/c.dart': "part '../../../packages/serial_link_x/lib/p.dart';",
+            'lib/d.dart': "import\n    '../../lester_ble/lib/l.dart';",
+            'lib/ok.dart': "import 'src/excar_view.dart';\n"
+                "import '../../vehicle_bus/lib/vehicle_bus.dart';\n"
+                "import 'package:cart_core/cart_core.dart';",
+          });
+      final v = findViolations(tmp);
+      expect(v.where((s) => s.contains('a.dart')).single,
+          contains('path into excar_driver'));
+      expect(v.where((s) => s.contains('b.dart')).single,
+          contains('path into charger-kit'));
+      expect(v.where((s) => s.contains('c.dart')).single, contains('parts'));
+      expect(v.where((s) => s.contains('d.dart')), hasLength(1));
+      expect(v.where((s) => s.contains('ok.dart')), isEmpty);
+      expect(v.where((s) => s.contains('path dependency')), hasLength(2));
+      expect(v, hasLength(6));
+    });
+
+    test('driverReference', () {
+      expect(driverReference('package:excar_driver/x.dart'),
+          'package:excar_driver');
+      expect(driverReference('package:cart_core/cart_core.dart'), isNull);
+      expect(driverReference('dart:io'), isNull);
+      expect(driverReference('../excar_tables/lib/t.dart'),
+          'path into excar_tables');
+      expect(driverReference('src/excar_source.dart'), isNull);
     });
   });
 }

@@ -4,7 +4,13 @@ The only Cart Dash package that imports drivers: charger-kit's
 `lester_protocol` (path `../../../charger-kit/packages/lester_protocol`) and
 `excar_driver` / `excar_protocol` / `excar_tables`. Everything else reads the
 `VehicleBus`. `test/import_boundary_test.dart` fails if any other package in
-this repo imports or depends on `lester_*`, `excar_*` or `serial_link*`.
+this repo imports, exports or `part`s `lester_*`, `excar_*` or
+`serial_link*` (by `package:` URI or by a relative path into those package
+directories or charger-kit) or depends on them. `test/no_command_surface_test.dart`
+walks the public API of `cart_core.dart` and `io.dart` with the analyzer and
+fails if any public member hands out a driver type (no `excar` getter, no
+link or controller, `BridgeConnector` is opaque, `CartAssets` keeps its table
+store and captures private).
 
 ## Sources (per bus)
 
@@ -43,15 +49,21 @@ a second (simulators only).
   `syncClockOnConnect: false`; `ClockSyncPolicy` (default once per day) is
   the decision function for when clock sync gets wired.
 - Commands exist only as `ChargerCommand.start / stop / equalize` behind a
-  `ConfirmedIntent`: minted by `IntentIssuer.confirm` after a hold of at
-  least 1.5 s, single-use, valid 10 s, bound to one gate. Refused while
-  `drive.speed_mph > 0` (last known value, even stale) or while the charger
-  is released. **M0: sim mode logs the command and sends nothing; every
+  `ConfirmedIntent`: `IntentIssuer.beginHold` stamps finger-down with the
+  issuer's own clock and `release` mints the intent only if at least 1.5 s
+  passed (the caller never reports a duration); single-use, valid 10 s,
+  bound to one gate. Refused while `|drive.speed_mph| > 0` (either
+  direction, last known value, even stale) or while the charger is
+  released. **M0: sim mode logs the command and sends nothing; every
   other mode throws.** `test/no_command_surface_test.dart` checks that
   `lib/` calls no charger write or profile read at all.
 - "Release charger": `CartCore.releaseCharger()` drops the BLE link (values
   stay as stale last-known, `charger.link` = `released`);
-  `reclaimCharger()` takes it back.
+  `reclaimCharger()` takes it back. Releasing before `start()` keeps the new
+  core off the charger (a source switch after "Release charger").
+- `stop()` is safe at any moment, including while the controller link is
+  opening or connecting: it closes the link, the source's stop is sticky,
+  and a stopped core never restarts.
 
 ## body.lights
 

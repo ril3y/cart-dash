@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'api_surface.dart';
+
 /// ChargerClient / ChargerSession members that write to the charger or read
 /// a profile (fn 36). None may be called from cart_core in M0.
 const _forbiddenCalls = [
@@ -57,5 +59,35 @@ void main() {
     expect(lib, isNot(contains('package:lester_')));
     expect(lib, isNot(contains('package:excar_')));
     expect(lib, contains("show CartCore, CartAssets, BridgeConnector"));
+  });
+
+  // Dart lets callers use members of an inferred type without importing its
+  // library, so "no driver export" is not enough: no public member of either
+  // public library may hand out a driver type (spec 5.4 #3, no initiative
+  // over drivers).
+  group('no public member hands out a driver object', () {
+    for (final lib in ['lib/cart_core.dart', 'lib/io.dart']) {
+      test(lib, () async {
+        final leaks = await driverLeaks(lib);
+        expect(leaks, isEmpty, reason: leaks.join('\n'));
+      }, timeout: const Timeout(Duration(minutes: 2)));
+    }
+
+    test(
+        'the walker catches planted leaks (getter, callback, typedef, '
+        'return type, supertype) and allows inputs', () async {
+      final leaks = await driverLeaks('test/fixtures/leaky_api.dart');
+      bool has(String prefix) => leaks.any((l) => l.startsWith(prefix));
+      expect(has('Leaky.link:'), isTrue, reason: leaks.join('\n'));
+      expect(has('Leaky.callback(f)(controller):'), isTrue,
+          reason: leaks.join('\n'));
+      expect(has('Opener:'), isTrue);
+      expect(has('links:'), isTrue);
+      expect(has('SubLink extends:'), isTrue);
+      expect(has('Wrapper.inner:'), isTrue, reason: 'reached via wrapper()');
+      expect(leaks.where((l) => l.contains('takes')), isEmpty);
+      expect(leaks.where((l) => l.contains('Leaky.new')), isEmpty);
+      expect(leaks.where((l) => l.contains('_private')), isEmpty);
+    }, timeout: const Timeout(Duration(minutes: 2)));
   });
 }

@@ -253,9 +253,31 @@ void main() {
           const Duration(milliseconds: 1800));
       await tester.pump();
       expect(b.commands, hasLength(1));
-      expect(b.commands.single.$1, ChargerCommand.start);
-      expect(b.commands.single.$2, greaterThanOrEqualTo(IntentIssuer.minHold));
+      expect(b.commands.single.command, ChargerCommand.start);
       expect(find.textContaining('logged only'), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets(
+        'the command port reaches only the Charging screen; the hold '
+        'is timed by the issuer, not the caller', (tester) async {
+      final b = FakeBackend(values: {...parked(), Keys.chargerAcPresent: true});
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
+      final charging = tester.element(find.byType(ChargingScreen));
+      final port = ChargerCommandScope.of(charging)!;
+      // Other panes (and everything else) have no scope and no second claim.
+      final strip = tester.element(find.byKey(const Key('status.clock')));
+      expect(ChargerCommandScope.of(strip), isNull);
+      expect(b.claimChargerCommands, throwsStateError);
+      // Begin + immediate release: no hold on the issuer's clock.
+      await expectLater(port.release(port.beginHold(ChargerCommand.start)),
+          throwsA(isA<IntentRejected>()));
+      expect(b.commands, isEmpty);
+      c.open('builtin.drive');
+      await tester.pump();
+      final drive = tester.element(find.byKey(const Key('drive.speed')));
+      expect(ChargerCommandScope.of(drive), isNull);
       c.dispose();
     });
 
@@ -443,6 +465,35 @@ void main() {
       expect(c.backend, same(second));
       expect(find.text('Charging'), findsWidgets);
       expect(c.settings.sources!.scenario, SimScenario.charging);
+      c.dispose();
+    });
+
+    testWidgets(
+        'a source switch stops the old core first and keeps the '
+        'charger released', (tester) async {
+      final events = <String>[];
+      final first = FakeBackend(values: parked())..events = events;
+      final second = FakeBackend(
+          config: const SourceConfig(scenario: SimScenario.charging),
+          values: equalizing())
+        ..events = events;
+      final c = DashController(
+        backend: first,
+        settings: DashSettings.memory(),
+        registry: AppRegistry.memory(builtInApps()),
+        profile: loadProfile(),
+        clock: () => kNow,
+        backendFactory: (_) => second,
+      );
+      await pumpDash(tester, c);
+      await first.setChargerReleased(true);
+      events.clear();
+      await c.applySources(second.config);
+      await tester.pump();
+      expect(events, ['dispose drive', 'start charging']);
+      expect(first.disposed, isTrue);
+      expect(second.chargerReleased, isTrue, reason: 'release carried over');
+      expect(c.backend, same(second));
       c.dispose();
     });
   });
