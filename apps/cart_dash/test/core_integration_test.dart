@@ -1,0 +1,113 @@
+// The real path: CartCore in sim mode, assets read through rootBundle
+// exactly as main.dart does, shown in the shell. No hardware.
+import 'dart:io';
+
+import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/main.dart' show makeBackend;
+import 'package:cart_dash/src/app.dart';
+import 'package:cart_dash/src/backend.dart';
+import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/registry.dart';
+import 'package:cart_dash/src/settings.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../tool/bundle_sources.dart';
+import 'helpers.dart';
+
+Future<CartAssets> bundled() =>
+    CartAssets.fromReader((p) => rootBundle.loadString('assets/excar/$p'));
+
+void main() {
+  test('bundled EXCAR assets match their package sources', () async {
+    final src = bundleSources();
+    for (final e in src.entries) {
+      final copy = File('assets/excar/${e.key}');
+      expect(copy.existsSync(), isTrue,
+          reason: '${e.key} missing: run dart run tool/sync_assets.dart');
+      expect(copy.readAsBytesSync(), File(e.value).readAsBytesSync(),
+          reason: '${e.key} drifted: run dart run tool/sync_assets.dart');
+    }
+  });
+
+  testWidgets('sim drive scenario reaches the Drive screen', (tester) async {
+    final assets = (await tester.runAsync(bundled))!;
+    late DashBackend backend;
+    await tester.runAsync(() async {
+      backend = makeBackend(const SourceConfig(), assets);
+      final end = DateTime.now().add(const Duration(seconds: 10));
+      while (backend.bus.latest(Keys.speedMph) == null ||
+          backend.bus.latest(Keys.ctrlLink)?.value != 'connected') {
+        if (DateTime.now().isAfter(end)) fail('controller sim did not start');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    });
+    final c = DashController(
+      backend: backend,
+      settings: DashSettings.memory(theme: ThemeChoice.day),
+      registry: AppRegistry.memory(builtInApps()),
+      profile: loadProfile(),
+      clock: () => kNow,
+    );
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(DashApp(controller: c));
+    await tester.pump();
+    final speed = tester.widget<Text>(find.byKey(const Key('drive.speed')));
+    expect(speed.data, isNot('—'));
+    expect(find.text('SIM'), findsOneWidget);
+    expect(find.text('Controller'), findsOneWidget);
+
+    // Charger commands are refused while the scripted drive is moving or
+    // allowed (and only logged) when parked; never sent anywhere.
+    final reason = backend.blockedReason(ChargerCommand.start);
+    expect(reason, anyOf(isNull, 'cart is moving'));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      c.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+  });
+
+  test('unwired modes give readable errors', () async {
+    final src = bundleSources();
+    final assets =
+        await CartAssets.fromReader((p) => File(src[p]!).readAsString());
+    expect(
+        () => makeBackend(const SourceConfig(charger: SourceMode.live), assets),
+        throwsA(isA<UnsupportedError>()
+            .having((e) => e.message, 'message', contains('BLE'))));
+    expect(
+        () => makeBackend(const SourceConfig(excar: SourceMode.replay), assets),
+        throwsUnsupportedError);
+    expect(
+        () => makeBackend(const SourceConfig(excar: SourceMode.live), assets),
+        throwsUnsupportedError);
+  });
+
+  testWidgets('sim charging scenario: battery health and fault history',
+      (tester) async {
+    final assets = (await tester.runAsync(bundled))!;
+    await tester.runAsync(() async {
+      final b = makeBackend(
+          const SourceConfig(scenario: SimScenario.charging), assets);
+      final h = await b.batteryHealth();
+      expect(h.grade, isNotNull);
+      expect(h.cycles, hasLength(30));
+      final end = DateTime.now().add(const Duration(seconds: 10));
+      while (b.bus.latest(Keys.ctrlLink)?.value != 'connected') {
+        if (DateTime.now().isAfter(end)) fail('controller sim did not start');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      final f = await b.readFaultHistory();
+      expect([...f.faults, ...f.alarms], isNotEmpty);
+      final cat = await b.faultCatalog();
+      expect(cat.table, 'TFW-P0301');
+      await b.dispose();
+    });
+  });
+}

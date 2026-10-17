@@ -1,0 +1,21 @@
+{
+  "_doc": "Per-cart config. Fractions are of the art image (0..1, origin top-left). Art: tool/prepare_art.py; the body mask is a PLACEHOLDER (see README).",
+  "name": "White 6-seater (2023)",
+  "defaultColor": "#FFFFFF",
+  "hero": {
+    "image": "assets/art/hero_front34.png",
+    "mask": "assets/art/hero_front34_body.png",
+    "width": 480,
+    "height": 600,
+    "headlights": [[0.50, 0.65], [0.78, 0.595]],
+    "beamTo": [0.99, 0.97]
+  },
+  "side": {
+    "image": "assets/art/side_xray.png",
+    "width": 640,
+    "height": 438,
+    "pack": {"left": 0.585, "top": 0.555, "width": 0.215, "height": 0.07},
+    "chargePort": [0.84, 0.55]
+  },
+  "limits": {"maxDrawKw": 10, "maxRegenKw": 5}
+}

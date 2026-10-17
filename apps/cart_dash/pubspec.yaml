@@ -1,0 +1,40 @@
+name: cart_dash
+description: >-
+  Cart Dash: launcher/dash for the golf cart's Android head unit (1280x720,
+  ratio 1.0), developed on macOS. Reads only the vehicle bus; cart_core is
+  the one package that touches drivers.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  cart_core:
+    path: ../../packages/cart_core
+  cart_ui:
+    path: ../../packages/cart_ui
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.5.3
+  vehicle_bus:
+    path: ../../packages/vehicle_bus
+  window_manager: ^0.5.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  shared_preferences_platform_interface: ^2.4.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/art/
+    - assets/cart/
+    # Copied from excar_tables / excar_driver by tool/sync_assets.dart;
+    # test/bundled_assets_test.dart fails if they drift.
+    - assets/excar/excar_tables/
+    - assets/excar/excar_tables/tables/
+    - assets/excar/excar_tables/faults/
+    - assets/excar/excar_driver/sim/

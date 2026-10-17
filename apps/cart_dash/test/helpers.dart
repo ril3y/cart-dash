@@ -1,0 +1,306 @@
+import 'dart:io';
+
+import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/app.dart';
+import 'package:cart_dash/src/backend.dart';
+import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/cart_profile.dart';
+import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/registry.dart';
+import 'package:cart_dash/src/settings.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final kNow = DateTime(2026, 10, 17, 14, 41);
+
+CartProfile loadProfile() =>
+    CartProfile.parse(File(CartProfile.assetPath).readAsStringSync());
+
+/// A [DashBackend] over a plain bus with fixed values (goldens, widget
+/// tests). Records confirmed commands instead of executing anything.
+class FakeBackend implements DashBackend {
+  FakeBackend({
+    this.config = const SourceConfig(),
+    Map<String, Object?> values = const {},
+    Set<String> stale = const {},
+    this.health,
+    this.history,
+  }) {
+    put(values, stale: stale);
+  }
+
+  @override
+  final SourceConfig config;
+  @override
+  final VehicleBus bus = VehicleBus();
+  late final BusWriter _w = bus.claimWriter();
+  final BatteryHealthView? health;
+  final FaultHistoryView? history;
+  final commands = <(ChargerCommand, Duration)>[];
+  final healthRequests = <List<WateringLog>>[];
+  bool _released = false;
+  bool _lights = false;
+  int historyReads = 0;
+
+  void put(Map<String, Object?> values, {Set<String> stale = const {}}) {
+    for (final e in values.entries) {
+      if (e.key == Keys.bodyLights) _lights = e.value == true;
+      _w.publish(Signal(
+        key: e.key,
+        value: e.value,
+        unit: Keys.spec(e.key)?.unit,
+        quality:
+            stale.contains(e.key) ? SignalQuality.stale : SignalQuality.sim,
+        timestamp: kNow,
+        source: 'test',
+      ));
+    }
+  }
+
+  @override
+  String? blockedReason(ChargerCommand command) {
+    final s = bus.latest(Keys.speedMph)?.asDouble;
+    if (s != null && s > 0) return 'cart is moving';
+    if (_released) return 'charger released to the phone';
+    return null;
+  }
+
+  @override
+  Future<String> confirmCommand(
+      ChargerCommand command, Duration heldFor) async {
+    if (heldFor < IntentIssuer.minHold) {
+      throw const IntentRejected('held too briefly');
+    }
+    final b = blockedReason(command);
+    if (b != null) throw IntentRejected(b);
+    commands.add((command, heldFor));
+    return 'M0 sim: logged only, nothing sent';
+  }
+
+  @override
+  Future<BatteryHealthView> batteryHealth(
+      {List<WateringLog> watering = const []}) async {
+    healthRequests.add(watering);
+    final h = health;
+    if (h == null) throw UnsupportedError('no history');
+    return h;
+  }
+
+  @override
+  Future<FaultCatalog> faultCatalog() async => kCatalog;
+
+  @override
+  Future<FaultHistoryView> readFaultHistory() async {
+    historyReads++;
+    return history ?? (throw StateError('controller not connected'));
+  }
+
+  @override
+  bool get chargerReleased => _released;
+
+  @override
+  Future<void> setChargerReleased(bool released) async {
+    _released = released;
+    put({
+      Keys.chargerReleased: released,
+      Keys.chargerLink: released ? 'released' : 'ready'
+    });
+  }
+
+  @override
+  bool? get simLights => _lights;
+
+  @override
+  void setSimLights(bool on) => put({Keys.bodyLights: on});
+
+  @override
+  Future<void> dispose() async {}
+}
+
+final kCatalog = FaultCatalog('TFW-P0301', {
+  17: const FaultInfo(
+      code: 17,
+      name: 'UnderVoltage',
+      isFault: true,
+      effect: 'ShutdownMotor;',
+      remedy: '1. Battery Menu parameters are misadjusted.\n'
+          '2. Non-controller system drain on battery.\n'
+          '3. Battery resistance too high.'),
+  23: const FaultInfo(
+      code: 23,
+      name: 'UnderVoltageCutback',
+      isAlarm: true,
+      remedy: '1. Normal operation. Fault shows that the batteries need '
+          'recharging.'),
+  68: const FaultInfo(
+      code: 68,
+      name: 'GearFault',
+      isAlarm: true,
+      remedy: 'D/R signal both active'),
+});
+
+FaultHistoryView sampleHistory() => FaultHistoryView(
+      readAt: kNow,
+      faults: [
+        for (final (i, t) in [(0, 269559), (1, 269562)])
+          FaultHistoryEntry(
+              alarm: false,
+              order: i,
+              slot: i + 1,
+              code: 17,
+              runtimeSeconds: t,
+              mcState: 6,
+              info: kCatalog[17]),
+      ],
+      alarms: [
+        for (final (i, c, t) in [
+          (0, 68, 279330),
+          (1, 68, 279340),
+          (2, 23, 279331),
+        ])
+          FaultHistoryEntry(
+              alarm: true,
+              order: i,
+              slot: i + 4,
+              code: c,
+              runtimeSeconds: t,
+              mcState: 6,
+              info: kCatalog[c]),
+      ],
+    );
+
+BatteryHealthView sampleHealth() => BatteryHealthView(
+      grade: 'C',
+      gradeLabel: BatteryHealthView.labelFor('C'),
+      findings: const [
+        HealthFindingView(
+            id: 'charge.not_completing',
+            severity: 'warning',
+            title: 'Charges are not finishing normally',
+            detail: '3 of the last 10 charges ended on a safety limit.',
+            recommendation: 'Check electrolyte levels and connections.'),
+        HealthFindingView(
+            id: 'flooded.water_symptoms',
+            severity: 'warning',
+            title: 'Check your water',
+            detail: 'Charging has changed in a way low electrolyte causes.',
+            recommendation: 'Check every cell.'),
+      ],
+      needs: const [],
+      wateringLine: 'Log your last watering to get reminders',
+      wateringOverdue: false,
+      equalizeLine: 'Last equalize: 15 charges ago',
+      cycles: [
+        for (var i = 1; i <= 30; i++)
+          CycleSample(
+              chargeId: i,
+              ampHours: 60,
+              minutes: i <= 20 ? 420 : 420 + (i - 20) * 17,
+              postCharge: i == 15),
+      ],
+      totalCharges: 30,
+      source: 'charger.sim (demo history)',
+      at: kNow,
+    );
+
+/// Parked, connected, both sims (the dump's values).
+Map<String, Object?> parked({bool lights = false}) => {
+      Keys.ctrlLink: 'connected',
+      Keys.chargerLink: 'ready',
+      Keys.chargerReleased: false,
+      Keys.chargerOtherClient: false,
+      Keys.speedMph: 0.0,
+      Keys.speedKmh: 0.0,
+      Keys.motorRpm: 0,
+      Keys.gear: 'N',
+      Keys.powerKw: 0.0,
+      Keys.packVoltage: 50.41,
+      Keys.packCurrent: 0.0,
+      Keys.packSocPct: 96.2,
+      Keys.ctrlIgbtTempC: 35,
+      Keys.ctrlMotorTempC: 30,
+      Keys.ctrlOdometerKm: 232.8,
+      Keys.ctrlLimitReason: null,
+      Keys.faultCodes: <int>[],
+      Keys.alarmCodes: <int>[],
+      Keys.chargerCharging: false,
+      Keys.chargerStage: 'idle',
+      Keys.chargerAcPresent: false,
+      Keys.bodyLights: lights,
+    };
+
+/// Cruising at the 25 mph cap.
+Map<String, Object?> cruising({bool lights = false}) => {
+      ...parked(lights: lights),
+      Keys.speedMph: 25.2,
+      Keys.gear: 'F',
+      Keys.powerKw: 6.4,
+      Keys.packVoltage: 47.9,
+      Keys.packCurrent: 133.6,
+      Keys.packSocPct: 88.0,
+      Keys.ctrlLimitReason: 'Speed cap 25',
+    };
+
+/// Equalize stage on the charger, parked.
+Map<String, Object?> equalizing({bool lights = false}) => {
+      ...parked(lights: lights),
+      Keys.chargerCharging: true,
+      Keys.chargerStage: 'equalize',
+      Keys.chargerPhase: 2,
+      Keys.chargerSocPct: 98,
+      Keys.chargerMinutesLeft: 52,
+      Keys.chargerAmpHours: 141.6,
+      Keys.chargerAcVolts: 238,
+      Keys.chargerAcPresent: true,
+      Keys.chargerVolts: 62.4,
+      Keys.chargerAmps: 2.8,
+    };
+
+/// Builds a controller around [backend].
+DashController controllerFor(
+  FakeBackend backend, {
+  ThemeChoice theme = ThemeChoice.auto,
+  String app = 'builtin.drive',
+  Color? color,
+  DashSettings? settings,
+  AppRegistry? registry,
+}) =>
+    DashController(
+      backend: backend,
+      settings: settings ?? DashSettings.memory(theme: theme, cartColor: color),
+      registry: registry ?? AppRegistry.memory(builtInApps()),
+      profile: loadProfile(),
+      clock: () => kNow,
+      initialApp: app,
+    );
+
+/// Pumps the full app at 1280x720, ratio 1.0, with the art decoded.
+Future<DashController> pumpDash(WidgetTester tester, DashController c) async {
+  tester.view.physicalSize = const Size(1280, 720);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(DashApp(controller: c));
+  await settle(tester);
+  return c;
+}
+
+/// Lets images decode and futures complete (real async), then pumps.
+Future<void> settle(WidgetTester tester) async {
+  final ctx = tester.element(find.byType(Scaffold).evaluate().isEmpty
+      ? find.byType(MaterialApp)
+      : find.byType(Scaffold));
+  final p = loadProfile();
+  await tester.runAsync(() async {
+    for (final a in [
+      p.hero.image,
+      if (p.hero.mask != null) p.hero.mask!,
+      p.side.image
+    ]) {
+      await precacheImage(AssetImage(a), ctx);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  });
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 120));
+  }
+}

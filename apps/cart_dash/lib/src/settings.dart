@@ -1,0 +1,122 @@
+import 'dart:convert';
+
+import 'package:cart_core/cart_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'cart_profile.dart';
+
+/// Day/night: auto follows `body.lights` (headlights on = night), as in a
+/// car; day/night force one.
+enum ThemeChoice { auto, day, night }
+
+/// Owner settings, persisted with shared_preferences (`settings.v1`).
+class DashSettings extends ChangeNotifier {
+  DashSettings._(this._prefs, this.defaultColor);
+
+  static const key = 'settings.v1';
+
+  final SharedPreferencesAsync? _prefs;
+  final Color defaultColor;
+
+  ThemeChoice _theme = ThemeChoice.auto;
+  Color? _cartColor;
+  SourceConfig? _sources;
+  List<WateringLog> _watering = const [];
+
+  /// In-memory only (tests, goldens).
+  factory DashSettings.memory(
+      {Color defaultColor = const Color(0xFFFFFFFF),
+      ThemeChoice theme = ThemeChoice.auto,
+      Color? cartColor,
+      SourceConfig? sources,
+      List<WateringLog> watering = const []}) {
+    return DashSettings._(null, defaultColor)
+      .._theme = theme
+      .._cartColor = cartColor
+      .._sources = sources
+      .._watering = watering;
+  }
+
+  static Future<DashSettings> load(SharedPreferencesAsync prefs,
+      {required Color defaultColor}) async {
+    final s = DashSettings._(prefs, defaultColor);
+    final raw = await prefs.getString(key);
+    if (raw != null) {
+      try {
+        s._fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      } on Object catch (e) {
+        debugPrint('settings: ignoring unreadable $key: $e');
+      }
+    }
+    return s;
+  }
+
+  ThemeChoice get theme => _theme;
+  Color get cartColor => _cartColor ?? defaultColor;
+
+  /// Saved source choice, or null = use the --dart-define defaults.
+  SourceConfig? get sources => _sources;
+  List<WateringLog> get watering => _watering;
+
+  set theme(ThemeChoice t) {
+    _theme = t;
+    _changed();
+  }
+
+  set cartColor(Color c) {
+    _cartColor = c;
+    _changed();
+  }
+
+  set sources(SourceConfig? c) {
+    _sources = c;
+    _changed();
+  }
+
+  void logWatering(WateringLog w) {
+    _watering = [..._watering, w]..sort((a, b) => a.at.compareTo(b.at));
+    _changed();
+  }
+
+  void _changed() {
+    notifyListeners();
+    final p = _prefs;
+    if (p != null) p.setString(key, jsonEncode(_toJson()));
+  }
+
+  Map<String, Object?> _toJson() => {
+        'theme': _theme.name,
+        if (_cartColor != null) 'cartColor': hexColor(_cartColor!),
+        if (_sources != null)
+          'sources': {
+            'charger': _sources!.charger.name,
+            'excar': _sources!.excar.name,
+            'scenario': _sources!.scenario.name,
+          },
+        'watering': [
+          for (final w in _watering)
+            {'at': w.at.toIso8601String(), 'chargeCount': w.chargeCount}
+        ],
+      };
+
+  void _fromJson(Map<String, dynamic> j) {
+    _theme = ThemeChoice.values.asNameMap()[j['theme']] ?? ThemeChoice.auto;
+    final c = j['cartColor'] as String?;
+    if (c != null) _cartColor = parseHexColor(c);
+    final s = j['sources'] as Map<String, dynamic>?;
+    if (s != null) {
+      _sources = SourceConfig(
+        charger: SourceMode.parse(s['charger'] as String),
+        excar: SourceMode.parse(s['excar'] as String),
+        scenario: SimScenario.parse(s['scenario'] as String),
+      );
+    }
+    _watering = [
+      for (final w in (j['watering'] as List?) ?? const [])
+        WateringLog(DateTime.parse((w as Map)['at'] as String),
+            chargeCount: w['chargeCount'] as int?),
+    ];
+  }
+}

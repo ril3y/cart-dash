@@ -1,0 +1,22 @@
+{
+  "_comment": "Semantic dash keys -> variable names (identical in TFW-P0300..P0304). Units and scales always come from the table, never from here.",
+  "keys": {
+    "pack_v": "DCVoltage",
+    "pack_a": "DCCurrent",
+    "motor_a": "MotorCurrent",
+    "speed_rpm": "MotorSpeed",
+    "speed_kmh": "VehSpeedKmh",
+    "throttle_pct": "ThroOpening",
+    "ksi_v": "KSIVoltage",
+    "ctrl_v": "CtrlPwrVoltage",
+    "soc_pct": "BatBdiPercentage",
+    "mcu_temp_c": "IGBTTemperature",
+    "board_temp_c": "BoardTemperature",
+    "motor_temp_c": "MotorTemperature",
+    "fwd_di": "FwdDI",
+    "rev_di": "RevDI",
+    "active_fault": "ActiveFault",
+    "runtime_h": "OperatingTime",
+    "odo_km": "TotalMeater"
+  }
+}
