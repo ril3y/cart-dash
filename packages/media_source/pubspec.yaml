@@ -1,0 +1,21 @@
+name: media_source
+description: >-
+  What Cart Dash's Media app plays and controls: a MediaSource interface
+  (now playing, transport, phones, volume) and SimMediaSource for the Mac.
+  Not vehicle data, so it lives outside cart_core and the vehicle bus.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  fake_async: ^1.3.1
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
