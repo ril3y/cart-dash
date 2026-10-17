@@ -1,0 +1,65 @@
+# cart_core
+
+The only Cart Dash package that imports drivers: charger-kit's
+`lester_protocol` (path `../../../charger-kit/packages/lester_protocol`) and
+`excar_driver` / `excar_protocol` / `excar_tables`. Everything else reads the
+`VehicleBus`. `test/import_boundary_test.dart` fails if any other package in
+this repo imports or depends on `lester_*`, `excar_*` or `serial_link*`.
+
+## Sources (per bus)
+
+`SourceConfig.fromEnvironment` reads `CHARGER_SOURCE`, `EXCAR_SOURCE`
+(`sim | replay | bridge | live`, `tcp` = `bridge`), `SIM_SCENARIO`
+(`drive | charging`) and `EXCAR_BRIDGE` (`host:port`, default
+`127.0.0.1:5331`).
+
+| | sim | replay | bridge | live |
+|---|---|---|---|---|
+| EXCAR | `SimulatedExcarLink` from the owner's seed | `ReplayLink` over `.hex` captures | `TcpSerialLink` to `tools/excar_tcp_bridge.py` (`io.dart`) | M2 (throws) |
+| Charger | `SimulatedCharger` (firmware string `1.1.6`) | M0: throws | M0: throws | an injected `ChargerTransport` (lester_ble from the app) |
+
+Quality: sim -> `sim`, replay -> `replay`, bridge/live -> `live`; anything
+the driver marks stale, or that ages out, -> `stale`.
+
+## M0 simulator scenarios
+
+- **drive**: the controller sim plays the 60 s scripted drive (0 -> 25 mph
+  with the E-curve creep, a hill sagging to 43.1 V with the
+  UnderVoltageCutback alarm, regen, parked). `ctrl.limit_reason` goes
+  `Power limited` -> `Speed cap 25` -> (cruise: none) -> `Battery sag` ->
+  ... The charger sim is idle and unplugged.
+- **charging**: the controller is parked (dump values); `ChargingScript`
+  plays bulk -> absorb -> equalize -> done with SOC 35 -> 100 % on the
+  `SimulatedCharger`, so values reach the bus through the real
+  `ChargerSession` path (status polls + heartbeats; equalize via the
+  post-charge state bit).
+
+`dart run tool/watch_bus.dart [drive|charging] [seconds]` prints the bus once
+a second (simulators only).
+
+## Charger safety
+
+- `ChargerBusSource` is read-only. The session runs with
+  `syncClockOnConnect: false`; `ClockSyncPolicy` (default once per day) is
+  the decision function for when clock sync gets wired.
+- Commands exist only as `ChargerCommand.start / stop / equalize` behind a
+  `ConfirmedIntent`: minted by `IntentIssuer.confirm` after a hold of at
+  least 1.5 s, single-use, valid 10 s, bound to one gate. Refused while
+  `drive.speed_mph > 0` (last known value, even stale) or while the charger
+  is released. **M0: sim mode logs the command and sends nothing; every
+  other mode throws.** `test/no_command_surface_test.dart` checks that
+  `lib/` calls no charger write or profile read at all.
+- "Release charger": `CartCore.releaseCharger()` drops the BLE link (values
+  stay as stale last-known, `charger.link` = `released`);
+  `reclaimCharger()` takes it back.
+
+## body.lights
+
+`LightsInput` -> `body.lights`. M0 uses `SimLightsToggle`
+(`CartCore.simLights`). The real source later is the head unit's ILL input,
+reported as the `com.qf.action.headlight_state` broadcast through
+`cart_platform` (verify in M1).
+
+## Tests
+
+`dart test`: 34 tests.

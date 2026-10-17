@@ -1,0 +1,259 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:excar_driver/excar_driver.dart';
+import 'package:excar_protocol/excar_protocol.dart';
+import 'package:excar_tables/excar_tables.dart';
+import 'package:vehicle_bus/vehicle_bus.dart';
+
+import 'source_mode.dart';
+
+const double _kmhPerMph = 1.609344;
+
+/// Runs the read-only EXCAR controller (any [SerialLink]: simulated, replay,
+/// TCP bridge, or later the real cable) and mirrors it onto the bus:
+/// drive.*, pack.*, ctrl.*, fault.*, plus the derived `ctrl.limit_reason`.
+///
+/// Poll plan: the driver's fast lane (~10 Hz) and slow lane (round-robin),
+/// plus the active fault/alarm masks (8 bytes each, read twice) every
+/// [maskEveryCycles] cycles. Nothing a subscriber does changes this plan.
+class ExcarBusSource {
+  ExcarBusSource({
+    required this.link,
+    required ExcarTableStore tables,
+    required BusWriter writer,
+    required this.mode,
+    this.limits = const LimitSettings(),
+    this.maskEveryCycles = 10,
+    ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
+    this.pollerConfig = const PollerConfig(),
+    DateTime Function()? clock,
+  })  : _writer = writer,
+        _now = clock ?? DateTime.now,
+        controller = ExcarController(link, tables, config: controllerConfig);
+
+  final SerialLink link;
+  final ExcarController controller;
+  final SourceMode mode;
+  final LimitSettings limits;
+  final int maskEveryCycles;
+  final PollerConfig pollerConfig;
+  final BusWriter _writer;
+  final DateTime Function() _now;
+  final _limitFilter = LimitReasonFilter();
+  ExcarPoller? _poller;
+  ExcarInfo? info;
+  int _cycle = 0;
+  bool _running = false;
+  List<ActiveFault> _faults = const [];
+  List<ActiveFault> _alarms = const [];
+
+  String get source => 'excar.${mode.name}';
+  bool get isRunning => _running;
+  List<ActiveFault> get activeFaults => _faults;
+  List<ActiveFault> get activeAlarms => _alarms;
+
+  void _link(String state) => _writer.put(Keys.ctrlLink, state,
+      quality: mode.quality, source: source, at: _now());
+
+  /// GETINFO, identity, table, scales, pointers. False (and `ctrl.link` =
+  /// `off`) when the controller does not answer, e.g. key off.
+  Future<bool> connect() async {
+    _link('connecting');
+    try {
+      info = await controller.connect();
+    } on ExcarNoTargetException {
+      _link('off');
+      return false;
+    } on ExcarTransactionException {
+      _link('lost');
+      return false;
+    } on ExcarProtocolException {
+      _link('lost');
+      return false;
+    }
+    _poller = ExcarPoller(controller, config: pollerConfig, clock: _now);
+    _cycle = 0;
+    _link('connected');
+    return true;
+  }
+
+  /// One poll cycle, published to the bus. Public for deterministic tests.
+  Future<ExcarSnapshot> step() async {
+    final p = _poller;
+    if (p == null) throw StateError('connect() first');
+    final snap = await p.pollOnce();
+    if (maskEveryCycles > 0 && _cycle % maskEveryCycles == 0) {
+      await _readMasks();
+    }
+    _cycle++;
+    _publish(snap);
+    return snap;
+  }
+
+  /// Polls until [stop] or until the link needs a reconnect (then
+  /// `ctrl.link` = `lost`, controller values go stale, and the owner of the
+  /// link decides when to reconnect).
+  Future<void> run() async {
+    if (_running) return;
+    _running = true;
+    try {
+      while (_running) {
+        final sw = Stopwatch()..start();
+        await step();
+        if (controller.needsReconnect) {
+          _lost();
+          return;
+        }
+        final left = pollerConfig.fastPeriod - sw.elapsed;
+        await Future<void>.delayed(left > Duration.zero ? left : Duration.zero);
+      }
+    } finally {
+      _running = false;
+    }
+  }
+
+  void stop() => _running = false;
+
+  void _lost() {
+    _link('lost');
+    for (final ns in [Namespace.drive, Namespace.pack, Namespace.fault]) {
+      _writer.markStale(namespace: ns);
+    }
+    _writer.markStale(source: source);
+    _link('lost');
+  }
+
+  Future<void> _readMasks() async {
+    final ft = controller.faultTable;
+    if (ft == null) return;
+    Future<List<ActiveFault>?> read(String ptr, {required bool alarms}) async {
+      final addr = controller.pointers[ptr];
+      if (addr == null) return null;
+      try {
+        final b = await controller.readMemVerified(addr, 8, lane: TxLane.slow);
+        final bd = ByteData.sublistView(b);
+        final e =
+            (controller.info?.bigEndian ?? false) ? Endian.big : Endian.little;
+        return decodeActive(bd.getUint32(0, e), bd.getUint32(4, e), ft,
+            alarms: alarms);
+      } on ExcarTransactionException {
+        return null;
+      } on ExcarVerifyException {
+        return null;
+      } on ExcarProtocolException {
+        return null;
+      }
+    }
+
+    final at = _now();
+    final f = await read('FaultStatusPointer', alarms: false);
+    if (f != null) {
+      _faults = f;
+      _put(Keys.faultCodes, [for (final x in f) x.code], at);
+      _put(Keys.faultNames, [for (final x in f) x.name], at);
+    }
+    final a = await read('AlarmStatusPointer', alarms: true);
+    if (a != null) {
+      _alarms = a;
+      _put(Keys.alarmCodes, [for (final x in a) x.code], at);
+      _put(Keys.alarmNames, [for (final x in a) x.name], at);
+    }
+  }
+
+  void _put(String key, Object? value, DateTime at, {bool fresh = true}) =>
+      _writer.put(key, value,
+          quality: fresh ? mode.quality : SignalQuality.stale,
+          source: source,
+          at: at);
+
+  /// Publishes one reading (fresh or stale; never one that has no value).
+  void _reading(ExcarSnapshot s, String name, String key,
+      [num Function(num v)? map]) {
+    final r = s[name];
+    if (r == null || r.value == null || r.status == ReadingStatus.missing) {
+      return;
+    }
+    final v = map == null ? r.value! : map(r.value!);
+    _put(key, v, r.updatedAt ?? s.time, fresh: r.isFresh);
+  }
+
+  double? _fresh(ExcarSnapshot s, String name) {
+    final r = s[name];
+    return r != null && r.isFresh ? r.value?.toDouble() : null;
+  }
+
+  void _publish(ExcarSnapshot s) {
+    _reading(s, 'VehSpeedKmh', Keys.speedKmh);
+    _reading(s, 'VehSpeedKmh', Keys.speedMph, (v) => v / _kmhPerMph);
+    _reading(s, 'MotorSpeed', Keys.motorRpm);
+    _reading(s, 'ThroOpening', Keys.throttlePct);
+    _reading(s, 'DCVoltage', Keys.packVoltage);
+    _reading(s, 'DCCurrent', Keys.packCurrent);
+    _reading(s, 'BatBdiPercentage', Keys.packSocPct);
+    _reading(s, 'MotorCurrent', Keys.ctrlMotorCurrent);
+    _reading(s, 'KSIVoltage', Keys.ctrlKsiVoltage);
+    _reading(s, 'CtrlPwrVoltage', Keys.ctrlSupplyVoltage);
+    _reading(s, 'IGBTTemperature', Keys.ctrlIgbtTempC);
+    _reading(s, 'MotorTemperature', Keys.ctrlMotorTempC);
+    _reading(s, 'BoardTemperature', Keys.ctrlBoardTempC);
+    _reading(s, 'TotalMeater', Keys.ctrlOdometerKm);
+    _reading(s, 'OperatingTime', Keys.ctrlOperatingHours);
+    _reading(s, 'ActiveFault', Keys.ctrlActiveFaultCode);
+
+    final derived = s.speedFromRpmKmh;
+    if (derived != null) {
+      _put(Keys.speedFromRpmMph, derived / _kmhPerMph, s.time);
+    }
+
+    // Gear from the direction inputs.
+    final fwd = s['FwdDI'], rev = s['RevDI'];
+    if (fwd?.value != null && rev?.value != null) {
+      final gear = fwd!.value == 1
+          ? 'F'
+          : rev!.value == 1
+              ? 'R'
+              : 'N';
+      _put(Keys.gear, gear, s.time, fresh: fwd.isFresh && rev!.isFresh);
+    }
+
+    // Pack power (draw positive, regen negative).
+    final v = s['DCVoltage'], a = s['DCCurrent'];
+    if (v?.value != null && a?.value != null) {
+      _put(Keys.powerKw, v!.value! * a!.value! / 1000, s.time,
+          fresh: v.isFresh && a.isFresh);
+    }
+
+    // Limit chip.
+    final packV = _fresh(s, 'DCVoltage');
+    if (packV != null) {
+      _put(Keys.ctrlUvDeratePct, underVoltageDeratePct(packV, limits), s.time);
+    }
+    final inputs = LimitInputs(
+      motorRpm: _fresh(s, 'MotorSpeed'),
+      motorCurrentA: _fresh(s, 'MotorCurrent'),
+      packVoltage: packV,
+      packCurrentA: _fresh(s, 'DCCurrent'),
+      throttlePct: _fresh(s, 'ThroOpening'),
+      igbtTempC: _fresh(s, 'IGBTTemperature'),
+      motorTempC: _fresh(s, 'MotorTemperature'),
+      activeAlarmCodes: {for (final x in _alarms) x.code},
+    );
+    final raw = analyzeLimit(inputs, limits).reason;
+    final shown = _limitFilter.update(raw, s.time);
+    // Without fresh fast values the chip cannot be trusted: stale.
+    final trusted = inputs.throttlePct != null && inputs.motorRpm != null;
+    _writer.publish(Signal(
+        key: Keys.ctrlLimitReason,
+        value: shown?.label(limits),
+        quality: trusted ? mode.quality : SignalQuality.stale,
+        timestamp: s.time,
+        source: 'derived.limit'));
+  }
+
+  Future<void> close() async {
+    stop();
+    await controller.close();
+    _link('off');
+  }
+}

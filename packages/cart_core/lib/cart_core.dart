@@ -1,0 +1,23 @@
+/// Cart Dash core: the only package that imports drivers.
+///
+/// - [CartCore]: builds the [VehicleBus], picks a source per bus
+///   ([SourceMode]: sim | replay | bridge | live) and runs it.
+/// - Charger commands exist only behind [ConfirmedIntent] (M0: logged in
+///   sim mode, never sent).
+/// - "Release charger" via [CartCore.releaseCharger].
+/// - `body.lights` from a [LightsInput] (sim toggle now; the head unit's
+///   ILL broadcast later).
+///
+/// Re-exports `vehicle_bus` so apps need only this import plus the bus;
+/// it does NOT re-export any driver package.
+library;
+
+export 'package:vehicle_bus/vehicle_bus.dart';
+
+export 'src/cart_core.dart' show CartCore, CartAssets, BridgeConnector;
+export 'src/charger_source.dart' show chargerStage;
+export 'src/charging_script.dart' show ChargeStage, ChargeFrame;
+export 'src/clock_sync.dart';
+export 'src/confirmed_intent.dart';
+export 'src/lights.dart';
+export 'src/source_mode.dart';

@@ -1,0 +1,172 @@
+import 'dart:typed_data';
+
+import 'package:cart_core/cart_core.dart';
+import 'package:cart_core/io.dart';
+import 'package:cart_core/src/excar_source.dart';
+import 'package:excar_driver/excar_driver.dart';
+import 'package:test/test.dart';
+
+import 'helpers.dart';
+
+const fastController =
+    ExcarControllerConfig(responseTimeout: Duration(milliseconds: 5));
+
+typedef Sample = ({
+  double t,
+  double? mph,
+  double? kw,
+  String? limit,
+  String? gear,
+  List<Object?> alarms,
+  SignalQuality? limitQuality,
+});
+
+Sample sample(double t, VehicleBus bus) => (
+      t: t,
+      mph: bus.number(Keys.speedMph),
+      kw: bus.number(Keys.powerKw),
+      limit: bus.text(Keys.ctrlLimitReason),
+      gear: bus.text(Keys.gear),
+      alarms: bus.latest(Keys.alarmNames)?.asList ?? const [],
+      limitQuality: bus.latest(Keys.ctrlLimitReason)?.quality,
+    );
+
+/// Passes writes through but swallows every reply while [mute] is set.
+class MuteLink implements SerialLink {
+  MuteLink(this.inner);
+  final SerialLink inner;
+  bool mute = false;
+  @override
+  Future<void> write(Uint8List data) => inner.write(data);
+  @override
+  Future<Uint8List> read(
+      {required Duration timeout, int maxBytes = 512}) async {
+    if (mute) {
+      await inner.flush();
+      await Future<void>.delayed(timeout);
+      return Uint8List(0);
+    }
+    return inner.read(timeout: timeout, maxBytes: maxBytes);
+  }
+
+  @override
+  Future<void> flush() => inner.flush();
+  @override
+  Future<void> close() => inner.close();
+}
+
+void main() {
+  late CartAssets assets;
+  setUpAll(() async => assets = await loadPackageAssets());
+
+  Future<(ExcarBusSource, VehicleBus, FakeClock)> rig(
+      {bool drive = true}) async {
+    final clock = FakeClock();
+    final table = await assets.tables.varTable('TFW-P0301');
+    final link = MuteLink(SimulatedExcarLink.fromSeed(assets.simSeedJson!,
+        scenarioTable: drive ? table : null, elapsed: () => clock.elapsed));
+    final bus = VehicleBus();
+    final src = ExcarBusSource(
+        link: link,
+        tables: assets.tables,
+        writer: bus.claimWriter(),
+        mode: SourceMode.sim,
+        controllerConfig: fastController,
+        clock: clock.now);
+    expect(await src.connect(), isTrue);
+    return (src, bus, clock);
+  }
+
+  test('parked (no scenario): values from the owner dump, sim quality',
+      () async {
+    final (src, bus, clock) = await rig(drive: false);
+    clock.advance(const Duration(milliseconds: 100));
+    await src.step();
+    expect(bus.text(Keys.ctrlLink), 'connected');
+    expect(bus.number(Keys.packVoltage), 50.41);
+    expect(bus.number(Keys.packSocPct), 96.2);
+    expect(bus.number(Keys.speedMph), 0);
+    expect(bus.text(Keys.gear), 'N');
+    expect(bus.number(Keys.ctrlOdometerKm), 232.8);
+    expect(bus.number(Keys.ctrlIgbtTempC), 35);
+    expect(bus.number(Keys.ctrlUvDeratePct), 100);
+    expect(bus.latest(Keys.ctrlLimitReason)!.value, isNull);
+    expect(bus.latest(Keys.alarmCodes)!.asList, isEmpty);
+    expect(bus.latest(Keys.faultCodes)!.asList, isEmpty);
+    for (final s in bus.snapshot().values) {
+      expect(s.quality, SignalQuality.sim, reason: s.key);
+    }
+    expect(bus.latest(Keys.packVoltage)!.source, 'excar.sim');
+    expect(bus.latest(Keys.packVoltage)!.unit, 'V');
+    await src.close();
+    expect(bus.text(Keys.ctrlLink), 'off');
+  });
+
+  test(
+      'scripted drive: speed to 25 mph; limit chip goes Power limited -> '
+      'Speed cap 25 -> Battery sag (+ UnderVoltageCutback alarm); regen',
+      () async {
+    final (src, bus, clock) = await rig();
+    final samples = <Sample>[];
+    for (var i = 1; i <= 600; i++) {
+      clock.advance(const Duration(milliseconds: 100));
+      await src.step();
+      samples.add(sample(i / 10, bus));
+    }
+    Iterable<Sample> during(double a, double b) =>
+        samples.where((s) => s.t >= a && s.t < b);
+    Set<String?> chips(double a, double b) =>
+        during(a, b).map((s) => s.limit).toSet();
+
+    // Parked, Forward selected, nothing limits.
+    expect(chips(0.5, 3), {null});
+    expect(during(0.5, 3).every((s) => s.mph == 0 && s.gear == 'F'), isTrue);
+    // Launch: full pedal at 350 A.
+    expect(chips(3.3, 8), contains('Power limited'));
+    // Creep to the cap.
+    expect(chips(17, 20), contains('Speed cap 25'));
+    final top = samples.map((s) => s.mph ?? 0).reduce((a, b) => a > b ? a : b);
+    expect(top, closeTo(25, 0.2));
+    // Cruise at 70 % pedal: the chip clears after the hold.
+    expect(chips(23, 30), {null});
+    // Hill: sag below 43.33 V, alarm raised by the scenario.
+    expect(chips(33, 38), contains('Battery sag'));
+    expect(during(33, 38).any((s) => s.alarms.contains('UnderVoltageCutback')),
+        isTrue);
+    expect(chips(33, 38).contains('Thermal'), isFalse);
+    expect(during(41, 45).last.alarms, isEmpty, reason: 'alarm clears');
+    // Regen: negative power, then parked again.
+    expect(during(46, 54).any((s) => (s.kw ?? 0) < -1), isTrue);
+    expect(chips(57, 60.1), {null});
+    expect(samples.last.mph, 0);
+    // Every chip value is one of the four labels.
+    expect(
+        samples.map((s) => s.limit).whereType<String>().toSet(),
+        everyElement(
+            isIn(['Speed cap 25', 'Power limited', 'Battery sag', 'Thermal'])));
+    expect(samples.where((s) => s.limit != null).first.limitQuality,
+        SignalQuality.sim);
+    // Cross-check speed from rpm agrees with VehSpeedKmh in the sim.
+    expect(bus.number(Keys.speedFromRpmMph), closeTo(0, 0.1));
+    await src.close();
+  });
+
+  test('a silent controller: values go stale, the loop ends, link lost',
+      () async {
+    final (src, bus, clock) = await rig(drive: false);
+    clock.advance(const Duration(milliseconds: 100));
+    await src.step();
+    expect(bus.latest(Keys.packVoltage)!.isFresh, isTrue);
+    (src.link as MuteLink).mute = true;
+    clock.advance(const Duration(milliseconds: 100));
+    await src.step();
+    expect(bus.latest(Keys.packVoltage)!.isStale, isTrue);
+    expect(bus.number(Keys.packVoltage), 50.41, reason: 'last good value');
+    expect(bus.latest(Keys.ctrlLimitReason)!.isStale, isTrue);
+    await src.run(); // returns once the controller needs a reconnect
+    expect(src.controller.needsReconnect, isTrue);
+    expect(bus.text(Keys.ctrlLink), 'lost');
+    expect(bus.latest(Keys.speedMph)!.isStale, isTrue);
+    expect(bus.latest(Keys.ctrlIgbtTempC)!.isStale, isTrue);
+  });
+}
