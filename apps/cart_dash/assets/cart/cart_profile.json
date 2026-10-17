@@ -1,21 +1,21 @@
 {
-  "_doc": "Per-cart config. Fractions are of the art image (0..1, origin top-left). Art: tool/prepare_art.py; the body mask is a PLACEHOLDER (see README).",
+  "_doc": "Per-cart config. Fractions are of the art image (0..1, origin top-left). Art: tool/prepare_art.py (cart-gfx renders front34 s302, side s404; recipes in art/recipes/).",
   "name": "White 6-seater (2023)",
   "defaultColor": "#FFFFFF",
   "hero": {
-    "image": "assets/art/hero_front34.png",
-    "mask": "assets/art/hero_front34_body.png",
-    "width": 480,
-    "height": 600,
-    "headlights": [[0.50, 0.65], [0.78, 0.595]],
+    "image": "assets/art/hero_front34.webp",
+    "mask": "assets/art/hero_front34_body.webp",
+    "width": 416,
+    "height": 520,
+    "headlights": [[0.505, 0.646], [0.796, 0.604]],
     "beamTo": [0.99, 0.97]
   },
   "side": {
-    "image": "assets/art/side_xray.png",
+    "image": "assets/art/side_xray.webp",
     "width": 640,
     "height": 438,
-    "pack": {"left": 0.585, "top": 0.555, "width": 0.215, "height": 0.07},
-    "chargePort": [0.84, 0.55]
+    "pack": {"left": 0.585, "top": 0.545, "width": 0.19, "height": 0.06},
+    "chargePort": [0.84, 0.52]
   },
   "limits": {"maxDrawKw": 10, "maxRegenKw": 5}
 }
