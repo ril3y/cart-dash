@@ -213,7 +213,8 @@ void main() {
         (tester) async {
       final c =
           await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
-      for (final id in ['media', 'charging', 'battery', 'lighting']) {
+      // Page 1 tiles (Lighting is pushed to page 2 by Map and Trip).
+      for (final id in ['media', 'map', 'charging', 'battery', 'trip']) {
         expect(find.byKey(Key('home.builtin.$id')), findsOneWidget);
       }
       await tester.tap(find.byKey(const Key('home.builtin.charging')));
@@ -236,13 +237,14 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('apps.builtin.lighting.up')));
       await tester.pump();
+      // Lighting moved up one, so it swaps with Trip.
       expect(c.registry.all.map((a) => a.id).take(6).toList(), [
         'builtin.home',
         'builtin.media',
+        'builtin.map',
         'builtin.charging',
         'builtin.battery',
         'builtin.lighting',
-        'builtin.trip',
       ]);
       // Locked apps have no switch: Home, Apps and Settings stay on.
       for (final id in ['home', 'apps', 'settings']) {
@@ -320,8 +322,13 @@ void main() {
               pane: (_) => const SizedBox(),
               homeTile: const HomeTile()),
       ];
-      final plain =
-          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      // Three rows fit one page (Map off: Media, Charging + Battery,
+      // Lighting + Settings).
+      final plain = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              registry: AppRegistry.memory(builtInApps())
+                ..setEnabled('builtin.map', false)));
       expect(find.byType(PageDots), findsNothing);
       plain.dispose();
       final c = await pumpDash(

@@ -99,11 +99,72 @@ charging or plugged in, the controller's pack SOC otherwise.
   confirmation. Home tile: this drive's miles and Wh/mi. See "Trip meter".
 - **Lighting:** the headlights (`body.lights`) with the simulator toggle
   standing in for the head unit's ILL input.
+- **Map:** the cart on raster tiles with this drive's trail; see "Map and
+  GPS" below.
 - **Apps:** tiles for every enabled app; Edit for on/off and order.
 - **Settings:** Faults (active first with remedies, history on request,
   "approx." times; the analog snapshot is never exposed), Display (theme
   Auto/Day/Night: Auto = night while the headlights are on or 19:00-07:00;
   cart colour), Charger (release), Data sources, About.
+
+## Map and GPS
+
+`gps.*` on the bus (`fix`, `lat`, `lon`, `heading_deg`, `speed_mph`,
+`accuracy_m`; scope `location.read`, 5 Hz cap; positions age out after
+5 s, `gps.fix` is published on change so its timestamp says since when)
+comes from a `LocationSource` (`packages/location_source`) that
+`cart_core`'s `GpsBusSource` mirrors:
+
+- **Mac / tests:** `SimLocationSource` drives a made-up ~1.1 km loop
+  (`kSimLoopM`, generic coordinates, nobody's home) at `drive.speed_mph`,
+  so the map and the speedometer agree.
+- **Head unit:** `AndroidLocationSource` (`lib/src/map/android_location.dart`):
+  the QF001's own receiver through geolocator with `forceLocationManager`
+  (LocationManager GPS_PROVIDER, no Play services), 1 Hz, asks for
+  ACCESS_FINE_LOCATION at first start (manifest has it). Picked by default
+  on Android; `--dart-define=GPS_SOURCE=sim|live` overrides. Builds;
+  unverified on the real unit until M1.
+
+The Map pane follows the cart until the map is dragged (then a 64 px
+"Re-centre" button), toggles north-up / heading-up, has 64 px zoom
+buttons, shows the provider attribution, and a small accuracy readout that
+expands to lat/lon on tap (coordinates appear nowhere else). Without a fix
+the last position and trail grey out and the pane says "No GPS"; the
+status bar gets a GPS-off icon only after two minutes without a fix (and
+not while the map is on screen). The Home tile is a live, non-interactive
+mini-map.
+
+Trail (`LocationTrail`): this drive only, in memory (never written,
+logged or sent); a point every 3 m, a new trail after 30 min without a
+fix, Douglas-Peucker down to 1500 points past a 2000-point cap.
+
+Tiles: `flutter_map` 8.3.2, URL template, attribution and max zoom from
+`map` in `assets/cart/cart_profile.json` (default
+`https://tile.openstreetmap.org/{z}/{x}/{y}.png`). Requests carry the
+User-Agent `flutter_map (com.ril3y.cartdash.cart_dash)`. Day tiles are
+greyscale and pale; night tiles are inverted and dark (a colour matrix
+over the tile layer, `mapTileFilter`).
+
+- **OSM tile usage policy:** the public OSM servers are fine for this one
+  cart's personal, low-volume use with a real User-Agent, attribution
+  shown and tiles cached. Heavy use (many carts, bulk or offline
+  pre-download of areas) is not allowed: point `tileUrl` at another
+  provider or a local tile server instead.
+- **Offline:** flutter_map's built-in disk cache under the app support
+  directory (`map_tiles/`, 300 MB cap). Tiles count as fresh for 365 days
+  regardless of HTTP headers, because a stale tile is only revalidated
+  online and stays blank when that fails; so every area seen in the last
+  year draws with no internet. Unseen areas are blank (failed tiles never
+  raise errors).
+- **Offline later:** swap `tileUrl` for a local MBTiles/tile server on the
+  head unit; nothing else changes.
+- **Tests and goldens** never touch the network: `MapTiles.grid()` draws a
+  plain grid locally (`test/helpers.dart` injects it), and without a cache
+  directory there is no disk cache.
+
+Not done: day/night by GPS sunrise/sunset (the theme still uses the
+headlights or the fixed 19:00-07:00 schedule). A small solar calculation
+from `gps.lat`/`gps.lon` could replace the fixed hours later.
 
 ## Art and recolour
 

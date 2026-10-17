@@ -7,6 +7,8 @@ import 'package:media_source/media_source.dart';
 import 'backend.dart';
 import 'bus_model.dart';
 import 'cart_profile.dart';
+import 'map/location_trail.dart';
+import 'map/map_tiles.dart';
 import 'registry.dart';
 import 'settings.dart';
 import 'trip/trip_tracker.dart';
@@ -34,6 +36,7 @@ class DashController extends ChangeNotifier {
     required this.profile,
     MediaSource? media,
     TripTracker? trip,
+    MapTiles? mapTiles,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -42,11 +45,13 @@ class DashController extends ChangeNotifier {
         _commands = backend.claimChargerCommands(),
         _bus = BusModel(backend.bus),
         media = media ?? SimMediaSource(),
+        mapTiles = mapTiles ?? MapTiles.network(profile.map),
         now = clock ?? DateTime.now,
         trip =
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock) {
     this.trip.attach(_bus, profile);
     backend.start();
+    trail.attach(_bus);
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
     _settingsPage = initialSettingsPage;
@@ -66,6 +71,12 @@ class DashController extends ChangeNotifier {
 
   /// Trip accounting (This drive / Since charge, range), fed from [bus].
   final TripTracker trip;
+
+  /// Map tiles (network with an on-disk cache; a drawn grid in tests).
+  final MapTiles mapTiles;
+
+  /// This drive's breadcrumb trail (memory only).
+  final LocationTrail trail = LocationTrail();
 
   DashBackend _backend;
 
@@ -144,6 +155,7 @@ class DashController extends ChangeNotifier {
       _commands = commands;
       _bus = BusModel(next.bus);
       trip.attach(_bus, profile);
+      trail.attach(_bus);
       _sourceError = null;
       settings.sources = config;
       notifyListeners();
@@ -159,6 +171,7 @@ class DashController extends ChangeNotifier {
     registry.removeListener(_registryChanged);
     settings.removeListener(notifyListeners);
     trip.dispose();
+    trail.dispose();
     _bus.dispose();
     media.dispose();
     unawaited(_backend.dispose());

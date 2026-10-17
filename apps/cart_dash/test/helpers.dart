@@ -6,12 +6,14 @@ import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:location_source/location_source.dart';
 import 'package:media_source/media_source.dart';
 
 final kNow = DateTime(2026, 10, 17, 14, 41);
@@ -241,7 +243,24 @@ Map<String, Object?> parked({bool lights = false}) => {
       Keys.chargerStage: 'idle',
       Keys.chargerAcPresent: false,
       Keys.bodyLights: lights,
+      ...gpsAt(4),
     };
+
+/// A GPS fix on the sim demo loop at its waypoint [i], heading for the
+/// next one (made-up coordinates).
+Map<String, Object?> gpsAt(int i, {bool fix = true}) {
+  final loop = simLoop();
+  final (lat, lon) = loop[i % loop.length];
+  final (lat2, lon2) = loop[(i + 1) % loop.length];
+  return {
+    Keys.gpsFix: fix,
+    Keys.gpsLat: lat,
+    Keys.gpsLon: lon,
+    Keys.gpsHeadingDeg: bearingDeg(lat, lon, lat2, lon2),
+    Keys.gpsSpeedMph: 0.0,
+    Keys.gpsAccuracyM: 4.0,
+  };
+}
 
 /// Cruising at the 25 mph cap.
 Map<String, Object?> cruising({bool lights = false}) => {
@@ -295,6 +314,8 @@ DashController controllerFor(
       initialApp: app,
       initialSettingsPage: page,
       media: SimMediaSource(),
+      // Never the network in tests: a drawn grid.
+      mapTiles: const MapTiles.grid(),
     );
 
 /// Pumps the full app at 1280x720, ratio 1.0, with the art decoded.

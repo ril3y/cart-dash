@@ -16,7 +16,8 @@ enum Scope {
       ['fault.*', 'ctrl.limit_reason', 'ctrl.active_fault_code'], 2),
   ctrlRead('vehicle.ctrl.read', ['ctrl.*'], 5),
   chargerRead('charger.status.read', ['charger.*'], 2),
-  bodyRead('vehicle.body.read', ['body.*'], 2);
+  bodyRead('vehicle.body.read', ['body.*'], 2),
+  locationRead('location.read', ['gps.*'], 5);
 
   const Scope(this.id, this.patterns, this.maxHz);
 

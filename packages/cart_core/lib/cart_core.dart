@@ -7,11 +7,15 @@
 /// - "Release charger" via [CartCore.releaseCharger].
 /// - `body.lights` from a [LightsInput] (sim toggle now; the head unit's
 ///   ILL broadcast later).
+/// - `gps.*` from a [LocationSource] (sim loop on the Mac; the head unit's
+///   receiver from the app on Android).
 ///
 /// Re-exports `vehicle_bus` so apps need only this import plus the bus;
 /// it does NOT re-export any driver package.
 library;
 
+export 'package:location_source/location_source.dart'
+    show LocationSource, LocationFix, SimLocationSource;
 export 'package:vehicle_bus/vehicle_bus.dart';
 
 export 'src/cart_core.dart' show CartCore, CartAssets, BridgeConnector;
@@ -23,5 +27,6 @@ export 'src/clock_sync.dart';
 export 'src/confirmed_intent.dart';
 export 'src/fault_views.dart'
     show FaultCatalog, FaultHistoryEntry, FaultHistoryView, FaultInfo;
+export 'src/gps.dart';
 export 'src/lights.dart';
 export 'src/source_mode.dart';

@@ -5,6 +5,7 @@ import 'package:cart_core/io.dart' show tcpBridgeConnector;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -14,6 +15,8 @@ import 'src/builtins.dart';
 import 'src/cart_profile.dart';
 import 'src/dash_controller.dart';
 import 'src/head_unit_frame.dart';
+import 'src/map/android_location.dart';
+import 'src/map/map_tiles.dart';
 import 'src/registry.dart';
 import 'src/settings.dart';
 import 'src/trip/trip_tracker.dart';
@@ -26,6 +29,10 @@ const _env = {
   'SIM_SCENARIO': String.fromEnvironment('SIM_SCENARIO'),
   'EXCAR_BRIDGE': String.fromEnvironment('EXCAR_BRIDGE'),
 };
+
+/// GPS: `live` = the head unit's receiver (default on Android), `sim` = the
+/// demo loop at drive.speed_mph (default elsewhere).
+const _gpsSource = String.fromEnvironment('GPS_SOURCE');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,7 +48,19 @@ Future<void> main() async {
   final registry = await AppRegistry.load(prefs, builtInApps());
   final trip = await TripTracker.load(prefs, tripConfigFor(profile));
 
-  DashBackend make(SourceConfig c) => makeBackend(c, assets);
+  // Tiles cached under app support (the OS may clear the cache dir).
+  String? tileCache;
+  try {
+    tileCache = '${(await getApplicationSupportDirectory()).path}/map_tiles';
+  } on Object catch (e) {
+    debugPrint('map: no tile cache directory ($e)');
+  }
+
+  final liveGps = _gpsSource.isEmpty
+      ? !kIsWeb && Platform.isAndroid
+      : SourceMode.parse(_gpsSource) == SourceMode.live;
+  DashBackend make(SourceConfig c) => makeBackend(c, assets,
+      location: liveGps ? AndroidLocationSource.new : null);
   final fromEnv = SourceConfig.fromEnvironment(_env);
   DashBackend backend;
   try {
@@ -60,13 +79,15 @@ Future<void> main() async {
       profile: profile,
       trip: trip,
       backendFactory: make,
+      mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
     ),
   ));
 }
 
 /// Builds an unstarted backend (the DashController starts it), turning M0's
 /// unwired modes into readable errors.
-DashBackend makeBackend(SourceConfig c, CartAssets assets) {
+DashBackend makeBackend(SourceConfig c, CartAssets assets,
+    {LocationSource Function()? location}) {
   if (c.excar == SourceMode.replay) {
     throw UnsupportedError('Controller replay: captures are not bundled '
         'in the app yet (use dart run tool/watch_bus.dart for replay)');
@@ -81,7 +102,8 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets) {
   if (c.charger != SourceMode.sim) {
     throw UnsupportedError('Charger ${c.charger.name} is not wired in M0');
   }
-  return CoreBackend.create(c, assets, bridgeConnector: tcpBridgeConnector);
+  return CoreBackend.create(c, assets,
+      bridgeConnector: tcpBridgeConnector, location: location);
 }
 
 /// The Mac window: exactly the head unit's 1280x720, no title bar and no

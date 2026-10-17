@@ -94,10 +94,15 @@ class CoreBackend implements DashBackend {
   bool _claimed = false;
 
   /// Builds a core for [config] (not started: call [start]).
+  /// [location] builds the `gps.*` input (default: cart_core's sim loop).
   static CoreBackend create(SourceConfig config, CartAssets assets,
-          {BridgeConnector? bridgeConnector}) =>
+          {BridgeConnector? bridgeConnector,
+          LocationSource Function()? location}) =>
       CoreBackend(CartCore.create(
-          config: config, assets: assets, bridgeConnector: bridgeConnector));
+          config: config,
+          assets: assets,
+          bridgeConnector: bridgeConnector,
+          location: location));
 
   @override
   SourceConfig get config => _core.config;

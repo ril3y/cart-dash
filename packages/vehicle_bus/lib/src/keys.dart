@@ -16,7 +16,10 @@ enum Namespace {
   body,
 
   /// Active faults and alarms.
-  fault;
+  fault,
+
+  /// The head unit's own GPS receiver (position, course, fix).
+  gps;
 
   static Namespace? of(String key) {
     final dot = key.indexOf('.');
@@ -60,6 +63,9 @@ class KeySpec {
 const _fast = Duration(seconds: 1);
 const _slow = Duration(seconds: 5);
 const _charger = Duration(seconds: 20);
+
+/// GPS fixes arrive at 1-2 Hz; a few missed ones mean the fix is gone.
+const _gps = Duration(seconds: 5);
 
 /// Every key the bus accepts. Publishing anything else throws, so a typo
 /// fails loudly instead of creating a value nobody reads.
@@ -118,6 +124,14 @@ abstract final class Keys {
 
   // body.*
   static const bodyLights = 'body.lights';
+
+  // gps.*  (1-2 Hz; the head unit's own receiver)
+  static const gpsFix = 'gps.fix';
+  static const gpsLat = 'gps.lat';
+  static const gpsLon = 'gps.lon';
+  static const gpsHeadingDeg = 'gps.heading_deg';
+  static const gpsSpeedMph = 'gps.speed_mph';
+  static const gpsAccuracyM = 'gps.accuracy_m';
 
   static const List<KeySpec> specs = [
     KeySpec(speedMph, ValueKind.number,
@@ -219,6 +233,25 @@ abstract final class Keys {
         maxAge: _charger, description: 'Active profile number'),
     KeySpec(bodyLights, ValueKind.boolean,
         description: 'Headlights on (head unit ILL input)'),
+    KeySpec(gpsFix, ValueKind.boolean,
+        description: 'The receiver has a position fix. Published on each '
+            'change, so its timestamp is when the fix came or went'),
+    KeySpec(gpsLat, ValueKind.number,
+        unit: '°', maxAge: _gps, description: 'Latitude (WGS84)'),
+    KeySpec(gpsLon, ValueKind.number,
+        unit: '°', maxAge: _gps, description: 'Longitude (WGS84)'),
+    KeySpec(gpsHeadingDeg, ValueKind.number,
+        unit: '°',
+        maxAge: _gps,
+        description: 'Course over ground, clockwise from north; null when '
+            'the receiver reports none (standing still)'),
+    KeySpec(gpsSpeedMph, ValueKind.number,
+        unit: 'mph',
+        maxAge: _gps,
+        description: 'Ground speed from GPS (cross-check; the dash shows '
+            'drive.speed_mph)'),
+    KeySpec(gpsAccuracyM, ValueKind.number,
+        unit: 'm', maxAge: _gps, description: 'Horizontal accuracy'),
   ];
 
   static final Map<String, KeySpec> byKey = {for (final s in specs) s.key: s};

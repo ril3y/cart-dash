@@ -4,6 +4,7 @@ import 'package:excar_driver/excar_driver.dart';
 import 'package:excar_protocol/excar_protocol.dart';
 import 'package:excar_tables/excar_tables.dart';
 import 'package:lester_protocol/lester_protocol.dart';
+import 'package:location_source/location_source.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'battery_health.dart';
@@ -12,6 +13,7 @@ import 'charging_script.dart';
 import 'confirmed_intent.dart';
 import 'excar_source.dart';
 import 'fault_views.dart';
+import 'gps.dart';
 import 'lights.dart';
 import 'source_mode.dart';
 
@@ -90,6 +92,7 @@ class CartCore {
     required ChargerBusSource charger,
     required ChargerCommandGate gate,
     required BodyLightsSource lights,
+    required GpsBusSource gps,
     required Future<SerialLink> Function() excarLinkFactory,
     required CartAssets assets,
     required DateTime Function() clock,
@@ -103,6 +106,7 @@ class CartCore {
         _charger = charger,
         _gate = gate,
         _lights = lights,
+        _gps = gps,
         _excarLinkFactory = excarLinkFactory,
         _assets = assets,
         _now = clock,
@@ -120,6 +124,9 @@ class CartCore {
   ///   (needs [liveChargerTransport], e.g. lester_ble from the Flutter app);
   ///   `replay` / `bridge` throw [UnsupportedError] in M0.
   /// - [lights]: the `body.lights` input; default a [SimLightsToggle].
+  /// - [location]: builds the `gps.*` input (the app passes the head unit's
+  ///   receiver on Android); default a [SimLocationSource] driving its demo
+  ///   loop at `drive.speed_mph`, so the map and the speedometer agree.
   /// - [simElapsed]: scenario clock for both simulators (default: real time
   ///   since creation).
   static CartCore create({
@@ -129,6 +136,7 @@ class CartCore {
     ChargerTransport Function()? liveChargerTransport,
     SimulatedCharger? simCharger,
     LightsInput? lights,
+    LocationSource Function()? location,
     Duration Function()? simElapsed,
     DateTime Function()? clock,
     Duration? chargerPollInterval,
@@ -211,6 +219,10 @@ class CartCore {
         chargerReleased: () => charger.released,
         clock: now);
     final input = lights ?? SimLightsToggle();
+    final gps = location?.call() ??
+        SimLocationSource(
+            speedMph: () => bus.latest(Keys.speedMph)?.asDouble ?? 0,
+            clock: now);
 
     return CartCore._(
       config: config,
@@ -219,6 +231,7 @@ class CartCore {
       charger: charger,
       gate: gate,
       lights: BodyLightsSource(input, writer, clock: now),
+      gps: GpsBusSource(gps, writer, clock: now),
       excarLinkFactory: excarLink,
       assets: assets,
       clock: now,
@@ -244,6 +257,7 @@ class CartCore {
   final ChargerBusSource _charger;
   final ChargerCommandGate _gate;
   final BodyLightsSource _lights;
+  final GpsBusSource _gps;
   final Future<SerialLink> Function() _excarLinkFactory;
   final CartAssets _assets;
   final DateTime Function() _now;
@@ -273,6 +287,7 @@ class CartCore {
     if (_started || _stopped) return;
     _started = true;
     _lights.start();
+    _gps.start();
     _charger.start();
     _excarLoop = _runExcar();
     _sweep = Timer.periodic(
@@ -391,6 +406,7 @@ class CartCore {
     await _excarLoop;
     await _excar?.close();
     await _lights.stop();
+    await _gps.stop();
     await _charger.dispose();
     await _gate.dispose();
     await _simCharger?.dispose();

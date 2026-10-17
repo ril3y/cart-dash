@@ -15,6 +15,7 @@ class CartProfile {
     this.maxRegenKw = 5,
     this.invertPackCurrent = false,
     this.battery = const PackSpec(),
+    this.map = const MapConfig(),
   });
 
   factory CartProfile.fromJson(Map<String, dynamic> j) {
@@ -53,6 +54,9 @@ class CartProfile {
       invertPackCurrent: limits['invertPackCurrent'] as bool? ?? false,
       battery: PackSpec.fromJson(
           (j['battery'] as Map<String, dynamic>?) ?? const {}),
+      map: j['map'] == null
+          ? const MapConfig()
+          : MapConfig.fromJson(j['map'] as Map<String, dynamic>),
     );
   }
 
@@ -80,6 +84,9 @@ class CartProfile {
   /// capture so far was parked). True flips pack current and pack power
   /// everywhere the dash shows them, so regen reads negative/green.
   final bool invertPackCurrent;
+
+  /// Map app tiles.
+  final MapConfig map;
 
   /// Pack current or pack power (`pack.current`, `drive.power_kw`) as
   /// shown: draw positive, regen negative. The one place the sign is set.
@@ -122,6 +129,29 @@ class PackSpec {
 
   /// Usable energy at 100 % SOC.
   double get usableWh => ratedAh * nominalV * usableFraction;
+}
+
+/// Where the Map app's raster tiles come from (`map` in the profile).
+class MapConfig {
+  const MapConfig({
+    this.tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    this.attribution = '© OpenStreetMap contributors',
+    this.maxNativeZoom = 19,
+  });
+
+  factory MapConfig.fromJson(Map<String, dynamic> j) => MapConfig(
+        tileUrl: j['tileUrl'] as String? ?? const MapConfig().tileUrl,
+        attribution:
+            j['attribution'] as String? ?? const MapConfig().attribution,
+        maxNativeZoom: (j['maxNativeZoom'] as num?)?.toInt() ?? 19,
+      );
+
+  /// XYZ template, `{z}/{x}/{y}`.
+  final String tileUrl;
+
+  /// Shown on the map (required by OSM and most providers).
+  final String attribution;
+  final int maxNativeZoom;
 }
 
 class StageArt {
