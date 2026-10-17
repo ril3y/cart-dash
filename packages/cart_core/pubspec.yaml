@@ -22,6 +22,8 @@ dependencies:
     path: ../../../charger-kit/packages/charger_health
   lester_protocol:
     path: ../../../charger-kit/packages/lester_protocol
+  location_source:
+    path: ../location_source
   vehicle_bus:
     path: ../vehicle_bus
 

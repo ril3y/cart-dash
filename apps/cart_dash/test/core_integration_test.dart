@@ -8,6 +8,7 @@ import 'package:cart_dash/src/app.dart';
 import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:flutter/material.dart';
@@ -51,6 +52,7 @@ void main() {
       registry: AppRegistry.memory(builtInApps()),
       profile: loadProfile(),
       clock: () => kNow,
+      mapTiles: const MapTiles.grid(),
     );
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1.0;

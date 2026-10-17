@@ -34,5 +34,11 @@
     "maxDrawKw": 10,
     "maxRegenKw": 5,
     "invertPackCurrent": false
+  },
+  "map": {
+    "_doc": "Map app raster tiles. tileUrl is any XYZ template ({z}/{x}/{y}; {s} subdomains unsupported): swap in a local tile server (e.g. an MBTiles server on the head unit) or another provider here. tile.openstreetmap.org is fine for this one cart's low-volume use under the OSM tile usage policy; anything heavier needs another provider. attribution is shown on the map and is required by the provider.",
+    "tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    "attribution": "© OpenStreetMap contributors",
+    "maxNativeZoom": 19
   }
 }

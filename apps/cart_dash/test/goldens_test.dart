@@ -3,9 +3,11 @@
 // charging, a fault, and a red cart.
 // Night comes from body.lights (theme Auto), as in the car.
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:location_source/location_source.dart';
 
 import 'helpers.dart';
 
@@ -71,6 +73,35 @@ void main() {
     }
   }
 
+  // Map: the cart on the sim loop with this drive's trail behind it, on the
+  // drawn test grid (never the network).
+  for (final night in [false, true]) {
+    final mode = night ? 'night' : 'day';
+    testWidgets('map with a trail ($mode)', (tester) async {
+      final b = FakeBackend(values: parked(lights: night));
+      final c = controllerFor(b,
+          app: 'builtin.map',
+          theme: night ? ThemeChoice.auto : ThemeChoice.day);
+      driveTrail(c, upTo: 4);
+      await pumpDash(tester, c);
+      await expectLater(
+          find.byType(MaterialApp), matchesGoldenFile('goldens/map_$mode.png'));
+      c.dispose();
+    });
+  }
+
+  testWidgets('map without a fix: last position greyed (day)', (tester) async {
+    final b = FakeBackend(
+        values: {...parked(), Keys.gpsFix: false},
+        stale: {Keys.gpsLat, Keys.gpsLon, Keys.gpsHeadingDeg});
+    final c = controllerFor(b, app: 'builtin.map', theme: ThemeChoice.day);
+    driveTrail(c, upTo: 4);
+    await pumpDash(tester, c);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/map_nofix_day.png'));
+    c.dispose();
+  });
+
   testWidgets('home with a fault, plugged in at 100 % (day)', (tester) async {
     final b = FakeBackend(values: {
       ...withFault(false),
@@ -114,4 +145,23 @@ void main() {
         matchesGoldenFile('goldens/home_red_derate_night.png'));
     c.dispose();
   });
+}
+
+/// The trail along the sim loop from its start to waypoint [upTo], a point
+/// every 5 m.
+void driveTrail(DashController c, {required int upTo}) {
+  final loop = simLoop();
+  c.trail.clear(); // drop the bus's current fix; the drive ends there
+  var i = 0;
+  for (var w = 0; w < upTo; w++) {
+    final (a, b) = loop[w];
+    final (d, e) = loop[w + 1];
+    final n = (distanceM(a, b, d, e) / 5).ceil();
+    for (var k = 0; k < n; k++) {
+      c.trail.add(a + (d - a) * k / n, b + (e - b) * k / n,
+          kNow.add(Duration(seconds: i++)));
+    }
+  }
+  final (a, b) = loop[upTo];
+  c.trail.add(a, b, kNow.add(Duration(seconds: i)));
 }

@@ -68,6 +68,9 @@ void main() {
         'ctrl.limit_reason',
         'body.lights',
         'fault.alarm_names',
+        'gps.lat',
+        'gps.lon',
+        'gps.fix',
       ]) {
         expect(Keys.spec(k), isNotNull, reason: k);
       }
@@ -108,6 +111,10 @@ void main() {
       expect(faults.allows(Keys.ctrlLimitReason), isTrue);
       expect(faults.allows(Keys.ctrlIgbtTempC), isFalse);
       expect(faults.resolve('fault.*'), hasLength(4));
+      final location = ScopeSet([Scope.locationRead]);
+      expect(location.resolve('gps.*'), hasLength(6));
+      expect(location.rateCapFor(Keys.gpsLat), 5);
+      expect(location.allows(Keys.speedMph), isFalse);
       expect(() => faults.resolve('ctrl.*'), throwsA(isA<ScopeViolation>()));
       expect(() => faults.resolve('ctrl.nope'), throwsArgumentError);
       final thermal = ScopeSet([Scope.thermalRead]);

@@ -5,12 +5,13 @@ import 'apps/battery_app.dart';
 import 'apps/charging_app.dart';
 import 'apps/home_app.dart';
 import 'apps/lighting_app.dart';
+import 'apps/map_app.dart';
 import 'apps/media_app.dart';
 import 'apps/settings_app.dart';
 import 'registry.dart';
 
 /// Built-in apps, registered through the same API mini apps will use.
-/// Default order: Home, Media, Charging, Battery, Lighting, Apps, Settings
+/// Default order: Home, Media, Map, Charging, Battery, Lighting, Apps, Settings
 /// (Home tiles and the rail follow it).
 List<AppEntry> builtInApps() => [
       AppEntry(
@@ -29,6 +30,14 @@ List<AppEntry> builtInApps() => [
         pane: (_) => const MediaPane(),
         homeTile: HomeTile(wide: true, builder: (_) => const MediaTile()),
         status: mediaStatus,
+      ),
+      AppEntry(
+        id: 'builtin.map',
+        label: 'Map',
+        icon: Icons.map_outlined,
+        pane: (_) => const MapPane(),
+        homeTile: HomeTile(builder: (_) => const MapTile()),
+        status: mapStatus,
       ),
       AppEntry(
         id: 'builtin.charging',

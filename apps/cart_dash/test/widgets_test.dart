@@ -235,9 +235,10 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('apps.builtin.lighting.up')));
       await tester.pump();
-      expect(c.registry.all.map((a) => a.id).take(5).toList(), [
+      expect(c.registry.all.map((a) => a.id).take(6).toList(), [
         'builtin.home',
         'builtin.media',
+        'builtin.map',
         'builtin.charging',
         'builtin.lighting',
         'builtin.battery',
@@ -318,8 +319,13 @@ void main() {
               pane: (_) => const SizedBox(),
               homeTile: const HomeTile()),
       ];
-      final plain =
-          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      // Three rows fit one page (Map off: Media, Charging + Battery,
+      // Lighting + Settings).
+      final plain = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              registry: AppRegistry.memory(builtInApps())
+                ..setEnabled('builtin.map', false)));
       expect(find.byType(PageDots), findsNothing);
       plain.dispose();
       final c = await pumpDash(

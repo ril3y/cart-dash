@@ -7,6 +7,8 @@ import 'package:media_source/media_source.dart';
 import 'backend.dart';
 import 'bus_model.dart';
 import 'cart_profile.dart';
+import 'map/location_trail.dart';
+import 'map/map_tiles.dart';
 import 'registry.dart';
 import 'settings.dart';
 
@@ -32,6 +34,7 @@ class DashController extends ChangeNotifier {
     required this.registry,
     required this.profile,
     MediaSource? media,
+    MapTiles? mapTiles,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -40,8 +43,10 @@ class DashController extends ChangeNotifier {
         _commands = backend.claimChargerCommands(),
         _bus = BusModel(backend.bus),
         media = media ?? SimMediaSource(),
+        mapTiles = mapTiles ?? MapTiles.network(profile.map),
         now = clock ?? DateTime.now {
     backend.start();
+    trail.attach(_bus);
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
     _settingsPage = initialSettingsPage;
@@ -58,6 +63,12 @@ class DashController extends ChangeNotifier {
   /// Now playing, transport, phones and the head-unit volume (not vehicle
   /// data: never on the bus).
   final MediaSource media;
+
+  /// Map tiles (network with an on-disk cache; a drawn grid in tests).
+  final MapTiles mapTiles;
+
+  /// This drive's breadcrumb trail (memory only).
+  final LocationTrail trail = LocationTrail();
 
   DashBackend _backend;
 
@@ -135,6 +146,7 @@ class DashController extends ChangeNotifier {
       _backend = next;
       _commands = commands;
       _bus = BusModel(next.bus);
+      trail.attach(_bus);
       _sourceError = null;
       settings.sources = config;
       notifyListeners();
@@ -149,6 +161,7 @@ class DashController extends ChangeNotifier {
   void dispose() {
     registry.removeListener(_registryChanged);
     settings.removeListener(notifyListeners);
+    trail.dispose();
     _bus.dispose();
     media.dispose();
     unawaited(_backend.dispose());

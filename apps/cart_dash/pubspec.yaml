@@ -16,8 +16,16 @@ dependencies:
     path: ../../packages/cart_ui
   flutter:
     sdk: flutter
+  # Map app: raster tiles with flutter_map's built-in on-disk cache.
+  flutter_map: 8.3.2
+  # Android head-unit GPS (LocationManager via forceLocationManager).
+  geolocator: 14.0.3
+  latlong2: 0.9.1
+  location_source:
+    path: ../../packages/location_source
   media_source:
     path: ../../packages/media_source
+  path_provider: ^2.1.5
   shared_preferences: ^2.5.3
   vehicle_bus:
     path: ../../packages/vehicle_bus

@@ -34,6 +34,7 @@ class BusModel extends ChangeNotifier {
     (['drive.*'], 10.0),
     (['pack.*', 'ctrl.*'], 5.0),
     (['charger.*', 'body.*', 'fault.*'], 2.0),
+    (['gps.*'], 5.0),
   ];
 
   final VehicleBus bus;
