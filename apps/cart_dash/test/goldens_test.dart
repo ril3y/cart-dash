@@ -85,6 +85,20 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('regen while moving (day)', (tester) async {
+    final b = FakeBackend(values: {
+      ...cruising(),
+      Keys.speedMph: 14.2,
+      Keys.powerKw: -3.1,
+      Keys.ctrlLimitReason: null,
+    });
+    final c = controllerFor(b, theme: ThemeChoice.day);
+    await pumpDash(tester, c);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/home_regen_day.png'));
+    c.dispose();
+  });
+
   testWidgets('a red cart in low-battery derate, regen (night)',
       (tester) async {
     final b = FakeBackend(values: {

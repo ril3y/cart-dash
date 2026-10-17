@@ -45,7 +45,11 @@ limited in weird multiple places". Target: the **Atlas golf-cart UI**
   top; big speed + MPH inside; the circled gear letter (R/N/F); headlight
   icon only when lights are on; outside temp if known (else nothing);
   small ODO and kW readouts. Power can be a thin regen/power arc or line,
-  not a bar in a box. Charging: arch turns green, SOC in the arch, time to
+  not a bar in a box. (Built: a thin zero-centred line just inside the
+  arch's left leg beside the kW number, draw up in ink, regen down in
+  green, scaled to the profile's `maxDrawKw`/`maxRegenKw`. The regen sign
+  is unverified on the real cart; `limits.invertPackCurrent` in
+  `cart_profile.json` flips it without a code change.) Charging: arch turns green, SOC in the arch, time to
   full under it; the stage may switch to the side see-through view with the
   generic pack slab under the middle bench.
 - **Content pane (right):** Home = paged tiles (dots): a wide Media

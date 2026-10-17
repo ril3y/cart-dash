@@ -15,7 +15,8 @@ import '../format.dart';
 ///   under MPH only while something limits;
 /// - the circled gear letter top right, a headlight icon beside it only
 ///   while the lights are on;
-/// - kW (left) and ODO (right) as small plain readouts.
+/// - kW (left) with a thin centre-zero power line inside the arch (draw up,
+///   regen down in green), and ODO (right) while parked.
 ///
 /// Driving: blue arch. Charging or plugged in (and not moving): green arch,
 /// rising fill, SOC in the arch and time to full under it.
@@ -141,14 +142,15 @@ class CarStage extends StatelessWidget {
         if (!chargeMode)
           const Positioned(
               left: 0,
-              width: side,
-              top: 214,
-              child: Center(child: _KwReadout())),
+              width: side + 30,
+              top: _PowerReadout.zero - _PowerReadout.up,
+              height: _PowerReadout.up + _PowerReadout.down,
+              child: _PowerReadout()),
         if (!moving)
           const Positioned(
               right: 0,
               width: side,
-              top: 214,
+              top: _PowerReadout.zero - 18,
               child: Center(child: _OdoReadout())),
       ]),
     );
@@ -374,34 +376,155 @@ class _ChargeReadout extends StatelessWidget {
   }
 }
 
-class _KwReadout extends StatelessWidget {
-  const _KwReadout();
+/// The one kW number and, just inside the arch's left leg, a thin
+/// centre-zero power line: draw grows up in ink to the profile's
+/// `maxDrawKw`, regen grows down in green to `maxRegenKw`; the zero tick
+/// sits level with the number. Unknown or stale: the faint track only.
+class _PowerReadout extends StatelessWidget {
+  const _PowerReadout();
+
+  /// Zero tick to the top (draw) and bottom (regen) of the line; regen
+  /// stops short of the limit line under MPH.
+  static const double up = 76, down = 58;
+
+  /// The zero tick (and the kW number's middle), level with the speed
+  /// digits; ODO matches it on the right.
+  static const double zero = 172;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final bus = context.bus;
+    final profile = context.dash.profile;
     final stale = bus.stale(Keys.powerKw);
     return SmoothNumber(
-      value: bus.number(Keys.powerKw),
+      value: profile.packSign(bus.number(Keys.powerKw)),
       snap: stale,
       builder: (context, kw) {
         final regen = kw != null && kw < -0.05;
         final c = stale ? p.textFaint : (regen ? p.charge : p.text);
         final v = kw == null ? null : kwText(kw).replaceAll(' kW', '');
+        final live = kw != null && !stale && kw.abs() >= 0.05;
         return Semantics(
           label: 'Power',
-          child: ValueText(v,
-              key: const Key('stage.kw'),
-              unit: 'kW',
-              stale: stale,
-              color: c,
-              style: context.type.numberL,
-              unitStyle: context.type.label.copyWith(color: c)),
+          child: Stack(children: [
+            Positioned(
+              left: 0,
+              width: CarStage.side,
+              top: up - 30,
+              height: 60,
+              child: Center(
+                child: ValueText(v,
+                    key: const Key('stage.kw'),
+                    unit: 'kW',
+                    stale: stale,
+                    color: c,
+                    style: context.type.numberL,
+                    unitStyle: context.type.label.copyWith(color: c)),
+              ),
+            ),
+            Positioned(
+              left: CarStage.side + 12,
+              width: 16,
+              top: 0,
+              bottom: 0,
+              child: PowerLine(
+                key: const Key('stage.power'),
+                draw: live && !regen ? (kw / profile.maxDrawKw).clamp(0, 1) : 0,
+                regen:
+                    live && regen ? (-kw / profile.maxRegenKw).clamp(0, 1) : 0,
+                drawColor: p.text,
+                regenColor: p.charge,
+                track: p.line,
+                tick: stale || kw == null ? p.textFaint : p.textDim,
+                up: up,
+                down: down,
+              ),
+            ),
+          ]),
         );
       },
     );
   }
+}
+
+/// A vertical zero-centred line: [draw] (0..1) fills up from the zero
+/// tick, [regen] (0..1) fills down, over a thin [track]. [up] : [down] sets
+/// where along the line the zero sits.
+class PowerLine extends StatelessWidget {
+  const PowerLine({
+    super.key,
+    required this.draw,
+    required this.regen,
+    required this.drawColor,
+    required this.regenColor,
+    required this.track,
+    required this.tick,
+    this.up = 1,
+    this.down = 1,
+  });
+  final double draw;
+  final double regen;
+  final Color drawColor;
+  final Color regenColor;
+  final Color track;
+  final Color tick;
+  final double up;
+  final double down;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _PowerLinePainter(this), size: Size.infinite);
+}
+
+class _PowerLinePainter extends CustomPainter {
+  _PowerLinePainter(this.w);
+  final PowerLine w;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Zero where the two reaches meet; 3 px left for the round caps.
+    final x = size.width / 2;
+    final mid = size.height * w.up / (w.up + w.down);
+    canvas.drawLine(
+        Offset(x, 3),
+        Offset(x, size.height - 3),
+        Paint()
+          ..color = w.track
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round);
+    final fill = Paint()
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round;
+    if (w.draw > 0) {
+      canvas.drawLine(Offset(x, mid), Offset(x, mid - (mid - 3) * w.draw),
+          fill..color = w.drawColor);
+    }
+    if (w.regen > 0) {
+      canvas.drawLine(
+          Offset(x, mid),
+          Offset(x, mid + (size.height - mid - 3) * w.regen),
+          fill..color = w.regenColor);
+    }
+    canvas.drawLine(
+        Offset(0, mid),
+        Offset(size.width, mid),
+        Paint()
+          ..color = w.tick
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round);
+  }
+
+  @override
+  bool shouldRepaint(_PowerLinePainter old) =>
+      old.w.draw != w.draw ||
+      old.w.regen != w.regen ||
+      old.w.drawColor != w.drawColor ||
+      old.w.regenColor != w.regenColor ||
+      old.w.track != w.track ||
+      old.w.tick != w.tick ||
+      old.w.up != w.up ||
+      old.w.down != w.down;
 }
 
 class _OdoReadout extends StatelessWidget {

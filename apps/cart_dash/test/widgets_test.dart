@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/battery_app.dart';
 import 'package:cart_dash/src/apps/charging_app.dart';
 import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/bus_model.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/format.dart';
@@ -452,6 +455,97 @@ void main() {
       expect(kw.value, '−2.4');
       expect(kw.color, CartPalette.day.charge);
       c.dispose();
+    });
+
+    group('power line', () {
+      PowerLine line(WidgetTester tester) =>
+          tester.widget<PowerLine>(find.byKey(const Key('stage.power')));
+
+      testWidgets('draw fills the draw side in ink, scaled to maxDrawKw',
+          (tester) async {
+        final b = FakeBackend(values: {...cruising(), Keys.powerKw: 6.4});
+        final c = await pumpDash(tester, controllerFor(b));
+        final l = line(tester);
+        expect(l.draw, closeTo(6.4 / c.profile.maxDrawKw, 1e-9));
+        expect(l.regen, 0);
+        expect(l.drawColor, CartPalette.day.text);
+        c.dispose();
+      });
+
+      testWidgets('regen fills the regen side in green, scaled to maxRegenKw',
+          (tester) async {
+        final b = FakeBackend(values: {...cruising(), Keys.powerKw: -2.4});
+        final c = await pumpDash(tester, controllerFor(b));
+        final l = line(tester);
+        expect(l.draw, 0);
+        expect(l.regen, closeTo(2.4 / c.profile.maxRegenKw, 1e-9));
+        expect(l.regenColor, CartPalette.day.charge);
+        c.dispose();
+      });
+
+      testWidgets('clamps at the profile max both ways', (tester) async {
+        final b = FakeBackend(values: {...cruising(), Keys.powerKw: 25.0});
+        final c = await pumpDash(tester, controllerFor(b));
+        expect(line(tester).draw, 1);
+        b.put({Keys.powerKw: -12.0});
+        await tick(tester);
+        expect(line(tester).regen, 1);
+        expect(line(tester).draw, 0);
+        c.dispose();
+      });
+
+      testWidgets('about zero and stale: no fill, just the tick',
+          (tester) async {
+        final b = FakeBackend(values: parked());
+        final c = await pumpDash(tester, controllerFor(b));
+        expect(line(tester).draw, 0);
+        expect(line(tester).regen, 0);
+        b.put({Keys.powerKw: 6.4}, stale: {Keys.powerKw});
+        await tick(tester);
+        final l = line(tester);
+        expect(l.draw, 0);
+        expect(l.regen, 0);
+        expect(l.tick, CartPalette.day.textFaint);
+        c.dispose();
+      });
+
+      testWidgets('kW is shown once, moving and parked', (tester) async {
+        final b = FakeBackend(values: {...cruising(), Keys.powerKw: -2.4});
+        final c = await pumpDash(tester, controllerFor(b));
+        expect(find.byKey(const Key('stage.kw')), findsOneWidget);
+        expect(find.byKey(const Key('stage.power')), findsOneWidget);
+        expect(find.textContaining('2.4', findRichText: true), findsOneWidget);
+        b.put(parked());
+        await tester.pump(const Duration(seconds: 2));
+        await tick(tester);
+        expect(find.byKey(const Key('stage.kw')), findsOneWidget);
+        expect(find.byKey(const Key('stage.power')), findsOneWidget);
+        c.dispose();
+      });
+
+      testWidgets('invertPackCurrent flips power and pack current',
+          (tester) async {
+        final json = File(CartProfile.assetPath)
+            .readAsStringSync()
+            .replaceFirst(
+                '"invertPackCurrent": false', '"invertPackCurrent": true');
+        final profile = CartProfile.parse(json);
+        expect(profile.invertPackCurrent, isTrue);
+        final b = FakeBackend(values: {...cruising(), Keys.powerKw: 2.4});
+        final c = DashController(
+          backend: b,
+          settings: DashSettings.memory(theme: ThemeChoice.day),
+          registry: AppRegistry.memory(builtInApps()),
+          profile: profile,
+          clock: () => kNow,
+          initialApp: 'builtin.home',
+        );
+        await pumpDash(tester, c);
+        expect(valueText(tester, 'stage.kw'), '−2.4');
+        expect(line(tester).regen, closeTo(2.4 / profile.maxRegenKw, 1e-9));
+        expect(profile.packSign(133.6), -133.6);
+        c.dispose();
+      });
     });
 
     testWidgets('stale speed greys out; speed digits >= 120 px',

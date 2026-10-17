@@ -40,7 +40,11 @@ dark palette. Critique notes: `docs/specs/ui-redesign-notes.md`.
   of the arch, speed (132 px) and MPH inside, the limit reason as one quiet
   line under MPH only while `ctrl.limit_reason` is set, the circled gear
   letter, a headlamp glyph only while `body.lights` is on, kW (left) and ODO
-  (right, parked only). Charging or plugged in (and not moving): green
+  (right, parked only). Beside the kW number, just inside the arch's left
+  leg, a thin zero-centred power line: draw grows up in ink to
+  `limits.maxDrawKw`, regen grows down in green to `limits.maxRegenKw`
+  (each side full at its own max); about zero or stale it is just the
+  faint track and the zero tick. Charging or plugged in (and not moving): green
   arch with a rising fill (breathes during equalize/balance), SOC big in
   the arch and "Full in ..." under it.
 - **ContentPane** 544 px: the open app's pane, or its glance while moving.
@@ -115,6 +119,17 @@ survives and white leaves the render untouched. Check
 `test/goldens/home_red_derate_night.png` after changing a mask. If a render
 is missing the vector `CartSilhouette` is drawn instead. At night the
 headlight glow is drawn from the profile's lamp and beam points.
+
+## Power sign (`limits.invertPackCurrent`)
+
+`drive.power_kw` is `DCVoltage x DCCurrent / 1000` from the controller,
+assumed draw positive and regen negative. That sign is unverified on the
+real cart: every capture so far was parked. If the first real drive shows
+regen as draw (the line grows up and the number stays ink while coasting
+downhill or braking), set `"invertPackCurrent": true` under `limits` in
+`assets/cart/cart_profile.json`. `CartProfile.packSign` is the one place
+it is applied; it flips both the stage power (kW number and line) and the
+Battery pane's pack current. No code change needed.
 
 ## Assets from other packages
 

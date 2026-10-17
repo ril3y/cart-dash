@@ -13,6 +13,7 @@ class CartProfile {
     this.wordmark = 'CART DASH',
     this.maxDrawKw = 10,
     this.maxRegenKw = 5,
+    this.invertPackCurrent = false,
   });
 
   factory CartProfile.fromJson(Map<String, dynamic> j) {
@@ -48,6 +49,7 @@ class CartProfile {
       ),
       maxDrawKw: (limits['maxDrawKw'] as num?)?.toDouble() ?? 10,
       maxRegenKw: (limits['maxRegenKw'] as num?)?.toDouble() ?? 5,
+      invertPackCurrent: limits['invertPackCurrent'] as bool? ?? false,
     );
   }
 
@@ -66,8 +68,19 @@ class CartProfile {
   /// head-on front view.
   final StageArt stage;
   final SideArt side;
+
+  /// Full scale of the stage power meter, draw and regen sides.
   final double maxDrawKw;
   final double maxRegenKw;
+
+  /// The controller's DCCurrent sign is unverified while driving (every
+  /// capture so far was parked). True flips pack current and pack power
+  /// everywhere the dash shows them, so regen reads negative/green.
+  final bool invertPackCurrent;
+
+  /// Pack current or pack power (`pack.current`, `drive.power_kw`) as
+  /// shown: draw positive, regen negative. The one place the sign is set.
+  double? packSign(double? v) => v == null || !invertPackCurrent ? v : -v;
 }
 
 class StageArt {

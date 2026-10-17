@@ -223,7 +223,7 @@ class _PackFacts extends StatelessWidget {
       ),
       Expanded(
         child: SmoothNumber(
-          value: bus.number(Keys.packCurrent),
+          value: context.dash.profile.packSign(bus.number(Keys.packCurrent)),
           snap: bus.stale(Keys.packCurrent),
           builder: (context, a) => Fact(
               label: 'Current',

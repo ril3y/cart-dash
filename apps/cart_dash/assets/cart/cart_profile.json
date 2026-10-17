@@ -32,6 +32,7 @@
   },
   "limits": {
     "maxDrawKw": 10,
-    "maxRegenKw": 5
+    "maxRegenKw": 5,
+    "invertPackCurrent": false
   }
 }
