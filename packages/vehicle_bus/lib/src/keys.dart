@@ -1,0 +1,240 @@
+/// Key namespaces. Every bus key is `<namespace>.<name>`.
+enum Namespace {
+  /// Motion: speed, rpm, throttle, gear, power.
+  drive,
+
+  /// The traction pack as the controller sees it.
+  pack,
+
+  /// The Lester charger (live and last known).
+  charger,
+
+  /// Motor controller health, temperatures, link, active limit.
+  ctrl,
+
+  /// Body inputs (lights).
+  body,
+
+  /// Active faults and alarms.
+  fault;
+
+  static Namespace? of(String key) {
+    final dot = key.indexOf('.');
+    if (dot <= 0) return null;
+    final ns = key.substring(0, dot);
+    for (final n in values) {
+      if (n.name == ns) return n;
+    }
+    return null;
+  }
+}
+
+enum ValueKind { number, boolean, text, list }
+
+/// Registry entry for one key.
+class KeySpec {
+  const KeySpec(this.key, this.kind,
+      {this.unit, this.maxAge, required this.description});
+
+  final String key;
+  final ValueKind kind;
+  final String? unit;
+
+  /// A fresh value older than this is marked stale by
+  /// `BusWriter.sweepStale`. Null = event-driven, never ages out.
+  final Duration? maxAge;
+  final String description;
+
+  Namespace get namespace => Namespace.of(key)!;
+
+  bool accepts(Object? v) =>
+      v == null ||
+      switch (kind) {
+        ValueKind.number => v is num,
+        ValueKind.boolean => v is bool,
+        ValueKind.text => v is String,
+        ValueKind.list => v is List,
+      };
+}
+
+const _fast = Duration(seconds: 1);
+const _slow = Duration(seconds: 5);
+const _charger = Duration(seconds: 20);
+
+/// Every key the bus accepts. Publishing anything else throws, so a typo
+/// fails loudly instead of creating a value nobody reads.
+abstract final class Keys {
+  // drive.*  (fast lane, ~10 Hz)
+  static const speedMph = 'drive.speed_mph';
+  static const speedKmh = 'drive.speed_kmh';
+  static const speedFromRpmMph = 'drive.speed_from_rpm_mph';
+  static const motorRpm = 'drive.motor_rpm';
+  static const throttlePct = 'drive.throttle_pct';
+  static const gear = 'drive.gear';
+  static const powerKw = 'drive.power_kw';
+
+  // pack.*
+  static const packVoltage = 'pack.voltage';
+  static const packCurrent = 'pack.current';
+  static const packSocPct = 'pack.soc_pct';
+
+  // ctrl.*
+  static const ctrlLink = 'ctrl.link';
+  static const ctrlMotorCurrent = 'ctrl.motor_current';
+  static const ctrlKsiVoltage = 'ctrl.ksi_voltage';
+  static const ctrlSupplyVoltage = 'ctrl.supply_voltage';
+  static const ctrlIgbtTempC = 'ctrl.igbt_temp_c';
+  static const ctrlMotorTempC = 'ctrl.motor_temp_c';
+  static const ctrlBoardTempC = 'ctrl.board_temp_c';
+  static const ctrlOdometerKm = 'ctrl.odometer_km';
+  static const ctrlOperatingHours = 'ctrl.operating_hours';
+  static const ctrlActiveFaultCode = 'ctrl.active_fault_code';
+  static const ctrlUvDeratePct = 'ctrl.uv_derate_pct';
+  static const ctrlLimitReason = 'ctrl.limit_reason';
+
+  // fault.*
+  static const faultCodes = 'fault.codes';
+  static const faultNames = 'fault.names';
+  static const alarmCodes = 'fault.alarm_codes';
+  static const alarmNames = 'fault.alarm_names';
+
+  // charger.*
+  static const chargerLink = 'charger.link';
+  static const chargerReleased = 'charger.released';
+  static const chargerOtherClient = 'charger.other_client';
+  static const chargerCharging = 'charger.charging';
+  static const chargerPhase = 'charger.phase';
+  static const chargerStage = 'charger.stage';
+  static const chargerSocPct = 'charger.soc_pct';
+  static const chargerMinutesLeft = 'charger.minutes_left';
+  static const chargerAmpHours = 'charger.amp_hours';
+  static const chargerAcVolts = 'charger.ac_volts';
+  static const chargerAcPresent = 'charger.ac_present';
+  static const chargerVolts = 'charger.volts';
+  static const chargerAmps = 'charger.amps';
+  static const chargerBatteryTempC = 'charger.battery_temp_c';
+  static const chargerLedFault = 'charger.led_fault';
+  static const chargerProfile = 'charger.profile_number';
+
+  // body.*
+  static const bodyLights = 'body.lights';
+
+  static const List<KeySpec> specs = [
+    KeySpec(speedMph, ValueKind.number,
+        unit: 'mph', maxAge: _fast, description: 'Vehicle speed'),
+    KeySpec(speedKmh, ValueKind.number,
+        unit: 'km/h',
+        maxAge: _fast,
+        description: 'Vehicle speed (VehSpeedKmh)'),
+    KeySpec(speedFromRpmMph, ValueKind.number,
+        unit: 'mph',
+        maxAge: _fast,
+        description: 'Speed derived from motor rpm (cross-check only)'),
+    KeySpec(motorRpm, ValueKind.number,
+        unit: 'rpm', maxAge: _fast, description: 'Motor speed'),
+    KeySpec(throttlePct, ValueKind.number,
+        unit: '%', maxAge: _fast, description: 'Throttle opening'),
+    KeySpec(gear, ValueKind.text,
+        maxAge: _slow, description: 'F, N or R from the direction inputs'),
+    KeySpec(powerKw, ValueKind.number,
+        unit: 'kW',
+        maxAge: _fast,
+        description: 'Pack power; positive = draw, negative = regen'),
+    KeySpec(packVoltage, ValueKind.number,
+        unit: 'V', maxAge: _fast, description: 'Pack voltage (DCVoltage)'),
+    KeySpec(packCurrent, ValueKind.number,
+        unit: 'A',
+        maxAge: _fast,
+        description: 'Pack current (DCCurrent); negative = regen'),
+    KeySpec(packSocPct, ValueKind.number,
+        unit: '%', maxAge: _slow, description: 'SOC (BatBdiPercentage)'),
+    KeySpec(ctrlLink, ValueKind.text,
+        description: 'off | connecting | connected | lost'),
+    KeySpec(ctrlMotorCurrent, ValueKind.number,
+        unit: 'A', maxAge: _fast, description: 'Motor current'),
+    KeySpec(ctrlKsiVoltage, ValueKind.number,
+        unit: 'V', maxAge: _slow, description: 'Key switch input voltage'),
+    KeySpec(ctrlSupplyVoltage, ValueKind.number,
+        unit: 'V', maxAge: _slow, description: 'Controller 12 V supply'),
+    KeySpec(ctrlIgbtTempC, ValueKind.number,
+        unit: '°C', maxAge: _slow, description: 'Controller (MCU) temperature'),
+    KeySpec(ctrlMotorTempC, ValueKind.number,
+        unit: '°C', maxAge: _slow, description: 'Motor temperature'),
+    KeySpec(ctrlBoardTempC, ValueKind.number,
+        unit: '°C', maxAge: _slow, description: 'Control board temperature'),
+    KeySpec(ctrlOdometerKm, ValueKind.number,
+        unit: 'km', maxAge: _slow, description: 'Odometer (TotalMeater)'),
+    KeySpec(ctrlOperatingHours, ValueKind.number,
+        unit: 'h', maxAge: _slow, description: 'Controller operating time'),
+    KeySpec(ctrlActiveFaultCode, ValueKind.number,
+        maxAge: _slow, description: 'ActiveFault (0 = none)'),
+    KeySpec(ctrlUvDeratePct, ValueKind.number,
+        unit: '%',
+        maxAge: _fast,
+        description: 'Under-voltage power allowance from the derate table'),
+    KeySpec(ctrlLimitReason, ValueKind.text,
+        maxAge: _fast,
+        description: 'Active limit label, or null when nothing limits'),
+    KeySpec(faultCodes, ValueKind.list,
+        maxAge: _slow, description: 'Active fault codes'),
+    KeySpec(faultNames, ValueKind.list,
+        maxAge: _slow, description: 'Active fault names'),
+    KeySpec(alarmCodes, ValueKind.list,
+        maxAge: _slow, description: 'Active alarm codes'),
+    KeySpec(alarmNames, ValueKind.list,
+        maxAge: _slow, description: 'Active alarm names'),
+    KeySpec(chargerLink, ValueKind.text,
+        description: 'idle | connecting | ready | reconnecting | released'),
+    KeySpec(chargerReleased, ValueKind.boolean,
+        description: 'Head unit released the charger link for the phone'),
+    KeySpec(chargerOtherClient, ValueKind.boolean,
+        description: 'Another phone/tablet seems connected to the charger'),
+    KeySpec(chargerCharging, ValueKind.boolean,
+        maxAge: _charger, description: 'A charge cycle is running'),
+    KeySpec(chargerPhase, ValueKind.number,
+        maxAge: _charger, description: 'Raw charge phase (-1 = idle)'),
+    KeySpec(chargerStage, ValueKind.text,
+        maxAge: _charger,
+        description: 'idle | bulk | absorb | finish | equalize | balance | '
+            'phase N'),
+    KeySpec(chargerSocPct, ValueKind.number,
+        unit: '%', maxAge: _charger, description: 'Charger SOC estimate'),
+    KeySpec(chargerMinutesLeft, ValueKind.number,
+        unit: 'min', maxAge: _charger, description: 'Charge time remaining'),
+    KeySpec(chargerAmpHours, ValueKind.number,
+        unit: 'Ah', maxAge: _charger, description: 'Ah into this charge'),
+    KeySpec(chargerAcVolts, ValueKind.number,
+        unit: 'V', maxAge: _charger, description: 'AC line voltage'),
+    KeySpec(chargerAcPresent, ValueKind.boolean,
+        maxAge: _charger, description: 'AC present (heartbeat)'),
+    KeySpec(chargerVolts, ValueKind.number,
+        unit: 'V', maxAge: _charger, description: 'Output voltage (heartbeat)'),
+    KeySpec(chargerAmps, ValueKind.number,
+        unit: 'A', maxAge: _charger, description: 'Output current (heartbeat)'),
+    KeySpec(chargerBatteryTempC, ValueKind.number,
+        unit: '°C', maxAge: _charger, description: 'Battery probe temperature'),
+    KeySpec(chargerLedFault, ValueKind.text,
+        maxAge: _charger, description: 'Fault inferred from the LEDs'),
+    KeySpec(chargerProfile, ValueKind.number,
+        maxAge: _charger, description: 'Active profile number'),
+    KeySpec(bodyLights, ValueKind.boolean,
+        description: 'Headlights on (head unit ILL input)'),
+  ];
+
+  static final Map<String, KeySpec> byKey = {for (final s in specs) s.key: s};
+
+  static KeySpec? spec(String key) => byKey[key];
+
+  /// Keys matching [pattern]: an exact key, or `ns.*`.
+  static Iterable<String> matching(String pattern) {
+    if (pattern.endsWith('.*')) {
+      final prefix = pattern.substring(0, pattern.length - 1);
+      return byKey.keys.where((k) => k.startsWith(prefix));
+    }
+    return byKey.containsKey(pattern) ? [pattern] : const [];
+  }
+
+  static bool matches(String pattern, String key) => pattern.endsWith('.*')
+      ? key.startsWith(pattern.substring(0, pattern.length - 1))
+      : pattern == key;
+}
