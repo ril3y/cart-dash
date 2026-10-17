@@ -1,0 +1,279 @@
+{
+  "id": "front34_base_full_s20261017_20261017T173848Z",
+  "tool": "cart-gfx 0.1.0",
+  "created": "2026-10-17T17:38:48+00:00",
+  "view": "front34",
+  "state": "base",
+  "layer": "full",
+  "seed": 20261017,
+  "model": {
+    "checkpoint": "RealVisXL_V5.0_fp16.safetensors",
+    "sha256": "6a35a7855770ae9820a3c931d4964c3817b6d9e3c6f9c4dabb5b3a94e5643b80"
+  },
+  "prompt": "studio product render of a lifted white electric golf cart, six seats in three rows, front and middle benches facing forward, rear bench seat facing backward, flat white roof canopy on a black frame with black roll bars, black and white striped two-tone seats, glass windshield with wiper, black brush guard bumper, black mesh grille, LED headlights, large black knobby off-road tires on black wheels, three-quarter front view, neutral even studio lighting, headlights off, isolated on a dark charcoal seamless studio background, soft rim lighting, subtle floor reflection, photorealistic, automotive photography, high detail",
+  "negative": "logo, badge, emblem, brand name, text, letters, words, numbers, writing, signature, watermark, license plate, sticker, decal, people, person, garage, shelves, clutter, tools, cartoon, lowres, blurry, deformed, extra wheels, missing wheels, two seats only",
+  "extra_prompt": "",
+  "sampler": {
+    "steps": 30,
+    "cfg": 5.5,
+    "sampler_name": "dpmpp_2m",
+    "scheduler": "karras",
+    "width": 832,
+    "height": 1040
+  },
+  "controlnet": {
+    "model": "controlnet-union-sdxl-1.0-promax.safetensors",
+    "sha256": "9fae2e50cb431bfcbe05822b59ec2228df545ef27f711dea8949e9f4ed9f7cdc",
+    "union_type": "canny/lineart/anime_lineart/mlsd",
+    "strength": 0.8,
+    "start": 0.0,
+    "end": 0.55,
+    "edge_sha256": "0095ff0cb315c9b5260e9854c8ca8db3fe19a9877ffe600eff22142442bbe90c",
+    "edge_file": "art/recipes/edges/front34_0095ff0cb315c9b5.png"
+  },
+  "ref": {
+    "ref": "front34",
+    "ref_file": "ref_front34.png",
+    "ref_sha256": "e5b1ff8fbfdedd58707fed86d4b703c3622e5edee1e02f84b517ea1d1259bb83",
+    "edge_params": {
+      "ref_file": "ref_front34.png",
+      "canny": [
+        100,
+        200
+      ],
+      "blur": 3,
+      "include": [
+        [
+          [
+            0.02,
+            0.24
+          ],
+          [
+            0.3,
+            0.08
+          ],
+          [
+            0.48,
+            0.1
+          ],
+          [
+            0.7,
+            0.17
+          ],
+          [
+            0.73,
+            0.44
+          ],
+          [
+            0.8,
+            0.56
+          ],
+          [
+            0.93,
+            0.62
+          ],
+          [
+            0.95,
+            0.87
+          ],
+          [
+            0.8,
+            0.93
+          ],
+          [
+            0.62,
+            1.0
+          ],
+          [
+            0.27,
+            1.0
+          ],
+          [
+            0.0,
+            0.7
+          ],
+          [
+            0.0,
+            0.36
+          ]
+        ]
+      ],
+      "exclude": [
+        [
+          [
+            0.64,
+            0.61
+          ],
+          [
+            0.72,
+            0.61
+          ],
+          [
+            0.72,
+            0.66
+          ],
+          [
+            0.64,
+            0.66
+          ]
+        ]
+      ],
+      "framing": "full",
+      "margin": 0.04,
+      "width": 832,
+      "height": 1040
+    },
+    "framing": {
+      "crop_x": 0.30000000000001137,
+      "crop_y": 0.0,
+      "scale": 0.9386281588447654,
+      "offset_x": 0.0,
+      "offset_y": 0.0,
+      "width": 832,
+      "height": 1040
+    }
+  },
+  "output": "art/out/front34/base/front34_base_full_s20261017_20261017T173848Z.png",
+  "text_check": {
+    "flagged": false,
+    "score": 0.0,
+    "method": "heuristic (not OCR): edge-density text lines + glyph-row grouping"
+  },
+  "comfy_graph": {
+    "4": {
+      "class_type": "CheckpointLoaderSimple",
+      "inputs": {
+        "ckpt_name": "RealVisXL_V5.0_fp16.safetensors"
+      }
+    },
+    "6": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "studio product render of a lifted white electric golf cart, six seats in three rows, front and middle benches facing forward, rear bench seat facing backward, flat white roof canopy on a black frame with black roll bars, black and white striped two-tone seats, glass windshield with wiper, black brush guard bumper, black mesh grille, LED headlights, large black knobby off-road tires on black wheels, three-quarter front view, neutral even studio lighting, headlights off, isolated on a dark charcoal seamless studio background, soft rim lighting, subtle floor reflection, photorealistic, automotive photography, high detail",
+        "clip": [
+          "4",
+          1
+        ]
+      }
+    },
+    "7": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "logo, badge, emblem, brand name, text, letters, words, numbers, writing, signature, watermark, license plate, sticker, decal, people, person, garage, shelves, clutter, tools, cartoon, lowres, blurry, deformed, extra wheels, missing wheels, two seats only",
+        "clip": [
+          "4",
+          1
+        ]
+      }
+    },
+    "5": {
+      "class_type": "EmptyLatentImage",
+      "inputs": {
+        "width": 832,
+        "height": 1040,
+        "batch_size": 1
+      }
+    },
+    "10": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "cartgfx_front34_0095ff0cb315c9b5_canny.png"
+      }
+    },
+    "13": {
+      "class_type": "ControlNetLoader",
+      "inputs": {
+        "control_net_name": "controlnet-union-sdxl-1.0-promax.safetensors"
+      }
+    },
+    "14": {
+      "class_type": "SetUnionControlNetType",
+      "inputs": {
+        "control_net": [
+          "13",
+          0
+        ],
+        "type": "canny/lineart/anime_lineart/mlsd"
+      }
+    },
+    "15": {
+      "class_type": "ControlNetApplyAdvanced",
+      "inputs": {
+        "positive": [
+          "6",
+          0
+        ],
+        "negative": [
+          "7",
+          0
+        ],
+        "control_net": [
+          "14",
+          0
+        ],
+        "image": [
+          "10",
+          0
+        ],
+        "strength": 0.8,
+        "start_percent": 0.0,
+        "end_percent": 0.55,
+        "vae": [
+          "4",
+          2
+        ]
+      }
+    },
+    "3": {
+      "class_type": "KSampler",
+      "inputs": {
+        "seed": 20261017,
+        "steps": 30,
+        "cfg": 5.5,
+        "sampler_name": "dpmpp_2m",
+        "scheduler": "karras",
+        "denoise": 1.0,
+        "model": [
+          "4",
+          0
+        ],
+        "positive": [
+          "15",
+          0
+        ],
+        "negative": [
+          "15",
+          1
+        ],
+        "latent_image": [
+          "5",
+          0
+        ]
+      }
+    },
+    "8": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "3",
+          0
+        ],
+        "vae": [
+          "4",
+          2
+        ]
+      }
+    },
+    "9": {
+      "class_type": "PreviewImage",
+      "inputs": {
+        "images": [
+          "8",
+          0
+        ]
+      }
+    }
+  },
+  "comfy_prompt_id": "36396033-e8d7-40e4-aabb-d997d1b5d895",
+  "output_sha256": "f19d49cd9e25edb223609846d29282bfe63dfbd22c2560dbb5bd7587c0b7659f"
+}
