@@ -1,0 +1,15 @@
+{
+  "_comment": "Single source of truth for the EXCAR read-only opcode whitelist. The Dart encoder (excar_protocol kReadOnlyOpcodes) and tools/excar_tcp_bridge.py are both tested against this file. Adding an opcode here is a safety decision: only commands that cannot change controller state may ever appear.",
+  "opcodes": {
+    "0xC0": "GETINFO",
+    "0xC8": "GETINFOBRIEF",
+    "0x01": "READMEM",
+    "0x04": "READMEM_EX",
+    "0xD0": "READVAR8",
+    "0xD1": "READVAR16",
+    "0xD2": "READVAR32",
+    "0xE0": "READVAR8_EX",
+    "0xE1": "READVAR16_EX",
+    "0xE2": "READVAR32_EX"
+  }
+}
