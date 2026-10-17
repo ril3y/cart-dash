@@ -9,7 +9,8 @@ with per-part masks so the app can recolour the body at runtime.
 Blender -b -P build_cart.py                         # -> cart.blend (about 0.5 MB)
 Blender -b -P render_views.py -- [views] [--samples 128] [--scale 1.0] [--out DIR] [--quick]
         views: front front34 side side_xray top top_open   (default: all)
-        --out writes previews elsewhere; --quick skips masks and shadows (iteration only)
+        --out writes previews elsewhere; --quick skips masks and shadows (iteration only);
+        --depth also writes depth/<view>.png, the ControlNet guide for ../comfy_pass
 ```
 Blender 5.2.2, Cycles on the Metal GPU. Units are metres. The origin is at ground
 centre, +Y points forward, +Z up and +X is the cart's right.

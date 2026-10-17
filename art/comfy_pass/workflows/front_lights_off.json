@@ -1,0 +1,196 @@
+{
+ "1": {
+  "class_type": "CheckpointLoaderSimple",
+  "inputs": {
+   "ckpt_name": "RealVisXL_V5.0_fp16.safetensors"
+  }
+ },
+ "2": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "clip": [
+    "1",
+    1
+   ],
+   "text": "professional studio product photograph of a white electric golf cart, lifted, glossy white painted body panels with a black pinstripe, black powder-coated tubular frame, black seats with thin white piping, black knobby off-road tires, gloss black alloy wheels, clear glass windshield, white roof, plain light grey seamless studio backdrop, softbox lighting, realistic materials, sharp focus, high detail, photorealistic"
+  }
+ },
+ "3": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "clip": [
+    "1",
+    1
+   ],
+   "text": "text, logo, watermark, letters, words, emblem, badge, brand, signature, license plate, people, cartoon, illustration, cgi, 3d render, plastic toy, blurry, deformed, distorted wheels, extra wheels, cluttered background, garage, floor tiles, grass"
+  }
+ },
+ "4": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "cartpass_front_lights_off_b_init.png"
+  }
+ },
+ "5": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "cartpass_front_lights_off_b_depth.png"
+  }
+ },
+ "6": {
+  "class_type": "ControlNetLoader",
+  "inputs": {
+   "control_net_name": "controlnet-union-sdxl-1.0-promax.safetensors"
+  }
+ },
+ "7": {
+  "class_type": "SetUnionControlNetType",
+  "inputs": {
+   "control_net": [
+    "6",
+    0
+   ],
+   "type": "depth"
+  }
+ },
+ "8": {
+  "class_type": "SetUnionControlNetType",
+  "inputs": {
+   "control_net": [
+    "6",
+    0
+   ],
+   "type": "canny/lineart/anime_lineart/mlsd"
+  }
+ },
+ "9": {
+  "class_type": "Canny",
+  "inputs": {
+   "image": [
+    "4",
+    0
+   ],
+   "low_threshold": 0.15,
+   "high_threshold": 0.35
+  }
+ },
+ "10": {
+  "class_type": "ControlNetApplyAdvanced",
+  "inputs": {
+   "positive": [
+    "2",
+    0
+   ],
+   "negative": [
+    "3",
+    0
+   ],
+   "control_net": [
+    "7",
+    0
+   ],
+   "image": [
+    "5",
+    0
+   ],
+   "strength": 0.65,
+   "start_percent": 0.0,
+   "end_percent": 0.85,
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "11": {
+  "class_type": "ControlNetApplyAdvanced",
+  "inputs": {
+   "positive": [
+    "10",
+    0
+   ],
+   "negative": [
+    "10",
+    1
+   ],
+   "control_net": [
+    "8",
+    0
+   ],
+   "image": [
+    "9",
+    0
+   ],
+   "strength": 0.55,
+   "start_percent": 0.0,
+   "end_percent": 0.85,
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "12": {
+  "class_type": "VAEEncode",
+  "inputs": {
+   "pixels": [
+    "4",
+    0
+   ],
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "13": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "positive": [
+    "11",
+    0
+   ],
+   "negative": [
+    "11",
+    1
+   ],
+   "latent_image": [
+    "12",
+    0
+   ],
+   "seed": 1001,
+   "steps": 30,
+   "cfg": 5.0,
+   "sampler_name": "dpmpp_2m",
+   "scheduler": "karras",
+   "denoise": 0.5
+  }
+ },
+ "14": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "13",
+    0
+   ],
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "15": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "14",
+    0
+   ],
+   "filename_prefix": "cartpass_front_lights_off"
+  }
+ }
+}

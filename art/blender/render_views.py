@@ -3,6 +3,8 @@
 Run:  Blender -b -P render_views.py -- [views...] [--samples N] [--scale 0.5] [--out DIR] [--quick]
       views: front front34 side side_xray top top_open   (default: all)
       --out DIR   write somewhere else (iteration previews); --quick skips masks and shadows
+      --depth     also write depth/<view>.png (near = white, background black; glass ignored),
+                  the ControlNet depth guide for the ComfyUI pass (art/comfy_pass)
 Outputs (art/blender/out/):
   <view>.png                      beauty, RGBA, transparent background
   <view>_lights_on.png            front / front34 only: headlights on + tight bloom
@@ -26,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, 'out')
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-SAMPLES, SCALE, VIEWS, QUICK = 160, 1.0, [], False
+SAMPLES, SCALE, VIEWS, QUICK, DEPTH = 160, 1.0, [], False, False
 i = 0
 while i < len(argv):
     if argv[i] == '--samples':
@@ -37,6 +39,8 @@ while i < len(argv):
         OUT = os.path.abspath(argv[i + 1]); i += 2
     elif argv[i] == '--quick':
         QUICK = True; i += 1
+    elif argv[i] == '--depth':
+        DEPTH = True; i += 1
     else:
         VIEWS.append(argv[i]); i += 1
 TMP = os.path.join(OUT, '.tmp')
@@ -312,6 +316,27 @@ def extract_masks(exr, view, groups=None):
         o.close()
 
 
+def write_depth(exr, view):
+    """Depth guide from the glass-free pass: 8-bit, near objects white, background 0."""
+    inp = oiio.ImageInput.open(exr)
+    z, k = None, 0
+    while inp.seek_subimage(k, 0):
+        for ci, n in enumerate(inp.spec().channelnames):
+            if n.split('.')[-2:-1] == ['Depth']:
+                z = inp.read_image(k, 0, ci, ci + 1, 'float')[:, :, 0]
+        k += 1
+    inp.close()
+    fg = z < 1e5
+    lo, hi = np.percentile(z[fg], 0.5), np.percentile(z[fg], 99.5)
+    d = np.where(fg, 1.0 - 0.85 * np.clip((z - lo) / max(hi - lo, 1e-6), 0, 1), 0.0)
+    os.makedirs(os.path.join(OUT, 'depth'), exist_ok=True)
+    p = os.path.join(OUT, 'depth', view + '.png')
+    o = oiio.ImageOutput.create(p)
+    o.open(p, oiio.ImageSpec(d.shape[1], d.shape[0], 1, 'uint8'))
+    o.write_image((d * 255 + 0.5).astype(np.uint8)[:, :, None])
+    o.close()
+
+
 def read_png(p):
     i = oiio.ImageInput.open(p)
     a = i.read_image(0, 0, 0, 4, 'float')
@@ -382,6 +407,7 @@ def add_glow(png_on, emit):
 
 
 vl.use_pass_emit = True
+vl.use_pass_z = True
 TIMES = {}
 for view in VIEWS:
     setup_view(view)
@@ -402,6 +428,8 @@ for view in VIEWS:
         render(os.path.join(TMP, view + '_noglass.png'), os.path.join(TMP, view + '_noglass.exr'))
         TIMES[view + '_masks'] = round(time.time() - t0, 1)
         extract_masks(os.path.join(TMP, view + '_noglass.exr'), view, [g for g in GROUPS if g != 'glass'])
+        if DEPTH:
+            write_depth(os.path.join(TMP, view + '_noglass.exr'), view)
         for o in GLASS:
             o.visible_camera = True
         scene.cycles.samples, scene.cycles.use_denoising = SAMPLES, True
