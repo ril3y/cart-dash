@@ -33,6 +33,18 @@ void main() {
       expect(kReadOnlyOpcodes, equals(fromJson));
     });
 
+    test('the Python TCP bridge whitelist is the same set', () {
+      final f = File('../../tools/excar_tcp_bridge.py');
+      expect(f.existsSync(), isTrue);
+      final src = f.readAsStringSync();
+      final block = RegExp(r'READ_ONLY_OPCODES = \{([^}]*)\}').firstMatch(src)!.group(1)!;
+      final py = {
+        for (final m in RegExp(r'0x([0-9A-Fa-f]{2}):\s*"([A-Z0-9_]+)"').allMatches(block))
+          int.parse(m.group(1)!, radix: 16): m.group(2)!
+      };
+      expect(py, equals(kReadOnlyOpcodes));
+    });
+
     test('every opcode outside the whitelist is refused by the encoder', () {
       var refused = 0;
       for (var cmd = 0; cmd <= 0xFF; cmd++) {
