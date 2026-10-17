@@ -58,7 +58,8 @@ class BoardInfo {
       final end = (10 + getInfoDescrSize).clamp(0, data.length);
       final raw = data.sublist(10, end);
       final nul = raw.indexOf(0);
-      descr = ascii.decode(nul < 0 ? raw : raw.sublist(0, nul), allowInvalid: true);
+      descr =
+          ascii.decode(nul < 0 ? raw : raw.sublist(0, nul), allowInvalid: true);
     }
     return BoardInfo(
       protVer: data[0],

@@ -120,7 +120,8 @@ class Formula {
     return s;
   }
 
-  double evaluate([Map<String, num> vars = const {}]) => _root.eval(vars, source);
+  double evaluate([Map<String, num> vars = const {}]) =>
+      _root.eval(vars, source);
 
   @override
   String toString() => 'Formula($source)';
@@ -140,7 +141,8 @@ double? evalExpr(Object? cell, Map<String, num> vars) {
 }
 
 /// Python `eval_scale`: like [evalExpr] but an empty cell means 1.0.
-double evalScale(Object? cell, Map<String, num> vars) => evalExpr(cell, vars) ?? 1.0;
+double evalScale(Object? cell, Map<String, num> vars) =>
+    evalExpr(cell, vars) ?? 1.0;
 
 class _Parser {
   _Parser(this.src) : toks = _tokenize(src);
@@ -151,7 +153,9 @@ class _Parser {
   String? get peek => i < toks.length ? toks[i] : null;
 
   void expectEnd() {
-    if (i != toks.length) throw FormulaException('unexpected "${toks[i]}"', src);
+    if (i != toks.length) {
+      throw FormulaException('unexpected "${toks[i]}"', src);
+    }
   }
 
   _Node parseExpr() {

@@ -8,8 +8,8 @@ import 'package:test/test.dart';
 
 Uint8List h(String s) => parseHex(s);
 
-List<CaptureLine> capture(String name) =>
-    parseHexCapture(File('test/vectors/2026-10-17-$name.hex').readAsStringSync());
+List<CaptureLine> capture(String name) => parseHexCapture(
+    File('test/vectors/2026-10-17-$name.hex').readAsStringSync());
 
 /// Expected reply data length for a captured host frame.
 int expectedLen(HostFrame f) => switch (f.cmd) {
@@ -24,8 +24,9 @@ int expectedLen(HostFrame f) => switch (f.cmd) {
 void main() {
   group('whitelist', () {
     test('is exactly the shared JSON vector', () {
-      final j = jsonDecode(File('assets/opcode_whitelist.json').readAsStringSync())
-          as Map<String, dynamic>;
+      final j =
+          jsonDecode(File('assets/opcode_whitelist.json').readAsStringSync())
+              as Map<String, dynamic>;
       final fromJson = {
         for (final e in (j['opcodes'] as Map<String, dynamic>).entries)
           int.parse(e.key.substring(2), radix: 16): e.value as String
@@ -37,9 +38,11 @@ void main() {
       final f = File('../../tools/excar_tcp_bridge.py');
       expect(f.existsSync(), isTrue);
       final src = f.readAsStringSync();
-      final block = RegExp(r'READ_ONLY_OPCODES = \{([^}]*)\}').firstMatch(src)!.group(1)!;
+      final block =
+          RegExp(r'READ_ONLY_OPCODES = \{([^}]*)\}').firstMatch(src)!.group(1)!;
       final py = {
-        for (final m in RegExp(r'0x([0-9A-Fa-f]{2}):\s*"([A-Z0-9_]+)"').allMatches(block))
+        for (final m in RegExp(r'0x([0-9A-Fa-f]{2}):\s*"([A-Z0-9_]+)"')
+            .allMatches(block))
           int.parse(m.group(1)!, radix: 16): m.group(2)!
       };
       expect(py, equals(kReadOnlyOpcodes));
@@ -67,7 +70,8 @@ void main() {
             throwsA(isA<ForbiddenOpcodeException>()));
       }
       expect(() => encodeCommand(-1), throwsA(isA<ForbiddenOpcodeException>()));
-      expect(() => encodeCommand(0x101), throwsA(isA<ForbiddenOpcodeException>()));
+      expect(
+          () => encodeCommand(0x101), throwsA(isA<ForbiddenOpcodeException>()));
     });
 
     test('fast command payload length is enforced', () {
@@ -82,29 +86,45 @@ void main() {
       '2b d1 7a 00 b5': () => buildReadVar(0x7A, 2).frame,
       '2b e1 7a 00 00 00 a5': () => buildReadVar(0x7A, 2, extended: true).frame,
       '2b 01 03 02 7a 00 80': () => buildReadMem(0x7A, 2).frame,
-      '2b 04 05 02 7a 00 00 00 7b': () => buildReadMem(0x7A, 2, extended: true).frame,
+      '2b 04 05 02 7a 00 00 00 7b': () =>
+          buildReadMem(0x7A, 2, extended: true).frame,
       '2b 01 03 12 7a 00 70': () => buildReadMem(0x7A, 18).frame,
-      '2b 04 05 12 7a 00 00 00 6b': () => buildReadMem(0x7A, 18, extended: true).frame,
+      '2b 04 05 12 7a 00 00 00 6b': () =>
+          buildReadMem(0x7A, 18, extended: true).frame,
       // CS is 0x2B and gets stuffed (faults.hex line 30).
-      '2b 04 05 0c c0 00 00 00 2b 2b': () => buildReadMem(0xC0, 12, extended: true).frame,
+      '2b 04 05 0c c0 00 00 00 2b 2b': () =>
+          buildReadMem(0xC0, 12, extended: true).frame,
       '2b 01 03 20 00 10 cc': () => buildReadMem(0x1000, 32).frame,
       // Address byte 0x2B stuffed (protocol.md example).
       '2b d1 2b 2b 00 04': () => buildReadVar(0x2B, 2).frame,
-      '2b 04 05 1c 02 00 00 00 d9': () => buildReadMem(0x02, 28, extended: true).frame,
+      '2b 04 05 1c 02 00 00 00 d9': () =>
+          buildReadMem(0x02, 28, extended: true).frame,
     };
     vectors.forEach((hex, build) {
       test(hex, () => expect(hexBytes(build()), hex));
     });
 
     test('big-endian address order', () {
-      expect(hexBytes(buildReadMem(0x1234, 2, extended: true, bigEndian: true).frame),
+      expect(
+          hexBytes(
+              buildReadMem(0x1234, 2, extended: true, bigEndian: true).frame),
           startsWith('2b 04 05 02 00 00 12 34'));
     });
 
-    test('every tx frame in every real capture re-encodes byte-identically', () {
+    test('every tx frame in every real capture re-encodes byte-identically',
+        () {
       var n = 0;
-      for (final name in ['info', 'info2', 'readmem', 'live', 'faults', 'faults2', 'dump']) {
-        for (final line in capture(name).where((l) => l.direction == CaptureDirection.tx)) {
+      for (final name in [
+        'info',
+        'info2',
+        'readmem',
+        'live',
+        'faults',
+        'faults2',
+        'dump'
+      ]) {
+        for (final line
+            in capture(name).where((l) => l.direction == CaptureDirection.tx)) {
           final bodies = iterFrames(line.bytes).toList();
           expect(bodies, hasLength(1));
           final f = parseHostBody(bodies.single)!;
@@ -120,8 +140,9 @@ void main() {
 
   group('reply state machine', () {
     test('GETINFO reply from the cart, including stuffed cmdBuffSize 0x2B', () {
-      final rx = h('2b 00 03 00 01 02 00 2b 2b 24 10 64 80 43 4d 37 20 46 72 65 65 '
-          '4d 41 53 54 45 52 00 00 00 00 00 00 00 00 00 00 00 82');
+      final rx =
+          h('2b 00 03 00 01 02 00 2b 2b 24 10 64 80 43 4d 37 20 46 72 65 65 '
+              '4d 41 53 54 45 52 00 00 00 00 00 00 00 00 00 00 00 82');
       final r = ResponseReader(getInfoReplyLength).feed(rx)!;
       expect(r.ok, isTrue);
       final info = BoardInfo.parse(r.data);
@@ -146,11 +167,13 @@ void main() {
     });
 
     test('identity block (READMEM_EX 18 @0x7A)', () {
-      final r = ResponseReader(18).feed(h(
-          '2b 00 00 00 95 00 04 00 c9 00 13 00 02 00 03 00 01 00 01 00 84'))!;
+      final r = ResponseReader(18).feed(
+          h('2b 00 00 00 95 00 04 00 c9 00 13 00 02 00 03 00 01 00 01 00 84'))!;
       expect(r.ok, isTrue);
       final bd = ByteData.sublistView(r.data);
-      final words = [for (var i = 0; i < 18; i += 2) bd.getUint16(i, Endian.little)];
+      final words = [
+        for (var i = 0; i < 18; i += 2) bd.getUint16(i, Endian.little)
+      ];
       expect(words, [0, 149, 4, 201, 19, 2, 3, 1, 1]);
     });
 
@@ -194,7 +217,8 @@ void main() {
     });
 
     test('trailing bytes after a complete frame are ignored', () {
-      expect(ResponseReader(2).feed(h('2b 00 95 00 6b 2b 81 7f'))!.data, [0x95, 0]);
+      expect(ResponseReader(2).feed(h('2b 00 95 00 6b 2b 81 7f'))!.data,
+          [0x95, 0]);
     });
   });
 
@@ -223,13 +247,16 @@ void main() {
     });
 
     test('flipped SOB (2b->6b, 2b->2f) yields no frame at all', () {
-      const tail = '00 03 00 01 02 00 2b 2b 24 10 64 80 43 4d 37 20 46 72 65 65 '
+      const tail =
+          '00 03 00 01 02 00 2b 2b 24 10 64 80 43 4d 37 20 46 72 65 65 '
           '4d 41 53 54 45 52 00 00 00 00 00 00 00 00 00 00 00 82';
       expect(ResponseReader(getInfoReplyLength).feed(h('6b $tail')), isNull);
       expect(ResponseReader(getInfoReplyLength).feed(h('2f $tail')), isNull);
     });
 
-    test('two compensating bit-7 flips pass the weak checksum (why plausibility gates exist)', () {
+    test(
+        'two compensating bit-7 flips pass the weak checksum (why plausibility gates exist)',
+        () {
       // 0x00 -> 0x80 twice adds 256: sum unchanged.
       final r = ResponseReader(2).feed(h('2b 00 80 80 00'));
       expect(r, isNotNull);
@@ -238,7 +265,15 @@ void main() {
 
     test('across all captures: rejected exactly when the client retried', () {
       var accepted = 0, rejected = 0;
-      for (final name in ['info', 'info2', 'readmem', 'live', 'faults', 'faults2', 'dump']) {
+      for (final name in [
+        'info',
+        'info2',
+        'readmem',
+        'live',
+        'faults',
+        'faults2',
+        'dump'
+      ]) {
         final lines = capture(name);
         for (var i = 0; i + 1 < lines.length; i++) {
           if (lines[i].direction != CaptureDirection.tx ||
@@ -248,20 +283,23 @@ void main() {
           final f = parseHostBody(iterFrames(lines[i].bytes).single)!;
           bool ok;
           try {
-            ok = ResponseReader(expectedLen(f)).feed(lines[i + 1].bytes) != null;
+            ok =
+                ResponseReader(expectedLen(f)).feed(lines[i + 1].bytes) != null;
           } on ChecksumException {
             ok = false;
           }
           final retried = i + 2 < lines.length &&
               hexBytes(lines[i + 2].bytes) == hexBytes(lines[i].bytes);
-          expect(ok, !retried, reason: '$name line ${i + 2}: ${hexBytes(lines[i + 1].bytes)}');
+          expect(ok, !retried,
+              reason: '$name line ${i + 2}: ${hexBytes(lines[i + 1].bytes)}');
           ok ? accepted++ : rejected++;
         }
       }
       expect(rejected, 13);
       expect(accepted, 296);
       // ignore: avoid_print
-      print('captures: $accepted replies accepted, $rejected corrupted replies rejected');
+      print(
+          'captures: $accepted replies accepted, $rejected corrupted replies rejected');
     });
   });
 

@@ -19,7 +19,13 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:excar_tables/excar_tables.dart';
 
-const tables = ['TFW-P0300', 'TFW-P0301', 'TFW-P0302', 'TFW-P0303', 'TFW-P0304'];
+const tables = [
+  'TFW-P0300',
+  'TFW-P0301',
+  'TFW-P0302',
+  'TFW-P0303',
+  'TFW-P0304'
+];
 
 void main(List<String> args) {
   var root = '../../../bintelli-excar';
@@ -64,7 +70,8 @@ void main(List<String> args) {
     if (iconFile.existsSync()) {
       final b = iconFile.readAsBytesSync();
       iconSha = sha256.convert(b).toString();
-      fallback = fallbackRows(rows, slimFaults(jsonDecode(utf8.decode(b)) as List));
+      fallback =
+          fallbackRows(rows, slimFaults(jsonDecode(utf8.decode(b)) as List));
     }
     final faultJson = enc.convert({
       'table': t,
@@ -102,7 +109,8 @@ void main(List<String> args) {
         '${utf8.encode(varJson).length} B), ${rows.length} faults '
         '(+${fallback.length} fallback)');
   }
-  _write('assets/manifest.json', const JsonEncoder.withIndent('  ').convert(manifest));
+  _write('assets/manifest.json',
+      const JsonEncoder.withIndent('  ').convert(manifest));
 }
 
 String rel(String path, String root) {
@@ -160,8 +168,15 @@ Object? cell(Object? v) {
 }
 
 const _sizes = {
-  'UWord16': 2, 'Word16': 2, 'Frac16': 2, 'UWord32': 4, 'Word32': 4,
-  'Frac32': 4, 'acc32_t': 4, 'UWord8': 1, 'Word8': 1,
+  'UWord16': 2,
+  'Word16': 2,
+  'Frac16': 2,
+  'UWord32': 4,
+  'Word32': 4,
+  'Frac32': 4,
+  'acc32_t': 4,
+  'UWord8': 1,
+  'Word8': 1,
 };
 
 List<VarDef> slimVars(List entries) {
@@ -181,7 +196,9 @@ List<VarDef> slimVars(List entries) {
     final labels = parseLabels(e['unit']);
     final scale = e['scale_formula'];
     final scaleStr = scale?.toString();
-    if (scaleStr != null && scaleStr.trim().isNotEmpty && scaleStr.trim() != '-') {
+    if (scaleStr != null &&
+        scaleStr.trim().isNotEmpty &&
+        scaleStr.trim() != '-') {
       Formula.parse(scaleStr.trim());
     }
     final f = pyInt(e['format']);
@@ -229,8 +246,14 @@ List<FaultDef> slimFaults(List rows) {
 
 /// ICONLive rows labelling bits the ExCarLIVE table leaves undefined.
 List<FaultDef> fallbackRows(List<FaultDef> primary, List<FaultDef> icon) {
-  final fi = {for (final r in primary) if (r.faultIndex != null) r.faultIndex};
-  final ai = {for (final r in primary) if (r.alarmIndex != null) r.alarmIndex};
+  final fi = {
+    for (final r in primary)
+      if (r.faultIndex != null) r.faultIndex
+  };
+  final ai = {
+    for (final r in primary)
+      if (r.alarmIndex != null) r.alarmIndex
+  };
   return [
     for (final r in icon)
       if ((r.faultIndex != null && !fi.contains(r.faultIndex)) ||

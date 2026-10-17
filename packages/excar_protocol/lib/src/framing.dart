@@ -89,8 +89,8 @@ HostFrame? parseHostBody(List<int> body) {
   if (isFastCommand(cmd)) {
     final n = fastPayloadLength(cmd);
     if (body.length != 1 + n + 1) return null;
-    return HostFrame(cmd, Uint8List.fromList(body.sublist(1, 1 + n)),
-        checksumOk(body));
+    return HostFrame(
+        cmd, Uint8List.fromList(body.sublist(1, 1 + n)), checksumOk(body));
   }
   if (body.length < 3) return null;
   final n = body[1];
@@ -136,6 +136,7 @@ Uint8List parseHex(String hex) {
   final s = hex.replaceAll(RegExp(r'\s+'), '');
   if (s.length.isOdd) throw FormatException('odd hex length', hex);
   return Uint8List.fromList([
-    for (var i = 0; i < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16)
+    for (var i = 0; i < s.length; i += 2)
+      int.parse(s.substring(i, i + 2), radix: 16)
   ]);
 }

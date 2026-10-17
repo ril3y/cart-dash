@@ -12,13 +12,15 @@ import '../serial_link.dart';
 /// bridge checks the same whitelist again on its side.
 class TcpSerialLink implements SerialLink {
   TcpSerialLink._(this._socket) {
-    _sub = _socket.listen(_rx.add, onDone: () => _closed = true, onError: (_) => _closed = true);
+    _sub = _socket.listen(_rx.add,
+        onDone: () => _closed = true, onError: (_) => _closed = true);
   }
 
   static const int defaultPort = 5331;
 
   static Future<TcpSerialLink> connect(String host,
-      {int port = defaultPort, Duration timeout = const Duration(seconds: 3)}) async {
+      {int port = defaultPort,
+      Duration timeout = const Duration(seconds: 3)}) async {
     final s = await Socket.connect(host, port, timeout: timeout);
     s.setOption(SocketOption.tcpNoDelay, true);
     return TcpSerialLink._(s);

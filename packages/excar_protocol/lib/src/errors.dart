@@ -12,8 +12,7 @@ class ExcarProtocolException implements Exception {
 ///
 /// Never repair such a frame: resend the identical request instead.
 class ChecksumException extends ExcarProtocolException {
-  ChecksumException(this.body)
-      : super('reply checksum error: ${_hex(body)}');
+  ChecksumException(this.body) : super('reply checksum error: ${_hex(body)}');
   final List<int> body;
 }
 

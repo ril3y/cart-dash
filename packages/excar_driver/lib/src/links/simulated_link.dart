@@ -31,20 +31,23 @@ class LineNoise {
 /// optional scripted drive.
 class SimulatedExcarLink implements SerialLink {
   SimulatedExcarLink(this.target,
-      {this.noise = LineNoise.none, this.scenario, Duration Function()? elapsed})
+      {this.noise = LineNoise.none,
+      this.scenario,
+      Duration Function()? elapsed})
       : _rand = math.Random(noise.seed),
         _elapsed = elapsed ?? (Stopwatch()..start()).elapsedFunction;
 
   /// Seeded from `assets/sim/cm7-2026-10-17.seed.json`.
   factory SimulatedExcarLink.fromSeed(String seedJson,
-          {LineNoise noise = LineNoise.none,
-          SimFirmware firmware = SimFirmware.cm7,
-          VarTable? scenarioTable,
-          Duration Function()? elapsed}) {
+      {LineNoise noise = LineNoise.none,
+      SimFirmware firmware = SimFirmware.cm7,
+      VarTable? scenarioTable,
+      Duration Function()? elapsed}) {
     final t = SimTarget.fromSeed(seedJson, firmware: firmware);
     return SimulatedExcarLink(t,
         noise: noise,
-        scenario: scenarioTable == null ? null : ScenarioDriver(t, scenarioTable),
+        scenario:
+            scenarioTable == null ? null : ScenarioDriver(t, scenarioTable),
         elapsed: elapsed);
   }
 
@@ -73,7 +76,10 @@ class SimulatedExcarLink implements SerialLink {
     if (noise.flipPerByte > 0) {
       for (var i = 0; i < reply.length; i++) {
         if (_rand.nextDouble() < noise.flipPerByte) {
-          final zeros = [for (var b = 0; b < 8; b++) if (reply[i] & (1 << b) == 0) b];
+          final zeros = [
+            for (var b = 0; b < 8; b++)
+              if (reply[i] & (1 << b) == 0) b
+          ];
           if (zeros.isNotEmpty) {
             reply[i] |= 1 << zeros[_rand.nextInt(zeros.length)];
             flippedBytes++;

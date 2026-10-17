@@ -29,7 +29,8 @@ class SimTarget {
   }) : ram = ram ?? Uint8List(0x10000);
 
   /// RAM image rebuilt from a seed (see `tool/build_sim_seed.dart`).
-  factory SimTarget.fromSeed(String seedJson, {SimFirmware firmware = SimFirmware.cm7}) {
+  factory SimTarget.fromSeed(String seedJson,
+      {SimFirmware firmware = SimFirmware.cm7}) {
     final j = jsonDecode(seedJson) as Map<String, dynamic>;
     final ram = Uint8List(0x10000);
     for (final s in (j['segments'] as List).cast<Map<String, dynamic>>()) {
@@ -47,6 +48,7 @@ class SimTarget {
   }
 
   final Uint8List ram;
+
   /// Mutable so tests can change behaviour mid-session.
   SimFirmware firmware;
   final int cmdBuffSize;
@@ -64,9 +66,12 @@ class SimTarget {
   ByteData get _bd => ByteData.sublistView(ram);
   int u16(int addr) => _bd.getUint16(addr, Endian.little);
   int u32(int addr) => _bd.getUint32(addr, Endian.little);
-  void setU16(int addr, int v) => _bd.setUint16(addr, v & 0xFFFF, Endian.little);
-  void setI16(int addr, int v) => _bd.setInt16(addr, v.clamp(-32768, 32767), Endian.little);
-  void setU32(int addr, int v) => _bd.setUint32(addr, v & 0xFFFFFFFF, Endian.little);
+  void setU16(int addr, int v) =>
+      _bd.setUint16(addr, v & 0xFFFF, Endian.little);
+  void setI16(int addr, int v) =>
+      _bd.setInt16(addr, v.clamp(-32768, 32767), Endian.little);
+  void setU32(int addr, int v) =>
+      _bd.setUint32(addr, v & 0xFFFFFFFF, Endian.little);
 
   /// GETINFO data exactly as the owner's controller sends it.
   Uint8List getInfoData() {

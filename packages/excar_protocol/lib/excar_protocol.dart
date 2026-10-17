@@ -7,7 +7,18 @@ library;
 export 'src/board_info.dart';
 export 'src/capture.dart';
 export 'src/errors.dart';
-export 'src/framing.dart' show sob, checksum, checksumOk, stuff, encodeCommand, iterFrames, hexBytes, parseHex, HostFrame, parseHostBody;
+export 'src/framing.dart'
+    show
+        sob,
+        checksum,
+        checksumOk,
+        stuff,
+        encodeCommand,
+        iterFrames,
+        hexBytes,
+        parseHex,
+        HostFrame,
+        parseHostBody;
 export 'src/opcodes.dart';
 export 'src/requests.dart';
 export 'src/response_reader.dart' show ExcarResponse, ResponseReader;

@@ -15,12 +15,15 @@ class Rig {
   final ExcarController controller;
   final FakeClock clock;
 
-  static Future<Rig> create({bool scenario = false, LineNoise noise = LineNoise.none}) async {
+  static Future<Rig> create(
+      {bool scenario = false, LineNoise noise = LineNoise.none}) async {
     final clock = FakeClock();
     final store = await tableStore();
     final table = await store.varTable('TFW-P0301');
     final link = SimulatedExcarLink.fromSeed(await seedJson(),
-        noise: noise, scenarioTable: scenario ? table : null, elapsed: () => clock.elapsed);
+        noise: noise,
+        scenarioTable: scenario ? table : null,
+        elapsed: () => clock.elapsed);
     final tamper = TamperLink(link);
     final c = ExcarController(tamper, store, config: fastConfig);
     await c.connect();
@@ -40,7 +43,8 @@ class FakeClock {
 
 void main() {
   group('lanes', () {
-    test('fast lane = 3 blocks, slow lane spread over cycles; parked values from the dump',
+    test(
+        'fast lane = 3 blocks, slow lane spread over cycles; parked values from the dump',
         () async {
       final rig = await Rig.create();
       final p = rig.poller();
@@ -88,7 +92,8 @@ void main() {
   });
 
   group('staleness and plausibility', () {
-    test('values age to stale (fast 1 s, slow 5 s) when reads stop succeeding', () async {
+    test('values age to stale (fast 1 s, slow 5 s) when reads stop succeeding',
+        () async {
       final rig = await Rig.create();
       final p = rig.poller();
       await p.pollOnce();
@@ -104,14 +109,16 @@ void main() {
       expect(rig.controller.needsReconnect, isTrue);
     });
 
-    test('a checksum-valid but corrupted reply (compensating flips) is gated, not shown',
+    test(
+        'a checksum-valid but corrupted reply (compensating flips) is gated, not shown',
         () async {
       final rig = await Rig.create();
       final p = rig.poller();
       await p.pollOnce();
       rig.clock.advance(const Duration(milliseconds: 100));
       rig.tamper
-        ..matchNext = ((req) => req[1] == cmdReadMemEx && req[4] == 0x08 && req[5] == 0x02)
+        ..matchNext = ((req) =>
+            req[1] == cmdReadMemEx && req[4] == 0x08 && req[5] == 0x02)
         ..tamper = ((r) {
           final t = Uint8List.fromList(r);
           // DCVoltage high byte 0x13 -> 0x93 and a +0x80 elsewhere: CS still OK.
@@ -131,8 +138,8 @@ void main() {
     });
 
     test('gate: range, enum, jump with confirmation', () {
-      final g = PlausibilityGate(
-          const PlausibilityRule(min: -30, max: 80, maxRatePerSecond: 80, jumpSlack: 0.5));
+      final g = PlausibilityGate(const PlausibilityRule(
+          min: -30, max: 80, maxRatePerSecond: 80, jumpSlack: 0.5));
       final t0 = DateTime.utc(2026);
       DateTime t(int ms) => t0.add(Duration(milliseconds: ms));
       expect(g.check(0, 0, t(0)), GateVerdict.accept);
@@ -140,7 +147,8 @@ void main() {
       expect(g.check(0, 7.5, t(100)), GateVerdict.accept); // 75 km/h/s
       expect(g.check(0, 30, t(200)), GateVerdict.rejectJump); // +22.5 in 100 ms
       expect(g.lastAccepted, 7.5);
-      expect(g.check(0, 30.2, t(300)), GateVerdict.accept); // confirmed new level
+      expect(
+          g.check(0, 30.2, t(300)), GateVerdict.accept); // confirmed new level
       final e = PlausibilityGate(const PlausibilityRule(), allowed: {0, 1});
       expect(e.check(2, 2, t(0)), GateVerdict.rejectEnum);
       expect(e.check(1, 1, t(0)), GateVerdict.accept);
@@ -158,7 +166,9 @@ void main() {
   });
 
   group('scripted drive scenario', () {
-    test('scenario profile: 0 -> 25 mph, hill sag below the 43.33 V cutback, regen', () {
+    test(
+        'scenario profile: 0 -> 25 mph, hill sag below the 43.33 V cutback, regen',
+        () {
       final s = DriveScenario();
       expect(s.at(1).mph, 0);
       expect(s.at(8).mph, closeTo(20, 0.01));
@@ -172,7 +182,8 @@ void main() {
       expect(s.at(60 + 25).mph, 25); // loops
     });
 
-    test('poller follows the drive at 10 Hz; gates accept real motion; alarm visible',
+    test(
+        'poller follows the drive at 10 Hz; gates accept real motion; alarm visible',
         () async {
       final rig = await Rig.create(scenario: true);
       final p = rig.poller();
@@ -182,7 +193,8 @@ void main() {
         samples[i / 10] = await p.pollOnce();
         if (i == 350) {
           final f = await rig.controller.readFaults();
-          expect(f.alarms.active.map((a) => a.name), contains('UnderVoltageCutback'));
+          expect(f.alarms.active.map((a) => a.name),
+              contains('UnderVoltageCutback'));
         }
       }
       ExcarSnapshot at(double t) => samples[t]!;
@@ -195,7 +207,8 @@ void main() {
       // Real motion must never be gated out: every fast sample fresh.
       for (final e in samples.entries) {
         for (final n in kFastVars) {
-          expect(e.value[n]!.status, ReadingStatus.fresh, reason: '$n at ${e.key}s');
+          expect(e.value[n]!.status, ReadingStatus.fresh,
+              reason: '$n at ${e.key}s');
         }
       }
       expect(p.rejectedSamples, 0);
@@ -203,9 +216,11 @@ void main() {
       expect(rig.link.target.forbiddenSeen, isEmpty);
     });
 
-    test('noisy line during the drive: wrong numbers are never shown', () async {
+    test('noisy line during the drive: wrong numbers are never shown',
+        () async {
       final rig = await Rig.create(
-          scenario: true, noise: const LineNoise(flipPerByte: 0.02, dropReply: 0.01, seed: 3));
+          scenario: true,
+          noise: const LineNoise(flipPerByte: 0.02, dropReply: 0.01, seed: 3));
       final p = rig.poller();
       final drive = DriveScenario();
       var fresh = 0, stale = 0;
@@ -215,7 +230,8 @@ void main() {
         final r = s['VehSpeedKmh']!;
         if (r.isFresh) {
           fresh++;
-          expect(r.value!.toDouble(), closeTo(drive.at(i / 10).kmh, 0.11), reason: 't=${i / 10}');
+          expect(r.value!.toDouble(), closeTo(drive.at(i / 10).kmh, 0.11),
+              reason: 't=${i / 10}');
         } else {
           stale++;
         }
@@ -226,7 +242,8 @@ void main() {
       }
       expect(fresh, greaterThan(550));
       // ignore: avoid_print
-      print('noisy drive: VehSpeedKmh fresh $fresh, stale $stale; ${rig.controller.stats}; '
+      print(
+          'noisy drive: VehSpeedKmh fresh $fresh, stale $stale; ${rig.controller.stats}; '
           'flipped ${rig.link.flippedBytes}, dropped ${rig.link.droppedReplies}');
     });
   });

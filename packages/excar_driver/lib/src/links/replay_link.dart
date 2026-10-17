@@ -66,8 +66,7 @@ class ReplayLink implements SerialLink {
 
   @override
   Future<Uint8List> read({required Duration timeout, int maxBytes = 512}) =>
-      // Nothing more will arrive than what write() queued: don't wait.
-      _rx.read(_rx.length > 0 ? timeout : Duration.zero, maxBytes);
+      _rx.read(timeout, maxBytes);
 
   @override
   Future<void> flush() async => _rx.clear();

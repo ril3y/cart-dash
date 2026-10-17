@@ -29,10 +29,12 @@ class ReadRequest {
 }
 
 /// Little/big-endian address bytes: 2 bytes (16-bit form) or 4 (`_EX` form).
-Uint8List addressBytes(int addr, {required bool extended, bool bigEndian = false}) {
+Uint8List addressBytes(int addr,
+    {required bool extended, bool bigEndian = false}) {
   final n = extended ? 4 : 2;
   if (addr < 0 || (!extended && addr > 0xFFFF) || addr > 0xFFFFFFFF) {
-    throw ArgumentError('address 0x${addr.toRadixString(16)} does not fit $n bytes');
+    throw ArgumentError(
+        'address 0x${addr.toRadixString(16)} does not fit $n bytes');
   }
   final out = Uint8List(n);
   for (var i = 0; i < n; i++) {
@@ -43,7 +45,8 @@ Uint8List addressBytes(int addr, {required bool extended, bool bigEndian = false
 }
 
 /// GETINFO `2B C0 40`.
-ReadRequest buildGetInfo() => ReadRequest(cmdGetInfo, const [], getInfoReplyLength);
+ReadRequest buildGetInfo() =>
+    ReadRequest(cmdGetInfo, const [], getInfoReplyLength);
 
 /// READVAR8/16/32 (16-bit address) or READVAR*_EX (32-bit address).
 ReadRequest buildReadVar(int addr, int size,
@@ -66,6 +69,8 @@ ReadRequest buildReadMem(int addr, int size,
     throw ArgumentError('READMEM size must be 1..255, got $size');
   }
   final cmd = extended ? cmdReadMemEx : cmdReadMem;
-  return ReadRequest(cmd,
-      [size, ...addressBytes(addr, extended: extended, bigEndian: bigEndian)], size);
+  return ReadRequest(
+      cmd,
+      [size, ...addressBytes(addr, extended: extended, bigEndian: bigEndian)],
+      size);
 }

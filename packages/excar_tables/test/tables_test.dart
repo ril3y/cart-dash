@@ -45,7 +45,10 @@ void main() {
       ' 7 ': 7,
     };
     cases.forEach((src, want) {
-      test(src, () => expect(Formula.parse(src).evaluate(scales), closeTo(want, 1e-12)));
+      test(
+          src,
+          () => expect(
+              Formula.parse(src).evaluate(scales), closeTo(want, 1e-12)));
     });
 
     test('empty cells', () {
@@ -99,24 +102,33 @@ void main() {
     late ExcarTableStore store;
     setUpAll(() async => store = await packageTableStore());
 
-    test('all five tables load; scale/min/max formulas parse and only use SCALE vars',
+    test(
+        'all five tables load; scale/min/max formulas parse and only use SCALE vars',
         () async {
       for (final name in kShippedTables) {
         final t = await store.varTable(name);
         expect(t.vars.length, greaterThan(1000));
-        final scaleNames = {for (final v in t.bySpecial('SCALE')) 'U16${v.name}'};
+        final scaleNames = {
+          for (final v in t.bySpecial('SCALE')) 'U16${v.name}'
+        };
         expect(scaleNames, contains('U16VoltageScale'));
         for (final v in t.vars.values) {
           for (final cell in [v.scaleFormula, v.min, v.max]) {
-            if (cell is! String || cell.trim().isEmpty || cell.trim() == '-') continue;
+            if (cell is! String || cell.trim().isEmpty || cell.trim() == '-') {
+              continue;
+            }
             final f = Formula.parse(cell);
             expect(scaleNames.containsAll(f.names), isTrue,
                 reason: '$name ${v.name}: $cell');
           }
         }
         for (final p in [
-          'FaultHistoryPointer', 'AlarmHistoryPointer', 'FaultStatusPointer',
-          'AlarmStatusPointer', 'FaultCountersPointer', 'AlarmCountersPointer'
+          'FaultHistoryPointer',
+          'AlarmHistoryPointer',
+          'FaultStatusPointer',
+          'AlarmStatusPointer',
+          'FaultCountersPointer',
+          'AlarmCountersPointer'
         ]) {
           expect(t[p].special, 'POINTER', reason: '$name $p');
         }
@@ -145,7 +157,8 @@ void main() {
       for (final e in tables.entries) {
         for (final kind in ['parameters', 'faults']) {
           final k = e.value[kind] as Map<String, dynamic>;
-          expect(k['source'], startsWith('bintelli-excar/protocol/vartables_excarlive/'));
+          expect(k['source'],
+              startsWith('bintelli-excar/protocol/vartables_excarlive/'));
           expect(k['sourceSha256'], hasLength(64));
           final out = File('$dir/../${k['output']}').readAsStringSync();
           expect(sha256.convert(utf8.encode(out.trimRight())).toString(),
@@ -161,7 +174,8 @@ void main() {
           for (final kind in ['parameters', 'faults']) {
             final k = e.value[kind] as Map<String, dynamic>;
             final src = File('${root.parent.path}/${k['source']}');
-            expect(sha256.convert(src.readAsBytesSync()).toString(), k['sourceSha256']);
+            expect(sha256.convert(src.readAsBytesSync()).toString(),
+                k['sourceSha256']);
           }
         }
       }
@@ -185,11 +199,13 @@ void main() {
     late Map<String, dynamic> dump;
     setUpAll(() async {
       t = await (await packageTableStore()).varTable('TFW-P0301');
-      dump = jsonDecode(File('test/fixtures/p0301-full-dump.json').readAsStringSync())
+      dump = jsonDecode(
+              File('test/fixtures/p0301-full-dump.json').readAsStringSync())
           as Map<String, dynamic>;
     });
 
-    test('every variable: addr/type/size/decimals, scaled value, label, limits', () {
+    test('every variable: addr/type/size/decimals, scaled value, label, limits',
+        () {
       final scales = {
         for (final e in (dump['scales'] as Map<String, dynamic>).entries)
           'U16${e.key}': e.value as num
@@ -211,9 +227,11 @@ void main() {
         expect(got is int, want is int, reason: '${v.name} int-ness');
         expect(v.labelFor(raw), r[3], reason: v.name);
         final (lo, hi) = v.limits(scales);
-        expect(lo, r[4] == null ? isNull : closeTo((r[4] as num).toDouble(), 1e-9),
+        expect(
+            lo, r[4] == null ? isNull : closeTo((r[4] as num).toDouble(), 1e-9),
             reason: '${v.name} min');
-        expect(hi, r[5] == null ? isNull : closeTo((r[5] as num).toDouble(), 1e-9),
+        expect(
+            hi, r[5] == null ? isNull : closeTo((r[5] as num).toDouble(), 1e-9),
             reason: '${v.name} max');
         checked++;
       }
@@ -226,7 +244,8 @@ void main() {
       expect((r[1] as int) & 0xFFFF, 0xA5A5);
       final v = t['DirtyFlag0'];
       expect(v.unpack(Uint8List.fromList([0xA5, 0xA5])), r[1]);
-      expect(t['OperatingTime'].unpack(Uint8List.fromList([1, 0, 0, 0x80])), 0x80000001);
+      expect(t['OperatingTime'].unpack(Uint8List.fromList([1, 0, 0, 0x80])),
+          0x80000001);
       expect(t['DCCurrent'].unpack(Uint8List.fromList([0xFF, 0xFF])), -1);
     });
   });

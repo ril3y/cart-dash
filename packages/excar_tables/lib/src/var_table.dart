@@ -145,7 +145,14 @@ class VarDef {
   String toString() => 'VarDef($name @0x${addr.toRadixString(16)} $type)';
 }
 
-const _signedTypes = {'Word16', 'Frac16', 'Word32', 'Frac32', 'acc32_t', 'Word8'};
+const _signedTypes = {
+  'Word16',
+  'Frac16',
+  'Word32',
+  'Frac32',
+  'acc32_t',
+  'Word8'
+};
 
 /// Python-compatible `round(x)` for doubles (ties to even).
 double roundHalfEven(double x) {
@@ -195,7 +202,8 @@ class VarTable {
 
   factory VarTable.fromJson(Map<String, dynamic> j) => VarTable(
         j['table'] as String,
-        (j['vars'] as List).map((e) => VarDef.fromJson(e as Map<String, dynamic>)),
+        (j['vars'] as List)
+            .map((e) => VarDef.fromJson(e as Map<String, dynamic>)),
         source: j['source'] as String?,
         sourceSha256: j['sha256'] as String?,
       );
@@ -211,8 +219,10 @@ class VarTable {
 
   bool contains(String name) => vars.containsKey(name);
 
-  List<VarDef> bySpecial(String special) =>
-      [for (final v in vars.values) if (v.special == special) v];
+  List<VarDef> bySpecial(String special) => [
+        for (final v in vars.values)
+          if (v.special == special) v
+      ];
 
   @override
   String toString() => 'VarTable($name, ${vars.length} vars)';

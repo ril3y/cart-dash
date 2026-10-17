@@ -13,13 +13,15 @@ Future<(ExcarController, SimulatedExcarLink)> simController(
     {ExcarControllerConfig config = fastConfig,
     SimFirmware firmware = SimFirmware.cm7,
     LineNoise noise = LineNoise.none}) async {
-  final link = SimulatedExcarLink.fromSeed(await seedJson(), firmware: firmware, noise: noise);
+  final link = SimulatedExcarLink.fromSeed(await seedJson(),
+      firmware: firmware, noise: noise);
   return (ExcarController(link, await tableStore(), config: config), link);
 }
 
 void main() {
   group('fallback chain and latches', () {
-    test('unknown target: READVAR -> READVAR_EX -> READMEM -> READMEM_EX, '
+    test(
+        'unknown target: READVAR -> READVAR_EX -> READMEM -> READMEM_EX, '
         'each INVCMD confirmed by a resend, then latched', () async {
       final (c, link) = await simController(config: probingConfig);
       final info = await c.connect();
@@ -41,7 +43,9 @@ void main() {
       expect(info.identity.table, 'TFW-P0301');
     });
 
-    test('known CM7 firmware goes straight to READMEM_EX (no probe on the wire)', () async {
+    test(
+        'known CM7 firmware goes straight to READMEM_EX (no probe on the wire)',
+        () async {
       final (c, link) = await simController();
       await c.connect();
       expect(link.target.commandsSeen.first, cmdGetInfo);
@@ -50,7 +54,8 @@ void main() {
     });
 
     test('permissive target keeps READVAR for single variables', () async {
-      final (c, link) = await simController(config: probingConfig, firmware: SimFirmware.permissive);
+      final (c, link) = await simController(
+          config: probingConfig, firmware: SimFirmware.permissive);
       await c.connect();
       expect(c.readMode, ReadMode.readVar);
       expect(link.target.commandsSeen[1], cmdReadVar16);
@@ -60,27 +65,33 @@ void main() {
     });
 
     test('a single (forged) INVCMD during the probe does not latch', () async {
-      final sim = SimulatedExcarLink.fromSeed(await seedJson(), firmware: SimFirmware.permissive);
+      final sim = SimulatedExcarLink.fromSeed(await seedJson(),
+          firmware: SimFirmware.permissive);
       final link = TamperLink(sim)
         ..matchNext = ((req) => req[1] == cmdReadVar16)
         ..tamper = ((_) => encodeResponse(stsInvCmd));
-      final c = ExcarController(link, await tableStore(), config: probingConfig);
+      final c =
+          ExcarController(link, await tableStore(), config: probingConfig);
       await c.connect();
       expect(c.readMode, ReadMode.readVar);
     });
 
-    test('read mode is frozen after connect: a later INVCMD is an error, not a fallback',
+    test(
+        'read mode is frozen after connect: a later INVCMD is an error, not a fallback',
         () async {
-      final (c, link) = await simController(config: probingConfig, firmware: SimFirmware.permissive);
+      final (c, link) = await simController(
+          config: probingConfig, firmware: SimFirmware.permissive);
       await c.connect();
       link.target.firmware = SimFirmware.cm7; // starts refusing READVAR
-      await expectLater(c.readVar(0x208, 2), throwsA(isA<TargetStatusException>()));
+      await expectLater(
+          c.readVar(0x208, 2), throwsA(isA<TargetStatusException>()));
       expect(c.readMode, ReadMode.readVar);
     });
   });
 
   group('chunking', () {
-    test('chunks are cmdBuffSize-1 = 42 bytes; address advances by bytes', () async {
+    test('chunks are cmdBuffSize-1 = 42 bytes; address advances by bytes',
+        () async {
       final (c, link) = await simController();
       await c.connect();
       link.target.commandsSeen.clear();
@@ -92,7 +103,8 @@ void main() {
     test('buffer-overflow status halves the chunk and retries', () async {
       final (c, link) = await simController(
           config: const ExcarControllerConfig(
-              responseTimeout: Duration(milliseconds: 5), maxChunkOverride: 100));
+              responseTimeout: Duration(milliseconds: 5),
+              maxChunkOverride: 100));
       await c.connect();
       final before = c.stats.transactions;
       final data = await c.readMem(0x0200, 90);
@@ -103,36 +115,50 @@ void main() {
   });
 
   group('retries and noisy line', () {
-    test('noisy line (bit flips + dropped replies): identity, scales and values still exact',
+    test(
+        'noisy line (bit flips + dropped replies): identity, scales and values still exact',
         () async {
       final (c, link) = await simController(
           noise: const LineNoise(flipPerByte: 0.03, dropReply: 0.02, seed: 7));
       final info = await c.connect();
       expect(info.identity.toJson(), {
-        'frame_id': 0, 'config_id': 149, 'sw_id': 4, 'sw_ver': 201, 'mot_id': 19,
-        'mot_type': 2, 'fw_id': 3, 'fw_ver': 1, 'enc_type': 1,
+        'frame_id': 0,
+        'config_id': 149,
+        'sw_id': 4,
+        'sw_ver': 201,
+        'mot_id': 19,
+        'mot_type': 2,
+        'fw_id': 3,
+        'fw_ver': 1,
+        'enc_type': 1,
       });
       expect(info.scales['VoltageScale'], 100);
       for (var i = 0; i < 40; i++) {
-        final v = await c.readValues(['DCVoltage', 'KSIVoltage', 'IGBTTemperature']);
-        expect(v, {'DCVoltage': 50.41, 'KSIVoltage': 50.27, 'IGBTTemperature': 35});
+        final v =
+            await c.readValues(['DCVoltage', 'KSIVoltage', 'IGBTTemperature']);
+        expect(v,
+            {'DCVoltage': 50.41, 'KSIVoltage': 50.27, 'IGBTTemperature': 35});
       }
       expect(link.flippedBytes, greaterThan(10));
       expect(c.stats.checksumErrors + c.stats.timeouts, greaterThan(5));
       expect(c.stats.failedTransactions, 0);
       // ignore: avoid_print
-      print('noisy line: ${link.flippedBytes} flipped bytes, ${link.droppedReplies} '
+      print(
+          'noisy line: ${link.flippedBytes} flipped bytes, ${link.droppedReplies} '
           'dropped replies -> ${c.stats}');
     });
 
-    test('gives up after 15 attempts (bulk) / 3 (live) and asks for a reconnect', () async {
+    test(
+        'gives up after 15 attempts (bulk) / 3 (live) and asks for a reconnect',
+        () async {
       final (c, link) = await simController();
       await c.connect();
       final tl = TamperLink(link)..mute = true;
       final c2 = ExcarController(tl, c.tables, config: fastConfig)
         ..info = c.info
         ..table = c.table;
-      await expectLater(c2.readMem(0x208, 2), throwsA(isA<ExcarTransactionException>()));
+      await expectLater(
+          c2.readMem(0x208, 2), throwsA(isA<ExcarTransactionException>()));
       expect(c2.stats.attempts, 15);
       for (var i = 0; i < 3; i++) {
         await expectLater(c2.readMem(0x208, 2, lane: TxLane.live),
@@ -145,11 +171,14 @@ void main() {
     test('no GETINFO reply => "turn the key fully on"', () async {
       final (c, link) = await simController();
       final c2 = ExcarController(TamperLink(link)..mute = true, c.tables,
-          config: const ExcarControllerConfig(responseTimeout: Duration(milliseconds: 1)));
-      await expectLater(c2.getInfo(attempts: 2), throwsA(isA<ExcarNoTargetException>()));
+          config: const ExcarControllerConfig(
+              responseTimeout: Duration(milliseconds: 1)));
+      await expectLater(
+          c2.getInfo(attempts: 2), throwsA(isA<ExcarNoTargetException>()));
     });
 
-    test('two compensating bit flips pass the checksum but not the verified read',
+    test(
+        'two compensating bit flips pass the checksum but not the verified read',
         () async {
       final (c, sim) = await simController();
       await c.connect();
@@ -162,7 +191,8 @@ void main() {
           t[3] ^= 0x80;
           return t;
         });
-      final c2 = ExcarController(link, c.tables, config: fastConfig)..info = c.info;
+      final c2 = ExcarController(link, c.tables, config: fastConfig)
+        ..info = c.info;
       final v = await c2.readMemVerified(0x7A, 18);
       expect(v, sim.target.ram.sublist(0x7A, 0x7A + 18));
       expect(c2.stats.verifyMismatches, 1);
@@ -171,9 +201,12 @@ void main() {
   });
 
   group('read-only by construction', () {
-    test('assertReadOnlyFrame rejects writes, multiple frames, junk and non-canonical frames',
+    test(
+        'assertReadOnlyFrame rejects writes, multiple frames, junk and non-canonical frames',
         () {
-      expect(assertReadOnlyFrame(buildReadMem(0x7A, 2, extended: true).frame).cmd, cmdReadMemEx);
+      expect(
+          assertReadOnlyFrame(buildReadMem(0x7A, 2, extended: true).frame).cmd,
+          cmdReadMemEx);
       final bad = <String>[
         '2b 02 03 01 00 00 fa', // WRITEMEM
         '2b 05 06 01 00 00 00 00 00', // WRITEMEM_EX
@@ -185,12 +218,14 @@ void main() {
         '2b 04 05 02 7a 00 00 00 7b 00', // trailing byte
       ];
       for (final hex in bad) {
-        expect(() => assertReadOnlyFrame(parseHex(hex)), throwsA(isA<ForbiddenFrameException>()),
+        expect(() => assertReadOnlyFrame(parseHex(hex)),
+            throwsA(isA<ForbiddenFrameException>()),
             reason: hex);
       }
     });
 
-    test('the simulated CM7 answers write frames with INVCMD and records them', () async {
+    test('the simulated CM7 answers write frames with INVCMD and records them',
+        () async {
       final link = SimulatedExcarLink.fromSeed(await seedJson());
       await link.write(parseHex('2b 02 03 01 00 00 fa'));
       final r = await link.read(timeout: const Duration(milliseconds: 10));
@@ -207,7 +242,8 @@ void main() {
       expect(link.target.commandsSeen.every(isReadOnlyOpcode), isTrue);
     });
 
-    test('TcpSerialLink refuses non-read frames before they reach the socket', () async {
+    test('TcpSerialLink refuses non-read frames before they reach the socket',
+        () async {
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       final received = <int>[];
       server.listen((s) => s.listen(received.addAll));
@@ -227,7 +263,8 @@ void main() {
       server.listen((s) => s.listen((d) => s.add(sim.target.handle(d))));
       final link = await TcpSerialLink.connect('127.0.0.1', port: server.port);
       final c = ExcarController(link, await tableStore(),
-          config: const ExcarControllerConfig(responseTimeout: Duration(milliseconds: 200)));
+          config: const ExcarControllerConfig(
+              responseTimeout: Duration(milliseconds: 200)));
       final info = await c.connect();
       expect(info.identity.table, 'TFW-P0301');
       expect((await c.readValues(['DCVoltage']))['DCVoltage'], 50.41);
@@ -237,20 +274,24 @@ void main() {
   });
 
   group('faults from the seeded target', () {
-    test('history decodes with unverified analog fields; no active faults', () async {
+    test('history decodes with unverified analog fields; no active faults',
+        () async {
       final (c, _) = await simController();
       await c.connect();
       final f = await c.readFaults();
       expect(f.faults.active, isEmpty);
       expect(f.alarms.active, isEmpty);
-      final names = f.faults.history.chronological.map((r) => f.faults.defFor(r)!.name);
+      final names =
+          f.faults.history.chronological.map((r) => f.faults.defFor(r)!.name);
       expect(names, everyElement('UnderVoltage'));
-      expect(f.alarms.history.chronological.map((r) => f.alarms.defFor(r)?.name),
+      expect(
+          f.alarms.history.chronological.map((r) => f.alarms.defFor(r)?.name),
           containsAll(['GearFault', 'HPD/SRO Fault']));
       expect(UnverifiedAnalog.confidence, FieldConfidence.unverified);
     });
 
-    test('active mask bits resolve through the table (and fallback / unknown)', () async {
+    test('active mask bits resolve through the table (and fallback / unknown)',
+        () async {
       final ft = await (await tableStore()).faultTable('TFW-P0301');
       final act = decodeActive(1 << 19, 1 << (63 - 32), ft, alarms: false);
       expect(act.map((a) => a.bit), [19, 63]);
@@ -258,8 +299,9 @@ void main() {
       expect(act.last.name, 'unknown_bit_63');
       final fb = ft.fallback.first;
       final bit = fb.faultIndex ?? fb.alarmIndex!;
-      final viaFallback = decodeActive(bit < 32 ? 1 << bit : 0, bit >= 32 ? 1 << (bit - 32) : 0,
-          ft, alarms: fb.faultIndex == null);
+      final viaFallback = decodeActive(
+          bit < 32 ? 1 << bit : 0, bit >= 32 ? 1 << (bit - 32) : 0, ft,
+          alarms: fb.faultIndex == null);
       expect(viaFallback.single.name, endsWith('(per fallback table)'));
     });
 
@@ -269,7 +311,8 @@ void main() {
     });
   });
 
-  test('planBlocks matches Python plan_blocks for the scale + pointer reads', () async {
+  test('planBlocks matches Python plan_blocks for the scale + pointer reads',
+      () async {
     final t = await (await tableStore()).varTable('TFW-P0301');
     final vars = [...t.bySpecial('SCALE'), for (final n in kPointerVars) t[n]];
     final blocks = planBlocks(vars, 42);

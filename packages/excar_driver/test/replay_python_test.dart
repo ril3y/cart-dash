@@ -12,7 +12,8 @@ void main() {
   late Map<String, dynamic> py;
   setUpAll(() => py = pythonExpected());
 
-  test('identity, board, scales and pointers equal the Python client', () async {
+  test('identity, board, scales and pointers equal the Python client',
+      () async {
     final link = ReplayLink([capture('readmem'), capture('live')]);
     final c = ExcarController(link, await tableStore(), config: fastConfig);
     final info = await c.connect();
@@ -44,7 +45,9 @@ void main() {
     expect(c.stats.checksumErrors, 0);
   });
 
-  test('live values: six snapshots equal the Python client (incl. retried flips)', () async {
+  test(
+      'live values: six snapshots equal the Python client (incl. retried flips)',
+      () async {
     final link = ReplayLink([capture('readmem'), capture('live')]);
     final c = ExcarController(link, await tableStore(), config: fastConfig);
     await c.connect();
@@ -53,7 +56,8 @@ void main() {
     for (var i = 0; i < snaps.length; i++) {
       final raw = await c.readRaw(kPythonTelemetryVars);
       final values = {
-        for (final n in kPythonTelemetryVars) n: c.table![n].scaled(raw[n]!, c.scales)
+        for (final n in kPythonTelemetryVars)
+          n: c.table![n].scaled(raw[n]!, c.scales)
       };
       for (final e in snaps[i].entries) {
         final want = e.value as Map<String, dynamic>;
@@ -85,7 +89,8 @@ void main() {
       expect(set.history.crc16, want['history_crc16'], reason: key);
       expect(set.counters.total, want['counters_total'], reason: key);
       expect(set.counters.crc16, want['counters_crc16'], reason: key);
-      expect(set.nonZeroCounters.length, (want['counters'] as List).length, reason: key);
+      expect(set.nonZeroCounters.length, (want['counters'] as List).length,
+          reason: key);
       final hist = set.history.chronological;
       final wantHist = (want['history'] as List).cast<Map<String, dynamic>>();
       expect(hist.length, wantHist.length, reason: key);
@@ -101,8 +106,14 @@ void main() {
         expect(set.defFor(r)!.code, w['code']);
         final a = r.analog.toJson();
         for (final k in [
-          'motor_rpm', 'motor_current_a', 'motor_u_current_a', 'motor_w_current_a',
-          'dc_current_a', 'motor_temp_c', 'dc_voltage_v', 'igbt_temp_c'
+          'motor_rpm',
+          'motor_current_a',
+          'motor_u_current_a',
+          'motor_w_current_a',
+          'dc_current_a',
+          'motor_temp_c',
+          'dc_voltage_v',
+          'igbt_temp_c'
         ]) {
           expect(a[k], w[k], reason: '$key slot ${r.slot} $k');
         }
@@ -113,7 +124,8 @@ void main() {
     // The owner's notes: 2x UnderVoltage at 74:52:39 / :42 with the
     // impossible 0.87 V @ 157.5 A (why analog history fields are unverified).
     final uv = f.faults.history.chronological;
-    expect(uv.map((r) => f.faults.defFor(r)!.name), ['UnderVoltage', 'UnderVoltage']);
+    expect(uv.map((r) => f.faults.defFor(r)!.name),
+        ['UnderVoltage', 'UnderVoltage']);
     expect(uv.first.analog.dcVoltageV, 0.87);
     expect(uv.first.analog.dcCurrentA, 157.5);
     expect(UnverifiedAnalog.confidence, FieldConfidence.unverified);
@@ -124,7 +136,8 @@ void main() {
     expect(link.unanswered, isEmpty);
   });
 
-  test('full dump replay (dump.hex) equals the Python full dump for all 1651 variables',
+  test(
+      'full dump replay (dump.hex) equals the Python full dump for all 1651 variables',
       () async {
     final link = ReplayLink([capture('readmem'), capture('dump')]);
     final c = ExcarController(link, await tableStore(), config: fastConfig);
@@ -147,7 +160,8 @@ void main() {
   });
 
   test('the wire sequence never contains a non-whitelisted opcode', () async {
-    final link = ReplayLink([capture('readmem'), capture('live'), capture('faults')]);
+    final link =
+        ReplayLink([capture('readmem'), capture('live'), capture('faults')]);
     final c = ExcarController(link, await tableStore(), config: fastConfig);
     await c.connect();
     await c.readRaw(kPythonTelemetryVars);

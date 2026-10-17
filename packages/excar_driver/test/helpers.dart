@@ -10,23 +10,25 @@ import 'package:excar_tables/excar_tables.dart';
 import 'package:excar_tables/io.dart';
 
 /// Real 2026-10-17 captures (shared with excar_protocol's vectors).
-List<CaptureLine> capture(String name) => parseHexCapture(
-    File('../excar_protocol/test/vectors/2026-10-17-$name.hex').readAsStringSync());
+List<CaptureLine> capture(String name) =>
+    parseHexCapture(File('../excar_protocol/test/vectors/2026-10-17-$name.hex')
+        .readAsStringSync());
 
 Map<String, dynamic> pythonExpected() =>
     jsonDecode(File('test/fixtures/python-expected.json').readAsStringSync())
         as Map<String, dynamic>;
 
 Map<String, dynamic> pythonFullDump() =>
-    jsonDecode(File('../excar_tables/test/fixtures/p0301-full-dump.json').readAsStringSync())
-        as Map<String, dynamic>;
+    jsonDecode(File('../excar_tables/test/fixtures/p0301-full-dump.json')
+        .readAsStringSync()) as Map<String, dynamic>;
 
 Future<ExcarTableStore> tableStore() => packageTableStore();
 
 Future<String> seedJson() => readDriverAsset(kDefaultSimSeed);
 
 /// Fast timeouts for in-memory links.
-const fastConfig = ExcarControllerConfig(responseTimeout: Duration(milliseconds: 5));
+const fastConfig =
+    ExcarControllerConfig(responseTimeout: Duration(milliseconds: 5));
 const probingConfig = ExcarControllerConfig(
     responseTimeout: Duration(milliseconds: 5), knownReadModes: {});
 
@@ -48,7 +50,8 @@ class TamperLink implements SerialLink {
   }
 
   @override
-  Future<Uint8List> read({required Duration timeout, int maxBytes = 512}) async {
+  Future<Uint8List> read(
+      {required Duration timeout, int maxBytes = 512}) async {
     if (mute) {
       await Future<void>.delayed(timeout);
       return Uint8List(0);

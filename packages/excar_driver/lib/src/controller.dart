@@ -56,7 +56,8 @@ class ExcarVerifyException implements Exception {
   final int addr;
   final int size;
   @override
-  String toString() => 'ExcarVerifyException: 0x${addr.toRadixString(16)}+$size '
+  String toString() =>
+      'ExcarVerifyException: 0x${addr.toRadixString(16)}+$size '
       'never read the same twice';
 }
 
@@ -166,7 +167,8 @@ class ExcarInfo {
 /// `excar_protocol`'s whitelisted encoder and re-checked by
 /// [assertReadOnlyFrame] immediately before it is written.
 class ExcarController {
-  ExcarController(this.link, this.tables, {this.config = const ExcarControllerConfig()});
+  ExcarController(this.link, this.tables,
+      {this.config = const ExcarControllerConfig()});
 
   final SerialLink link;
   final ExcarTableStore tables;
@@ -200,7 +202,8 @@ class ExcarController {
 
   /// True once more than [ExcarControllerConfig.maxConsecutiveFailures]
   /// transactions in a row failed: close, reopen and re-identify.
-  bool get needsReconnect => _consecutiveFailures > config.maxConsecutiveFailures;
+  bool get needsReconnect =>
+      _consecutiveFailures > config.maxConsecutiveFailures;
 
   bool get _be => info?.bigEndian ?? false;
   bool get _forceEx => info?.forceExtended ?? false;
@@ -231,7 +234,8 @@ class ExcarController {
   /// Error statuses are returned, not thrown (callers decide).
   Future<ExcarResponse> transact(ReadRequest req,
       {TxLane lane = TxLane.bulk, int? attempts}) {
-    final n = attempts ?? (lane == TxLane.live ? config.liveAttempts : config.bulkAttempts);
+    final n = attempts ??
+        (lane == TxLane.live ? config.liveAttempts : config.bulkAttempts);
     return _queue.run(lane, () => _transactNow(req, n));
   }
 
@@ -303,8 +307,11 @@ class ExcarController {
   }
 
   /// Variable read with the mcbc12 fallback chain (Python `read_var`).
-  Future<Uint8List> readVar(int addr, int size, {TxLane lane = TxLane.bulk}) async {
-    if (_noReadVar || (info?.noFastReadVar ?? false) || !const {1, 2, 4}.contains(size)) {
+  Future<Uint8List> readVar(int addr, int size,
+      {TxLane lane = TxLane.bulk}) async {
+    if (_noReadVar ||
+        (info?.noFastReadVar ?? false) ||
+        !const {1, 2, 4}.contains(size)) {
       return readMem(addr, size, lane: lane);
     }
     if (!_readVarExLatch && addr <= 0xFFFF && !_forceEx) {
@@ -367,7 +374,8 @@ class ExcarController {
 
   /// Reads a block twice and requires byte equality (weak checksum: two
   /// compensating bit flips pass it). Retries up to `verifyRounds` pairs.
-  Future<Uint8List> readMemVerified(int addr, int size, {TxLane lane = TxLane.bulk}) async {
+  Future<Uint8List> readMemVerified(int addr, int size,
+      {TxLane lane = TxLane.bulk}) async {
     var prev = await readMem(addr, size, lane: lane);
     for (var i = 0; i < config.verifyRounds * 2; i++) {
       final next = await readMem(addr, size, lane: lane);
@@ -426,7 +434,10 @@ class ExcarController {
     table = t;
     faultTable = await tables.faultTable(name);
     final scaleVars = t.bySpecial('SCALE');
-    final ptrVars = [for (final n in kPointerVars) if (t.contains(n)) t[n]];
+    final ptrVars = [
+      for (final n in kPointerVars)
+        if (t.contains(n)) t[n]
+    ];
     final raw = await readMany([...scaleVars, ...ptrVars], verified: true);
     scales
       ..clear()
@@ -459,11 +470,13 @@ class ExcarController {
   }
 
   /// Named variables -> raw values.
-  Future<Map<String, int>> readRaw(List<String> names, {TxLane lane = TxLane.bulk}) =>
+  Future<Map<String, int>> readRaw(List<String> names,
+          {TxLane lane = TxLane.bulk}) =>
       readMany([for (final n in names) _table[n]], lane: lane);
 
   /// Named variables -> scaled values (Python `read_records` values).
-  Future<Map<String, num>> readValues(List<String> names, {TxLane lane = TxLane.bulk}) async {
+  Future<Map<String, num>> readValues(List<String> names,
+      {TxLane lane = TxLane.bulk}) async {
     final raw = await readRaw(names, lane: lane);
     return {for (final n in names) n: _table[n].scaled(raw[n]!, scales)};
   }
@@ -480,7 +493,8 @@ class ExcarController {
   /// counters (128 B), for faults and alarms. All read on the bulk lane and
   /// verified twice.
   Future<ExcarFaults> readFaults() async {
-    return ExcarFaults(await _faultSet(alarms: false), await _faultSet(alarms: true));
+    return ExcarFaults(
+        await _faultSet(alarms: false), await _faultSet(alarms: true));
   }
 
   Future<FaultSet> _faultSet({required bool alarms}) async {
@@ -496,9 +510,11 @@ class ExcarController {
     final lo = await _verifiedU32(status);
     final hi = await _verifiedU32(status + 4);
     final hist = await readMemVerified(
-        ptr(alarms ? 'AlarmHistoryPointer' : 'FaultHistoryPointer'), kHistorySize);
+        ptr(alarms ? 'AlarmHistoryPointer' : 'FaultHistoryPointer'),
+        kHistorySize);
     final cnt = await readMemVerified(
-        ptr(alarms ? 'AlarmCountersPointer' : 'FaultCountersPointer'), kCountersSize);
+        ptr(alarms ? 'AlarmCountersPointer' : 'FaultCountersPointer'),
+        kCountersSize);
     return FaultSet(
       alarms: alarms,
       maskLo: lo,
@@ -519,7 +535,8 @@ class ExcarController {
       final a = await readVar(addr, 4);
       final b = await readVar(addr, 4);
       if (_same(a, b)) {
-        return ByteData.sublistView(a).getUint32(0, _be ? Endian.big : Endian.little);
+        return ByteData.sublistView(a)
+            .getUint32(0, _be ? Endian.big : Endian.little);
       }
       stats.verifyMismatches++;
     }

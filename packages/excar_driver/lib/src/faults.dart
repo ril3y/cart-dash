@@ -203,7 +203,9 @@ FaultCounters decodeCounters(Uint8List block) {
   }
   final bd = ByteData.sublistView(block);
   return FaultCounters(
-    [for (var i = 0; i < kCounterSlots; i++) bd.getUint16(i * 2, Endian.little)],
+    [
+      for (var i = 0; i < kCounterSlots; i++) bd.getUint16(i * 2, Endian.little)
+    ],
     bd.getUint16(120, Endian.little),
     bd.getUint16(122, Endian.little),
   );
@@ -232,7 +234,8 @@ class FaultSet {
   final int? swId;
 
   /// Fault definition for a history record (after BCD normalisation).
-  FaultDef? defFor(HistoryRecord r) => table.byCode[normalizeCode(r.rawCode, swId)];
+  FaultDef? defFor(HistoryRecord r) =>
+      table.byCode[normalizeCode(r.rawCode, swId)];
 
   /// Non-zero counters with their definitions (index = Fault/AlarmIndex).
   List<(int index, int count, FaultDef? def)> get nonZeroCounters => [

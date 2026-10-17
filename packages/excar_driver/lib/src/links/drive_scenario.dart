@@ -59,47 +59,99 @@ class DriveScenario {
   double rpmForKmh(double kmh) =>
       kmh * 1000 / 60 / (math.pi * tyreDiameterM) * gearRatio;
 
-  static double _lerp(double a, double b, double x) => a + (b - a) * x.clamp(0.0, 1.0);
+  static double _lerp(double a, double b, double x) =>
+      a + (b - a) * x.clamp(0.0, 1.0);
 
   DriveFrame at(double tAbs) {
     final t = tAbs % length;
     if (t < 3) {
-      return DriveFrame(t: t, mph: 0, throttlePct: 0, packV: restV, packA: 0, motorA: 0, phase: 'parked');
+      return DriveFrame(
+          t: t,
+          mph: 0,
+          throttlePct: 0,
+          packV: restV,
+          packA: 0,
+          motorA: 0,
+          phase: 'parked');
     }
     if (t < 8) {
       final x = (t - 3) / 5;
       final mph = 20 * (1 - math.pow(1 - x, 2)).toDouble();
-      return DriveFrame(t: t, mph: mph, throttlePct: 100, packV: _lerp(47.2, 46.5, x),
-          packA: _lerp(210, 180, x), motorA: _lerp(350, 260, x), phase: 'launch');
+      return DriveFrame(
+          t: t,
+          mph: mph,
+          throttlePct: 100,
+          packV: _lerp(47.2, 46.5, x),
+          packA: _lerp(210, 180, x),
+          motorA: _lerp(350, 260, x),
+          phase: 'launch');
     }
     if (t < 20) {
       final x = (t - 8) / 12;
       final mph = 20 + 5 * (1 - math.exp(-4 * x)) / (1 - math.exp(-4));
-      return DriveFrame(t: t, mph: mph, throttlePct: 100, packV: _lerp(46.5, 47.8, x),
-          packA: _lerp(170, 95, x), motorA: _lerp(240, 167, x), phase: 'creep');
+      return DriveFrame(
+          t: t,
+          mph: mph,
+          throttlePct: 100,
+          packV: _lerp(46.5, 47.8, x),
+          packA: _lerp(170, 95, x),
+          motorA: _lerp(240, 167, x),
+          phase: 'creep');
     }
     if (t < 30) {
-      return DriveFrame(t: t, mph: 25, throttlePct: 70, packV: 48.0, packA: 80, motorA: 140, phase: 'cruise');
+      return DriveFrame(
+          t: t,
+          mph: 25,
+          throttlePct: 70,
+          packV: 48.0,
+          packA: 80,
+          motorA: 140,
+          phase: 'cruise');
     }
     if (t < 40) {
       final x = (t - 30) / 10;
       final sag = math.sin(x * math.pi); // 0 -> 1 -> 0
       final v = 48.0 - 4.9 * sag;
-      return DriveFrame(t: t, mph: 25 - 7 * sag, throttlePct: 100, packV: v,
-          packA: 80 + 170 * sag, motorA: 140 + 180 * sag, phase: 'hill',
+      return DriveFrame(
+          t: t,
+          mph: 25 - 7 * sag,
+          throttlePct: 100,
+          packV: v,
+          packA: 80 + 170 * sag,
+          motorA: 140 + 180 * sag,
+          phase: 'hill',
           uvCutbackAlarm: v < 43.33);
     }
     if (t < 45) {
       final x = (t - 40) / 5;
-      return DriveFrame(t: t, mph: _lerp(24, 25, x), throttlePct: 70, packV: 48.0,
-          packA: 85, motorA: 145, phase: 'crest');
+      return DriveFrame(
+          t: t,
+          mph: _lerp(24, 25, x),
+          throttlePct: 70,
+          packV: 48.0,
+          packA: 85,
+          motorA: 145,
+          phase: 'crest');
     }
     if (t < 55) {
       final x = (t - 45) / 10;
-      return DriveFrame(t: t, mph: 25 * (1 - x), throttlePct: 0, packV: _lerp(51.8, 50.6, x),
-          packA: -60 * math.sin(x * math.pi).abs() - 2, motorA: _lerp(120, 10, x), phase: 'regen');
+      return DriveFrame(
+          t: t,
+          mph: 25 * (1 - x),
+          throttlePct: 0,
+          packV: _lerp(51.8, 50.6, x),
+          packA: -60 * math.sin(x * math.pi).abs() - 2,
+          motorA: _lerp(120, 10, x),
+          phase: 'regen');
     }
-    return DriveFrame(t: t, mph: 0, throttlePct: 0, packV: restV, packA: 0, motorA: 0, phase: 'parked');
+    return DriveFrame(
+        t: t,
+        mph: 0,
+        throttlePct: 0,
+        packV: restV,
+        packA: 0,
+        motorA: 0,
+        phase: 'parked');
   }
 
   /// Distance covered from 0 to [tAbs] seconds, in km (numeric integral).
@@ -120,9 +172,16 @@ class ScenarioDriver {
       : scenario = scenario ?? DriveScenario() {
     int a(String n) => table[n].addr;
     _base = {
-      for (final n in ['TotalMeater', 'OperatingTime', 'BatBdiPercentage',
-                       'IGBTTemperature', 'MotorTemperature'])
-        n: n == 'TotalMeater' || n == 'OperatingTime' ? target.u32(a(n)) : target.u16(a(n))
+      for (final n in [
+        'TotalMeater',
+        'OperatingTime',
+        'BatBdiPercentage',
+        'IGBTTemperature',
+        'MotorTemperature'
+      ])
+        n: n == 'TotalMeater' || n == 'OperatingTime'
+            ? target.u32(a(n))
+            : target.u16(a(n))
     };
     _alarmStatus = target.u16(table['AlarmStatusPointer'].addr);
     _voltScale = target.u16(table['VoltageScale'].addr);
@@ -153,16 +212,20 @@ class ScenarioDriver {
     target.setU16(a('KSIVoltage'), ((f.packV - 0.2) * _voltScale).round());
     target.setI16(a('DCCurrent'), (f.packA * _curScale).round());
     target.setU16(a('MotorCurrent'), (f.motorA * _curScale).round());
-    target.setI16(a('MotorSpeed'), (scenario.rpmForKmh(kmh) * _rpmScale).round());
+    target.setI16(
+        a('MotorSpeed'), (scenario.rpmForKmh(kmh) * _rpmScale).round());
     target.setI16(a('VehSpeedKmh'), (kmh * 10).round());
     target.setI16(a('ThroOpening'), f.throttlePct.round());
     target.setU16(a('FwdDI'), 1);
     target.setU16(a('RevDI'), 0);
     final heat = (t / 60).clamp(0, 30);
-    target.setI16(a('IGBTTemperature'), _base['IGBTTemperature']! + heat.round());
-    target.setI16(a('MotorTemperature'), _base['MotorTemperature']! + (heat * 1.5).round());
+    target.setI16(
+        a('IGBTTemperature'), _base['IGBTTemperature']! + heat.round());
+    target.setI16(a('MotorTemperature'),
+        _base['MotorTemperature']! + (heat * 1.5).round());
     // SOC drops ~1 % per 4 minutes of this cycle; odo and runtime advance.
-    target.setU16(a('BatBdiPercentage'), (_base['BatBdiPercentage']! - t * 100 / 240).round().clamp(0, 10000));
+    target.setU16(a('BatBdiPercentage'),
+        (_base['BatBdiPercentage']! - t * 100 / 240).round().clamp(0, 10000));
     if (t < _lastT) {
       _lastT = 0;
       _distKm = 0;
@@ -171,10 +234,14 @@ class ScenarioDriver {
       _distKm += scenario.at(x).kmh * ((t - x) < 0.1 ? (t - x) : 0.1) / 3600;
     }
     _lastT = t;
-    target.setU32(a('TotalMeater'), _base['TotalMeater']! + (_distKm * 10).floor());
+    target.setU32(
+        a('TotalMeater'), _base['TotalMeater']! + (_distKm * 10).floor());
     target.setU32(a('OperatingTime'), _base['OperatingTime']! + t.floor());
     final mask = target.u32(_alarmStatus);
-    target.setU32(_alarmStatus,
-        f.uvCutbackAlarm ? mask | (1 << uvCutbackAlarmBit) : mask & ~(1 << uvCutbackAlarmBit));
+    target.setU32(
+        _alarmStatus,
+        f.uvCutbackAlarm
+            ? mask | (1 << uvCutbackAlarmBit)
+            : mask & ~(1 << uvCutbackAlarmBit));
   }
 }

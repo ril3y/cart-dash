@@ -37,14 +37,20 @@ HostFrame assertReadOnlyFrame(List<int> frame) {
   }
   final bodies = iterFrames(frame).toList();
   if (bodies.length != 1) {
-    throw ForbiddenFrameException('expected exactly one frame, got ${bodies.length}');
+    throw ForbiddenFrameException(
+        'expected exactly one frame, got ${bodies.length}');
   }
   final f = parseHostBody(bodies.single);
-  if (f == null) throw ForbiddenFrameException('malformed frame ${hexBytes(frame)}');
-  if (!f.isReadOnly) {
-    throw ForbiddenFrameException('opcode ${opcodeName(f.cmd)} is not read-only');
+  if (f == null) {
+    throw ForbiddenFrameException('malformed frame ${hexBytes(frame)}');
   }
-  if (!f.checksumOk) throw ForbiddenFrameException('bad checksum ${hexBytes(frame)}');
+  if (!f.isReadOnly) {
+    throw ForbiddenFrameException(
+        'opcode ${opcodeName(f.cmd)} is not read-only');
+  }
+  if (!f.checksumOk) {
+    throw ForbiddenFrameException('bad checksum ${hexBytes(frame)}');
+  }
   // Re-encoding must reproduce the exact bytes (no smuggled trailing data).
   if (hexBytes(encodeCommand(f.cmd, f.data)) != hexBytes(frame)) {
     throw ForbiddenFrameException('non-canonical frame ${hexBytes(frame)}');

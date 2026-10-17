@@ -2,7 +2,8 @@ import 'package:excar_tables/excar_tables.dart';
 
 /// Range + jump limits for one variable, in *scaled* units.
 class PlausibilityRule {
-  const PlausibilityRule({this.min, this.max, this.maxRatePerSecond, this.jumpSlack = 0});
+  const PlausibilityRule(
+      {this.min, this.max, this.maxRatePerSecond, this.jumpSlack = 0});
 
   final double? min;
   final double? max;
@@ -18,20 +19,31 @@ class PlausibilityRule {
 /// physical bounds for a 48 V cart; the jump gates follow spec 4.2 (speed
 /// jumps > 8 km/h in 100 ms are rejected; 1 km/h ~ 130 rpm on this cart).
 const Map<String, PlausibilityRule> kDefaultRules = {
-  'DCVoltage': PlausibilityRule(min: 0, max: 80, maxRatePerSecond: 150, jumpSlack: 2),
-  'KSIVoltage': PlausibilityRule(min: 0, max: 80, maxRatePerSecond: 150, jumpSlack: 2),
-  'CtrlPwrVoltage': PlausibilityRule(min: 0, max: 30, maxRatePerSecond: 50, jumpSlack: 1),
+  'DCVoltage':
+      PlausibilityRule(min: 0, max: 80, maxRatePerSecond: 150, jumpSlack: 2),
+  'KSIVoltage':
+      PlausibilityRule(min: 0, max: 80, maxRatePerSecond: 150, jumpSlack: 2),
+  'CtrlPwrVoltage':
+      PlausibilityRule(min: 0, max: 30, maxRatePerSecond: 50, jumpSlack: 1),
   'DCCurrent': PlausibilityRule(min: -500, max: 700),
   'MotorCurrent': PlausibilityRule(min: 0, max: 700),
-  'MotorSpeed': PlausibilityRule(min: -8000, max: 8000, maxRatePerSecond: 10400, jumpSlack: 50),
-  'VehSpeedKmh': PlausibilityRule(min: -30, max: 80, maxRatePerSecond: 80, jumpSlack: 0.5),
+  'MotorSpeed': PlausibilityRule(
+      min: -8000, max: 8000, maxRatePerSecond: 10400, jumpSlack: 50),
+  'VehSpeedKmh':
+      PlausibilityRule(min: -30, max: 80, maxRatePerSecond: 80, jumpSlack: 0.5),
   'ThroOpening': PlausibilityRule(min: 0, max: 100),
-  'BatBdiPercentage': PlausibilityRule(min: 0, max: 100, maxRatePerSecond: 5, jumpSlack: 1),
-  'IGBTTemperature': PlausibilityRule(min: -40, max: 150, maxRatePerSecond: 5, jumpSlack: 2),
-  'MotorTemperature': PlausibilityRule(min: -40, max: 200, maxRatePerSecond: 5, jumpSlack: 2),
-  'BoardTemperature': PlausibilityRule(min: -40, max: 150, maxRatePerSecond: 5, jumpSlack: 2),
-  'OperatingTime': PlausibilityRule(min: 0, max: 1000000, maxRatePerSecond: 0.01, jumpSlack: 0.01),
-  'TotalMeater': PlausibilityRule(min: 0, max: 1000000, maxRatePerSecond: 0.05, jumpSlack: 0.2),
+  'BatBdiPercentage':
+      PlausibilityRule(min: 0, max: 100, maxRatePerSecond: 5, jumpSlack: 1),
+  'IGBTTemperature':
+      PlausibilityRule(min: -40, max: 150, maxRatePerSecond: 5, jumpSlack: 2),
+  'MotorTemperature':
+      PlausibilityRule(min: -40, max: 200, maxRatePerSecond: 5, jumpSlack: 2),
+  'BoardTemperature':
+      PlausibilityRule(min: -40, max: 150, maxRatePerSecond: 5, jumpSlack: 2),
+  'OperatingTime': PlausibilityRule(
+      min: 0, max: 1000000, maxRatePerSecond: 0.01, jumpSlack: 0.01),
+  'TotalMeater': PlausibilityRule(
+      min: 0, max: 1000000, maxRatePerSecond: 0.05, jumpSlack: 0.2),
 };
 
 enum GateVerdict { accept, rejectRange, rejectJump, rejectEnum }
@@ -69,8 +81,11 @@ class PlausibilityGate {
 
   GateVerdict check(int raw, num value, DateTime at) {
     final v = value.toDouble();
-    if (allowed != null && !allowed!.contains(raw)) return GateVerdict.rejectEnum;
-    if ((rule.min != null && v < rule.min!) || (rule.max != null && v > rule.max!)) {
+    if (allowed != null && !allowed!.contains(raw)) {
+      return GateVerdict.rejectEnum;
+    }
+    if ((rule.min != null && v < rule.min!) ||
+        (rule.max != null && v > rule.max!)) {
       return GateVerdict.rejectRange;
     }
     final rate = rule.maxRatePerSecond;
@@ -80,7 +95,8 @@ class PlausibilityGate {
       final allowedStep = rate * (dt < 0 ? 0 : dt) + rule.jumpSlack;
       if ((v - last).abs() > allowedStep) {
         // Consistent new level? Accept after confirmSamples agreeing reads.
-        if (_pending.isNotEmpty && (v - _pending.last).abs() > rule.jumpSlack + rate * 0.2) {
+        if (_pending.isNotEmpty &&
+            (v - _pending.last).abs() > rule.jumpSlack + rate * 0.2) {
           _pending.clear();
         }
         _pending.add(v);

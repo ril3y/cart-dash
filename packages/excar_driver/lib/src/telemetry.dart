@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:excar_protocol/excar_protocol.dart';
 import 'package:excar_tables/excar_tables.dart';
 
 import 'blocks.dart';
@@ -35,9 +36,18 @@ const List<String> kSlowVars = [
 
 /// Python `telemetry.TELEMETRY_VARS` (used for byte-identical replays).
 const List<String> kPythonTelemetryVars = [
-  'DCVoltage', 'KSIVoltage', 'DCCurrent', 'MotorSpeed', 'ThroOpening',
-  'IGBTTemperature', 'MotorTemperature', 'ActiveFault', 'FwdDI', 'RevDI',
-  'MotDirReq', 'VehSpeedKmh',
+  'DCVoltage',
+  'KSIVoltage',
+  'DCCurrent',
+  'MotorSpeed',
+  'ThroOpening',
+  'IGBTTemperature',
+  'MotorTemperature',
+  'ActiveFault',
+  'FwdDI',
+  'RevDI',
+  'MotDirReq',
+  'VehSpeedKmh',
 ];
 
 enum ReadingStatus {
@@ -95,7 +105,8 @@ class Reading {
 }
 
 class ExcarSnapshot {
-  const ExcarSnapshot(this.time, this.cycle, this.readings, this.speedFromRpmKmh);
+  const ExcarSnapshot(
+      this.time, this.cycle, this.readings, this.speedFromRpmKmh);
   final DateTime time;
   final int cycle;
   final Map<String, Reading> readings;
@@ -142,20 +153,28 @@ class PollerConfig {
 /// and other bulk work can run concurrently on the controller: they queue on
 /// the bulk lane and interleave between live transactions.
 class ExcarPoller {
-  ExcarPoller(this.controller, {this.config = const PollerConfig(), DateTime Function()? clock})
+  ExcarPoller(this.controller,
+      {this.config = const PollerConfig(), DateTime Function()? clock})
       : _now = clock ?? DateTime.now {
     final t = controller.table;
     if (t == null) throw StateError('connect() the controller first');
     _table = t;
-    final fast = [for (final n in config.fastVars) if (t.contains(n)) t[n]];
-    final slow = [for (final n in config.slowVars) if (t.contains(n)) t[n]];
+    final fast = [
+      for (final n in config.fastVars)
+        if (t.contains(n)) t[n]
+    ];
+    final slow = [
+      for (final n in config.slowVars)
+        if (t.contains(n)) t[n]
+    ];
     _fastBlocks = planBlocks(fast, controller.maxChunk);
     _slowBlocks = planBlocks(slow, controller.maxChunk);
     for (final v in [...fast, ...slow]) {
-      _gates[v.name] = PlausibilityGate.forVar(v, controller.scales, rules: config.rules);
+      _gates[v.name] =
+          PlausibilityGate.forVar(v, controller.scales, rules: config.rules);
       _fastNames[v.name] = fast.contains(v);
-      _readings[v.name] = Reading(
-          name: v.name, status: ReadingStatus.missing, unit: v.unit);
+      _readings[v.name] =
+          Reading(name: v.name, status: ReadingStatus.missing, unit: v.unit);
     }
   }
 
@@ -187,8 +206,11 @@ class ExcarPoller {
     for (final b in _fastBlocks) {
       await _readBlock(b, TxLane.live);
     }
-    for (var i = 0; i < config.slowBlocksPerCycle && _slowBlocks.isNotEmpty; i++) {
-      await _readBlock(_slowBlocks[_slowCursor++ % _slowBlocks.length], TxLane.slow);
+    for (var i = 0;
+        i < config.slowBlocksPerCycle && _slowBlocks.isNotEmpty;
+        i++) {
+      await _readBlock(
+          _slowBlocks[_slowCursor++ % _slowBlocks.length], TxLane.slow);
     }
     // Slow lane complete at least once? (first cycles read all slow blocks)
     if (_cycle == 0) {
@@ -212,10 +234,14 @@ class ExcarPoller {
       for (final v in b.vars) {
         final r = _readings[v.name]!;
         if (r.status != ReadingStatus.missing) {
-          _readings[v.name] = r.copyWith(status: ReadingStatus.stale, note: 'read failed');
+          _readings[v.name] =
+              r.copyWith(status: ReadingStatus.stale, note: 'read failed');
         }
       }
-      if (e is! ExcarTransactionException) rethrow;
+      // No reply / refused / malformed: the values just go stale.
+      if (e is! ExcarTransactionException && e is! ExcarProtocolException) {
+        rethrow;
+      }
       return;
     }
     for (final v in b.vars) {
@@ -228,7 +254,8 @@ class ExcarPoller {
     try {
       value = v.scaled(raw, controller.scales);
     } on FormulaException {
-      _readings[v.name] = _readings[v.name]!.copyWith(note: 'scale unavailable');
+      _readings[v.name] =
+          _readings[v.name]!.copyWith(note: 'scale unavailable');
       return;
     }
     final verdict = _gates[v.name]!.check(raw, value, at);
@@ -236,7 +263,9 @@ class ExcarPoller {
       rejectedSamples++;
       final r = _readings[v.name]!;
       _readings[v.name] = r.copyWith(
-          status: r.status == ReadingStatus.missing ? ReadingStatus.missing : ReadingStatus.stale,
+          status: r.status == ReadingStatus.missing
+              ? ReadingStatus.missing
+              : ReadingStatus.stale,
           note: 'rejected: ${verdict.name}');
       return;
     }
@@ -256,7 +285,8 @@ class ExcarPoller {
     final out = <String, Reading>{};
     for (final e in _readings.entries) {
       var r = e.value;
-      final maxAge = _fastNames[e.key]! ? config.fastStaleAfter : config.slowStaleAfter;
+      final maxAge =
+          _fastNames[e.key]! ? config.fastStaleAfter : config.slowStaleAfter;
       if (r.status == ReadingStatus.fresh &&
           r.updatedAt != null &&
           now.difference(r.updatedAt!) > maxAge) {
@@ -268,7 +298,12 @@ class ExcarPoller {
     final rpm = out['MotorSpeed'];
     double? derived;
     if (rpm != null && rpm.isFresh && rpm.value != null) {
-      derived = rpm.value! / config.gearRatio * math.pi * config.tyreDiameterM * 60 / 1000;
+      derived = rpm.value! /
+          config.gearRatio *
+          math.pi *
+          config.tyreDiameterM *
+          60 /
+          1000;
     }
     return ExcarSnapshot(now, _cycle, Map.unmodifiable(out), derived);
   }
