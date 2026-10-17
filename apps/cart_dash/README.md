@@ -18,96 +18,103 @@ flutter run -d macos --dart-define=EXCAR_SOURCE=bridge --dart-define=EXCAR_BRIDG
 - `HeadUnitFrame` gives the app a 1280x720 canvas with
   `devicePixelRatio: 1.0` on any host (scaled and letterboxed if the
   window differs), so layouts and 1x art match the head unit.
-- Settings > Sources switches per bus at runtime. In M0 only the
+- Settings > Data sources switches per bus at runtime. In M0 only the
   simulators and the EXCAR TCP bridge are wired; controller replay/live and
   the live BLE charger refuse with a reason.
 
-## Layout (spec 6.3)
+## Layout (UI redesign brief, `docs/specs/2026-10-17-ui-redesign-brief.md`)
 
-`ShellScaffold`: StatusStrip 40 px (clock, lights icon when `body.lights`,
-charger link, controller link, active-limit chip, fault count and alarm
-count side by side, SIM/REPLAY/LIVE badge; all 24 px, link labels collapse
-to icons while moving) / CarCard 440 px (always visible hero with speed in
-120 px digits, gear, power bar, SOC and pack V) + AppPane 840 px / Dock
-72 px (Drive, Charging, Battery, Faults, Apps, Settings).
+Light first, after the Atlas golf-cart UI; night is the same layout on a
+dark palette. Critique notes: `docs/specs/ui-redesign-notes.md`.
 
-Built-ins register through `AppRegistry` (enable/disable/order, persisted
-with shared_preferences under `registry.v1`; Apps and Settings are always
-on). Above 2 mph (either direction) only Drive and Charging (glance view)
-stay open; Battery, Faults, Apps and Settings show a placeholder. A test
-checks that every pane shown while moving, the strip, the card and the dock
-keep text >= 24 px. Mini-app loading (rfw) is not in M0.
+`ShellScaffold` (1280x720):
+
+- **StatusBar** 56 px: battery glyph (no number: the SOC is on the arch),
+  the wordmark (from `cart_profile.json`), one alert slot (red for a fault,
+  amber for alarms only; tap opens Settings > Faults), link icons only
+  while the charger or controller link is down, apps' status widgets,
+  Bluetooth, clock. SIM/REPLAY is a faint dev marker. The wordmark and the
+  marker leave while moving.
+- **CarStage** 640 px, always visible: the cart on a painted perspective
+  wireframe ground (`GroundGrid`) inside the arch (`StageArch`); SOC on top
+  of the arch, speed (132 px) and MPH inside, the limit reason as one quiet
+  line under MPH only while `ctrl.limit_reason` is set, the circled gear
+  letter, a headlamp glyph only while `body.lights` is on, kW (left) and ODO
+  (right, parked only). Charging or plugged in (and not moving): green
+  arch with a rising fill (breathes during equalize/balance), SOC big in
+  the arch and "Full in ..." under it.
+- **ContentPane** 544 px: the open app's pane, or its glance while moving.
+- **Rail** 96 px: Home, Media, Apps, Settings, then the volume slider and
+  mute. No bottom dock.
+
+Each fact appears once on screen: speed, SOC and gear on the stage, pack
+volts on the Battery pane, the limit reason under MPH, fault state in the
+status-bar alert slot (which steps aside while Settings is open). A widget
+test counts them on every pane.
+
+## Apps and the registry
+
+Built-ins register through the same API mini apps will use (`AppEntry`:
+id, label, icon, `pane`, optional `glance`, optional `HomeTile`, optional
+`status` widget, `rail`, `locked`). `AppRegistry` keeps enable/disable and
+order (shared_preferences, `registry.v1`); Home, Apps and Settings are
+locked on, and Settings is always on the rail.
+
+Moving: one rule in `BusModel.moving` (on above 1.0 mph either way, off
+after 1 s under 0.3 mph). Home, Media, Charging and Lighting have glance
+views; Battery, Apps and Settings show "... is available when parked". A
+test checks that everything on screen while moving keeps text >= 24 px.
 
 One SOC everywhere (`BusModel.displaySoc`): the charger's estimate while
 charging or plugged in, the controller's pack SOC otherwise.
 
-## Screens
-
-- **Drive:** mph (168 px), gear, kW bar centred on zero (regen left, green),
-  battery %, pack V, odometer; limit chip from `ctrl.limit_reason`;
-  temperature chip only when warm (controller >= 65 °C or motor >= 110 °C:
-  estimates, not controller settings). Text >= 24 px (tested), <= 3
-  numbers per tile, no scrolling.
-- **Charging:** see-through side view (the render in the cart's colour,
-  dimmed) with one generic pack slab under the middle bench (never real
-  batteries) that fills with SOC and pulses during equalize/balance, and a
-  charge-port glow that breathes while charging; big %, charger V/A, AC
-  volts, Ah in, time to full, phase track Bulk/Absorb/Finish/Equalize;
-  hold-to-confirm Start/Stop/Equalize (1.5 s, `IntentIssuer.minHold`, timed
-  by cart_core's issuer from finger-down to release, never by the caller)
-  that mint a `ConfirmedIntent`. Only the Charging screen gets the command
-  port (`ChargerCommandScope`). M0: sim mode only, and `cart_core` logs the
-  command without sending anything. Above 2 mph it shows a glance view
-  (side view and %, no controls). SOC: `BusModel.displaySoc`, so a finished
-  charge still on AC shows "Charge complete".
-- **Battery:** grade from `charger_health` findings (A none/info, B advice,
-  C warning, D critical; `charger_health` itself has no grade), watering
-  and equalize lines, compact "Log watering" row (date picker + confirm,
-  saved in settings), charge-time sparkline with equalize charges marked
-  (fl_chart). Sim history comes from a separate in-memory simulated charger.
-- **Faults:** active faults/alarms with name, effect and remedy from the
-  controller's fault table; history on request, oldest first by ring slot,
-  times marked "approx."; the analog snapshot stored with each record is
-  never exposed by `cart_core`, so it cannot be shown.
-- **Settings:** theme Auto/Day/Night (Auto = night while the headlights are
-  on, or by a fixed 19:00-07:00 schedule), cart colour swatches + hue
-  slider (white default), headlights sim toggle, Release charger, sources,
-  about.
+- **Home:** registry-ordered tiles (Media wide, Charging, Battery,
+  Lighting, Settings), three rows a page, paged with dots when needed.
+  Moving: the media glance.
+- **Media:** now playing (art, title, artist, phone, progress),
+  prev/play-pause/next, phones (connected/paired) and "Add phone" (sim
+  sheet only). Backed by `packages/media_source` (`MediaSource`,
+  `SimMediaSource`); not vehicle data, so not on the bus. Moving: title and
+  three 96 px buttons.
+- **Charging:** what the charger is doing, the phase track, charger
+  output V/A, AC line, Ah put in, and hold-to-confirm Start/Stop/Equalize
+  (1.5 s, `IntentIssuer.minHold`, timed by cart_core's issuer from
+  finger-down to release, never by the caller) that mint a
+  `ConfirmedIntent`. Only the Charging pane gets the command port
+  (`ChargerCommandScope`); its glance has no controls. M0: sim mode only,
+  and `cart_core` logs the command without sending anything. SOC and time
+  to full are on the stage.
+- **Battery:** grade from `charger_health` findings, pack volts and
+  current, charge-time sparkline (equalize charges marked), watering and
+  equalize lines with "Log watering", the top findings.
+- **Lighting:** the headlights (`body.lights`) with the simulator toggle
+  standing in for the head unit's ILL input.
+- **Apps:** tiles for every enabled app; Edit for on/off and order.
+- **Settings:** Faults (active first with remedies, history on request,
+  "approx." times; the analog snapshot is never exposed), Display (theme
+  Auto/Day/Night: Auto = night while the headlights are on or 19:00-07:00;
+  cart colour), Charger (release), Data sources, About.
 
 ## Art and recolour
 
-`tool/prepare_art.py` (Pillow + numpy + OpenCV) builds `assets/art/` at 1x
-as WebP from the chosen M0 cart-gfx renders (recipes in
-`art/recipes/<stem>.json`, re-runnable with cart-gfx `rerender`):
+The stage art is one entry in `assets/cart/cart_profile.json` (`stage`:
+image, optional body-paint mask, size, headlight points); swap the render
+there. The stand-in `assets/art/stage_standin.webp` is the cart-gfx
+front34 seed-302 render with the cut-out matte of
+`docs/mockups/standin_cart.png`, so the existing body mask
+(`hero_front34_body.webp`) still lines up; the accurate head-on render
+replaces it later. `side_xray*.webp` (the see-through side view for the
+pack slab) stay in the profile for a later charging view.
 
-| file | source (`art/out/...`) | size |
-|---|---|---|
-| `hero_front34.webp` | `front34/base/front34_base_full_s302_20261017T184227Z.png` (grey backdrop, seed 302) | 416x520 |
-| `hero_front34_body.webp` | body-paint mask built by the script from that render | 416x520 |
-| `side_xray.webp` | `side/base/side_base_full_s404_20261017T184846Z.png` (charcoal backdrop, seed 404) | 640x438 |
-| `side_xray_body.webp` | body-paint mask built by the script from that render | 640x438 |
-
-Hero: a GrabCut matte seeded by cart-gfx's rough cut-out, the outline, the
-lower body and the roof, eroded 2 px and feathered, composited onto the
-flat stage colour with a soft vignette (no halo of the old wall); the
-windshield is pulled towards the stage as tinted glass. Side: the outline
-under a wide feather, keeping half of the near-black studio floor, with
-the borders faded to the stage so no backdrop rectangle shows. The art
-ships opaque; BiRefNet on zeus would allow a true alpha cut later.
+`tool/prepare_art.py` (Pillow + numpy + OpenCV) built the M0 masks from
+the cart-gfx renders (recipes in `art/recipes/<stem>.json`).
 
 Recolour: `RecolorableImage` (cart_ui) draws the render, then multiplies
 the masked region by the chosen colour in its own layer, so shading
-survives and white leaves the render untouched. The body masks are
-white-paint pixels inside hand-drawn panel polygons (hood/cowl, side boxes,
-rear panels; never the seats, roof or grille). Check
-`test/goldens/drive_red_warm_night.png` after changing them. If a render is
-missing the vector `CartSilhouette` is drawn instead.
-
-Headlight glow (blurred, parallel beams with a radial falloff, one end
-point per lamp), charging and fault under-glows and the Charging pane's
-pulsing charge-port glow are overlay layers placed by fractions from
-`assets/cart/cart_profile.json` (per-cart config: art files, headlight
-points and beams, pack slab rectangle, charge port, power-bar range).
+survives and white leaves the render untouched. Check
+`test/goldens/home_red_derate_night.png` after changing a mask. If a render
+is missing the vector `CartSilhouette` is drawn instead. At night the
+headlight glow is drawn from the profile's lamp and beam points.
 
 ## Assets from other packages
 
@@ -118,9 +125,10 @@ fault tables, simulator seed) into `assets/excar/`;
 ## Tests
 
 `flutter test`: widget tests, an integration test against the real
-`CartCore` sim, and goldens at 1280x720 (ratio 1.0) for every screen in day
-and night (`test/goldens/`, regenerate with `--update-goldens`). Tests load
-the bundled Inter fonts and Material Icons so goldens show real glyphs.
+`CartCore` sim, and goldens at 1280x720 (ratio 1.0): every pane parked and
+(with a glance) moving, day and night, plus charging, a fault and a red
+cart (`test/goldens/`, regenerate with `--update-goldens`). Tests load the
+bundled Montserrat and Material Icons so goldens show real glyphs.
 
-Fonts: Inter 4.1 (SIL OFL 1.1, `packages/cart_ui/fonts/OFL-Inter.txt`),
+Fonts: Montserrat (SIL OFL 1.1, `packages/cart_ui/fonts/OFL-Montserrat.txt`),
 bundled; nothing is fetched at runtime.

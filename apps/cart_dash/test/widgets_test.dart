@@ -1,15 +1,14 @@
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/apps/battery_app.dart';
+import 'package:cart_dash/src/apps/charging_app.dart';
 import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/bus_model.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/format.dart';
 import 'package:cart_dash/src/head_unit_frame.dart';
 import 'package:cart_dash/src/registry.dart';
-import 'package:cart_dash/src/screens/battery_screen.dart';
-import 'package:cart_dash/src/screens/charging_screen.dart';
 import 'package:cart_dash/src/settings.dart';
-import 'package:cart_dash/src/shell/car_card.dart';
-import 'package:cart_dash/src/shell/shell_scaffold.dart';
-import 'package:cart_dash/src/shell/status_strip.dart';
+import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,7 +27,8 @@ CartPalette shellPalette(WidgetTester t) => t
     .palette;
 
 /// Bus batches reach widgets on the next fake-async turn: pump twice, then
-/// let eased values (SmoothNumber, ~130 ms) settle on the new targets.
+/// let eased values (SmoothNumber, ~130 ms) and the moving rule's 1 s stop
+/// delay settle.
 Future<void> tick(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 200));
   await tester.pump(const Duration(milliseconds: 200));
@@ -46,46 +46,105 @@ Future<void> hold(WidgetTester tester, Finder f, Duration d) async {
   await tester.pump();
 }
 
+Future<void> tap(WidgetTester tester, String key) async {
+  await tester.tap(find.byKey(Key(key)));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+/// Plain text of every RichText on screen (icons excluded).
+List<String> screenTexts(WidgetTester tester) => [
+      for (final e in find.byType(RichText).evaluate())
+        if (!((e.widget as RichText).text.style?.fontFamily ?? '')
+            .contains('MaterialIcons'))
+          (e.widget as RichText).text.toPlainText().trim(),
+    ];
+
+String valueText(WidgetTester tester, String key) =>
+    tester.widget<ValueText>(find.byKey(Key(key))).value ?? '—';
+
+String text(WidgetTester tester, String key) =>
+    tester.widget<Text>(find.byKey(Key(key))).data!;
+
 void main() {
-  group('status strip', () {
-    testWidgets('lights icon only while body.lights is on', (tester) async {
+  group('status bar', () {
+    testWidgets('clock, dev marker; headlamp on the stage only while lit',
+        (tester) async {
       final b = FakeBackend(values: parked());
       final c = await pumpDash(tester, controllerFor(b));
-      expect(find.byKey(const Key('status.lights')), findsNothing);
+      expect(find.byKey(const Key('stage.headlights')), findsNothing);
       b.put({Keys.bodyLights: true});
       await tick(tester);
-      expect(find.byKey(const Key('status.lights')), findsOneWidget);
-      expect(find.text('2:41 PM'), findsOneWidget);
+      expect(find.byKey(const Key('stage.headlights')), findsOneWidget);
+      expect(find.text('2:41'), findsOneWidget);
       expect(find.text('SIM'), findsOneWidget);
       c.dispose();
     });
 
-    test('source badge', () {
-      expect(sourceBadge(const SourceConfig()).label, 'SIM');
-      final mixed = sourceBadge(const SourceConfig(excar: SourceMode.bridge));
-      expect(mixed.label, 'LIVE · SIM');
-      expect(mixed.live, isFalse);
+    test('source marker', () {
+      expect(sourceMarker(const SourceConfig()), 'SIM');
+      expect(sourceMarker(const SourceConfig(excar: SourceMode.bridge)),
+          'LIVE · SIM');
       expect(
-          sourceBadge(const SourceConfig(
-                  excar: SourceMode.live, charger: SourceMode.live))
-              .live,
-          isTrue);
+          sourceMarker(const SourceConfig(
+              excar: SourceMode.live, charger: SourceMode.live)),
+          isNull);
       expect(
-          sourceBadge(const SourceConfig(
-                  excar: SourceMode.replay, charger: SourceMode.replay))
-              .label,
+          sourceMarker(const SourceConfig(
+              excar: SourceMode.replay, charger: SourceMode.replay)),
           'REPLAY');
     });
 
-    testWidgets('charger and controller link states', (tester) async {
-      final b = FakeBackend(values: {
-        ...parked(),
-        Keys.chargerLink: 'released',
-        Keys.ctrlLink: 'off',
-      });
+    testWidgets('link icons only while a link is down', (tester) async {
+      final b = FakeBackend(values: parked());
       final c = await pumpDash(tester, controllerFor(b));
-      expect(find.text('Charger released'), findsOneWidget);
-      expect(find.text('Key off'), findsWidgets);
+      expect(find.byKey(const Key('status.charger')), findsNothing);
+      expect(find.byKey(const Key('status.controller')), findsNothing);
+      b.put({Keys.chargerLink: 'released', Keys.ctrlLink: 'off'});
+      await tick(tester);
+      expect(find.byTooltip('Charger released'), findsOneWidget);
+      expect(find.byTooltip('Key off'), findsOneWidget);
+      b.put({Keys.ctrlLink: 'lost'});
+      await tick(tester);
+      expect(find.byTooltip('Controller lost'), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets(
+        'one alert slot: red for a fault, amber for alarms only; tap opens '
+        'Settings > Faults, where the slot steps aside', (tester) async {
+      final b = FakeBackend(values: parked());
+      final c = await pumpDash(tester, controllerFor(b));
+      expect(find.byKey(const Key('status.alert')), findsNothing);
+      b.put({
+        Keys.alarmCodes: [23]
+      });
+      await tick(tester);
+      Icon icon() => tester.widget<Icon>(find.descendant(
+          of: find.byKey(const Key('status.alert')),
+          matching: find.byType(Icon)));
+      expect(icon().color, CartPalette.day.warn);
+      b.put({
+        Keys.faultCodes: [17]
+      });
+      await tick(tester);
+      expect(icon().color, CartPalette.day.fault);
+      await tap(tester, 'status.alert');
+      expect(c.currentApp, kSettingsAppId);
+      expect(c.settingsPage, 'faults');
+      expect(find.text('Under voltage'), findsOneWidget);
+      expect(find.byKey(const Key('status.alert')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('wordmark and dev marker leave while moving', (tester) async {
+      final b = FakeBackend(values: parked());
+      final c = await pumpDash(tester, controllerFor(b));
+      expect(find.byKey(const Key('status.wordmark')), findsOneWidget);
+      b.put(cruising());
+      await tick(tester);
+      expect(find.byKey(const Key('status.wordmark')), findsNothing);
+      expect(find.byKey(const Key('status.source')), findsNothing);
       c.dispose();
     });
   });
@@ -105,56 +164,168 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('the settings lights toggle drives the night theme',
-        (tester) async {
+    testWidgets('the Lighting toggle drives the night theme', (tester) async {
       final b = FakeBackend(values: parked());
       final c =
-          await pumpDash(tester, controllerFor(b, app: 'builtin.settings'));
-      await tester.tap(find.byKey(const Key('settings.lights')));
+          await pumpDash(tester, controllerFor(b, app: 'builtin.lighting'));
+      await tester.tap(find.byKey(const Key('lighting.headlights')));
       await tick(tester);
       await tester.pump();
       expect(b.simLights, isTrue);
       expect(shellPalette(tester).isNight, isTrue);
+      // The switch shows the state here; the stage lamp steps aside.
+      expect(find.byKey(const Key('stage.headlights')), findsNothing);
+      c.goHome();
+      await tester.pump();
+      expect(find.byKey(const Key('stage.headlights')), findsOneWidget);
       c.dispose();
     });
   });
 
-  group('dock and registry', () {
-    testWidgets('dock order and navigation', (tester) async {
+  group('shell, rail and registry', () {
+    testWidgets('no bottom dock; rail order Home, Media, Apps, Settings',
+        (tester) async {
       final c =
           await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
-      final xs = [
-        for (final id in [
-          'drive',
-          'charging',
-          'battery',
-          'faults',
-          'apps',
-          'settings'
-        ])
-          tester.getCenter(find.byKey(Key('dock.builtin.$id'))).dx
+      final ys = [
+        for (final id in ['home', 'media', 'apps', 'settings'])
+          tester.getCenter(find.byKey(Key('rail.builtin.$id'))).dy
       ];
-      expect([...xs]..sort(), xs);
-      await tester.tap(find.byKey(const Key('dock.builtin.charging')));
-      await tester.pump();
-      expect(find.byType(ChargingScreen), findsOneWidget);
-      expect(c.currentApp, 'builtin.charging');
+      expect([...ys]..sort(), ys);
+      for (final id in ['charging', 'battery', 'lighting']) {
+        expect(find.byKey(Key('rail.builtin.$id')), findsNothing);
+      }
+      await tap(tester, 'rail.builtin.media');
+      expect(c.currentApp, 'builtin.media');
+      await tap(tester, 'rail.builtin.settings');
+      expect(c.currentApp, 'builtin.settings');
+      await tap(tester, 'rail.builtin.home');
+      expect(c.currentApp, 'builtin.home');
       c.dispose();
     });
 
-    testWidgets('disable and reorder from the Apps screen', (tester) async {
+    testWidgets('home tiles open apps in the pane; back returns home',
+        (tester) async {
+      final c =
+          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      for (final id in ['media', 'charging', 'battery', 'lighting']) {
+        expect(find.byKey(Key('home.builtin.$id')), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const Key('home.builtin.charging')));
+      await tester.pump();
+      expect(find.byType(ChargingPane), findsOneWidget);
+      // The stage stays.
+      expect(find.byKey(const Key('stage.speed')), findsOneWidget);
+      await tap(tester, 'pane.back');
+      expect(c.currentApp, 'builtin.home');
+      c.dispose();
+    });
+
+    testWidgets('disable and reorder from Apps > Edit', (tester) async {
       final c = await pumpDash(tester,
           controllerFor(FakeBackend(values: parked()), app: 'builtin.apps'));
+      expect(
+          find.byKey(const Key('apps.open.builtin.battery')), findsOneWidget);
+      await tap(tester, 'apps.edit');
       await tester.tap(find.byKey(const Key('apps.builtin.battery.enabled')));
       await tester.pump();
-      expect(find.byKey(const Key('dock.builtin.battery')), findsNothing);
-      await tester.tap(find.byKey(const Key('apps.builtin.faults.up')));
+      await tester.tap(find.byKey(const Key('apps.builtin.lighting.up')));
       await tester.pump();
-      expect(c.registry.all.map((a) => a.id).take(3).toList(),
-          ['builtin.drive', 'builtin.charging', 'builtin.faults']);
-      // Locked apps have no switch.
-      expect(
-          find.byKey(const Key('apps.builtin.settings.enabled')), findsNothing);
+      expect(c.registry.all.map((a) => a.id).take(5).toList(), [
+        'builtin.home',
+        'builtin.media',
+        'builtin.charging',
+        'builtin.lighting',
+        'builtin.battery',
+      ]);
+      // Locked apps have no switch: Home, Apps and Settings stay on.
+      for (final id in ['home', 'apps', 'settings']) {
+        expect(find.byKey(Key('apps.builtin.$id.enabled')), findsNothing);
+      }
+      await tap(tester, 'rail.builtin.home');
+      expect(find.byKey(const Key('home.builtin.battery')), findsNothing);
+      expect(find.byKey(const Key('home.builtin.lighting')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('disabling Media takes it off the rail and Home',
+        (tester) async {
+      final c =
+          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      c.registry.setEnabled('builtin.media', false);
+      await tester.pump();
+      expect(find.byKey(const Key('rail.builtin.media')), findsNothing);
+      expect(find.byKey(const Key('home.builtin.media')), findsNothing);
+      expect(find.byKey(const Key('rail.builtin.settings')), findsOneWidget);
+      c.dispose();
+    });
+
+    test("can't lock yourself out", () {
+      final r = AppRegistry.memory(builtInApps());
+      for (final id in ['builtin.home', 'builtin.apps', 'builtin.settings']) {
+        r.setEnabled(id, false);
+        expect(r.isEnabled(id), isTrue, reason: id);
+      }
+      expect(r.enabled.where((a) => a.rail).map((a) => a.id),
+          contains('builtin.settings'));
+    });
+
+    testWidgets(
+        'registration API: a registered app gets a home tile, a pane, a '
+        'glance while moving and a status widget', (tester) async {
+      final extra = AppEntry(
+        id: 'test.timer',
+        label: 'Timer',
+        icon: Icons.timer_outlined,
+        pane: (_) => const Text('timer pane', key: Key('timer.pane')),
+        glance: (_) => const Text('timer glance',
+            key: Key('timer.glance'), style: TextStyle(fontSize: 30)),
+        homeTile: HomeTile(subtitle: (_) => 'Lap 3'),
+        status: (_) =>
+            const Icon(Icons.timer_outlined, key: Key('timer.status')),
+      );
+      final b = FakeBackend(values: parked());
+      final c = await pumpDash(
+          tester,
+          controllerFor(b,
+              registry: AppRegistry.memory([...builtInApps(), extra])));
+      // On Home its tile is on screen, so no status widget.
+      expect(find.byKey(const Key('timer.status')), findsNothing);
+      c.open('test.timer');
+      await tester.pump();
+      expect(find.byKey(const Key('timer.pane')), findsOneWidget);
+      expect(find.byKey(const Key('timer.status')), findsNothing);
+      c.open('builtin.battery');
+      await tester.pump();
+      expect(find.byKey(const Key('timer.status')), findsOneWidget);
+      c.open('test.timer');
+      b.put(cruising());
+      await tick(tester);
+      expect(find.byKey(const Key('timer.glance')), findsOneWidget);
+      expect(find.byKey(const Key('timer.pane')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('home pages: dots appear once the tiles need a second page',
+        (tester) async {
+      final more = [
+        for (var i = 0; i < 3; i++)
+          AppEntry(
+              id: 'test.extra$i',
+              label: 'Extra $i',
+              icon: Icons.extension_outlined,
+              pane: (_) => const SizedBox(),
+              homeTile: const HomeTile()),
+      ];
+      final plain =
+          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      expect(find.byType(PageDots), findsNothing);
+      plain.dispose();
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              registry: AppRegistry.memory([...builtInApps(), ...more])));
+      expect(find.byType(PageDots), findsOneWidget);
       c.dispose();
     });
 
@@ -164,7 +335,7 @@ void main() {
       final prefs = SharedPreferencesAsync();
       final r = await AppRegistry.load(prefs, builtInApps());
       r.setEnabled('builtin.battery', false);
-      r.move('builtin.settings', -5);
+      r.move('builtin.settings', -9);
       r.setEnabled('builtin.settings', false); // locked: ignored
       final s =
           await DashSettings.load(prefs, defaultColor: const Color(0xFFFFFFFF));
@@ -178,7 +349,7 @@ void main() {
       expect(r2.isEnabled('builtin.battery'), isFalse);
       expect(r2.isEnabled('builtin.settings'), isTrue);
       expect(r2.all.first.id, 'builtin.settings', reason: 'moved to the top');
-      expect(r2.all[1].id, 'builtin.drive');
+      expect(r2.all[1].id, 'builtin.home');
       final s2 =
           await DashSettings.load(prefs, defaultColor: const Color(0xFFFFFFFF));
       expect(s2.theme, ThemeChoice.night);
@@ -188,35 +359,64 @@ void main() {
     });
   });
 
-  group('drive', () {
-    testWidgets('limit chip, temperature chip only when warm, stale speed',
+  group('car stage', () {
+    testWidgets(
+        'the limit reason: one quiet line under MPH, only while limiting',
         (tester) async {
       final b = FakeBackend(values: cruising());
       final c = await pumpDash(tester, controllerFor(b));
-      // On the Drive pane and in the status strip (spec 6.3).
-      expect(find.text('Speed cap 25'), findsNWidgets(2));
+      expect(text(tester, 'stage.limit'), 'Limited to 25 mph');
       expect(
-          find.descendant(
-              of: find.byKey(const Key('status.limit')),
-              matching: find.text('Speed cap 25')),
-          findsOneWidget);
-      expect(find.byKey(const Key('drive.temp')), findsNothing);
-      b.put({Keys.ctrlIgbtTempC: 66});
+          screenTexts(tester).where((t) => t.contains('25 mph')), hasLength(1));
+      expect(find.textContaining('Speed cap'), findsNothing);
+      // Under MPH.
+      expect(tester.getTopLeft(find.byKey(const Key('stage.limit'))).dy,
+          greaterThan(tester.getBottomLeft(find.text('MPH')).dy));
+      b.put({Keys.ctrlLimitReason: 'Battery sag'});
       await tick(tester);
-      expect(find.text('Controller 66°C'), findsOneWidget);
-      b.put({Keys.ctrlMotorTempC: 120});
-      await tick(tester);
-      expect(find.text('Motor 120°C'), findsOneWidget);
+      final line = tester.widget<Text>(find.byKey(const Key('stage.limit')));
+      expect(line.data, 'Low battery: less power');
+      expect(line.style!.color, CartPalette.day.warn);
       b.put({Keys.ctrlLimitReason: null});
       await tick(tester);
-      expect(find.text('Speed cap 25'), findsNothing);
+      expect(find.byKey(const Key('stage.limit')), findsNothing);
+      c.dispose();
+    });
 
-      final fresh = tester.widget<Text>(find.byKey(const Key('drive.speed')));
-      b.put({Keys.speedMph: 25.2}, stale: {Keys.speedMph});
-      await tick(tester);
-      final stale = tester.widget<Text>(find.byKey(const Key('drive.speed')));
-      expect(stale.style!.color, isNot(fresh.style!.color));
-      expect(stale.style!.color, CartPalette.day.textFaint);
+    test('limit lines', () {
+      expect(limitLine(null), isNull);
+      expect(limitLine('Speed cap 25')!.text, 'Limited to 25 mph');
+      expect(limitLine('Speed cap 25')!.warning, isFalse);
+      expect(limitLine('Thermal')!.warning, isTrue);
+      expect(limitLine('Power limited')!.text, 'At full power');
+    });
+
+    testWidgets(
+        'each fact once: speed, SOC, gear, volts and the limit on any '
+        'pane; no state badges', (tester) async {
+      final b = FakeBackend(values: {
+        ...cruising(),
+        Keys.speedMph: 0.0,
+        Keys.gear: 'R',
+      }, health: sampleHealth());
+      final c = await pumpDash(tester, controllerFor(b));
+      for (final id in c.registry.enabled.map((a) => a.id)) {
+        c.open(id);
+        await tick(tester);
+        final texts = screenTexts(tester);
+        expect(texts.where((t) => t == '0'), hasLength(1), reason: '$id speed');
+        expect(texts.where((t) => t == '88%'), hasLength(1), reason: '$id SOC');
+        expect(texts.where((t) => t == 'R'), hasLength(1), reason: '$id gear');
+        expect(texts.where((t) => t.contains('47.9')).length,
+            id == 'builtin.battery' ? 1 : 0,
+            reason: '$id volts (Battery pane only)');
+        expect(texts.where((t) => t.contains('25 mph')), hasLength(1),
+            reason: '$id limit');
+        for (final badge in ['Driving', 'Parked', 'Key off', 'Speed cap 25']) {
+          expect(texts.where((t) => t == badge), isEmpty,
+              reason: '$id shows "$badge"');
+        }
+      }
       c.dispose();
     });
 
@@ -224,54 +424,63 @@ void main() {
         (tester) async {
       final b = FakeBackend(values: {...cruising(), Keys.speedMph: 10.0});
       final c = await pumpDash(tester, controllerFor(b));
-      String speed(String k) => tester.widget<Text>(find.byKey(Key(k))).data!;
-      expect(speed('drive.speed'), '10');
+      String gear() => tester
+          .widget<Text>(find.descendant(
+              of: find.byKey(const Key('stage.gear')),
+              matching: find.byType(Text)))
+          .data!;
+      expect(text(tester, 'stage.speed'), '10');
       b.put({Keys.speedMph: 14.0, Keys.powerKw: 8.0, Keys.gear: 'R'});
-      // The batch lands; the digits then count 11, 12, 13 instead of
-      // jumping, and the gear switches at once.
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pump(const Duration(milliseconds: 16));
-      expect(speed('car.gear'), 'R', reason: 'discrete: no easing');
-      expect(int.parse(speed('drive.speed')), lessThan(14));
+      expect(gear(), 'R', reason: 'discrete: no easing');
+      expect(int.parse(text(tester, 'stage.speed')), lessThan(14));
       final seen = <String>{};
       for (var i = 0; i < 60; i++) {
         await tester.pump(const Duration(milliseconds: 16));
-        seen.add(speed('drive.speed'));
-        expect(speed('car.speed'), speed('drive.speed'));
+        seen.add(text(tester, 'stage.speed'));
       }
       expect(seen, containsAll(['11', '12', '13', '14']));
       await tick(tester);
-      expect(speed('drive.speed'), '14');
-      expect(speed('drive.kw'), '8.0 kW');
+      expect(text(tester, 'stage.speed'), '14');
+      expect(valueText(tester, 'stage.kw'), '8.0');
       c.dispose();
     });
 
     testWidgets('regen shows a negative kW in green', (tester) async {
       final b = FakeBackend(values: {...cruising(), Keys.powerKw: -2.4});
       final c = await pumpDash(tester, controllerFor(b));
-      final kw = tester.widget<Text>(find.byKey(const Key('drive.kw')));
-      expect(kw.data, '−2.4 kW');
-      expect(kw.style!.color, CartPalette.day.charge);
+      final kw = tester.widget<ValueText>(find.byKey(const Key('stage.kw')));
+      expect(kw.value, '−2.4');
+      expect(kw.color, CartPalette.day.charge);
       c.dispose();
     });
 
-    testWidgets('Drive keeps text at 24 px or more', (tester) async {
-      final c = await pumpDash(
-          tester, controllerFor(FakeBackend(values: cruising())));
-      final pane = find.byKey(const ValueKey('pane.builtin.drive'));
-      for (final e in find
-          .descendant(of: pane, matching: find.byType(RichText))
-          .evaluate()) {
-        final rt = e.widget as RichText;
-        rt.text.visitChildren((span) {
-          final size = span.style?.fontSize ?? rt.text.style?.fontSize;
-          if (span is TextSpan && (span.text?.trim().isNotEmpty ?? false)) {
-            expect(size, greaterThanOrEqualTo(24),
-                reason: '"${span.text}" is $size px');
-          }
-          return true;
-        });
-      }
+    testWidgets('stale speed greys out; speed digits >= 120 px',
+        (tester) async {
+      final b = FakeBackend(values: cruising());
+      final c = await pumpDash(tester, controllerFor(b));
+      final fresh = tester.widget<Text>(find.byKey(const Key('stage.speed')));
+      expect(fresh.style!.fontSize, greaterThanOrEqualTo(120));
+      b.put({Keys.speedMph: 25.2}, stale: {Keys.speedMph});
+      await tick(tester);
+      final stale = tester.widget<Text>(find.byKey(const Key('stage.speed')));
+      expect(stale.style!.color, CartPalette.day.textFaint);
+      c.dispose();
+    });
+
+    testWidgets(
+        'charging: the arch carries SOC and time to full; ODO stays, kW '
+        'and speed step aside', (tester) async {
+      final b = FakeBackend(values: equalizing());
+      final c = await pumpDash(tester, controllerFor(b));
+      expect(valueText(tester, 'stage.soc'), '98');
+      expect(text(tester, 'stage.charge'), 'Full in 52 m');
+      expect(find.byKey(const Key('stage.chargeGlyph')), findsOneWidget);
+      expect(find.byKey(const Key('stage.speed')), findsNothing);
+      expect(find.byKey(const Key('stage.kw')), findsNothing);
+      expect(find.byKey(const Key('stage.odo')), findsOneWidget);
+      expect(find.text('Equalize stage'), findsOneWidget, reason: 'tile');
       c.dispose();
     });
   });
@@ -298,31 +507,43 @@ void main() {
     });
 
     testWidgets(
-        'the command port reaches only the Charging screen; the hold '
-        'is timed by the issuer, not the caller', (tester) async {
+        'the command port reaches only the Charging pane; the hold is timed '
+        'by the issuer, not the caller', (tester) async {
       final b = FakeBackend(values: {...parked(), Keys.chargerAcPresent: true});
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
-      final charging = tester.element(find.byType(ChargingScreen));
+      final charging = tester.element(find.byType(ChargingPane));
       final port = ChargerCommandScope.of(charging)!;
-      // Other panes (and everything else) have no scope and no second claim.
-      final strip = tester.element(find.byKey(const Key('status.clock')));
-      expect(ChargerCommandScope.of(strip), isNull);
+      // The shell (status bar, stage, rail) has no scope and no second claim.
+      for (final k in ['status.clock', 'stage.soc', 'rail.builtin.home']) {
+        expect(
+            ChargerCommandScope.of(tester.element(find.byKey(Key(k)))), isNull,
+            reason: k);
+      }
       expect(b.claimChargerCommands, throwsStateError);
       // Begin + immediate release: no hold on the issuer's clock.
       await expectLater(port.release(port.beginHold(ChargerCommand.start)),
           throwsA(isA<IntentRejected>()));
       expect(b.commands, isEmpty);
-      c.open('builtin.drive');
-      await tester.pump();
-      final drive = tester.element(find.byKey(const Key('drive.speed')));
-      expect(ChargerCommandScope.of(drive), isNull);
+      for (final id in c.registry.enabled.map((a) => a.id)) {
+        if (id == kChargingAppId) continue;
+        c.open(id);
+        await tester.pump();
+        final pane = find.byKey(ValueKey('pane.$id'));
+        expect(ChargerCommandScope.of(tester.element(pane)), isNull);
+        expect(
+            find.descendant(
+                of: pane, matching: find.byType(HoldToConfirmButton)),
+            findsNothing,
+            reason: '$id has no hold buttons');
+      }
       c.dispose();
     });
 
     testWidgets('refused while moving: reason shown, nothing sent',
         (tester) async {
-      // Creeping (under the 2 mph glance threshold): controls shown, refused.
+      // Creeping (under the moving threshold): controls shown, refused by
+      // the command gate.
       final b = FakeBackend(values: {
         ...parked(),
         Keys.speedMph: 0.4,
@@ -343,7 +564,7 @@ void main() {
       await tick(tester);
       expect(find.byKey(const Key('charging.glance')), findsOneWidget);
       expect(find.byKey(const Key('charging.start')), findsNothing);
-      expect(find.byKey(const Key('charging.pack')), findsOneWidget);
+      expect(find.byType(HoldToConfirmButton), findsNothing);
       c.dispose();
     });
 
@@ -361,36 +582,23 @@ void main() {
       });
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
-      expect(find.text('Charge complete'), findsOneWidget);
-      // The card and the Charging pane show the same number.
-      expect(
-          find.byWidgetPredicate((w) =>
-              w is ValueText &&
-              w.key == const Key('car.soc') &&
-              w.value == '100'),
-          findsOneWidget);
-      expect(
-          find.byWidgetPredicate((w) =>
-              w is ValueText &&
-              w.key == const Key('charging.soc') &&
-              w.value == '100'),
-          findsOneWidget);
+      expect(text(tester, 'charging.headline'), 'Charge complete');
+      // One SOC: the charger's 100, on the stage.
+      expect(valueText(tester, 'stage.soc'), '100');
+      expect(screenTexts(tester).where((t) => t.contains('96')), isEmpty);
       c.dispose();
     });
 
-    testWidgets('equalize pulses the pack slab; bulk does not', (tester) async {
+    testWidgets('equalize -> bulk: headline and stage follow', (tester) async {
       final b = FakeBackend(values: equalizing());
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
-      PackSlab slab() => tester.widget(find.byKey(const Key('charging.pack')));
-      expect(slab().pulse, isTrue);
-      expect(slab().soc, 98);
-      expect(find.text('Equalizing'), findsOneWidget);
+      expect(text(tester, 'charging.headline'), 'Equalize stage');
+      expect(valueText(tester, 'stage.soc'), '98');
       b.put({Keys.chargerStage: 'bulk', Keys.chargerSocPct: 41});
       await tick(tester);
-      expect(slab().pulse, isFalse);
-      expect(slab().soc, 41);
-      expect(find.text('Charging'), findsWidgets);
+      expect(text(tester, 'charging.headline'), 'Bulk stage');
+      expect(valueText(tester, 'stage.soc'), '41');
       c.dispose();
     });
 
@@ -426,11 +634,19 @@ void main() {
       c.dispose();
     });
 
+    testWidgets('pack volts live here', (tester) async {
+      final b = FakeBackend(values: parked(), health: sampleHealth());
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.battery'));
+      expect(text(tester, 'battery.packV'), '50.4 V');
+      c.dispose();
+    });
+
     testWidgets('no history (live charger in M0): explains instead',
         (tester) async {
       final c = await pumpDash(tester,
           controllerFor(FakeBackend(values: parked()), app: 'builtin.battery'));
-      expect(find.byType(BatteryScreen), findsOneWidget);
+      expect(find.byType(BatteryPane), findsOneWidget);
       expect(
           find.text('Battery health needs the charge history'), findsOneWidget);
       c.dispose();
@@ -438,11 +654,9 @@ void main() {
   });
 
   group('moving (spec 7.1)', () {
-    /// Every visible text span under [of] (icon glyphs excluded) >= 24 px.
-    void expectMinText(WidgetTester tester, Finder of, String where) {
-      for (final e in find
-          .descendant(of: of, matching: find.byType(RichText))
-          .evaluate()) {
+    /// Every visible text span on screen (icon glyphs excluded) >= 24 px.
+    void expectMinText(WidgetTester tester, String where) {
+      for (final e in find.byType(RichText).evaluate()) {
         final rt = e.widget as RichText;
         rt.text.visitChildren((span) {
           final style = span.style ?? rt.text.style;
@@ -461,39 +675,47 @@ void main() {
 
     for (final night in [false, true]) {
       testWidgets(
-          'every pane shown while moving, the status strip and the car card '
-          'keep text >= 24 px (${night ? 'night' : 'day'})', (tester) async {
+          'everything on screen while moving keeps text >= 24 px, on every '
+          'app (${night ? 'night' : 'day'})', (tester) async {
         final b = FakeBackend(values: {
           ...cruising(lights: night),
           Keys.faultCodes: [17],
           Keys.alarmCodes: [23],
           Keys.chargerAcPresent: true,
           Keys.chargerSocPct: 88,
+          Keys.chargerLink: 'released',
+          Keys.ctrlLink: 'lost',
         });
         final c = await pumpDash(tester, controllerFor(b));
         final shown = [
           for (final a in c.registry.enabled)
             if (a.showWhileMoving) a.id
         ];
-        expect(shown, ['builtin.drive', 'builtin.charging']);
+        expect(shown, [
+          'builtin.home',
+          'builtin.media',
+          'builtin.charging',
+          'builtin.lighting'
+        ]);
         for (final id in c.registry.enabled.map((a) => a.id)) {
           c.open(id);
           await tick(tester);
-          final pane = find.byKey(ValueKey('pane.$id'));
-          expect(pane, findsOneWidget);
+          expect(find.byKey(ValueKey('pane.$id')), findsOneWidget);
           if (!shown.contains(id)) {
             expect(find.byKey(const Key('pane.hidden')), findsOneWidget,
                 reason: '$id must be hidden while moving');
           }
-          expectMinText(tester, pane, id);
-          expectMinText(tester, find.byType(StatusStrip), 'status strip');
-          expectMinText(tester, find.byType(CarCard), 'car card');
-          expectMinText(tester, find.byType(Dock), 'dock');
+          expectMinText(tester, id);
         }
-        // The strip shows the limit chip and both the fault and the alarm.
-        expect(find.byKey(const Key('status.limit')), findsOneWidget);
-        expect(find.byKey(const Key('status.faults')), findsOneWidget);
-        expect(find.byKey(const Key('status.alarms')), findsOneWidget);
+        c.openSettings('faults');
+        await tick(tester);
+        expect(find.byKey(const Key('pane.hidden')), findsOneWidget);
+        expectMinText(tester, 'settings > faults');
+        // The bar still shows the fault and the link that is down.
+        c.goHome();
+        await tick(tester);
+        expect(find.byKey(const Key('status.alert')), findsOneWidget);
+        expect(find.byTooltip('Controller lost'), findsOneWidget);
         c.dispose();
       });
     }
@@ -501,83 +723,71 @@ void main() {
     testWidgets('reverse (negative speed) hides apps like forward does',
         (tester) async {
       final b = FakeBackend(values: {...parked(), Keys.speedMph: -3.0});
-      final c = await pumpDash(tester, controllerFor(b, app: 'builtin.faults'));
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.battery'));
       expect(find.byKey(const Key('pane.hidden')), findsOneWidget);
-      expect(find.text('Driving'), findsOneWidget, reason: 'car card state');
       b.put({Keys.speedMph: 0.0});
       await tick(tester);
       expect(find.byKey(const Key('pane.hidden')), findsNothing);
       c.dispose();
     });
 
-    testWidgets('card speed digits are >= 120 px; power bar and pack V shown',
-        (tester) async {
-      final c = await pumpDash(
-          tester, controllerFor(FakeBackend(values: cruising())));
-      final speed = tester.widget<Text>(find.byKey(const Key('car.speed')));
-      expect(speed.style!.fontSize, greaterThanOrEqualTo(120));
-      expect(speed.data, '25');
-      expect(find.byKey(const Key('car.power')), findsOneWidget);
-      expect(
-          find.byWidgetPredicate((w) =>
-              w is ValueText &&
-              w.key == const Key('car.packV') &&
-              w.value == '47.9'),
-          findsOneWidget);
-      c.dispose();
-    });
-  });
-
-  group('status strip', () {
-    testWidgets('one fault and one alarm: both counts shown', (tester) async {
-      final b = FakeBackend(values: {
-        ...parked(),
-        Keys.faultCodes: [17],
-        Keys.alarmCodes: [23],
-      });
-      final c = await pumpDash(tester, controllerFor(b));
-      expect(find.text('1 fault'), findsOneWidget);
-      expect(find.text('1 alarm'), findsOneWidget);
-      b.put({Keys.faultCodes: <int>[]});
-      await tick(tester);
-      expect(find.text('1 fault'), findsNothing);
-      expect(find.text('1 alarm'), findsOneWidget);
-      c.dispose();
-    });
-
-    testWidgets('parked: link labels; moving: icons only', (tester) async {
+    testWidgets(
+        'one moving rule with hysteresis: on above 1 mph, off only after '
+        '1 s under 0.3 mph', (tester) async {
       final b = FakeBackend(values: parked());
-      final c = await pumpDash(tester, controllerFor(b));
-      expect(find.text('Controller'), findsOneWidget);
-      b.put(cruising());
-      await tick(tester);
-      expect(find.text('Controller'), findsNothing);
-      expect(find.byKey(const Key('status.controller')), findsOneWidget);
-      c.dispose();
+      final m = BusModel(b.bus);
+      // The model's subscription coalesces to the slowest key's rate cap,
+      // so each step waits long enough for its batch to land.
+      Future<void> speed(double mph, [int ms = 600]) async {
+        b.put({Keys.speedMph: mph});
+        await tester.pump(Duration(milliseconds: ms));
+      }
+
+      expect(m.moving, isFalse);
+      await speed(0.8);
+      expect(m.moving, isFalse, reason: 'creeping is not moving');
+      await speed(1.2);
+      expect(m.moving, isTrue);
+      await speed(0.5);
+      expect(m.moving, isTrue, reason: 'between the thresholds');
+      await speed(0.2);
+      expect(m.moving, isTrue, reason: 'not under 0.3 for 1 s yet');
+      await speed(0.6);
+      await speed(0.1);
+      expect(m.moving, isTrue, reason: 'the 1 s restarts');
+      await tester.pump(const Duration(milliseconds: 1200));
+      expect(m.moving, isFalse);
+      await speed(-1.5);
+      expect(m.moving, isTrue, reason: 'reverse counts');
+      m.dispose();
     });
   });
 
-  group('faults', () {
-    testWidgets('active faults with remedies; history approx., no analog',
-        (tester) async {
+  group('settings', () {
+    testWidgets(
+        'faults: active first with remedies; history approx., no '
+        'analog', (tester) async {
       final b = FakeBackend(values: {
         ...parked(),
         Keys.faultCodes: [17],
         Keys.alarmCodes: [23]
       }, history: sampleHistory());
-      final c = await pumpDash(tester, controllerFor(b, app: 'builtin.faults'));
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.settings'));
+      expect(text(tester, 'settings.page.faults.value'), '1 fault · 1 alarm');
+      await tap(tester, 'settings.page.faults');
       expect(find.text('Under voltage'), findsOneWidget);
       expect(find.text('Under voltage cutback'), findsOneWidget);
+      expect(find.text('Fault 17 · Shutdown motor'), findsOneWidget);
       expect(
           find.textContaining('Battery resistance too high'), findsOneWidget);
-      expect(find.text('1 fault'), findsOneWidget);
       await tester.tap(find.byKey(const Key('faults.readHistory')));
       await tester.pump();
       await tester.pump();
       expect(b.historyReads, 1);
       expect(find.textContaining('approx. 74:52:39'), findsOneWidget);
       expect(find.byKey(const Key('faults.history.f0')), findsOneWidget);
-      expect(find.byKey(const Key('faults.history.a2')), findsOneWidget);
       // Oldest first: f0 above f1.
       expect(
           tester.getTopLeft(find.byKey(const Key('faults.history.f0'))).dy,
@@ -587,73 +797,43 @@ void main() {
       for (final unit in ['rpm', ' A ', 'V @']) {
         expect(find.textContaining(unit), findsNothing);
       }
+      await tap(tester, 'pane.back');
+      expect(c.settingsPage, isNull);
       c.dispose();
     });
 
     testWidgets('no active faults', (tester) async {
-      final c = await pumpDash(tester,
-          controllerFor(FakeBackend(values: parked()), app: 'builtin.faults'));
-      expect(find.byKey(const Key('faults.none')), findsOneWidget);
-      c.dispose();
-    });
-  });
-
-  group('theme schedule', () {
-    test('auto: night 19:00-07:00 by the fixed schedule', () {
-      expect(nightBySchedule(DateTime(2026, 10, 17, 14, 41)), isFalse);
-      expect(nightBySchedule(DateTime(2026, 10, 17, 19)), isTrue);
-      expect(nightBySchedule(DateTime(2026, 10, 17, 6, 59)), isTrue);
-      expect(nightBySchedule(DateTime(2026, 10, 17, 7)), isFalse);
-    });
-
-    testWidgets('auto at 21:00 with the lights off is night', (tester) async {
-      final b = FakeBackend(values: parked());
-      final c = DashController(
-        backend: b,
-        settings: DashSettings.memory(),
-        registry: AppRegistry.memory(builtInApps()),
-        profile: loadProfile(),
-        clock: () => DateTime(2026, 10, 17, 21),
-      );
-      await pumpDash(tester, c);
-      final ctx = tester.element(find.byType(StatusStrip));
-      expect(CartTheme.of(ctx).palette, CartPalette.night);
-      c.dispose();
-    });
-  });
-
-  test('fault names read as words', () {
-    expect(faultDisplayName('UnderVoltageCutback'), 'Under voltage cutback');
-    expect(faultDisplayName('GearFault'), 'Gear fault');
-    expect(faultDisplayName('HPD/SRO Fault'), 'HPD/SRO Fault');
-    expect(faultDisplayName('IGBTOverTemp'), 'IGBT over temp');
-    expect(faultDisplayName('Overcurrent'), 'Overcurrent');
-  });
-
-  group('settings', () {
-    testWidgets('colour swatch recolours the hero', (tester) async {
       final c = await pumpDash(
           tester,
           controllerFor(FakeBackend(values: parked()),
-              app: 'builtin.settings'));
-      RecolorableImage hero() =>
-          tester.widget(find.byKey(const Key('car.hero')));
-      expect(hero().tint.toARGB32(), 0xFFFFFFFF);
+              app: 'builtin.settings', page: 'faults'));
+      expect(find.byKey(const Key('faults.none')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('colour swatch recolours the stage cart', (tester) async {
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              app: 'builtin.settings', page: 'display'));
+      RecolorableImage art() =>
+          tester.widget(find.byKey(const Key('stage.art')));
+      expect(art().tint.toARGB32(), 0xFFFFFFFF);
       await tester.tap(find.byKey(const Key('settings.color.Blue')));
       await tester.pump();
-      expect(hero().tint.toARGB32(), 0xFF2C5DB8);
+      expect(art().tint.toARGB32(), 0xFF2C5DB8);
       c.dispose();
     });
 
     testWidgets('release charger toggles through the backend', (tester) async {
       final b = FakeBackend(values: parked());
-      final c =
-          await pumpDash(tester, controllerFor(b, app: 'builtin.settings'));
+      final c = await pumpDash(
+          tester, controllerFor(b, app: 'builtin.settings', page: 'charger'));
       await tester.tap(find.byKey(const Key('settings.release')));
       await tick(tester);
       await tester.pump();
       expect(b.chargerReleased, isTrue);
-      expect(find.text('Charger released'), findsOneWidget);
+      expect(find.byTooltip('Charger released'), findsOneWidget);
       c.dispose();
     });
 
@@ -667,6 +847,7 @@ void main() {
         profile: loadProfile(),
         clock: () => kNow,
         initialApp: 'builtin.settings',
+        initialSettingsPage: 'sources',
         backendFactory: (cfg) => throw UnsupportedError('charger live is M2'),
       );
       await pumpDash(tester, c);
@@ -692,13 +873,12 @@ void main() {
         backendFactory: (_) => second,
       );
       await pumpDash(tester, c);
-      expect(find.byKey(const Key('car.state')), findsOneWidget);
-      expect(find.text('Parked'), findsOneWidget);
+      expect(find.byKey(const Key('stage.speed')), findsOneWidget);
       await c.applySources(second.config);
       await tick(tester);
       await tester.pump();
       expect(c.backend, same(second));
-      expect(find.text('Charging'), findsWidgets);
+      expect(find.byKey(const Key('stage.chargeGlyph')), findsOneWidget);
       expect(c.settings.sources!.scenario, SimScenario.charging);
       c.dispose();
     });
@@ -731,6 +911,165 @@ void main() {
       expect(c.backend, same(second));
       c.dispose();
     });
+  });
+
+  group('media', () {
+    testWidgets('the home tile drives the source; the pane lists phones',
+        (tester) async {
+      final c =
+          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      final m = c.media;
+      expect(m.state.value.playing, isTrue);
+      await tap(tester, 'media.tile.play');
+      expect(m.state.value.playing, isFalse);
+      final first = m.state.value.track!.title;
+      await tap(tester, 'media.tile.next');
+      expect(m.state.value.track!.title, isNot(first));
+      expect(text(tester, 'media.tile.title'), m.state.value.track!.title);
+      await tap(tester, 'rail.builtin.media');
+      expect(find.byKey(const Key('media.phone.sim-iphone')), findsOneWidget);
+      expect(find.text('Connected'), findsOneWidget);
+      expect(find.text('Paired'), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('progress ticks while playing', (tester) async {
+      final c = await pumpDash(tester,
+          controllerFor(FakeBackend(values: parked()), app: 'builtin.media'));
+      final start = text(tester, 'media.position');
+      await tester.pump(const Duration(seconds: 3));
+      expect(text(tester, 'media.position'), isNot(start));
+      c.dispose();
+    });
+
+    testWidgets('"Add phone" only shows the simulator sheet', (tester) async {
+      final c = await pumpDash(tester,
+          controllerFor(FakeBackend(values: parked()), app: 'builtin.media'));
+      final before = c.media.state.value.phones;
+      await tap(tester, 'media.addPhone');
+      expect(find.byKey(const Key('media.addPhone.sheet')), findsOneWidget);
+      expect(find.textContaining('simulated'), findsOneWidget);
+      await tap(tester, 'media.addPhone.ok');
+      expect(find.byKey(const Key('media.addPhone.sheet')), findsNothing);
+      expect(c.media.state.value.phones, before);
+      c.dispose();
+    });
+
+    testWidgets('rail volume: slider and mute', (tester) async {
+      final c =
+          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      expect(find.byKey(const Key('volume.value')), findsOneWidget);
+      final track = find.descendant(
+          of: find.byKey(const Key('rail.volume')),
+          matching: find.byType(GestureDetector));
+      final r = tester.getRect(track);
+      await tester.tapAt(Offset(r.center.dx, r.top + 2));
+      await tester.pump();
+      expect(c.media.state.value.volume, c.media.maxVolume);
+      await tap(tester, 'rail.mute');
+      expect(c.media.state.value.muted, isTrue);
+      c.dispose();
+    });
+
+    testWidgets('now-playing glyph only while Media is off screen',
+        (tester) async {
+      final c =
+          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      expect(find.byIcon(Icons.graphic_eq_rounded), findsNothing,
+          reason: 'Home shows the tile');
+      c.open('builtin.battery');
+      await tester.pump();
+      expect(find.byIcon(Icons.graphic_eq_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.graphic_eq_rounded));
+      await tester.pump();
+      expect(c.currentApp, kMediaAppId);
+      expect(find.byIcon(Icons.graphic_eq_rounded), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('while moving: three big buttons and the title',
+        (tester) async {
+      final c = await pumpDash(tester,
+          controllerFor(FakeBackend(values: cruising()), app: 'builtin.media'));
+      for (final k in ['prev', 'play', 'next']) {
+        final s = tester.getSize(find.byKey(Key('media.glance.$k')));
+        expect(s.width, greaterThanOrEqualTo(64));
+        expect(s.height, greaterThanOrEqualTo(64));
+      }
+      expect(find.byKey(const Key('media.glance.title')), findsOneWidget);
+      expect(find.byKey(const Key('media.addPhone')), findsNothing);
+      c.dispose();
+    });
+  });
+
+  testWidgets('touch targets are 64 px or more', (tester) async {
+    final c =
+        await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+    void check(Finder f) {
+      for (final e in f.evaluate()) {
+        final size = tester.getSize(find.byWidget(e.widget).first);
+        expect(size.width, greaterThanOrEqualTo(64), reason: '${e.widget.key}');
+        expect(size.height, greaterThanOrEqualTo(64),
+            reason: '${e.widget.key}');
+      }
+    }
+
+    Finder keyed(String prefix) => find.byWidgetPredicate((w) =>
+        w.key is ValueKey<String> &&
+        (w.key! as ValueKey<String>).value.startsWith(prefix));
+    check(keyed('rail.builtin.'));
+    check(keyed('rail.mute'));
+    for (final k in ['prev', 'play', 'next']) {
+      check(keyed('media.tile.$k'));
+    }
+    for (final id in ['media', 'charging', 'battery', 'lighting']) {
+      check(find.byKey(Key('home.builtin.$id')));
+    }
+    c.open('builtin.charging');
+    await tester.pump();
+    check(keyed('pane.back'));
+    for (final k in ['start', 'stop', 'equalize']) {
+      check(keyed('charging.$k'));
+    }
+    c.openSettings('display');
+    await tester.pump();
+    check(keyed('settings.color.'));
+    check(find.descendant(
+        of: find.byKey(const Key('settings.theme')),
+        matching: find.byType(TextButton)));
+    c.dispose();
+  });
+
+  group('theme schedule', () {
+    test('auto: night 19:00-07:00 by the fixed schedule', () {
+      expect(nightBySchedule(DateTime(2026, 10, 17, 14, 41)), isFalse);
+      expect(nightBySchedule(DateTime(2026, 10, 17, 19)), isTrue);
+      expect(nightBySchedule(DateTime(2026, 10, 17, 6, 59)), isTrue);
+      expect(nightBySchedule(DateTime(2026, 10, 17, 7)), isFalse);
+    });
+
+    testWidgets('auto at 21:00 with the lights off is night', (tester) async {
+      final b = FakeBackend(values: parked());
+      final c = DashController(
+        backend: b,
+        settings: DashSettings.memory(),
+        registry: AppRegistry.memory(builtInApps()),
+        profile: loadProfile(),
+        clock: () => DateTime(2026, 10, 17, 21),
+      );
+      await pumpDash(tester, c);
+      final ctx = tester.element(find.byType(StatusBar));
+      expect(CartTheme.of(ctx).palette, CartPalette.night);
+      c.dispose();
+    });
+  });
+
+  test('fault names read as words', () {
+    expect(faultDisplayName('UnderVoltageCutback'), 'Under voltage cutback');
+    expect(faultDisplayName('GearFault'), 'Gear fault');
+    expect(faultDisplayName('HPD/SRO Fault'), 'HPD/SRO Fault');
+    expect(faultDisplayName('IGBTOverTemp'), 'IGBT over temp');
+    expect(faultDisplayName('Overcurrent'), 'Overcurrent');
   });
 
   testWidgets('HeadUnitFrame: 1280x720 at ratio 1.0 on a 2x window',

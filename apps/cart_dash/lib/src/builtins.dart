@@ -1,52 +1,77 @@
 import 'package:flutter/material.dart';
 
+import 'apps/apps_app.dart';
+import 'apps/battery_app.dart';
+import 'apps/charging_app.dart';
+import 'apps/home_app.dart';
+import 'apps/lighting_app.dart';
+import 'apps/media_app.dart';
+import 'apps/settings_app.dart';
 import 'registry.dart';
-import 'screens/apps_screen.dart';
-import 'screens/battery_screen.dart';
-import 'screens/charging_screen.dart';
-import 'screens/drive_screen.dart';
-import 'screens/faults_screen.dart';
-import 'screens/settings_screen.dart';
 
-/// Built-in apps, registered through the same registry mini apps will use.
-/// Default dock order: Drive, Charging, Battery, Faults, Apps, Settings.
-/// Battery, Faults, Apps and Settings scroll and use small text, so they are
-/// hidden while moving (spec 7.1).
+/// Built-in apps, registered through the same API mini apps will use.
+/// Default order: Home, Media, Charging, Battery, Lighting, Apps, Settings
+/// (Home tiles and the rail follow it). Home, Media, Charging and Lighting
+/// have glance views for driving; Battery, Apps and Settings scroll and use
+/// small text, so they are hidden while moving (spec 7.1).
 List<AppEntry> builtInApps() => [
       AppEntry(
-          id: 'builtin.drive',
-          label: 'Drive',
-          icon: Icons.speed_rounded,
-          builder: (_) => const DriveScreen()),
+        id: 'builtin.home',
+        label: 'Home',
+        icon: Icons.home_rounded,
+        rail: true,
+        locked: true,
+        pane: (_) => const HomePane(),
+        glance: (_) => const HomeGlance(),
+      ),
       AppEntry(
-          id: 'builtin.charging',
-          label: 'Charging',
-          icon: Icons.bolt_rounded,
-          builder: (_) => const ChargingScreen()),
+        id: 'builtin.media',
+        label: 'Media',
+        icon: Icons.play_circle_outline_rounded,
+        rail: true,
+        pane: (_) => const MediaPane(),
+        glance: (_) => const MediaGlance(),
+        homeTile: HomeTile(wide: true, builder: (_) => const MediaTile()),
+        status: mediaStatus,
+      ),
       AppEntry(
-          id: 'builtin.battery',
-          label: 'Battery',
-          icon: Icons.battery_std_rounded,
-          showWhileMoving: false,
-          builder: (_) => const BatteryScreen()),
+        id: 'builtin.charging',
+        label: 'Charging',
+        icon: Icons.ev_station_rounded,
+        pane: (_) => const ChargingPane(),
+        glance: (_) => const ChargingGlance(),
+        homeTile: const HomeTile(subtitle: chargingSubtitle),
+      ),
       AppEntry(
-          id: 'builtin.faults',
-          label: 'Faults',
-          icon: Icons.report_gmailerrorred_rounded,
-          showWhileMoving: false,
-          builder: (_) => const FaultsScreen()),
+        id: 'builtin.battery',
+        label: 'Battery',
+        icon: Icons.battery_5_bar_rounded,
+        pane: (_) => const BatteryPane(),
+        homeTile: const HomeTile(),
+      ),
       AppEntry(
-          id: 'builtin.apps',
-          label: 'Apps',
-          icon: Icons.apps_rounded,
-          locked: true,
-          showWhileMoving: false,
-          builder: (_) => const AppsScreen()),
+        id: 'builtin.lighting',
+        label: 'Lighting',
+        icon: Icons.lightbulb_outline_rounded,
+        pane: (_) => const LightingPane(),
+        glance: (_) => const LightingPane(glance: true),
+        homeTile: const HomeTile(),
+      ),
       AppEntry(
-          id: 'builtin.settings',
-          label: 'Settings',
-          icon: Icons.settings_rounded,
-          locked: true,
-          showWhileMoving: false,
-          builder: (_) => const SettingsScreen()),
+        id: 'builtin.apps',
+        label: 'Apps',
+        icon: Icons.apps_rounded,
+        rail: true,
+        locked: true,
+        pane: (_) => const AppsPane(),
+      ),
+      AppEntry(
+        id: 'builtin.settings',
+        label: 'Settings',
+        icon: Icons.settings_outlined,
+        rail: true,
+        locked: true,
+        pane: (_) => const SettingsPane(),
+        homeTile: const HomeTile(),
+      ),
     ];

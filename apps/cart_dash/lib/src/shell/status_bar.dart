@@ -1,0 +1,272 @@
+import 'dart:async';
+
+import 'package:cart_core/cart_core.dart';
+import 'package:cart_ui/cart_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:media_source/media_source.dart';
+
+import '../bus_model.dart';
+import '../dash_controller.dart';
+
+/// 56 px status bar: battery glyph (the SOC number lives on the arch), the
+/// wordmark in the middle, then one alert slot (only while a fault or alarm
+/// is active; tap -> Settings > Faults), link icons only while a link is
+/// down, apps' status widgets, Bluetooth and the clock. The SIM/REPLAY
+/// marker is a faint dev note.
+///
+/// On screen while driving: every text is 24 px; the wordmark and the dev
+/// marker are not glance content and fade out while moving.
+class StatusBar extends StatelessWidget {
+  const StatusBar({super.key});
+
+  static const double height = 56;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final bus = context.bus;
+    final dash = context.dash;
+    final moving = bus.moving;
+    final soc = bus.displaySoc;
+    final charging = bus.flag(Keys.chargerCharging) ?? false;
+    return SizedBox(
+      height: height,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Row(children: [
+          Expanded(
+            child: Row(children: [
+              BatteryGlyph(
+                  key: const Key('status.battery'),
+                  level: soc.value,
+                  charging: charging,
+                  color: soc.stale ? p.textFaint : null),
+              const SizedBox(width: 18),
+              _Fade(visible: !moving, child: _DevMarker(dash.backend.config)),
+            ]),
+          ),
+          _Fade(
+            visible: !moving,
+            child: Text(dash.profile.wordmark,
+                key: const Key('status.wordmark'),
+                style: context.type.caption.copyWith(
+                    color: p.text,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 6)),
+          ),
+          Expanded(
+            child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              // Settings shows the faults itself.
+              if (dash.currentApp != kSettingsAppId) const _Alert(),
+              ..._linkIcons(context, bus),
+              for (final a in dash.registry.enabled)
+                if (a.status != null && !_onScreen(dash, a.id))
+                  if (a.status!(context) case final w?)
+                    KeyedSubtree(key: Key('status.app.${a.id}'), child: w),
+              const SizedBox(width: 6),
+              _Bluetooth(media: dash.media),
+              const SizedBox(width: 22),
+              _Clock(now: dash.now),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  /// An app's status widget hides while the app itself is on screen (its
+  /// pane, or Home with its tile).
+  static bool _onScreen(DashController dash, String id) =>
+      dash.currentApp == id ||
+      (dash.currentApp == kHomeAppId && dash.registry[id]?.homeTile != null);
+
+  static List<Widget> _linkIcons(BuildContext context, BusModel bus) {
+    final p = context.palette;
+    final out = <Widget>[];
+    void add(String key, IconData icon, String label, Color color) {
+      out.add(Padding(
+        padding: const EdgeInsets.only(left: 14),
+        child: Tooltip(
+          message: label,
+          child: Semantics(
+            label: label,
+            child: Icon(icon, key: Key(key), size: 26, color: color),
+          ),
+        ),
+      ));
+    }
+
+    // Charger link: nothing while it is ready.
+    if (bus.flag(Keys.chargerOtherClient) ?? false) {
+      add('status.charger', Icons.phonelink_ring_rounded, 'Charger: phone',
+          p.warn);
+    } else {
+      switch (bus.text(Keys.chargerLink)) {
+        case 'ready':
+          break;
+        case 'connecting' || 'reconnecting':
+          add('status.charger', Icons.power_rounded, 'Charger connecting',
+              p.textFaint);
+        case 'released':
+          add('status.charger', Icons.power_off_rounded, 'Charger released',
+              p.textDim);
+        default:
+          add('status.charger', Icons.power_off_rounded, 'No charger',
+              p.textFaint);
+      }
+    }
+    // Controller link: nothing while connected.
+    switch (bus.text(Keys.ctrlLink)) {
+      case 'connected':
+        break;
+      case 'connecting':
+        add('status.controller', Icons.sync_rounded, 'Controller connecting',
+            p.textFaint);
+      case 'lost':
+        add('status.controller', Icons.link_off_rounded, 'Controller lost',
+            p.warn);
+      case 'off':
+        add('status.controller', Icons.key_off_rounded, 'Key off', p.textDim);
+      default:
+        add('status.controller', Icons.link_off_rounded, 'No controller',
+            p.textFaint);
+    }
+    return out;
+  }
+}
+
+class _Fade extends StatelessWidget {
+  const _Fade({required this.visible, required this.child});
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 300),
+        child: visible ? child : const SizedBox.shrink(),
+      );
+}
+
+/// The one alert slot: red for a fault, amber for alarms only.
+class _Alert extends StatelessWidget {
+  const _Alert();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final bus = context.bus;
+    final faults = bus.list(Keys.faultCodes).length;
+    final alarms = bus.list(Keys.alarmCodes).length;
+    if (faults == 0 && alarms == 0) return const SizedBox.shrink();
+    final label = [
+      if (faults > 0) '$faults fault${faults == 1 ? '' : 's'}',
+      if (alarms > 0) '$alarms alarm${alarms == 1 ? '' : 's'}',
+    ].join(', ');
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        key: const Key('status.alert'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => context.dashRead.openSettings('faults'),
+        child: SizedBox(
+          width: 64,
+          height: StatusBar.height,
+          child: Icon(faults > 0 ? Icons.error_rounded : Icons.warning_rounded,
+              size: 30, color: faults > 0 ? p.fault : p.warn),
+        ),
+      ),
+    );
+  }
+}
+
+/// SIM / REPLAY / LIVE (bridge counts as live); mixed sources show both,
+/// controller first. Live-live shows nothing.
+String? sourceMarker(SourceConfig c) {
+  String word(SourceMode m) => switch (m) {
+        SourceMode.sim => 'SIM',
+        SourceMode.replay => 'REPLAY',
+        SourceMode.bridge || SourceMode.live => 'LIVE',
+      };
+  final a = word(c.excar), b = word(c.charger);
+  if (a == 'LIVE' && b == 'LIVE') return null;
+  return a == b ? a : '$a · $b';
+}
+
+class _DevMarker extends StatelessWidget {
+  const _DevMarker(this.config);
+  final SourceConfig config;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = sourceMarker(config);
+    if (m == null) return const SizedBox.shrink();
+    return Text(m,
+        key: const Key('status.source'),
+        style: context.type.caption.copyWith(
+            color: context.palette.textFaint,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 2));
+  }
+}
+
+class _Bluetooth extends StatelessWidget {
+  const _Bluetooth({required this.media});
+  final MediaSource media;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return ValueListenableBuilder<MediaState>(
+      valueListenable: media.state,
+      builder: (context, s, _) {
+        final phone = s.source;
+        return Semantics(
+          label: phone == null
+              ? 'Bluetooth: no phone'
+              : 'Bluetooth: ${phone.name}',
+          child: Icon(Icons.bluetooth_rounded,
+              key: const Key('status.bluetooth'),
+              size: 26,
+              color: phone == null ? p.textFaint : p.text),
+        );
+      },
+    );
+  }
+}
+
+class _Clock extends StatefulWidget {
+  const _Clock({required this.now});
+  final DateTime Function() now;
+
+  @override
+  State<_Clock> createState() => _ClockState();
+}
+
+class _ClockState extends State<_Clock> {
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _t = Timer.periodic(const Duration(seconds: 5), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.now();
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    final m = t.minute.toString().padLeft(2, '0');
+    return Text('$h:$m',
+        key: const Key('status.clock'),
+        style: context.type.numberM.copyWith(fontWeight: FontWeight.w600));
+  }
+}

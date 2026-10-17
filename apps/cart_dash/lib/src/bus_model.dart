@@ -3,28 +3,43 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+/// Moving: starts above this speed (either direction) ...
+const double kMovingAboveMph = 1.0;
+
+/// ... and ends once the speed has stayed under this for [kStoppedFor].
+const double kStoppedBelowMph = 0.3;
+const Duration kStoppedFor = Duration(seconds: 1);
+
 /// The UI's view of the vehicle bus: latest signal per key, refreshed at
-/// most [hz] times a second (the bus caps subscribers at 10 Hz, under the
-/// 30 Hz UI cap). Read-only: subscribing never triggers a driver read.
+/// most [hz] times a second per rate class (drive.* at 10 Hz, pack/ctrl at
+/// 5 Hz, charger/body/faults at 2 Hz: the scope caps; the bus caps any
+/// subscriber at 10 Hz, under the 30 Hz UI cap). Read-only: subscribing
+/// never triggers a driver read.
 class BusModel extends ChangeNotifier {
   BusModel(this.bus, {double hz = 10}) {
     _values.addAll(bus.snapshot());
     lights.value = _values[Keys.bodyLights]?.asBool;
-    _sub = bus.subscribe(const [
-      'drive.*',
-      'pack.*',
-      'charger.*',
-      'ctrl.*',
-      'body.*',
-      'fault.*',
-    ], maxHz: hz);
-    _listen = _sub.batches.listen(_onBatch);
+    _moving = speedMagnitude > kMovingAboveMph;
+    // One subscription per rate class: a subscription runs at the slowest
+    // scope cap among its keys, so mixing drive.* (10 Hz) with charger.*
+    // (2 Hz) would hold speed to 2 Hz.
+    for (final (patterns, cap) in _groups) {
+      final sub = bus.subscribe(patterns, maxHz: hz < cap ? hz : cap);
+      _subs.add(sub);
+      _listens.add(sub.batches.listen(_onBatch));
+    }
   }
+
+  static const _groups = [
+    (['drive.*'], 10.0),
+    (['pack.*', 'ctrl.*'], 5.0),
+    (['charger.*', 'body.*', 'fault.*'], 2.0),
+  ];
 
   final VehicleBus bus;
   final Map<String, Signal> _values = {};
-  late final BusSubscription _sub;
-  late final StreamSubscription<SignalBatch> _listen;
+  final List<BusSubscription> _subs = [];
+  final List<StreamSubscription<SignalBatch>> _listens = [];
   bool _disposed = false;
 
   /// `body.lights` alone, so the theme switch does not rebuild at 10 Hz.
@@ -35,7 +50,30 @@ class BusModel extends ChangeNotifier {
     _values.addAll(b);
     final l = b[Keys.bodyLights];
     if (l != null) lights.value = l.asBool;
+    _updateMoving();
     notifyListeners();
+  }
+
+  late bool _moving;
+  Timer? _stopTimer;
+
+  void _updateMoving() {
+    final v = speedMagnitude;
+    if (!_moving) {
+      if (v > kMovingAboveMph) _moving = true;
+      return;
+    }
+    if (v >= kStoppedBelowMph) {
+      _stopTimer?.cancel();
+      _stopTimer = null;
+    } else {
+      _stopTimer ??= Timer(kStoppedFor, () {
+        _stopTimer = null;
+        if (_disposed || speedMagnitude >= kStoppedBelowMph) return;
+        _moving = false;
+        notifyListeners();
+      });
+    }
   }
 
   Signal? operator [](String key) => _values[key];
@@ -50,10 +88,15 @@ class BusModel extends ChangeNotifier {
   /// Speed magnitude in mph (reverse is negative on the bus).
   double get speedMagnitude => (number(Keys.speedMph) ?? 0).abs();
 
-  /// Moving in either direction.
-  bool get moving => speedMagnitude > 0.5;
+  /// The one moving rule for the whole dash (glance views, hidden apps,
+  /// compact status bar), with hysteresis so nothing flickers at walking
+  /// pace: moving once the speed exceeds [kMovingAboveMph] in either
+  /// direction, stopped again only after it stays under [kStoppedBelowMph]
+  /// for [kStoppedFor]. (Charger commands have their own, stricter check
+  /// in cart_core's command gate.)
+  bool get moving => _moving;
 
-  /// The one state-of-charge every screen shows (CarCard, Drive, Charging),
+  /// The one state-of-charge the dash shows (on the stage arch),
   /// so two numbers never disagree on screen. While charging or plugged in
   /// the charger's estimate wins (the controller's BatBdiPercentage is not
   /// updated during a charge, and would jump back to a stale value when the
@@ -71,8 +114,13 @@ class BusModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    unawaited(_listen.cancel());
-    unawaited(_sub.cancel());
+    _stopTimer?.cancel();
+    for (final l in _listens) {
+      unawaited(l.cancel());
+    }
+    for (final sub in _subs) {
+      unawaited(sub.cancel());
+    }
     lights.dispose();
     super.dispose();
   }

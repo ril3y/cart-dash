@@ -6,6 +6,8 @@ import '../bus_model.dart';
 import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../settings.dart';
+import '../shell/pane.dart';
+import 'faults_page.dart';
 
 /// Body colours offered by the picker (white = the render as-is).
 const kCartColors = <String, Color>{
@@ -19,60 +21,181 @@ const kCartColors = <String, Color>{
   'Yellow': Color(0xFFE8C02E),
 };
 
-/// Settings: display (day/night, cart colour), sources, lights simulator,
-/// release charger, about.
-class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key});
+/// Settings (parked only): a list of pages (Faults first, with the active
+/// count; Display; Charger; Data sources; About). The status-bar fault
+/// icon opens Faults directly.
+class SettingsPane extends StatelessWidget {
+  const SettingsPane({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return ListView(children: const [
-      _DisplaySection(),
-      SizedBox(height: 14),
-      _VehicleSection(),
-      SizedBox(height: 14),
-      _SourcesSection(),
-      SizedBox(height: 14),
-      _AboutSection(),
-    ]);
+    final dash = context.dash;
+    void back() => dash.openSettings();
+    return switch (dash.settingsPage) {
+      'faults' => FaultsPage(onBack: back),
+      'display' =>
+        _Page(title: 'Display', onBack: back, child: const _DisplaySection()),
+      'charger' =>
+        _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
+      'sources' => _Page(
+          title: 'Data sources', onBack: back, child: const _SourcesSection()),
+      'about' =>
+        _Page(title: 'About', onBack: back, child: const _AboutSection()),
+      _ => const _Root(),
+    };
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.children});
-  final String title;
-  final List<Widget> children;
+class _Root extends StatelessWidget {
+  const _Root();
 
   @override
-  Widget build(BuildContext context) => CartPanel(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: context.type.title),
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final dash = context.dash;
+    final bus = context.bus;
+    final faults = bus.list(Keys.faultCodes).length;
+    final alarms = bus.list(Keys.alarmCodes).length;
+    final active = [
+      if (faults > 0) '$faults fault${faults == 1 ? '' : 's'}',
+      if (alarms > 0) '$alarms alarm${alarms == 1 ? '' : 's'}',
+    ].join(' · ');
+    final released =
+        bus.flag(Keys.chargerReleased) ?? dash.backend.chargerReleased;
+    final c = dash.backend.config;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const PaneHeader(title: 'Settings'),
+      const SizedBox(height: 8),
+      _Entry('faults', Icons.report_gmailerrorred_rounded, 'Faults',
+          value: active.isEmpty ? 'None active' : active,
+          valueColor: faults > 0 ? p.fault : (alarms > 0 ? p.warn : null)),
+      _Entry('display', Icons.contrast_rounded, 'Display',
+          value: switch (dash.settings.theme) {
+            ThemeChoice.auto => 'Auto',
+            ThemeChoice.day => 'Day',
+            ThemeChoice.night => 'Night',
+          }),
+      _Entry('charger', Icons.ev_station_rounded, 'Charger',
+          value: released ? 'Released' : null),
+      _Entry('sources', Icons.sensors_rounded, 'Data sources',
+          value: c.excar == c.charger
+              ? _mode(c.excar)
+              : '${_mode(c.excar)} · ${_mode(c.charger)}'),
+      _Entry('about', Icons.info_outline_rounded, 'About'),
+    ]);
+  }
+
+  static String _mode(SourceMode m) => switch (m) {
+        SourceMode.sim => 'Simulated',
+        SourceMode.replay => 'Replay',
+        SourceMode.bridge => 'Bridge',
+        SourceMode.live => 'Live',
+      };
+}
+
+class _Entry extends StatelessWidget {
+  const _Entry(this.page, this.icon, this.label, {this.value, this.valueColor});
+  final String page;
+  final IconData icon;
+  final String label;
+  final String? value;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: CartTile(
+        key: Key('settings.page.$page'),
+        semanticLabel: label,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        onTap: () => context.dashRead.openSettings(page),
+        child: SizedBox(
+          height: 68,
+          child: Row(children: [
+            Icon(icon, size: 28, color: p.text),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(label,
+                  style: t.body.copyWith(fontWeight: FontWeight.w600)),
+            ),
+            if (value != null)
+              Text(value!,
+                  key: Key('settings.page.$page.value'),
+                  style: t.small.copyWith(
+                      color: valueColor ?? p.textDim,
+                      fontWeight: valueColor == null
+                          ? FontWeight.w500
+                          : FontWeight.w700)),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right_rounded, size: 30, color: p.textFaint),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _Page extends StatelessWidget {
+  const _Page({required this.title, required this.onBack, required this.child});
+  final String title;
+  final VoidCallback onBack;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        PaneHeader(title: title, back: true, onBack: onBack),
+        const SizedBox(height: 8),
+        Expanded(child: ListView(children: [child])),
+      ]);
+}
+
+/// A setting: label (and note) above, its control below, full width.
+class _Row extends StatelessWidget {
+  const _Row({required this.label, this.sub, required this.child});
+  final String label;
+  final String? sub;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 22),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(label,
+              style: context.type.body.copyWith(fontWeight: FontWeight.w600)),
+          if (sub != null) Text(sub!, style: context.type.caption),
           const SizedBox(height: 10),
-          ...children,
+          child,
         ]),
       );
 }
 
-class _Row extends StatelessWidget {
-  const _Row({required this.label, this.sub, required this.trailing});
+/// A setting with a switch on the right.
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({required this.label, this.sub, required this.toggle});
   final String label;
   final String? sub;
-  final Widget trailing;
+  final Widget toggle;
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: EdgeInsets.zero,
         child: Row(children: [
           Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: context.type.body),
+              Text(label,
+                  style:
+                      context.type.body.copyWith(fontWeight: FontWeight.w600)),
               if (sub != null) Text(sub!, style: context.type.caption),
             ]),
           ),
           const SizedBox(width: 12),
-          trailing,
+          toggle,
         ]),
       );
 }
@@ -84,12 +207,14 @@ class _DisplaySection extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final s = context.dash.settings;
-    return _Section(title: 'Display', children: [
+    bool sel(Color c) => s.cartColor.toARGB32() == c.toARGB32();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _Row(
         label: 'Theme',
         sub: 'Auto: night with the headlights on, or 7 PM to 7 AM',
-        trailing: SegmentedButton<ThemeChoice>(
+        child: SegmentedButton<ThemeChoice>(
           key: const Key('settings.theme'),
+          showSelectedIcon: false,
           segments: const [
             ButtonSegment(value: ThemeChoice.auto, label: Text('Auto')),
             ButtonSegment(value: ThemeChoice.day, label: Text('Day')),
@@ -99,65 +224,80 @@ class _DisplaySection extends StatelessWidget {
           onSelectionChanged: (v) => s.theme = v.single,
         ),
       ),
-      const SizedBox(height: 6),
-      Text('Cart colour', style: context.type.body),
-      const SizedBox(height: 8),
-      Wrap(spacing: 12, runSpacing: 10, children: [
-        for (final e in kCartColors.entries)
-          Semantics(
-            label: e.key,
-            selected: s.cartColor.toARGB32() == e.value.toARGB32(),
-            button: true,
-            child: GestureDetector(
-              key: Key('settings.color.${e.key}'),
-              onTap: () => s.cartColor = e.value,
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: e.value,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: s.cartColor.toARGB32() == e.value.toARGB32()
-                        ? p.accent
-                        : p.line,
-                    width: s.cartColor.toARGB32() == e.value.toARGB32() ? 4 : 2,
+      _Row(
+        label: 'Cart colour',
+        sub: 'Tints the body paint on the stage (never the seats or roof)',
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(children: [
+            for (final e in kCartColors.entries)
+              Semantics(
+                label: e.key,
+                selected: sel(e.value),
+                button: true,
+                child: GestureDetector(
+                  key: Key('settings.color.${e.key}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => s.cartColor = e.value,
+                  child: SizedBox(
+                    width: 64,
+                    height: 64,
+                    child: Center(
+                      child: Container(
+                        width: 54,
+                        height: 54,
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color:
+                                  sel(e.value) ? p.accent : Colors.transparent,
+                              width: 3),
+                        ),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: e.value,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: p.line, width: 1.5),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Text('Custom', style: context.type.caption),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Slider(
+                  key: const Key('settings.hue'),
+                  value: HSVColor.fromColor(s.cartColor).hue,
+                  max: 359,
+                  onChanged: (h) =>
+                      s.cartColor = HSVColor.fromAHSV(1, h, .75, .80).toColor(),
+                ),
+              ),
             ),
-          ),
-      ]),
-      const SizedBox(height: 10),
-      Row(children: [
-        Text('Custom hue', style: context.type.caption),
-        Expanded(
-          child: Slider(
-            key: const Key('settings.hue'),
-            value: HSVColor.fromColor(s.cartColor).hue,
-            max: 359,
-            onChanged: (h) =>
-                s.cartColor = HSVColor.fromAHSV(1, h, .75, .80).toColor(),
-          ),
-        ),
-        Text(hexColor(s.cartColor), style: context.type.caption),
-      ]),
-      Text(
-          'Recolour tints the body-paint mask from cart-gfx (hood, cowl and '
-          'side panels; never the seats or roof). Edges are approximate.',
-          style: context.type.caption.copyWith(color: p.textFaint)),
+            Text(hexColor(s.cartColor), style: context.type.caption),
+          ]),
+        ]),
+      ),
     ]);
   }
 }
 
-class _VehicleSection extends StatefulWidget {
-  const _VehicleSection();
+class _ChargerSection extends StatefulWidget {
+  const _ChargerSection();
 
   @override
-  State<_VehicleSection> createState() => _VehicleSectionState();
+  State<_ChargerSection> createState() => _ChargerSectionState();
 }
 
-class _VehicleSectionState extends State<_VehicleSection> {
+class _ChargerSectionState extends State<_ChargerSection> {
   bool _busy = false;
 
   @override
@@ -165,39 +305,29 @@ class _VehicleSectionState extends State<_VehicleSection> {
     final dash = context.dash;
     final bus = context.bus;
     final b = dash.backend;
-    final sim = b.simLights;
     final released = bus.flag(Keys.chargerReleased) ?? b.chargerReleased;
-    return _Section(title: 'Cart', children: [
-      _Row(
-        label: 'Headlights (simulated)',
-        sub: sim == null
-            ? 'Read from the head unit\'s ILL input'
-            : 'Stands in for the head unit\'s ILL input',
-        trailing: Switch(
-          key: const Key('settings.lights'),
-          value: bus.flag(Keys.bodyLights) ?? false,
-          onChanged: sim == null ? null : (v) => b.setSimLights(v),
-        ),
-      ),
-      _Row(
+    Future<void> set(bool v) async {
+      setState(() => _busy = true);
+      try {
+        await b.setChargerReleased(v);
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    }
+
+    return CartTile(
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+      onTap: _busy ? null : () => set(!released),
+      child: _SwitchRow(
         label: 'Release charger',
         sub: 'Drops the charger link so the phone app can connect',
-        trailing: Switch(
+        toggle: Switch(
           key: const Key('settings.release'),
           value: released,
-          onChanged: _busy
-              ? null
-              : (v) async {
-                  setState(() => _busy = true);
-                  try {
-                    await b.setChargerReleased(v);
-                  } finally {
-                    if (mounted) setState(() => _busy = false);
-                  }
-                },
+          onChanged: _busy ? null : set,
         ),
       ),
-    ]);
+    );
   }
 }
 
@@ -221,6 +351,7 @@ class _SourcesSectionState extends State<_SourcesSection> {
             void Function(T) set) =>
         SegmentedButton<T>(
           key: Key(key),
+          showSelectedIcon: false,
           segments: [
             for (final (v, l) in opts) ButtonSegment(value: v, label: Text(l)),
           ],
@@ -228,12 +359,12 @@ class _SourcesSectionState extends State<_SourcesSection> {
           onSelectionChanged: (v) => setState(() => set(v.single)),
         );
     final changed = d.toString() != current.toString();
-    return _Section(title: 'Sources', children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _Row(
         label: 'Controller',
         sub:
             'Bridge = tools/excar_tcp_bridge.py on ${d.bridgeHost}:${d.bridgePort}',
-        trailing: seg<SourceMode>(
+        child: seg<SourceMode>(
             'settings.excar',
             const [
               (SourceMode.sim, 'Sim'),
@@ -246,7 +377,7 @@ class _SourcesSectionState extends State<_SourcesSection> {
       _Row(
         label: 'Charger',
         sub: 'Live BLE is not wired into this build yet',
-        trailing: seg<SourceMode>(
+        child: seg<SourceMode>(
             'settings.charger',
             const [(SourceMode.sim, 'Sim'), (SourceMode.live, 'Live')],
             d.charger,
@@ -254,7 +385,7 @@ class _SourcesSectionState extends State<_SourcesSection> {
       ),
       _Row(
         label: 'Simulator scenario',
-        trailing: seg<SimScenario>(
+        child: seg<SimScenario>(
             'settings.scenario',
             const [
               (SimScenario.drive, 'Drive'),
@@ -271,6 +402,7 @@ class _SourcesSectionState extends State<_SourcesSection> {
                   color:
                       dash.sourceError != null ? context.palette.warn : null)),
         ),
+        const SizedBox(width: 12),
         FilledButton(
           key: const Key('settings.applySources'),
           onPressed: changed
@@ -297,23 +429,27 @@ class _AboutSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     final dash = context.dash;
-    return _Section(title: 'About', children: [
-      Text('Cart Dash 0.1.0 · M0 (simulators, no hardware)', style: t.small),
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Cart Dash 0.1.0 · M0 (simulators, no hardware)',
+          style: t.body.copyWith(fontWeight: FontWeight.w600)),
       Text('Cart: ${dash.profile.name}', style: t.small),
+      const SizedBox(height: 14),
       Text(
           'Read-only: the dash never writes to the motor controller. Charger '
           'commands are start, stop and equalize only, each confirmed by a '
-          'hold; in this build they are logged, not sent.',
-          style: t.caption),
-      const SizedBox(height: 6),
+          'hold on the Charging page; in this build they are logged, not '
+          'sent.',
+          style: t.small),
+      const SizedBox(height: 10),
       Text(
-          'Art: cart-gfx renders (ComfyUI). Font: Inter, SIL Open Font '
-          'License 1.1. Icons: Material Symbols.',
-          style: t.caption),
+          'Art: cart-gfx renders (ComfyUI), stand-ins. Font: Montserrat, SIL '
+          'Open Font License 1.1. Icons: Material Symbols.',
+          style: t.small),
+      const SizedBox(height: 10),
       Text(
           'Not affiliated with or endorsed by the makers of the cart, its '
           'controller or its charger.',
-          style: t.caption),
+          style: t.small),
     ]);
   }
 }

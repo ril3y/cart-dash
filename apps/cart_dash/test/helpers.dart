@@ -11,6 +11,7 @@ import 'package:cart_dash/src/settings.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_source/media_source.dart';
 
 final kNow = DateTime(2026, 10, 17, 14, 41);
 
@@ -271,7 +272,8 @@ Map<String, Object?> equalizing({bool lights = false}) => {
 DashController controllerFor(
   FakeBackend backend, {
   ThemeChoice theme = ThemeChoice.auto,
-  String app = 'builtin.drive',
+  String app = 'builtin.home',
+  String? page,
   Color? color,
   DashSettings? settings,
   AppRegistry? registry,
@@ -283,6 +285,8 @@ DashController controllerFor(
       profile: loadProfile(),
       clock: () => kNow,
       initialApp: app,
+      initialSettingsPage: page,
+      media: SimMediaSource(),
     );
 
 /// Pumps the full app at 1280x720, ratio 1.0, with the art decoded.
@@ -303,8 +307,8 @@ Future<void> settle(WidgetTester tester) async {
   final p = loadProfile();
   await tester.runAsync(() async {
     for (final a in [
-      p.hero.image,
-      if (p.hero.mask != null) p.hero.mask!,
+      p.stage.image,
+      if (p.stage.mask != null) p.stage.mask!,
       p.side.image,
       if (p.side.mask != null) p.side.mask!,
     ]) {

@@ -1,28 +1,30 @@
 import 'dart:convert';
 import 'dart:ui';
 
-/// Per-cart config (`assets/cart/cart_profile.json`): which renders to use,
-/// where the headlights and the pack slab sit (fractions of the image), and
-/// the power bar range.
+/// Per-cart config (`assets/cart/cart_profile.json`): the car-stage art
+/// (one `stage` entry: swap the render by editing it), where the headlights
+/// and the pack slab sit (fractions of the image), and the power range.
 class CartProfile {
   const CartProfile({
     required this.name,
     required this.defaultColor,
-    required this.hero,
+    required this.stage,
     required this.side,
+    this.wordmark = 'CART DASH',
     this.maxDrawKw = 10,
     this.maxRegenKw = 5,
   });
 
   factory CartProfile.fromJson(Map<String, dynamic> j) {
-    final h = j['hero'] as Map<String, dynamic>;
+    final h = j['stage'] as Map<String, dynamic>;
     final s = j['side'] as Map<String, dynamic>;
     final pack = s['pack'] as Map<String, dynamic>;
     final limits = (j['limits'] as Map<String, dynamic>?) ?? const {};
     return CartProfile(
       name: j['name'] as String,
       defaultColor: parseHexColor(j['defaultColor'] as String? ?? '#FFFFFF'),
-      hero: HeroArt(
+      wordmark: j['wordmark'] as String? ?? 'CART DASH',
+      stage: StageArt(
         image: h['image'] as String,
         mask: h['mask'] as String?,
         aspect: (h['width'] as num) / (h['height'] as num),
@@ -56,14 +58,20 @@ class CartProfile {
 
   final String name;
   final Color defaultColor;
-  final HeroArt hero;
+
+  /// Status-bar wordmark (text; never a vendor logo).
+  final String wordmark;
+
+  /// The cart on the stage: a cut-out (transparent background), ideally a
+  /// head-on front view.
+  final StageArt stage;
   final SideArt side;
   final double maxDrawKw;
   final double maxRegenKw;
 }
 
-class HeroArt {
-  const HeroArt({
+class StageArt {
+  const StageArt({
     required this.image,
     required this.aspect,
     this.mask,
@@ -71,9 +79,11 @@ class HeroArt {
     this.beamTo,
     this.beams,
   });
+
+  /// Transparent-background render.
   final String image;
 
-  /// PNG whose alpha marks the body paint (same size as [image]).
+  /// PNG/WebP whose alpha marks the body paint (same size as [image]).
   final String? mask;
   final double aspect;
   final List<Offset> headlights;

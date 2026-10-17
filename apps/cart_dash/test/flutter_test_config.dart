@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Loads the bundled Inter fonts and Material Icons so goldens show real
+/// Loads the bundled Montserrat fonts and Material Icons so goldens show real
 /// glyphs instead of the test font's boxes.
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,13 +22,9 @@ Future<void> loadCartFonts({required String fontsDir}) async {
     await loader.load();
   }
 
-  await load('packages/cart_ui/Inter', [
-    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold'])
-      '$fontsDir/Inter-$w.ttf'
-  ]);
-  await load('packages/cart_ui/InterDisplay', [
-    '$fontsDir/InterDisplay-Light.ttf',
-    '$fontsDir/InterDisplay-Medium.ttf',
+  await load('packages/cart_ui/Montserrat', [
+    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold'])
+      '$fontsDir/Montserrat-$w.ttf'
   ]);
   final icons = _materialIcons();
   if (icons != null) await load('MaterialIcons', [icons]);

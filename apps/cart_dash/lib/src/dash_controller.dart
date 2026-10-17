@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/widgets.dart';
+import 'package:media_source/media_source.dart';
 
 import 'backend.dart';
 import 'bus_model.dart';
@@ -16,23 +18,34 @@ typedef BackendFactory = DashBackend Function(SourceConfig config);
 /// The one built-in app that receives the charger command port.
 const String kChargingAppId = 'builtin.charging';
 
-/// App state: the backend (one CartCore), its bus model, settings, the app
-/// registry and which app is open.
+/// Built-in ids the shell itself navigates to.
+const String kHomeAppId = 'builtin.home';
+const String kSettingsAppId = 'builtin.settings';
+const String kMediaAppId = 'builtin.media';
+
+/// App state: the backend (one CartCore), its bus model, the media source,
+/// settings, the app registry, which app is open in the content pane and
+/// which Settings page.
 class DashController extends ChangeNotifier {
   DashController({
     required DashBackend backend,
     required this.settings,
     required this.registry,
     required this.profile,
+    MediaSource? media,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
+    String? initialSettingsPage,
   })  : _backend = backend,
         _commands = backend.claimChargerCommands(),
         _bus = BusModel(backend.bus),
+        media = media ?? SimMediaSource(),
         now = clock ?? DateTime.now {
     backend.start();
-    _current = initialApp ?? registry.enabled.first.id;
+    _current = initialApp ?? kHomeAppId;
+    if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
+    _settingsPage = initialSettingsPage;
     registry.addListener(_registryChanged);
     settings.addListener(notifyListeners);
   }
@@ -43,14 +56,19 @@ class DashController extends ChangeNotifier {
   final BackendFactory? backendFactory;
   final DateTime Function() now;
 
+  /// Now playing, transport, phones and the head-unit volume (not vehicle
+  /// data: never on the bus).
+  final MediaSource media;
+
   DashBackend _backend;
 
   /// Claimed from the backend; only [AppHost] hands it on, and only to the
-  /// built-in Charging screen (through [ChargerCommandScope]).
+  /// built-in Charging pane (through [ChargerCommandScope]).
   ChargerCommandPort _commands;
   BusModel _bus;
   bool _switching = false;
   late String _current;
+  String? _settingsPage;
   String? _sourceError;
 
   DashBackend get backend => _backend;
@@ -58,15 +76,30 @@ class DashController extends ChangeNotifier {
   String get currentApp => _current;
   String? get sourceError => _sourceError;
 
+  /// The open Settings page (`faults`, `display`, ...), null = the list.
+  String? get settingsPage => _settingsPage;
+
   void open(String id) {
     if (registry[id] == null || !registry.isEnabled(id)) return;
-    if (id == _current) return;
+    final page = id == kSettingsAppId ? null : _settingsPage;
+    if (id == _current && page == _settingsPage) return;
     _current = id;
+    _settingsPage = page;
+    notifyListeners();
+  }
+
+  void goHome() => open(kHomeAppId);
+
+  /// Opens Settings, on [page] when given (the status-bar fault icon opens
+  /// `faults`).
+  void openSettings([String? page]) {
+    _current = kSettingsAppId;
+    _settingsPage = page;
     notifyListeners();
   }
 
   void _registryChanged() {
-    if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
+    if (!registry.isEnabled(_current)) _current = kHomeAppId;
     notifyListeners();
   }
 
@@ -118,6 +151,7 @@ class DashController extends ChangeNotifier {
     registry.removeListener(_registryChanged);
     settings.removeListener(notifyListeners);
     _bus.dispose();
+    media.dispose();
     unawaited(_backend.dispose());
     super.dispose();
   }
@@ -148,32 +182,54 @@ extension DashContext on BuildContext {
   DashController get dashRead => DashScope.read(this);
 }
 
-/// Builds the registry entry [appId] for the app pane. The built-in Charging
-/// screen (and nothing else) gets the charger command port through a
-/// [ChargerCommandScope]; every other pane, and later every mini app, sees
-/// the bus and read-only views only.
+/// Builds the registry entry [appId] for the content pane: its [glance]
+/// while moving (or a placeholder when it has none), else its pane. The
+/// built-in Charging pane (and nothing else, not even its glance) gets the
+/// charger command port through a [ChargerCommandScope]; every other pane,
+/// and later every mini app, sees the bus and read-only views only.
 class AppHost extends StatelessWidget {
-  const AppHost({super.key, required this.appId});
+  const AppHost({super.key, required this.appId, required this.moving});
   final String appId;
+  final bool moving;
 
   @override
   Widget build(BuildContext context) {
     final dash = context.dash;
     final app = dash.registry[appId]!;
-    final child = app.builder(context);
+    if (moving) {
+      final glance = app.glance;
+      return glance == null
+          ? HiddenWhileMoving(label: app.label)
+          : glance(context);
+    }
+    final child = app.pane(context);
     if (app.id != kChargingAppId) return child;
     return ChargerCommandScope._(port: dash._commands, child: child);
   }
 }
 
+/// What an app without a glance view shows while moving.
+class HiddenWhileMoving extends StatelessWidget {
+  const HiddenWhileMoving({super.key, required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        key: const Key('pane.hidden'),
+        child: Text('$label is available when parked',
+            textAlign: TextAlign.center,
+            style: context.type.label.copyWith(fontSize: 26)),
+      );
+}
+
 /// The charger command port, provided only around the built-in Charging
-/// screen by [AppHost].
+/// pane by [AppHost].
 class ChargerCommandScope extends InheritedWidget {
   const ChargerCommandScope._({required this.port, required super.child});
 
   final ChargerCommandPort port;
 
-  /// Null outside the Charging screen.
+  /// Null outside the Charging pane.
   static ChargerCommandPort? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ChargerCommandScope>()?.port;
 

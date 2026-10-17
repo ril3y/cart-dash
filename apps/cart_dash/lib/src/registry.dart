@@ -3,33 +3,54 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// One app the shell can show: a built-in now, a mini app later (M6, same
-/// registry shape: id, enabled, order).
+/// A built-in app (and later a mini app): what the shell needs to place it.
+///
+/// - [pane]: the full view in the content pane (parked).
+/// - [glance]: what the pane shows while moving; null hides the app while
+///   moving (a placeholder takes its place). A glance keeps every text at
+///   24 px or more, has no scrolling, and only big targets.
+/// - [homeTile]: its tile on Home (null = not on Home).
+/// - [status]: a small status-bar widget shown while the app itself is not
+///   on screen (e.g. Media's now-playing glyph); return null to hide it.
+/// - [rail]: has an icon on the right rail (Home, Media, Apps, Settings).
 class AppEntry {
   const AppEntry({
     required this.id,
     required this.label,
     required this.icon,
-    required this.builder,
+    required this.pane,
+    this.glance,
+    this.homeTile,
+    this.status,
+    this.rail = false,
     this.locked = false,
-    this.showWhileMoving = true,
   });
 
-  /// Stable id, e.g. `builtin.drive`.
+  /// Stable id, e.g. `builtin.media`.
   final String id;
   final String label;
   final IconData icon;
-  final WidgetBuilder builder;
+  final WidgetBuilder pane;
+  final WidgetBuilder? glance;
+  final HomeTile? homeTile;
+  final Widget? Function(BuildContext context)? status;
+  final bool rail;
 
-  /// Cannot be disabled (Apps and Settings, so the owner can't lock
-  /// themselves out).
+  /// Cannot be disabled (Home, Apps and Settings, so the owner can't lock
+  /// themselves out; Settings is also always on the rail).
   final bool locked;
 
-  /// Spec 5.3 / 7.1: apps not marked safe are replaced by a placeholder
-  /// above 2 mph (either direction). Only apps whose moving view keeps all
-  /// text >= 24 px with no scrolling may set this (Drive, and Charging with
-  /// its glance view); Battery, Faults, Apps and Settings do not.
-  final bool showWhileMoving;
+  /// Spec 5.3 / 7.1: shown (as its glance) while moving.
+  bool get showWhileMoving => glance != null;
+}
+
+/// An app's tile on Home. [wide] spans both columns. [builder] replaces
+/// the default tile body (icon + label + [subtitle]).
+class HomeTile {
+  const HomeTile({this.wide = false, this.subtitle, this.builder});
+  final bool wide;
+  final String? Function(BuildContext context)? subtitle;
+  final WidgetBuilder? builder;
 }
 
 /// Enabled flags and order for every registered app, persisted with
@@ -69,7 +90,7 @@ class AppRegistry extends ChangeNotifier {
           if (_apps[id] case final a?) a
       ];
 
-  /// What the dock shows.
+  /// What Home, the rail and Apps show.
   List<AppEntry> get enabled => [
         for (final a in all)
           if (isEnabled(a.id)) a

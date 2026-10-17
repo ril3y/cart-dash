@@ -46,10 +46,25 @@ const double kSnapVolts = 6;
 const double kSnapTempC = 10;
 const double kSnapMiles = 1;
 
-/// Drive kW readout: "6.4 kW", "−2.4 kW" (regen), "— kW" when unknown.
+/// Stage kW readout: "6.4 kW", "−2.4 kW" (regen), "— kW" when unknown.
 /// Values that round to zero read "0.0 kW", never "−0.0 kW".
 String kwText(double? kw) {
   if (kw == null) return '— kW';
   final s = kw.abs().toStringAsFixed(1);
   return '${kw < 0 && s != '0.0' ? '−' : ''}$s kW';
+}
+
+/// The one quiet line under MPH while a limit is active, from the
+/// controller-derived `ctrl.limit_reason` label; null when nothing limits.
+/// [warning] is true for limits the driver should act on (battery, heat).
+({String text, bool warning})? limitLine(String? reason) {
+  if (reason == null || reason.trim().isEmpty) return null;
+  final cap = RegExp(r'^Speed cap\s+(\d+)').firstMatch(reason);
+  if (cap != null) return (text: 'Limited to ${cap[1]} mph', warning: false);
+  return switch (reason) {
+    'Battery sag' => (text: 'Low battery: less power', warning: true),
+    'Thermal' => (text: 'Running hot: less power', warning: true),
+    'Power limited' => (text: 'At full power', warning: false),
+    _ => (text: reason, warning: false),
+  };
 }

@@ -57,10 +57,10 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(DashApp(controller: c));
     await tester.pump();
-    final speed = tester.widget<Text>(find.byKey(const Key('drive.speed')));
+    final speed = tester.widget<Text>(find.byKey(const Key('stage.speed')));
     expect(speed.data, isNot('—'));
     expect(find.text('SIM'), findsOneWidget);
-    expect(find.byKey(const Key('status.controller')), findsOneWidget);
+    expect(find.byKey(const Key('status.bluetooth')), findsOneWidget);
 
     // The controller holds the one charger command port; nothing else that
     // reaches the backend can claim it.

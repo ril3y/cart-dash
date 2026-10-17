@@ -16,6 +16,8 @@ dependencies:
     path: ../../packages/cart_ui
   flutter:
     sdk: flutter
+  media_source:
+    path: ../../packages/media_source
   shared_preferences: ^2.5.3
   vehicle_bus:
     path: ../../packages/vehicle_bus

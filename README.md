@@ -14,6 +14,7 @@ Private. Design: `docs/specs/2026-10-17-cart-dash-design.md`.
 | `packages/vehicle_bus` | Signal model and bus; no driver imports |
 | `packages/cart_core` | The only package that imports drivers |
 | `packages/cart_ui` | Design system and dash widgets |
+| `packages/media_source` | Media app backend (`MediaSource`, `SimMediaSource`); not vehicle data |
 | `packages/excar_*` | Read-only EXCAR controller protocol, tables and driver |
 | `tools/excar_tcp_bridge.py` | Mac-side read-only serial bridge (TCP 5331) |
 | `tools/cart-gfx` | MCP server for cart art on ComfyUI (see its README) |
