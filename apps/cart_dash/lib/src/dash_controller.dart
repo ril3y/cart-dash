@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:media_source/media_source.dart';
 
 import 'backend.dart';
+import 'builtins.dart';
 import 'bus_model.dart';
 import 'cart_profile.dart';
 import 'map/location_trail.dart';
@@ -12,6 +13,7 @@ import 'map/map_tiles.dart';
 import 'registry.dart';
 import 'settings.dart';
 import 'trip/trip_tracker.dart';
+import 'widgets/home_layout.dart';
 
 /// Builds an UNSTARTED backend; the controller starts it once the previous
 /// one has stopped.
@@ -37,6 +39,7 @@ class DashController extends ChangeNotifier {
     MediaSource? media,
     TripTracker? trip,
     MapTiles? mapTiles,
+    HomeLayout? homeLayout,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -46,6 +49,8 @@ class DashController extends ChangeNotifier {
         _bus = BusModel(backend.bus),
         media = media ?? SimMediaSource(),
         mapTiles = mapTiles ?? MapTiles.network(profile.map),
+        homeLayout =
+            homeLayout ?? HomeLayout.memory(registry, defaultHomeLayout()),
         now = clock ?? DateTime.now,
         trip =
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock) {
@@ -74,6 +79,9 @@ class DashController extends ChangeNotifier {
 
   /// Map tiles (network with an on-disk cache; a drawn grid in tests).
   final MapTiles mapTiles;
+
+  /// The owner's widgets on Home (`home.v1`).
+  final HomeLayout homeLayout;
 
   /// This drive's breadcrumb trail (memory only).
   final LocationTrail trail = LocationTrail();
@@ -170,6 +178,7 @@ class DashController extends ChangeNotifier {
   void dispose() {
     registry.removeListener(_registryChanged);
     settings.removeListener(notifyListeners);
+    homeLayout.dispose();
     trip.dispose();
     trail.dispose();
     _bus.dispose();

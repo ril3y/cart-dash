@@ -8,7 +8,6 @@ import 'widgets/widget_spec.dart';
 /// A built-in app (and later a mini app): what the shell needs to place it.
 ///
 /// - [pane]: the view in the content pane (the same parked or moving).
-/// - [homeTile]: its tile on Home (null = not on Home).
 /// - [widgets]: the live glances it offers for Home (the owner places them).
 /// - [status]: a small status-bar widget shown while the app itself is not
 ///   on screen (e.g. Media's now-playing glyph); return null to hide it.
@@ -19,7 +18,6 @@ class AppEntry {
     required this.label,
     required this.icon,
     required this.pane,
-    this.homeTile,
     this.widgets = const [],
     this.status,
     this.rail = false,
@@ -31,7 +29,6 @@ class AppEntry {
   final String label;
   final IconData icon;
   final WidgetBuilder pane;
-  final HomeTile? homeTile;
   final List<WidgetSpec> widgets;
   final Widget? Function(BuildContext context)? status;
   final bool rail;
@@ -39,15 +36,6 @@ class AppEntry {
   /// Cannot be disabled (Home, Apps and Settings, so the owner can't lock
   /// themselves out; Settings is also always on the rail).
   final bool locked;
-}
-
-/// An app's tile on Home. [wide] spans both columns. [builder] replaces
-/// the default tile body (icon + label + [subtitle]).
-class HomeTile {
-  const HomeTile({this.wide = false, this.subtitle, this.builder});
-  final bool wide;
-  final String? Function(BuildContext context)? subtitle;
-  final WidgetBuilder? builder;
 }
 
 /// Enabled flags and order for every registered app, persisted with

@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'src/widgets/home_layout.dart';
 import 'src/app.dart';
 import 'src/backend.dart';
 import 'src/builtins.dart';
@@ -46,6 +47,8 @@ Future<void> main() async {
   final settings =
       await DashSettings.load(prefs, defaultColor: profile.defaultColor);
   final registry = await AppRegistry.load(prefs, builtInApps());
+  final homeLayout =
+      await HomeLayout.load(prefs, registry, defaultHomeLayout());
   final trip = await TripTracker.load(prefs, tripConfigFor(profile));
 
   // Tiles cached under app support (the OS may clear the cache dir).
@@ -76,6 +79,7 @@ Future<void> main() async {
       backend: backend,
       settings: settings,
       registry: registry,
+      homeLayout: homeLayout,
       profile: profile,
       trip: trip,
       backendFactory: make,

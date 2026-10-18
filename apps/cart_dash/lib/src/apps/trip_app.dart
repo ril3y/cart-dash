@@ -214,14 +214,6 @@ class _RangeBasis extends StatelessWidget {
   }
 }
 
-/// Home tile subtitle: this drive's miles and Wh/mi.
-String? tripSubtitle(BuildContext context) {
-  final d = context.dash.trip.meter.drive;
-  final w = d.whPerMile;
-  final mi = '${d.miles.toStringAsFixed(1)} mi';
-  return w == null ? mi : '$mi · ${w.round()} Wh/mi';
-}
-
 /// Home widget: this drive's miles and Wh/mi; wide adds the regen share
 /// and a draw-vs-regen bar.
 class TripWidget extends StatelessWidget {

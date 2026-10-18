@@ -14,6 +14,7 @@ import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/shell/car_stage.dart';
 import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
+import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -213,11 +214,17 @@ void main() {
         (tester) async {
       final c =
           await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
-      // Page 1 tiles (Lighting is pushed to page 2 by Map and Trip).
-      for (final id in ['media', 'map', 'charging', 'battery', 'trip']) {
+      // The default layout.
+      for (final id in [
+        'media.nowplaying',
+        'map.mini',
+        'charging.status',
+        'battery.health',
+        'trip.summary'
+      ]) {
         expect(find.byKey(Key('home.builtin.$id')), findsOneWidget);
       }
-      await tester.tap(find.byKey(const Key('home.builtin.charging')));
+      await tester.tap(find.byKey(const Key('home.builtin.charging.status')));
       await tester.pump();
       expect(find.byType(ChargingPane), findsOneWidget);
       // The stage stays.
@@ -251,8 +258,8 @@ void main() {
         expect(find.byKey(Key('apps.builtin.$id.enabled')), findsNothing);
       }
       await tap(tester, 'rail.builtin.home');
-      expect(find.byKey(const Key('home.builtin.battery')), findsNothing);
-      expect(find.byKey(const Key('home.builtin.lighting')), findsOneWidget);
+      expect(find.byKey(const Key('home.builtin.battery.health')), findsNothing);
+      expect(find.byKey(const Key('home.builtin.trip.summary')), findsOneWidget);
       c.dispose();
     });
 
@@ -263,7 +270,7 @@ void main() {
       c.registry.setEnabled('builtin.media', false);
       await tester.pump();
       expect(find.byKey(const Key('rail.builtin.media')), findsNothing);
-      expect(find.byKey(const Key('home.builtin.media')), findsNothing);
+      expect(find.byKey(const Key('home.builtin.media.nowplaying')), findsNothing);
       expect(find.byKey(const Key('rail.builtin.settings')), findsOneWidget);
       c.dispose();
     });
@@ -279,14 +286,19 @@ void main() {
     });
 
     testWidgets(
-        'registration API: a registered app gets a home tile, a pane, a '
+        'registration API: a registered app gets widgets, a pane, a '
         'status widget and the same pane while moving', (tester) async {
       final extra = AppEntry(
         id: 'test.timer',
         label: 'Timer',
         icon: Icons.timer_outlined,
         pane: (_) => const Text('timer pane', key: Key('timer.pane')),
-        homeTile: HomeTile(subtitle: (_) => 'Lap 3'),
+        widgets: [
+          WidgetSpec(
+              id: 'test.timer.laps',
+              title: 'Laps',
+              builder: (_, __) => const Text('Lap 3', key: Key('timer.widget'))),
+        ],
         status: (_) =>
             const Icon(Icons.timer_outlined, key: Key('timer.status')),
       );
@@ -295,7 +307,15 @@ void main() {
           tester,
           controllerFor(b,
               registry: AppRegistry.memory([...builtInApps(), extra])));
-      // On Home its tile is on screen, so no status widget.
+      // A new app's widget is not on Home until the owner adds it.
+      expect(find.byKey(const Key('timer.widget')), findsNothing);
+      c.homeLayout.add('test.timer.laps');
+      await tester.pump();
+      // The sixth widget starts a second page.
+      await tester.drag(find.byType(PageView), const Offset(-800, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('timer.widget')), findsOneWidget);
+      // On Home its widget is on screen, so no status widget.
       expect(find.byKey(const Key('timer.status')), findsNothing);
       c.open('test.timer');
       await tester.pump();
@@ -320,21 +340,27 @@ void main() {
               label: 'Extra $i',
               icon: Icons.extension_outlined,
               pane: (_) => const SizedBox(),
-              homeTile: const HomeTile()),
+              widgets: [
+                WidgetSpec(
+                    id: 'test.extra$i.w',
+                    title: 'Extra $i',
+                    builder: (_, __) => const Text('x'))
+              ]),
       ];
-      // Three rows fit one page (Map off: Media, Charging + Battery,
-      // Lighting + Settings).
+      // The default layout fits one page (Media; Map + Charging; Battery
+      // + Trip).
       final plain = await pumpDash(
-          tester,
-          controllerFor(FakeBackend(values: parked()),
-              registry: AppRegistry.memory(builtInApps())
-                ..setEnabled('builtin.map', false)));
+          tester, controllerFor(FakeBackend(values: parked())));
       expect(find.byType(PageDots), findsNothing);
       plain.dispose();
       final c = await pumpDash(
           tester,
           controllerFor(FakeBackend(values: parked()),
               registry: AppRegistry.memory([...builtInApps(), ...more])));
+      for (var i = 0; i < 3; i++) {
+        c.homeLayout.add('test.extra$i.w');
+      }
+      await tester.pump();
       expect(find.byType(PageDots), findsOneWidget);
       c.dispose();
     });
@@ -760,13 +786,6 @@ void main() {
       expect(text(tester, 'trip.whmi.drive'), '—');
       expect(text(tester, 'trip.miles.charge'), '9.0 mi');
       expect(c.trip.meter.drive.startedAt, kNow);
-      c.dispose();
-    });
-
-    testWidgets('home tile: this drive miles and Wh/mi', (tester) async {
-      final c = await pumpDash(tester,
-          controllerFor(FakeBackend(values: parked()), trip: sampleTrip()));
-      expect(text(tester, 'home.builtin.trip.sub'), '3.4 mi · 139 Wh/mi');
       c.dispose();
     });
 
@@ -1232,7 +1251,13 @@ void main() {
     for (final k in ['prev', 'play', 'next']) {
       check(keyed('media.tile.$k'));
     }
-    for (final id in ['media', 'charging', 'battery', 'lighting']) {
+    for (final id in [
+      'media.nowplaying',
+      'map.mini',
+      'charging.status',
+      'battery.health',
+      'trip.summary'
+    ]) {
       check(find.byKey(Key('home.builtin.$id')));
     }
     c.open('builtin.charging');

@@ -76,10 +76,11 @@ class StatusBar extends StatelessWidget {
   }
 
   /// An app's status widget hides while the app itself is on screen (its
-  /// pane, or Home with its tile).
+  /// pane, or Home with one of its widgets).
   static bool _onScreen(DashController dash, String id) =>
       dash.currentApp == id ||
-      (dash.currentApp == kHomeAppId && dash.registry[id]?.homeTile != null);
+      (dash.currentApp == kHomeAppId &&
+          dash.homeLayout.visible.any((w) => w.app.id == id));
 
   static List<Widget> _linkIcons(BuildContext context, BusModel bus) {
     final p = context.palette;
