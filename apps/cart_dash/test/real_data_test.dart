@@ -3,6 +3,7 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -65,7 +66,8 @@ void main() {
   testWidgets('switching sources moves the dash to the other trip',
       (tester) async {
     final live = TripTracker.memory(_cfg), sim = TripTracker.memory(_cfg);
-    final d = _dash(FakeBackend(), live, sim, NoMediaSource(), SimMediaSource());
+    final d =
+        _dash(FakeBackend(), live, sim, NoMediaSource(), SimMediaSource());
     expect(d.trip, same(sim));
     await d.applySources(const SourceConfig(excar: SourceMode.bridge));
     expect(d.trip, same(live));
@@ -85,5 +87,29 @@ void main() {
     expect(await prefs.getString('trip.v1'), isNull);
     expect(t.meter.drive.miles, 0);
     expect(t.meter.sinceCharge.miles, 0);
+  });
+
+  testWidgets('the title is the cart name, BINTELLI by default',
+      (tester) async {
+    final settings = DashSettings.memory();
+    final c = await pumpDash(
+        tester,
+        DashController(
+          backend: FakeBackend(values: parked()),
+          settings: settings,
+          registry: AppRegistry.memory(builtInApps()),
+          profile: loadProfile(),
+          clock: () => kNow,
+          media: SimMediaSource(),
+          mapTiles: const MapTiles.grid(),
+        ));
+    expect(find.text('BINTELLI'), findsOneWidget);
+    settings.cartName = 'Porter Cart';
+    await tester.pump();
+    expect(find.text('PORTER CART'), findsOneWidget);
+    settings.cartName = '  ';
+    await tester.pump();
+    expect(find.text('BINTELLI'), findsOneWidget);
+    c.dispose();
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'apps/apps_app.dart';
 import 'apps/battery_app.dart';
 import 'apps/charging_app.dart';
+import 'apps/controller_app.dart';
 import 'apps/home_app.dart';
 import 'apps/lighting_app.dart';
 import 'apps/map_app.dart';
@@ -15,7 +16,7 @@ import 'widgets/widget_spec.dart';
 
 /// Built-in apps, registered through the same API mini apps will use.
 /// Default order (rail and Apps drawer): Home, Media, Map, Charging, Battery,
-/// Trip, Lighting, Apps, Settings. Home shows the owner's widgets
+/// Trip, Controller, Lighting, Apps, Settings. Home shows the owner's widgets
 /// ([defaultHomeLayout] on first run); Lighting and Settings have none.
 List<AppEntry> builtInApps() => [
       AppEntry(
@@ -99,6 +100,20 @@ List<AppEntry> builtInApps() => [
             title: 'This drive',
             sizes: const {WidgetSize.small, WidgetSize.wide},
             builder: (_, size) => TripWidget(size: size),
+          ),
+        ],
+      ),
+      AppEntry(
+        id: 'builtin.controller',
+        label: 'Controller',
+        icon: Icons.developer_board_rounded,
+        pane: (_) => const ControllerPane(),
+        widgets: [
+          WidgetSpec(
+            id: 'builtin.controller.power',
+            title: 'Pack power',
+            sizes: const {WidgetSize.small, WidgetSize.wide},
+            builder: (_, size) => ControllerPowerWidget(size: size),
           ),
         ],
       ),

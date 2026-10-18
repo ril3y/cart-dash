@@ -47,7 +47,8 @@ class StatusBar extends StatelessWidget {
           ),
           _Fade(
             visible: !moving,
-            child: Text(dash.profile.wordmark,
+            child: Text(
+                (dash.settings.cartName ?? dash.profile.wordmark).toUpperCase(),
                 key: const Key('status.wordmark'),
                 style: context.type.caption.copyWith(
                     color: p.text,

@@ -1,0 +1,228 @@
+import 'package:excar_tables/excar_tables.dart';
+
+import 'excar_source.dart';
+
+/// One controller variable as the Controller app shows it (plain data; no
+/// driver types leave cart_core).
+class ControllerValue {
+  const ControllerValue({
+    required this.name,
+    required this.label,
+    required this.group,
+    required this.text,
+    this.value,
+    this.unit,
+    this.help,
+    this.retained = false,
+  });
+
+  /// Firmware symbol, e.g. `BatEmptyVolts`.
+  final String name;
+
+  /// Vendor label, e.g. "BDI Empty Volts" (the symbol when there is none).
+  final String label;
+
+  /// Vendor menu group, e.g. "Battery".
+  final String group;
+
+  /// Display text: the scaled number with its decimals, or the enum label.
+  final String text;
+
+  /// Scaled number; null for an enum label.
+  final num? value;
+  final String? unit;
+  final String? help;
+
+  /// A setting stored in the controller (vs a live reading).
+  final bool retained;
+
+  Map<String, Object?> toJson() => {
+        'n': name,
+        'l': label,
+        'g': group,
+        't': text,
+        if (value != null) 'v': value,
+        if (unit != null) 'u': unit,
+        if (help != null) 'h': help,
+        if (retained) 'r': 1,
+      };
+
+  static ControllerValue fromJson(Map<String, Object?> j) => ControllerValue(
+        name: j['n'] as String,
+        label: j['l'] as String,
+        group: j['g'] as String,
+        text: j['t'] as String,
+        value: j['v'] as num?,
+        unit: j['u'] as String?,
+        help: j['h'] as String?,
+        retained: j['r'] == 1,
+      );
+}
+
+/// A set of values read together.
+class ControllerReadout {
+  const ControllerReadout({
+    required this.readAt,
+    required this.values,
+    this.table,
+  });
+
+  final DateTime readAt;
+  final List<ControllerValue> values;
+  final String? table;
+
+  /// Groups in table order, each with its values.
+  Map<String, List<ControllerValue>> get byGroup {
+    final out = <String, List<ControllerValue>>{};
+    for (final v in values) {
+      (out[v.group] ??= []).add(v);
+    }
+    return out;
+  }
+
+  ControllerValue? operator [](String name) {
+    for (final v in values) {
+      if (v.name == name) return v;
+    }
+    return null;
+  }
+
+  Map<String, Object?> toJson() => {
+        'v': 1,
+        'readAt': readAt.toIso8601String(),
+        if (table != null) 'table': table,
+        'values': [for (final v in values) v.toJson()],
+      };
+
+  static ControllerReadout fromJson(Map<String, Object?> j) =>
+      ControllerReadout(
+        readAt: DateTime.parse(j['readAt'] as String),
+        table: j['table'] as String?,
+        values: [
+          for (final v in (j['values'] as List? ?? const []))
+            ControllerValue.fromJson((v as Map).cast<String, Object?>())
+        ],
+      );
+}
+
+/// Which variables a readout covers.
+enum ReadoutKind {
+  /// Settings stored in the controller (vendor "Retain" Y).
+  settings,
+
+  /// Everything else the vendor UI shows: live readings and states.
+  live,
+}
+
+/// Vendor groups that are not for people: unused slots, internals, debug.
+const kHiddenGroups = {'RESERVED', 'INTERNAL', 'FFFF', 'Debug Parameter'};
+
+/// Variables of [kind] in [table], the way the vendor UI would list them
+/// (display conditions are applied after the read, see [readReadout]).
+List<VarDef> readoutVars(VarTable table, ReadoutKind kind) => [
+      for (final v in table.vars.values)
+        if (v.group != null &&
+            !kHiddenGroups.contains(v.group) &&
+            v.special != 'POINTER' &&
+            v.special != 'SCALE' &&
+            v.showIf?.trim().toLowerCase() != '(false)' &&
+            v.retained == (kind == ReadoutKind.settings))
+          v
+    ];
+
+/// Reads [kind] from the controller (READMEM only, bulk lane; settings are
+/// read twice) and keeps what the vendor UI would show for this
+/// controller's configuration.
+Future<ControllerReadout> readReadout(
+    ExcarBusSource src, ReadoutKind kind, DateTime at) async {
+  final table = src.varTable;
+  if (table == null) throw StateError('controller not connected');
+  final vars = readoutVars(table, kind);
+  final conds = <String, ShowCondition>{};
+  final needed = <String>{};
+  for (final v in vars) {
+    final c = v.showIf;
+    if (c == null) continue;
+    try {
+      final sc = conds[v.name] = ShowCondition.parse(c);
+      needed.addAll(sc.variables);
+    } on FormatException {
+      // Unparsable: shown.
+    }
+  }
+  final extra = [
+    for (final n in needed)
+      if (table.vars[n] != null && !vars.any((v) => v.name == n)) table.vars[n]!
+  ];
+  final raw = await src
+      .readVars([...vars, ...extra], verified: kind == ReadoutKind.settings);
+  final scales = src.scales;
+  final out = <ControllerValue>[];
+  for (final v in vars) {
+    final r = raw[v.name];
+    if (r == null) continue;
+    if (conds[v.name]?.eval(raw) == false) continue;
+    out.add(controllerValue(v, r, scales));
+  }
+  return ControllerReadout(readAt: at, values: out, table: table.name);
+}
+
+/// [v] with raw value [raw], formatted.
+ControllerValue controllerValue(VarDef v, int raw, Map<String, num> scales) {
+  final label =
+      (v.displayName ?? v.name).replaceAll(RegExp(r'\s+'), ' ').trim();
+  final labels = v.labels;
+  if (labels != null) {
+    return ControllerValue(
+        name: v.name,
+        label: label,
+        group: v.group ?? '',
+        text: labels[raw] ?? '$raw',
+        help: v.help,
+        retained: v.retained);
+  }
+  num? value;
+  try {
+    value = v.scaled(raw, scales);
+  } on Object {
+    value = null;
+  }
+  final d = v.decimals ?? 0;
+  final text = value == null
+      ? '$raw'
+      : (value is int ? '$value' : value.toStringAsFixed(d));
+  return ControllerValue(
+      name: v.name,
+      label: label,
+      group: v.group ?? '',
+      text: text,
+      value: value,
+      unit: v.unit,
+      help: v.help,
+      retained: v.retained);
+}
+
+/// Which controller this is (FIXADR identity registers) and its table.
+class ControllerInfoView {
+  const ControllerInfoView({
+    required this.table,
+    required this.frameId,
+    required this.configId,
+    required this.swId,
+    required this.swVer,
+    required this.motId,
+    required this.motType,
+    required this.fwId,
+    required this.fwVer,
+  });
+
+  final String table;
+  final int frameId;
+  final int configId;
+  final int swId;
+  final int swVer;
+  final int motId;
+  final int motType;
+  final int fwId;
+  final int fwVer;
+}

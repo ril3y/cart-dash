@@ -31,8 +31,7 @@ void main() {
     expect(denied.text, contains('permission'));
     expect(denied.problem, isTrue);
     expect(status(adapter: BleAdapter.off).text, 'Bluetooth is off');
-    expect(status(link: 'ready', name: 'CHARGER').text,
-        'Connected to CHARGER');
+    expect(status(link: 'ready', name: 'CHARGER').text, 'Connected to CHARGER');
     expect(status(link: 'connecting').text, 'Looking for the charger…');
     expect(status(link: 'connecting', name: 'CHARGER').text,
         'Connecting to CHARGER…');
@@ -47,12 +46,9 @@ void main() {
         config: const SourceConfig(
             excar: SourceMode.bridge, charger: SourceMode.live),
         values: {...parked(), Keys.chargerLink: 'reconnecting'});
-    final c =
-        await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
+    final c = await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
     expect(
-        tester
-            .widget<Text>(find.byKey(const Key('charging.link.status')))
-            .data,
+        tester.widget<Text>(find.byKey(const Key('charging.link.status'))).data,
         'Not connected to the charger; retrying');
     await tester.tap(find.byKey(const Key('charging.link')));
     await settle(tester);

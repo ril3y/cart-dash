@@ -9,6 +9,8 @@ import 'backend.dart';
 import 'builtins.dart';
 import 'bus_model.dart';
 import 'cart_profile.dart';
+import 'controller/controller_store.dart';
+import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
 import 'map/location_trail.dart';
 import 'map/map_tiles.dart';
@@ -43,6 +45,7 @@ class DashController extends ChangeNotifier {
     TripTracker? trip,
     TripTracker? simTrip,
     FaultLog? faultLog,
+    ControllerStore? controllerStore,
     this.chargerBle,
     MapTiles? mapTiles,
     HomeLayout? homeLayout,
@@ -62,9 +65,13 @@ class DashController extends ChangeNotifier {
         _trip =
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock),
         _simTrip = simTrip,
-        faultLog = faultLog ?? FaultLog.memory(clock: clock) {
+        faultLog = faultLog ?? FaultLog.memory(clock: clock),
+        controllerStore = controllerStore ?? ControllerStore.memory(),
+        powerMonitor = PowerMonitor(clock: clock) {
     this.trip.attach(_bus, profile);
     this.faultLog.attach(backend, _bus);
+    this.controllerStore.attach(backend, _bus);
+    powerMonitor.attach(_bus, profile);
     backend.start();
     trail.attach(_bus);
     _current = initialApp ?? kHomeAppId;
@@ -87,6 +94,12 @@ class DashController extends ChangeNotifier {
 
   /// Cached fault history, odometer log and seen-live fault context.
   final FaultLog faultLog;
+
+  /// Controller app: stored settings (cached) and live values.
+  final ControllerStore controllerStore;
+
+  /// Controller app › Power: lows, highs, trace, pack resistance.
+  final PowerMonitor powerMonitor;
 
   /// The charger's Bluetooth side (scan, chosen charger); null in tests and
   /// when the charger is simulated from the start.
@@ -220,6 +233,8 @@ class DashController extends ChangeNotifier {
       if (!identical(oldTrip, trip)) oldTrip.detach();
       trip.attach(_bus, profile);
       faultLog.attach(next, _bus);
+      controllerStore.attach(next, _bus);
+      powerMonitor.attach(_bus, profile);
       trail.attach(_bus);
       _sourceError = null;
       settings.sources = config;
@@ -237,6 +252,8 @@ class DashController extends ChangeNotifier {
     settings.removeListener(notifyListeners);
     homeLayout.dispose();
     faultLog.dispose();
+    controllerStore.dispose();
+    powerMonitor.dispose();
     _trip.dispose();
     _simTrip?.dispose();
     trail.dispose();

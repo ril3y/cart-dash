@@ -10,7 +10,7 @@ class CartProfile {
     required this.defaultColor,
     required this.stage,
     required this.side,
-    this.wordmark = 'CART DASH',
+    this.wordmark = 'BINTELLI',
     this.maxDrawKw = 10,
     this.maxRegenKw = 5,
     this.invertPackCurrent = false,
@@ -26,7 +26,7 @@ class CartProfile {
     return CartProfile(
       name: j['name'] as String,
       defaultColor: parseHexColor(j['defaultColor'] as String? ?? '#FFFFFF'),
-      wordmark: j['wordmark'] as String? ?? 'CART DASH',
+      wordmark: j['wordmark'] as String? ?? 'BINTELLI',
       stage: StageArt(
         image: h['image'] as String,
         mask: h['mask'] as String?,

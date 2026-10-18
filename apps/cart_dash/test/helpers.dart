@@ -111,6 +111,26 @@ class FakeBackend implements DashBackend {
 
   int chargerRetries = 0;
 
+  ControllerReadout? settingsReadout;
+  ControllerReadout? liveReadout;
+  int settingsReads = 0;
+  int liveReads = 0;
+
+  @override
+  Future<ControllerReadout> readControllerSettings() async {
+    settingsReads++;
+    return settingsReadout ?? (throw StateError('controller not connected'));
+  }
+
+  @override
+  Future<ControllerReadout> readControllerLive() async {
+    liveReads++;
+    return liveReadout ?? (throw StateError('controller not connected'));
+  }
+
+  @override
+  ControllerInfoView? controllerInfo;
+
   @override
   void retryCharger() => chargerRetries++;
 
@@ -390,3 +410,59 @@ TripMeter sampleTrip() => TripMeter.fromJson(tripConfigFor(loadProfile()), {
       'learnedMiles': 40.0,
       'chargeSeen': true,
     });
+
+/// Controller app samples (owner's cart, 2026-10-18 shape).
+ControllerValue ctrlValue(String name, String label, String group, String text,
+        {String? unit, bool retained = true, String? help}) =>
+    ControllerValue(
+        name: name,
+        label: label,
+        group: group,
+        text: text,
+        value: num.tryParse(text),
+        unit: unit,
+        help: help,
+        retained: retained);
+
+ControllerReadout sampleSettings() => ControllerReadout(
+      readAt: kNow,
+      table: 'TFW-P0301',
+      values: [
+        ctrlValue('BatNomVoltage', 'BAT Normal Voltage', 'Battery', '48.00',
+            unit: 'V'),
+        ctrlValue(
+            'UnitUnderVoltTrip', 'Unit Under Voltage Trip', 'Battery', '30.00',
+            unit: 'V'),
+        ctrlValue('BatEmptyVolts', 'BDI Empty Volts', 'Battery', '42.00',
+            unit: 'V', help: 'The empty voltage level'),
+        ctrlValue('BatFullVolts', 'BDI Full Volts', 'Battery', '50.90',
+            unit: 'V'),
+        ctrlValue('BatUnderVoltageDeratingEnable', 'BAT UV Degrade Enable',
+            'Battery', 'UV'),
+        ctrlValue(
+            'BatUNVDegradeVolt0', 'BAT UV Degrade Volt0', 'Battery', '42.00',
+            unit: 'V'),
+        ctrlValue(
+            'BatUNVDegradeCoeff0', 'BAT UV Degrade Coeff0', 'Battery', '100',
+            unit: '%'),
+        ctrlValue(
+            'BatUNVDegradeVolt1', 'BAT UV Degrade Volt1', 'Battery', '39.00',
+            unit: 'V'),
+        ctrlValue(
+            'BatUNVDegradeCoeff1', 'BAT UV Degrade Coeff1', 'Battery', '50',
+            unit: '%'),
+        ctrlValue('MaxSpeedFwd', 'Max Speed Forward', 'Speed Control', '4500',
+            unit: 'rpm'),
+      ],
+    );
+
+ControllerReadout sampleLive() => ControllerReadout(
+      readAt: kNow,
+      table: 'TFW-P0301',
+      values: [
+        ctrlValue('DCVoltage', 'Battery Voltage', 'Monitor', '49.30',
+            unit: 'V', retained: false),
+        ctrlValue('MCStatus', 'MC State', 'State Monitor', '6',
+            retained: false),
+      ],
+    );

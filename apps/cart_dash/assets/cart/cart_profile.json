@@ -1,7 +1,7 @@
 {
   "_doc": "Per-cart config. Fractions are of the art image (0..1, origin top-left); beams = one end point per headlight, so the beams run parallel. stage = the cart on the car stage: a transparent cut-out, swap it by editing this one entry (image, optional body-paint mask of the same size, width/height in px, headlight points). Stand-in: the cart-gfx front34 s302 render with the docs/mockups/standin_cart.png matte; the accurate head-on render replaces it later. side = the see-through side view (s404) with the generic pack slab, kept for a later charging view (not on screen in this build).",
   "name": "White 6-seater (2023)",
-  "wordmark": "CART DASH",
+  "wordmark": "BINTELLI",
   "defaultColor": "#FFFFFF",
   "stage": {
     "image": "assets/art/stage_standin.webp",

@@ -37,6 +37,7 @@ class DashSettings extends ChangeNotifier {
   List<WateringLog> _watering = const [];
   String? _chargerId;
   String? _chargerName;
+  String? _cartName;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -72,6 +73,15 @@ class DashSettings extends ChangeNotifier {
   /// Saved source choice, or null = use the --dart-define defaults.
   SourceConfig? get sources => _sources;
   List<WateringLog> get watering => _watering;
+
+  /// The owner's name for the cart (status-bar title); null = the
+  /// profile's wordmark.
+  String? get cartName => _cartName;
+  set cartName(String? n) {
+    final t = n?.trim();
+    _cartName = (t == null || t.isEmpty) ? null : t;
+    _changed();
+  }
 
   /// The charger picked in Charging › Scan (BLE device id and its label);
   /// null = scan for the strongest charger.
@@ -119,6 +129,7 @@ class DashSettings extends ChangeNotifier {
             'excar': _sources!.excar.name,
             'scenario': _sources!.scenario.name,
           },
+        if (_cartName != null) 'cartName': _cartName,
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
         'watering': [
@@ -139,6 +150,7 @@ class DashSettings extends ChangeNotifier {
         scenario: SimScenario.parse(s['scenario'] as String),
       );
     }
+    _cartName = j['cartName'] as String?;
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;

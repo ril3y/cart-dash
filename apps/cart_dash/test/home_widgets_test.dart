@@ -504,10 +504,11 @@ void main() {
       c.editHome();
       await tester.pump();
       await tap(tester, 'home.add');
-      expect(find.byKey(const Key('picker.empty')), findsOneWidget);
+      const offered = Key('picker.builtin.controller.power');
+      expect(find.byKey(offered), findsOneWidget);
       await tap(tester, 'rail.builtin.home');
       expect(c.editingHome, isFalse);
-      expect(find.byKey(const Key('picker.empty')), findsNothing);
+      expect(find.byKey(offered), findsNothing);
       expect(find.byKey(const Key('home.done')), findsNothing);
       expect(
           find.byKey(const Key('home.builtin.trip.summary')), findsOneWidget);

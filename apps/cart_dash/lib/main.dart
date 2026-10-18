@@ -16,6 +16,7 @@ import 'src/app.dart';
 import 'src/backend.dart';
 import 'src/builtins.dart';
 import 'src/cart_profile.dart';
+import 'src/controller/controller_store.dart';
 import 'src/dash_controller.dart';
 import 'src/faults/fault_log.dart';
 import 'src/head_unit_frame.dart';
@@ -38,7 +39,6 @@ const _env = {
 /// demo loop at drive.speed_mph (default elsewhere).
 const _gpsSource = String.fromEnvironment('GPS_SOURCE');
 
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb && Platform.isMacOS) await _fixedWindow();
@@ -55,6 +55,7 @@ Future<void> main() async {
       await HomeLayout.load(prefs, registry, defaultHomeLayout());
   final trip = await TripTracker.load(prefs, tripConfigFor(profile));
   final faultLog = await FaultLog.load(prefs);
+  final controllerStore = await ControllerStore.load(prefs);
 
   // Tiles cached under app support (the OS may clear the cache dir).
   String? tileCache;
@@ -101,6 +102,7 @@ Future<void> main() async {
       simMedia: SimMediaSource(),
       chargerBle: chargerBle,
       faultLog: faultLog,
+      controllerStore: controllerStore,
       backendFactory: make,
       mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
     ),

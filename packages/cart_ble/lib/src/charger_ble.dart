@@ -86,6 +86,7 @@ class ChargerBle extends ChangeNotifier {
   StreamSubscription<List<BleAdvert>>? _scanSub;
   bool _scanning = false;
   List<NearbyDevice> _nearby = const [];
+  List<BleAdvert> _lastAll = const [];
   String? _note;
   _DashTransport? _transport;
   bool _disposed = false;
@@ -122,26 +123,35 @@ class ChargerBle extends ChangeNotifier {
     _setNote(null);
     final done = Completer<void>();
     _scanSub = _scanner.scanAll(timeout: timeout).listen(
-      (all) {
-        _nearby = [
-          for (final a in all)
-            if (!a.isOta)
-              NearbyDevice(
-                  id: a.deviceId,
-                  name: a.name,
-                  rssi: a.rssi,
-                  isCharger: a.isCharger),
-        ];
-        _changed();
-      },
-      onError: (Object e) => _setNote(_describe(e)),
-      onDone: () {
-        if (!done.isCompleted) done.complete();
-      },
-    );
+          (all) {
+            _lastAll = all;
+            _nearby = [
+              for (final a in all)
+                if (!a.isOta)
+                  NearbyDevice(
+                      id: a.deviceId,
+                      name: a.name,
+                      rssi: a.rssi,
+                      isCharger: a.isCharger),
+            ];
+            _changed();
+          },
+          onError: (Object e) => _setNote(_describe(e)),
+          onDone: () {
+            if (!done.isCompleted) done.complete();
+          },
+        );
     await done.future;
     _scanSub = null;
     _scanning = false;
+    // Every advertiser to the log, so a charger that advertises
+    // differently can be spotted (owner, 2026-10-18).
+    for (final a in _lastAll) {
+      debugPrint('ble scan: ${a.name.isEmpty ? '(no name)' : a.name} '
+          '${a.deviceId} ${a.rssi} dBm services=${a.serviceUuids} '
+          'mfr=${a.manufacturerData.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}'
+          '${a.isCharger ? ' CHARGER' : ''}');
+    }
     if (!_nearby.any((d) => d.isCharger) && _note == null) {
       _note = _noChargerNote(_nearby.length, timeout);
     }
@@ -283,7 +293,10 @@ class _DashTransport implements ChargerTransport {
     } finally {
       await _owner._scanner.stopScan();
     }
-    final chargers = [for (final a in all) if (a.isCharger && !a.isOta) a];
+    final chargers = [
+      for (final a in all)
+        if (a.isCharger && !a.isOta) a
+    ];
     if (chargers.isEmpty) {
       _owner._setNote(ChargerBle._noChargerNote(all.length, t));
       _states.add(LinkState.disconnected);

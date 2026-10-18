@@ -216,6 +216,18 @@ class _DisplaySection extends StatelessWidget {
     bool sel(Color c) => s.cartColor.toARGB32() == c.toARGB32();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _Row(
+        label: 'Cart name',
+        sub: 'Shown at the top of the screen',
+        child: TextFormField(
+          key: const Key('settings.cartName'),
+          initialValue: s.cartName ?? context.dash.profile.wordmark,
+          textCapitalization: TextCapitalization.words,
+          maxLength: 24,
+          onFieldSubmitted: (v) => s.cartName = v,
+          onChanged: (v) => s.cartName = v,
+        ),
+      ),
+      _Row(
         label: 'Theme',
         sub: 'Auto: night with the headlights on, or 7 PM to 7 AM',
         child: SegmentedButton<ThemeChoice>(

@@ -63,6 +63,17 @@ class ExcarBusSource {
   /// Firmware table of the identified controller (null before [connect]).
   String? get tableName => info?.table;
 
+  /// The identified controller's variable table and live SCALE values
+  /// (null / empty before [connect]).
+  VarTable? get varTable => _controller.table;
+  Map<String, num> get scales => _controller.scales;
+
+  /// Raw values of [vars] (READMEM on the bulk lane; [verified] reads
+  /// every block twice).
+  Future<Map<String, int>> readVars(Iterable<VarDef> vars,
+          {bool verified = false}) =>
+      _controller.readMany(vars, verified: verified);
+
   /// Fault and alarm history + counters (bulk lane, read twice).
   Future<ExcarFaults> readFaults() => _controller.readFaults();
   List<ActiveFault> get activeFaults => _faults;

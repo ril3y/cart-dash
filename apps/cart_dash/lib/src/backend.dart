@@ -22,6 +22,11 @@ abstract class DashBackend {
   Future<FaultCatalog> faultCatalog();
   Future<FaultHistoryView> readFaultHistory();
 
+  /// Controller app: stored settings, live values, identity (read-only).
+  Future<ControllerReadout> readControllerSettings();
+  Future<ControllerReadout> readControllerLive();
+  ControllerInfoView? get controllerInfo;
+
   bool get chargerReleased;
   Future<void> setChargerReleased(bool released);
 
@@ -137,6 +142,14 @@ class CoreBackend implements DashBackend {
 
   @override
   void retryCharger() => _core.retryCharger();
+
+  @override
+  Future<ControllerReadout> readControllerSettings() =>
+      _core.readControllerSettings();
+  @override
+  Future<ControllerReadout> readControllerLive() => _core.readControllerLive();
+  @override
+  ControllerInfoView? get controllerInfo => _core.controllerInfo;
 
   @override
   Future<void> setChargerReleased(bool released) async {

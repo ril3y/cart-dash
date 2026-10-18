@@ -14,8 +14,11 @@ import '../shell/pane.dart';
 /// means, what to check, the controller's snapshot from that moment, the
 /// lifetime count, and the mileage when the dash can tell it.
 class FaultsPage extends StatefulWidget {
-  const FaultsPage({super.key, required this.onBack});
-  final VoidCallback onBack;
+  const FaultsPage({super.key, this.onBack});
+
+  /// Back to where it was opened from; null when embedded as a tab (no
+  /// header).
+  final VoidCallback? onBack;
 
   @override
   State<FaultsPage> createState() => _FaultsPageState();
@@ -56,7 +59,7 @@ class _FaultsPageState extends State<FaultsPage> {
 class _List extends StatelessWidget {
   const _List({required this.log, required this.onBack, required this.onOpen});
   final FaultLog log;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
   final ValueChanged<_Selection> onOpen;
 
   @override
@@ -66,7 +69,8 @@ class _List extends StatelessWidget {
     final faults = [for (final c in bus.list(Keys.faultCodes)) c as int];
     final alarms = [for (final c in bus.list(Keys.alarmCodes)) c as int];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      PaneHeader(title: 'Faults', back: true, onBack: onBack),
+      if (onBack != null)
+        PaneHeader(title: 'Faults', back: true, onBack: onBack),
       Expanded(
         child: ListView(children: [
           _Active(

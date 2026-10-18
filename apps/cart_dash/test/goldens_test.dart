@@ -13,6 +13,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:location_source/location_source.dart';
 
+import 'package:cart_dash/src/apps/controller_app.dart';
+import 'package:cart_dash/src/controller/power_monitor.dart';
+
 import 'helpers.dart';
 
 typedef Values = Map<String, Object?> Function(bool lights);
@@ -79,6 +82,61 @@ void main() {
         await expectLater(find.byType(MaterialApp),
             matchesGoldenFile('goldens/${e.key}_$mode.png'));
         c.dispose();
+      });
+    }
+  }
+
+  // Controller app: Live with every reading, Power after a hill pull,
+  // Settings with battery protection.
+  for (final tab in [
+    ControllerTab.live,
+    ControllerTab.power,
+    ControllerTab.settings
+  ]) {
+    for (final night in [false, true]) {
+      final mode = night ? 'night' : 'day';
+      testWidgets('controller ${tab.name} ($mode)', (tester) async {
+        final b = FakeBackend(
+            config: const SourceConfig(
+                excar: SourceMode.bridge, charger: SourceMode.live),
+            values: {
+              ...parked(lights: night),
+              Keys.ctrlKsiVoltage: 49.27,
+              Keys.ctrlSupplyVoltage: 13.11,
+              Keys.ctrlBoardTempC: 61,
+              Keys.ctrlUvDeratePct: 100.0,
+              Keys.throttlePct: 0.0,
+              Keys.ctrlMotorCurrent: 0.1,
+            })
+          ..settingsReadout = sampleSettings()
+          ..liveReadout = sampleLive();
+        final c = controllerFor(b,
+            app: 'builtin.controller',
+            theme: night ? ThemeChoice.auto : ThemeChoice.day);
+        if (tab == ControllerTab.power) {
+          final t0 = kNow.subtract(const Duration(seconds: 60));
+          for (var i = 0; i <= 120; i++) {
+            final a = i < 40 ? 0.0 : (i < 80 ? 20.0 + (i - 40) * 4 : 0.0);
+            c.powerMonitor.add(PowerSample(
+                t0.add(Duration(milliseconds: 500 * i)),
+                a == 0 ? 50.3 : 50.3 - 0.062 * a,
+                a));
+          }
+        }
+        await pumpDash(tester, c);
+        if (tab != ControllerTab.live) {
+          await tester.tap(find.descendant(
+              of: find.byKey(const Key('controller.tabs')),
+              matching: find
+                  .text(tab == ControllerTab.power ? 'Power' : 'Settings')));
+          await settle(tester);
+        }
+        await tester.pump(const Duration(milliseconds: 50));
+        await expectLater(find.byType(MaterialApp),
+            matchesGoldenFile('goldens/controller_${tab.name}_$mode.png'));
+        await tester.pumpWidget(const SizedBox());
+        c.dispose();
+        await tester.pump(const Duration(seconds: 3));
       });
     }
   }

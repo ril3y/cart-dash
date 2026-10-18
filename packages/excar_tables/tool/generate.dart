@@ -216,6 +216,11 @@ List<VarDef> slimVars(List entries) {
       labels: labels,
       allowedValues: allowedValues(e['enum']),
       special: e['special'] as String?,
+      group: _str(e['group']),
+      help: _str(e['description']),
+      retained: _str(e['retain'])?.toUpperCase() == 'Y',
+      concealed: _str(e['conceal'])?.toUpperCase() == 'Y',
+      showIf: _str(e['is_display']),
     ));
   }
   return out;

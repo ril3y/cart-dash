@@ -8,8 +8,8 @@
         "sourceSha256": "06182f023e407b69b7350e3519ec7e940cdc817181d6f7ac83f790b3e0029e4e",
         "sourceBytes": 676045,
         "output": "assets/tables/TFW-P0300.json",
-        "outputSha256": "b1b83c2a25236b284da74cbcdae411204a41e7ca07091ec16e335f40d1b29127",
-        "outputBytes": 132908,
+        "outputSha256": "7228db905839bb62e59b1399ddd928b054e9c2f2db59f3a050042ca4affc258a",
+        "outputBytes": 223383,
         "vars": 1151
       },
       "faults": {
@@ -29,8 +29,8 @@
         "sourceSha256": "9474253bad09c48143e4d663f1990f20390a02050ed6065c81542f75f8bf8e4e",
         "sourceBytes": 944985,
         "output": "assets/tables/TFW-P0301.json",
-        "outputSha256": "956d5e6edd8d2dae088df7dd4ca8c0a0945e41c71a36bce6c4a42075ea901c43",
-        "outputBytes": 178599,
+        "outputSha256": "d284bd4007046b03956a86eb444a6537fb1c8514a450f81fed0f3789d2b80421",
+        "outputBytes": 304626,
         "vars": 1651
       },
       "faults": {
@@ -50,8 +50,8 @@
         "sourceSha256": "c4edc0c6de69cc27f3c1ac8922a97d7d46c4b106e7624bff0d6fee61edca2999",
         "sourceBytes": 946039,
         "output": "assets/tables/TFW-P0302.json",
-        "outputSha256": "f2645cb02cfe5abfc6120f5504069018358a72a0601576f7780f92d89b0dedb0",
-        "outputBytes": 179604,
+        "outputSha256": "7e875976fc0876c52325a2595cd7466b8954e13e68c2bc98407b18568e4bc694",
+        "outputBytes": 305425,
         "vars": 1651
       },
       "faults": {
@@ -69,8 +69,8 @@
         "sourceSha256": "08d378dea5cf1fc4b7001e1a2804a12b549133a932223277aa39403190884063",
         "sourceBytes": 946492,
         "output": "assets/tables/TFW-P0303.json",
-        "outputSha256": "c34162136338407e9750f9cf5d631d03522a0bee33b50ee44b98212303eb5086",
-        "outputBytes": 180220,
+        "outputSha256": "24fe8d6031bf52ca3f794cb089178f5543afd0f24d83bbbb389c7ac4ac8777e4",
+        "outputBytes": 305759,
         "vars": 1650
       },
       "faults": {
@@ -88,8 +88,8 @@
         "sourceSha256": "b098cb24a6403fc447d93f123daa91cb937d75c704b8ef44b64b8348f5fcdf98",
         "sourceBytes": 946566,
         "output": "assets/tables/TFW-P0304.json",
-        "outputSha256": "2daac9400f89b5dd167d526ae9d0b8bd74deeab939f087f5685e5045350e240d",
-        "outputBytes": 180311,
+        "outputSha256": "da336064dc3a318209b5b94e10989238af6809f74b3515866412ecb26dda9d89",
+        "outputBytes": 305841,
         "vars": 1650
       },
       "faults": {

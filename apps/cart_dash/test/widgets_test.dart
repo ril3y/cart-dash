@@ -244,14 +244,16 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('apps.builtin.lighting.up')));
       await tester.pump();
-      // Lighting moved up one, so it swaps with Trip.
-      expect(c.registry.all.map((a) => a.id).take(6).toList(), [
+      // Lighting moved up one, so it swaps with Controller.
+      expect(c.registry.all.map((a) => a.id).take(8).toList(), [
         'builtin.home',
         'builtin.media',
         'builtin.map',
         'builtin.charging',
         'builtin.battery',
+        'builtin.trip',
         'builtin.lighting',
+        'builtin.controller',
       ]);
       // Locked apps have no switch: Home, Apps and Settings stay on.
       for (final id in ['home', 'apps', 'settings']) {
@@ -448,8 +450,8 @@ void main() {
         expect(texts.where((t) => t == '88%'), hasLength(1), reason: '$id SOC');
         expect(texts.where((t) => t == 'R'), hasLength(1), reason: '$id gear');
         expect(texts.where((t) => t.contains('47.9')).length,
-            id == 'builtin.battery' ? 1 : 0,
-            reason: '$id volts (Battery pane only)');
+            {'builtin.battery', 'builtin.controller'}.contains(id) ? 1 : 0,
+            reason: '$id volts (Battery and Controller panes only)');
         expect(texts.where((t) => t.contains('25 mph')), hasLength(1),
             reason: '$id limit');
         for (final badge in ['Driving', 'Parked', 'Key off', 'Speed cap 25']) {

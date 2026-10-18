@@ -11,6 +11,7 @@ import 'battery_health.dart';
 import 'charger_source.dart';
 import 'charging_script.dart';
 import 'confirmed_intent.dart';
+import 'controller_views.dart';
 import 'excar_source.dart';
 import 'fault_views.dart';
 import 'gps.dart';
@@ -378,6 +379,42 @@ class CartCore {
     final f = await src.readFaults();
     final catalog = faultCatalogFromTable(f.faults.table);
     return faultHistoryFromDriver(f, catalog, _now());
+  }
+
+  /// The controller's stored settings, grouped like the vendor tool's menus
+  /// (READMEM only, every block read twice). Throws [StateError] when the
+  /// controller is not connected.
+  Future<ControllerReadout> readControllerSettings() =>
+      readReadout(_connectedExcar(), ReadoutKind.settings, _now());
+
+  /// Every live reading and state the vendor tool shows (READMEM only).
+  Future<ControllerReadout> readControllerLive() =>
+      readReadout(_connectedExcar(), ReadoutKind.live, _now());
+
+  /// Firmware and hardware identity, null before the controller connects.
+  ControllerInfoView? get controllerInfo {
+    final i = _excar?.info;
+    if (i == null) return null;
+    final id = i.identity;
+    return ControllerInfoView(
+      table: i.table,
+      frameId: id.frameId,
+      configId: id.configId,
+      swId: id.swId,
+      swVer: id.swVer,
+      motId: id.motId,
+      motType: id.motType,
+      fwId: id.fwId,
+      fwVer: id.fwVer,
+    );
+  }
+
+  ExcarBusSource _connectedExcar() {
+    final src = _excar;
+    if (src == null || src.varTable == null) {
+      throw StateError('controller not connected');
+    }
+    return src;
   }
 
   /// Battery health from the charge history with `charger_health`.
