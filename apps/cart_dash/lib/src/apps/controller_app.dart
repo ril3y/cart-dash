@@ -222,7 +222,7 @@ class _ValueRowState extends State<_ValueRow> {
     final help = v.help;
     return InkWell(
       key: Key('controller.value.${v.name}'),
-      onTap: help == null ? null : () => setState(() => _open = !_open),
+      onTap: () => setState(() => _open = !_open),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 7),
         child:
@@ -239,10 +239,17 @@ class _ValueRowState extends State<_ValueRow> {
                 style: t.small
                     .copyWith(color: p.text, fontWeight: FontWeight.w700)),
           ]),
-          if (_open && help != null)
+          if (_open)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('${v.name} · $help', style: t.caption),
+              child: Text(
+                  [
+                    v.name,
+                    if (v.raw != null) 'raw ${v.raw}',
+                    if (help != null) help,
+                  ].join(' · '),
+                  key: Key('controller.value.${v.name}.detail'),
+                  style: t.caption),
             ),
         ]),
       ),

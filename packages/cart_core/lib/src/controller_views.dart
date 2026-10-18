@@ -14,6 +14,7 @@ class ControllerValue {
     this.unit,
     this.help,
     this.retained = false,
+    this.raw,
   });
 
   /// Firmware symbol, e.g. `BatEmptyVolts`.
@@ -36,6 +37,9 @@ class ControllerValue {
   /// A setting stored in the controller (vs a live reading).
   final bool retained;
 
+  /// The raw register value.
+  final int? raw;
+
   Map<String, Object?> toJson() => {
         'n': name,
         'l': label,
@@ -45,6 +49,7 @@ class ControllerValue {
         if (unit != null) 'u': unit,
         if (help != null) 'h': help,
         if (retained) 'r': 1,
+        if (raw != null) 'raw': raw,
       };
 
   static ControllerValue fromJson(Map<String, Object?> j) => ControllerValue(
@@ -56,6 +61,7 @@ class ControllerValue {
         unit: j['u'] as String?,
         help: j['h'] as String?,
         retained: j['r'] == 1,
+        raw: (j['raw'] as num?)?.toInt(),
       );
 }
 
@@ -162,16 +168,73 @@ Future<ControllerReadout> readReadout(
     final r = raw[v.name];
     if (r == null) continue;
     if (conds[v.name]?.eval(raw) == false) continue;
+    if (isUnwritten(v, r)) continue;
     out.add(controllerValue(v, r, scales));
   }
   return ControllerReadout(readAt: at, values: out, table: table.name);
 }
 
+/// The firmware fills RAM it never writes with 0xA5 (the vendor table's
+/// initial value for unused slots is 42405 = 0xA5A5). A variable holding
+/// exactly that pattern is not used by this firmware: on 2026-10-18 five
+/// Speed Control values and one each in BMS Monitor, Restraint and Paddle
+/// read 0xA5A5 (shown as -23131 / -46262.118).
+bool isUnwritten(VarDef v, int raw) {
+  final mask = v.size >= 4 ? 0xFFFFFFFF : (v.size == 2 ? 0xFFFF : 0xFF);
+  final fill = v.size >= 4 ? 0xA5A5A5A5 : (v.size == 2 ? 0xA5A5 : 0xA5);
+  return (raw & mask) == fill;
+}
+
+/// Variables the vendor table leaves unscaled although they are volts:
+/// each matched DCVoltage at the same moment on 2026-10-18 (BatSocLevel
+/// 4862, DCVoltageGen 4866, DCVoltageMot 4864 with DCVoltage 4865 = 48.65 V)
+/// or is plainly millivolts (BatCellVolts 2000 = 2.000 V per lead-acid
+/// cell).
+const Map<String, (String scale, String unit, int decimals)> kScaleFixes = {
+  'BatSocLevel': ('1/U16VoltageScale', 'V', 2),
+  'DCVoltageGen': ('1/U16VoltageScale', 'V', 2),
+  'DCVoltageMot': ('1/U16VoltageScale', 'V', 2),
+  'BatCellVolts': ('1/1000', 'V', 3),
+  // Its siblings (LowSocDegradeCoeff, BatPwrOutDegradeCoeff, ...) read
+  // 10000 = 100.0 % with scale 1/100; this one has no scale in the table.
+  'FinalDegradeCoeff': ('1/100', '%', 1),
+};
+
+/// A digital input (`FwdDI`, `BrakeDI`, ...): 0 / 1 read as Off / On.
+bool _isDigitalInput(VarDef v) =>
+    v.name.endsWith('DI') && v.labels == null && v.unit == null;
+
+/// The vendor's unit spellings, as the rest of the dash writes them.
+String? tidyUnit(String? u) => switch (u?.trim()) {
+      null || '' || 'null' => null,
+      'KW' || 'Kw' => 'kW',
+      'KM/H' || 'Km/h' => 'km/h',
+      'RPM' || 'Rpm' => 'rpm',
+      '℃' => '°C',
+      final x => x,
+    };
+
 /// [v] with raw value [raw], formatted.
 ControllerValue controllerValue(VarDef v, int raw, Map<String, num> scales) {
+  final fix = kScaleFixes[v.name];
+  if (fix != null) {
+    v = VarDef(
+        name: v.name,
+        addr: v.addr,
+        type: v.type,
+        size: v.size,
+        scaleFormula: fix.$1,
+        unit: fix.$2,
+        decimals: fix.$3,
+        displayName: v.displayName,
+        group: v.group,
+        help: v.help,
+        retained: v.retained);
+  }
   final label =
       (v.displayName ?? v.name).replaceAll(RegExp(r'\s+'), ' ').trim();
-  final labels = v.labels;
+  final labels =
+      v.labels ?? (_isDigitalInput(v) ? const {0: 'Off', 1: 'On'} : null);
   if (labels != null) {
     return ControllerValue(
         name: v.name,
@@ -179,7 +242,8 @@ ControllerValue controllerValue(VarDef v, int raw, Map<String, num> scales) {
         group: v.group ?? '',
         text: labels[raw] ?? '$raw',
         help: v.help,
-        retained: v.retained);
+        retained: v.retained,
+        raw: raw);
   }
   num? value;
   try {
@@ -197,9 +261,10 @@ ControllerValue controllerValue(VarDef v, int raw, Map<String, num> scales) {
       group: v.group ?? '',
       text: text,
       value: value,
-      unit: v.unit,
+      unit: tidyUnit(v.unit),
       help: v.help,
-      retained: v.retained);
+      retained: v.retained,
+      raw: raw);
 }
 
 /// Which controller this is (FIXADR identity registers) and its table.
