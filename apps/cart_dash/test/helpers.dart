@@ -9,6 +9,7 @@ import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:cart_dash/src/widgets/home_layout.dart';
 import 'package:clock/clock.dart';
@@ -327,6 +328,7 @@ DashController controllerFor(
   HomeLayout? homeLayout,
   TripMeter? trip,
   DateTime Function()? clock,
+  WifiSource? wifi,
 }) =>
     DashController(
       backend: backend,
@@ -342,6 +344,7 @@ DashController controllerFor(
       initialApp: app,
       initialSettingsPage: page,
       media: SimMediaSource(),
+      wifi: wifi,
       // Never the network in tests: a drawn grid.
       mapTiles: const MapTiles.grid(),
     );

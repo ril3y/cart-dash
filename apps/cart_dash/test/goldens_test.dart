@@ -16,6 +16,8 @@ import 'package:location_source/location_source.dart';
 import 'package:cart_dash/src/apps/controller_app.dart';
 import 'package:cart_dash/src/controller/power_monitor.dart';
 
+import 'package:cart_dash/src/wifi/wifi_source.dart';
+
 import 'helpers.dart';
 
 typedef Values = Map<String, Object?> Function(bool lights);
@@ -139,6 +141,23 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
       });
     }
+  }
+
+  for (final night in [false, true]) {
+    final mode = night ? 'night' : 'day';
+    testWidgets('settings_wifi ($mode)', (tester) async {
+      final wifi = SimWifiSource();
+      final c = controllerFor(FakeBackend(values: parked(lights: night)),
+          app: 'builtin.settings',
+          page: 'wifi',
+          wifi: wifi,
+          theme: night ? ThemeChoice.auto : ThemeChoice.day);
+      await pumpDash(tester, c);
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/settings_wifi_$mode.png'));
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    });
   }
 
   // Map: the cart on the sim loop with this drive's trail behind it, on the

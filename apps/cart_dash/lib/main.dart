@@ -23,6 +23,8 @@ import 'src/head_unit_frame.dart';
 import 'src/map/android_location.dart';
 import 'src/map/map_tiles.dart';
 import 'src/registry.dart';
+import 'src/wifi/android_wifi.dart';
+import 'src/wifi/wifi_source.dart';
 import 'src/settings.dart';
 import 'src/trip/trip_tracker.dart';
 
@@ -101,6 +103,8 @@ Future<void> main() async {
       media: NoMediaSource(),
       simMedia: SimMediaSource(),
       chargerBle: chargerBle,
+      wifi: !kIsWeb && Platform.isAndroid ? AndroidWifiSource() : null,
+      simWifi: SimWifiSource(),
       faultLog: faultLog,
       controllerStore: controllerStore,
       backendFactory: make,

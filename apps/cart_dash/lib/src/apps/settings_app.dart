@@ -7,6 +7,8 @@ import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../settings.dart';
 import '../shell/pane.dart';
+import '../wifi/wifi_page.dart';
+import '../wifi/wifi_source.dart';
 import 'faults_page.dart';
 
 /// Body colours offered by the picker (white = the render as-is).
@@ -33,6 +35,7 @@ class SettingsPane extends StatelessWidget {
     void back() => dash.openSettings();
     return switch (dash.settingsPage) {
       'faults' => FaultsPage(onBack: back),
+      'wifi' when dash.wifi != null => WifiPage(wifi: dash.wifi!, onBack: back),
       'display' =>
         _Page(title: 'Display', onBack: back, child: const _DisplaySection()),
       'home' => _Page(title: 'Home', onBack: back, child: const _HomeSection()),
@@ -70,6 +73,13 @@ class _Root extends StatelessWidget {
       _Entry('faults', Icons.report_gmailerrorred_rounded, 'Faults',
           value: active.isEmpty ? 'None active' : active,
           valueColor: faults > 0 ? p.fault : (alarms > 0 ? p.warn : null)),
+      if (dash.wifi != null)
+        ValueListenableBuilder<WifiState>(
+          valueListenable: dash.wifi!.state,
+          builder: (context, w, _) => _Entry(
+              'wifi', Icons.wifi_rounded, 'Wi-Fi',
+              value: !w.enabled ? 'Off' : (w.ssid ?? 'Not connected')),
+        ),
       _Entry('display', Icons.contrast_rounded, 'Display',
           value: switch (dash.settings.theme) {
             ThemeChoice.auto => 'Auto',

@@ -12,6 +12,7 @@ import 'cart_profile.dart';
 import 'controller/controller_store.dart';
 import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
+import 'wifi/wifi_source.dart';
 import 'map/location_trail.dart';
 import 'map/map_tiles.dart';
 import 'registry.dart';
@@ -46,6 +47,8 @@ class DashController extends ChangeNotifier {
     TripTracker? simTrip,
     FaultLog? faultLog,
     ControllerStore? controllerStore,
+    WifiSource? wifi,
+    WifiSource? simWifi,
     this.chargerBle,
     MapTiles? mapTiles,
     HomeLayout? homeLayout,
@@ -58,6 +61,8 @@ class DashController extends ChangeNotifier {
         _bus = BusModel(backend.bus),
         _media = media ?? SimMediaSource(),
         _simMedia = simMedia,
+        _wifi = wifi,
+        _simWifi = simWifi,
         mapTiles = mapTiles ?? MapTiles.network(profile.map),
         homeLayout =
             homeLayout ?? HomeLayout.memory(registry, defaultHomeLayout()),
@@ -90,6 +95,12 @@ class DashController extends ChangeNotifier {
   final MediaSource _media;
   final MediaSource? _simMedia;
   final TripTracker _trip;
+  final WifiSource? _wifi;
+  final WifiSource? _simWifi;
+
+  /// The head unit's Wi-Fi (Android); the simulator only with simulated
+  /// cart data on a device without one; null otherwise.
+  WifiSource? get wifi => _wifi ?? (simulated ? _simWifi : null);
   final TripTracker? _simTrip;
 
   /// Cached fault history, odometer log and seen-live fault context.
@@ -259,6 +270,8 @@ class DashController extends ChangeNotifier {
     trail.dispose();
     _bus.dispose();
     _media.dispose();
+    _wifi?.dispose();
+    _simWifi?.dispose();
     _simMedia?.dispose();
     unawaited(_backend.dispose());
     super.dispose();

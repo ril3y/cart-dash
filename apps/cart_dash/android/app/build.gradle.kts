@@ -25,7 +25,11 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        // API 28 on purpose: Cart Dash is the head unit's launcher, installed
+        // directly (not from Play), and runs its own Wi-Fi pane. Apps that
+        // target 29+ may no longer join networks or switch Wi-Fi themselves
+        // (WifiManager.addNetwork / enableNetwork / setWifiEnabled).
+        targetSdk = 28
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
