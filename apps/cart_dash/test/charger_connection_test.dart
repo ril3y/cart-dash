@@ -57,7 +57,7 @@ void main() {
     await tester.tap(find.byKey(const Key('charging.link')));
     await settle(tester);
     expect(find.text('Charger connection'), findsOneWidget);
-    expect(find.textContaining('not available in this build'), findsOneWidget);
+    expect(find.byKey(const Key('connection.scan')), findsNothing);
     await tester.tap(find.byKey(const Key('pane.back')));
     await settle(tester);
     expect(find.byKey(const Key('charging.start')), findsOneWidget);

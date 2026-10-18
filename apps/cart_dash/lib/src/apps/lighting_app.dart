@@ -38,21 +38,23 @@ class LightingPane extends StatelessWidget {
                 style: t.label
                     .copyWith(color: p.text, fontWeight: FontWeight.w700)),
           ),
-          Switch(
-            key: const Key('lighting.headlights'),
-            value: on,
-            onChanged: sim ? (_) => toggle() : null,
-          ),
+          if (known || sim)
+            Switch(
+              key: const Key('lighting.headlights'),
+              value: on,
+              onChanged: sim ? (_) => toggle() : null,
+            )
+          else
+            Text('—', key: const Key('lighting.unknown'), style: t.label),
         ]),
       ),
       const SizedBox(height: 14),
-      Text(
-          sim
-              ? 'Simulated: stands in for the head unit\'s ILL input.'
-              : known
-                  ? 'Follows the head unit\'s ILL input.'
-                  : 'No lights input on this device: the state is unknown.',
-          style: t.small),
+      if (sim || known)
+        Text(
+            sim
+                ? 'Simulated: stands in for the head unit\'s ILL input.'
+                : 'Follows the head unit\'s ILL input.',
+            style: t.small),
       const SizedBox(height: 6),
       Text(
           'With Theme on Auto the dash turns to night while the '

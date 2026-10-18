@@ -400,14 +400,11 @@ class FaultDetail extends StatelessWidget {
             section('When', [
               line('Key-on time ${runtimeHms(e.runtimeSeconds)} '
                   '(approximate)'),
-              line(
-                  mi == null
-                      ? 'Mileage not known: the dash was not logging this '
-                          'controller then. The controller itself stores '
-                          'only key-on hours with a fault.'
-                      : '${mi.exact ? 'At' : 'About'} '
-                          '${mi.miles.toStringAsFixed(1)} mi on the odometer',
-                  key: const Key('fault.detail.mileage')),
+              if (mi != null)
+                line(
+                    '${mi.exact ? 'At' : 'About'} '
+                    '${mi.miles.toStringAsFixed(1)} mi on the odometer',
+                    key: const Key('fault.detail.mileage')),
               if (ev != null)
                 line(eventLine(ev)!, key: const Key('fault.detail.event')),
             ]),
@@ -418,33 +415,19 @@ class FaultDetail extends StatelessWidget {
                     key: const Key('fault.detail.volts')),
                 _Figure('Pack current', '${s.packAmps.toStringAsFixed(1)} A',
                     key: const Key('fault.detail.amps')),
-                _Figure(
-                    'Speed',
-                    s.speedMph == null
-                        ? '${s.motorRpm.round()} rpm'
-                        : '${s.speedMph!.toStringAsFixed(0)} mph',
-                    sub: s.speedMph == null
-                        ? null
-                        : '${s.motorRpm.round()} rpm'),
+                _Figure('Motor speed', '${s.motorRpm.abs().round()} rpm',
+                    key: const Key('fault.detail.rpm'),
+                    sub: s.motorRpm < 0
+                        ? 'backward'
+                        : (s.motorRpm > 0 ? 'forward' : null)),
                 _Figure('Motor current', '${s.motorAmps.toStringAsFixed(1)} A'),
                 _Figure('Motor', '${s.motorTempC} °C'),
                 _Figure('Controller', '${s.igbtTempC} °C'),
-                _Figure('Controller state', '${e.mcState}'),
               ]),
             ]),
           if (sag != null)
             section('Voltage drop', [
               line(sag, key: const Key('fault.detail.sag')),
-            ]),
-          if (e != null && s == null)
-            section('At that moment', [
-              line('Read again to get the controller\'s snapshot for this '
-                  'record.'),
-            ]),
-          if (e == null)
-            section('History', [
-              line('Active now. The controller adds it to its history, and '
-                  'the dash reads that automatically.'),
             ]),
           if (info?.effect != null)
             section(

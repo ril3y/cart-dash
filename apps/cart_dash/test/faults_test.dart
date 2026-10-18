@@ -32,8 +32,7 @@ FaultHistoryView climbHistory() => FaultHistoryView(
                 motorRpm: 0,
                 motorAmps: 0,
                 motorTempC: 31,
-                igbtTempC: 28,
-                speedMph: 0),
+                igbtTempC: 28),
             info: kCatalog[23]),
         FaultHistoryEntry(
             alarm: true,
@@ -49,8 +48,7 @@ FaultHistoryView climbHistory() => FaultHistoryView(
                 motorRpm: 1674,
                 motorAmps: 212.5,
                 motorTempC: 37,
-                igbtTempC: 34,
-                speedMph: 8.0),
+                igbtTempC: 34),
             info: kCatalog[23]),
       ],
       alarmCounts: const {23: 5},
@@ -192,14 +190,16 @@ void main() {
     expect(find.textContaining('happened 5 times in total'), findsOneWidget);
     expect(find.text('38.97 V'), findsOneWidget);
     expect(find.text('179.8 A'), findsOneWidget);
-    expect(find.text('8 mph'), findsOneWidget);
+    expect(find.text('1674 rpm'), findsOneWidget);
+    expect(find.text('forward'), findsOneWidget);
+    expect(find.textContaining('mph'), findsNothing);
+    expect(find.textContaining('Controller state'), findsNothing);
     final sag =
         tester.widget<Text>(find.byKey(const Key('fault.detail.sag'))).data!;
     expect(sag, contains('From 50.3 V resting (at 85:05:02 key-on)'));
     expect(sag, contains('about 63 mΩ'));
-    expect(
-        tester.widget<Text>(find.byKey(const Key('fault.detail.mileage'))).data,
-        startsWith('Mileage not known'));
+    // No odometer log for that time: no mileage line at all.
+    expect(find.byKey(const Key('fault.detail.mileage')), findsNothing);
     await tester.scrollUntilVisible(
         find.textContaining('Normal operation'), 200);
     expect(find.textContaining('Normal operation'), findsOneWidget);

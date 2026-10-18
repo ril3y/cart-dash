@@ -243,18 +243,38 @@ class StageArchPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // The frame, open at the top for the label.
+    // The frame, open at the top for the label. A gap wider than the flat
+    // top starts each side on its corner curve (not on a straight stub
+    // drawn back over the curve).
     final cx = size.width / 2;
-    final edge = Path()
-      ..moveTo(cx - gap / 2, t)
-      ..lineTo(l + rad, t)
-      ..arcToPoint(Offset(l, t + rad),
-          radius: Radius.circular(rad), clockwise: false)
-      ..lineTo(l, b)
-      ..moveTo(cx + gap / 2, t)
-      ..lineTo(r - rad, t)
-      ..arcToPoint(Offset(r, t + rad), radius: Radius.circular(rad))
-      ..lineTo(r, b);
+    final edge = Path();
+    final xl = math.max(l, cx - gap / 2), xr = math.min(r, cx + gap / 2);
+    if (xl <= l + rad) {
+      final dx = xl - (l + rad);
+      edge
+        ..moveTo(xl, t + rad - math.sqrt(math.max(0, rad * rad - dx * dx)))
+        ..arcToPoint(Offset(l, t + rad),
+            radius: Radius.circular(rad), clockwise: false);
+    } else {
+      edge
+        ..moveTo(xl, t)
+        ..lineTo(l + rad, t)
+        ..arcToPoint(Offset(l, t + rad),
+            radius: Radius.circular(rad), clockwise: false);
+    }
+    edge.lineTo(l, b);
+    if (xr >= r - rad) {
+      final dx = xr - (r - rad);
+      edge
+        ..moveTo(xr, t + rad - math.sqrt(math.max(0, rad * rad - dx * dx)))
+        ..arcToPoint(Offset(r, t + rad), radius: Radius.circular(rad));
+    } else {
+      edge
+        ..moveTo(xr, t)
+        ..lineTo(r - rad, t)
+        ..arcToPoint(Offset(r, t + rad), radius: Radius.circular(rad));
+    }
+    edge.lineTo(r, b);
     canvas.drawPath(
         edge,
         Paint()

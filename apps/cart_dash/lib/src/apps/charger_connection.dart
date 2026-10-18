@@ -144,12 +144,11 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
 
   Widget _noBle(BuildContext context, DashController dash) => ListView(
         children: [
-          Text(
-              dash.backend.config.charger == SourceMode.sim
-                  ? 'The charger is simulated. Choose Live under Settings › '
-                      'Sources to use the real charger.'
-                  : 'Bluetooth is not available in this build.',
-              style: context.type.body),
+          if (dash.backend.config.charger == SourceMode.sim)
+            Text(
+                'The charger is simulated. Choose Live under Settings › '
+                'Sources to use the real charger.',
+                style: context.type.body),
         ],
       );
 

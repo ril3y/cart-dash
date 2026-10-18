@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:excar_driver/excar_driver.dart';
 import 'package:excar_tables/excar_tables.dart';
 
@@ -65,7 +63,6 @@ class FaultSnapshot {
     required this.motorAmps,
     required this.motorTempC,
     required this.igbtTempC,
-    this.speedMph,
   });
 
   /// Pack (DC bus) voltage at the controller.
@@ -79,10 +76,6 @@ class FaultSnapshot {
 
   /// Controller power-stage temperature.
   final int igbtTempC;
-
-  /// Cart speed from [motorRpm] (gear ratio and tyre size, like the live
-  /// `drive.speed_from_rpm_mph`); null when not known.
-  final double? speedMph;
 
   /// Pack resistance implied by sagging from [restVolts] to [packVolts] at
   /// [packAmps], in ohms. Null without a real draw (under 20 A) or a sag.
@@ -100,7 +93,6 @@ class FaultSnapshot {
         'motorA': motorAmps,
         'motorC': motorTempC,
         'igbtC': igbtTempC,
-        if (speedMph != null) 'mph': speedMph!,
       };
 
   static FaultSnapshot fromJson(Map<String, Object?> j) => FaultSnapshot(
@@ -110,7 +102,6 @@ class FaultSnapshot {
         motorAmps: (j['motorA'] as num).toDouble(),
         motorTempC: (j['motorC'] as num).toInt(),
         igbtTempC: (j['igbtC'] as num).toInt(),
-        speedMph: (j['mph'] as num?)?.toDouble(),
       );
 }
 
@@ -266,8 +257,7 @@ FaultCatalog faultCatalogFromTable(FaultTable t) => FaultCatalog(t.table, {
 
 /// History view from the driver's decoded blocks (internal to cart_core).
 FaultHistoryView faultHistoryFromDriver(
-    ExcarFaults f, FaultCatalog catalog, DateTime at,
-    [PollerConfig poller = const PollerConfig()]) {
+    ExcarFaults f, FaultCatalog catalog, DateTime at) {
   List<FaultHistoryEntry> list(FaultSet s) {
     final recs = s.history.chronological;
     return [
@@ -280,7 +270,7 @@ FaultHistoryView faultHistoryFromDriver(
           subcode: recs[i].subcode,
           runtimeSeconds: recs[i].timeS,
           mcState: recs[i].mcState,
-          snapshot: _snapshot(recs[i].analog, poller),
+          snapshot: _snapshot(recs[i].analog),
           info: catalog[normalizeCode(recs[i].rawCode, s.swId)],
         ),
     ];
@@ -301,19 +291,11 @@ FaultHistoryView faultHistoryFromDriver(
   );
 }
 
-/// Same derivation as the poller's `speedFromRpmKmh`.
-double _mphFromRpm(double rpm, PollerConfig c) =>
-    (rpm / c.gearRatio * math.pi * c.tyreDiameterM * 60 / 1000).abs() /
-    1.609344;
-
-FaultSnapshot _snapshot(HistorySnapshot a,
-        [PollerConfig c = const PollerConfig()]) =>
-    FaultSnapshot(
+FaultSnapshot _snapshot(HistorySnapshot a) => FaultSnapshot(
       packVolts: a.dcVoltageV,
       packAmps: a.dcCurrentA,
       motorRpm: a.motorRpm,
       motorAmps: a.motorCurrentA,
       motorTempC: a.motorTempC,
       igbtTempC: a.igbtTempC,
-      speedMph: _mphFromRpm(a.motorRpm, c),
     );

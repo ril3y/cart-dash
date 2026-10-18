@@ -377,7 +377,7 @@ class CartCore {
     }
     final f = await src.readFaults();
     final catalog = faultCatalogFromTable(f.faults.table);
-    return faultHistoryFromDriver(f, catalog, _now(), src.pollerConfig);
+    return faultHistoryFromDriver(f, catalog, _now());
   }
 
   /// Battery health from the charge history with `charger_health`.
