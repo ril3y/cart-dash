@@ -68,6 +68,9 @@ void main() {
     // reaches the backend can claim it.
     expect(backend.claimChargerCommands, throwsStateError);
 
+    // The Battery widget on Home reads health from the sim; let its zero-
+    // delay timer fire before the tree goes.
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
       c.dispose();
