@@ -1,4 +1,5 @@
-// Spec 5.4 rule 4: only cart_core may import driver packages (lester_*,
+// Spec 5.4 rule 4: only cart_core (and its Flutter half, cart_ble) may
+// import driver packages (lester_*,
 // excar_*, serial_link*). Driver packages may import each other. Scans every
 // Dart file and pubspec in the cart-dash repo, so a new package or app is
 // covered without editing this test.
@@ -36,8 +37,11 @@ String? driverReference(String uri) {
 
 const _skipDirs = {'.dart_tool', 'build', '.git', 'node_modules', '.pub-cache'};
 
+/// cart_ble is the Flutter half of cart_core (the BLE plugin cannot live in
+/// pure Dart); it hands the app only plain values and an opaque connector.
 bool _allowed(String? package) =>
     package == 'cart_core' ||
+    package == 'cart_ble' ||
     (package != null && _driverName.hasMatch(package));
 
 /// Violations under [root] as `path: what`.

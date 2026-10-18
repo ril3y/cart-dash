@@ -84,8 +84,8 @@ void main() {
         await CartAssets.fromReader((p) => File(src[p]!).readAsString());
     expect(
         () => makeBackend(const SourceConfig(charger: SourceMode.live), assets),
-        throwsA(isA<UnsupportedError>()
-            .having((e) => e.message, 'message', contains('BLE'))));
+        throwsA(isA<ArgumentError>()
+            .having((e) => e.message, 'message', contains('cart_ble'))));
     expect(
         () => makeBackend(const SourceConfig(excar: SourceMode.replay), assets),
         throwsUnsupportedError);

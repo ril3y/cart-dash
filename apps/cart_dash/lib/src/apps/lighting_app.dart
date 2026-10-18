@@ -19,6 +19,7 @@ class LightingPane extends StatelessWidget {
     final bus = context.bus;
     final b = context.dash.backend;
     final sim = b.simLights != null;
+    final known = bus[Keys.bodyLights] != null;
     final on = bus.flag(Keys.bodyLights) ?? false;
     void toggle() => b.setSimLights(!on);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -48,7 +49,9 @@ class LightingPane extends StatelessWidget {
       Text(
           sim
               ? 'Simulated: stands in for the head unit\'s ILL input.'
-              : 'Follows the head unit\'s ILL input.',
+              : known
+                  ? 'Follows the head unit\'s ILL input.'
+                  : 'No lights input on this device: the state is unknown.',
           style: t.small),
       const SizedBox(height: 6),
       Text(

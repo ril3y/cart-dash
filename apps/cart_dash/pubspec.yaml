@@ -10,6 +10,9 @@ environment:
   sdk: ^3.6.0
 
 dependencies:
+  # Charger live: BLE to the Lester charger.
+  cart_ble:
+    path: ../../packages/cart_ble
   cart_core:
     path: ../../packages/cart_core
   cart_ui:

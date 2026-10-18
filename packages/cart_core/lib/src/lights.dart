@@ -42,6 +42,21 @@ class SimLightsToggle implements LightsInput {
   Future<void> dispose() => _changes.close();
 }
 
+/// No lights input wired (real cart data before the head unit's ILL
+/// broadcast is read): `body.lights` is never published, so nothing claims
+/// the lights are on or off.
+class NoLightsInput implements LightsInput {
+  const NoLightsInput();
+  @override
+  Stream<bool> get changes => const Stream.empty();
+  @override
+  bool? get current => null;
+  @override
+  String get source => 'body.none';
+  @override
+  SignalQuality get quality => SignalQuality.live;
+}
+
 /// Mirrors a [LightsInput] onto `body.lights`.
 class BodyLightsSource {
   BodyLightsSource(this.input, this._writer, {DateTime Function()? clock})

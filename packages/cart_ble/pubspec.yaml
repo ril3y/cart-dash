@@ -1,0 +1,31 @@
+name: cart_ble
+description: >-
+  Cart Dash's Bluetooth side of the Lester charger: adapter state, a scan
+  for nearby chargers and the cart_core ChargerConnector for charger
+  `live`. Flutter (flutter_reactive_ble), so it cannot live in pure-Dart
+  cart_core; it hands the app only plain values and the opaque connector.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  cart_core:
+    path: ../cart_core
+  flutter:
+    sdk: flutter
+  flutter_reactive_ble: ^5.4.2
+  # charger-kit (separate repo, sibling of cart-dash).
+  lester_ble:
+    path: ../../../charger-kit/packages/lester_ble
+  lester_protocol:
+    path: ../../../charger-kit/packages/lester_protocol
+  # flutter_reactive_ble does not register its macOS implementation itself.
+  reactive_ble_mobile: ^5.4.2
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter

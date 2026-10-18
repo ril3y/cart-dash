@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cart_ble/cart_ble.dart' show ChargerBle;
 import 'package:cart_core/cart_core.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_source/media_source.dart';
@@ -37,7 +38,10 @@ class DashController extends ChangeNotifier {
     required this.registry,
     required this.profile,
     MediaSource? media,
+    MediaSource? simMedia,
     TripTracker? trip,
+    TripTracker? simTrip,
+    this.chargerBle,
     MapTiles? mapTiles,
     HomeLayout? homeLayout,
     this.backendFactory,
@@ -47,13 +51,15 @@ class DashController extends ChangeNotifier {
   })  : _backend = backend,
         _commands = backend.claimChargerCommands(),
         _bus = BusModel(backend.bus),
-        media = media ?? SimMediaSource(),
+        _media = media ?? SimMediaSource(),
+        _simMedia = simMedia,
         mapTiles = mapTiles ?? MapTiles.network(profile.map),
         homeLayout =
             homeLayout ?? HomeLayout.memory(registry, defaultHomeLayout()),
         now = clock ?? DateTime.now,
-        trip =
-            trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock) {
+        _trip =
+            trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock),
+        _simTrip = simTrip {
     this.trip.attach(_bus, profile);
     backend.start();
     trail.attach(_bus);
@@ -70,12 +76,27 @@ class DashController extends ChangeNotifier {
   final BackendFactory? backendFactory;
   final DateTime Function() now;
 
+  final MediaSource _media;
+  final MediaSource? _simMedia;
+  final TripTracker _trip;
+  final TripTracker? _simTrip;
+
+  /// The charger's Bluetooth side (scan, chosen charger); null in tests and
+  /// when the charger is simulated from the start.
+  final ChargerBle? chargerBle;
+
+  /// The cart data is simulated (controller source `sim`). Simulated data
+  /// never reaches the persisted trip or the real media source.
+  bool get simulated => _backend.config.excar == SourceMode.sim;
+
   /// Now playing, transport, phones and the head-unit volume (not vehicle
-  /// data: never on the bus).
-  final MediaSource media;
+  /// data: never on the bus). The simulator only with simulated cart data.
+  MediaSource get media => simulated ? (_simMedia ?? _media) : _media;
 
   /// Trip accounting (This drive / Since charge, range), fed from [bus].
-  final TripTracker trip;
+  /// Real data goes to the persisted trip; simulated data to a separate
+  /// in-memory one, so simulator miles never show up as real ones.
+  TripTracker get trip => simulated ? (_simTrip ?? _trip) : _trip;
 
   /// Map tiles (network with an on-disk cache; a drawn grid in tests).
   final MapTiles mapTiles;
@@ -180,7 +201,7 @@ class DashController extends ChangeNotifier {
     }
     _switching = true;
     try {
-      final old = _backend, oldBus = _bus;
+      final old = _backend, oldBus = _bus, oldTrip = trip;
       final released = old.chargerReleased;
       final commands = next.claimChargerCommands();
       await old.dispose();
@@ -189,6 +210,7 @@ class DashController extends ChangeNotifier {
       _backend = next;
       _commands = commands;
       _bus = BusModel(next.bus);
+      if (!identical(oldTrip, trip)) oldTrip.detach();
       trip.attach(_bus, profile);
       trail.attach(_bus);
       _sourceError = null;
@@ -206,10 +228,12 @@ class DashController extends ChangeNotifier {
     registry.removeListener(_registryChanged);
     settings.removeListener(notifyListeners);
     homeLayout.dispose();
-    trip.dispose();
+    _trip.dispose();
+    _simTrip?.dispose();
     trail.dispose();
     _bus.dispose();
-    media.dispose();
+    _media.dispose();
+    _simMedia?.dispose();
     unawaited(_backend.dispose());
     super.dispose();
   }

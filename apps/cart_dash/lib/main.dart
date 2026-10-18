@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:cart_ble/cart_ble.dart';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart' show tcpBridgeConnector;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:media_source/media_source.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
@@ -35,6 +37,7 @@ const _env = {
 /// demo loop at drive.speed_mph (default elsewhere).
 const _gpsSource = String.fromEnvironment('GPS_SOURCE');
 
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb && Platform.isMacOS) await _fixedWindow();
@@ -62,7 +65,15 @@ Future<void> main() async {
   final liveGps = _gpsSource.isEmpty
       ? !kIsWeb && Platform.isAndroid
       : SourceMode.parse(_gpsSource) == SourceMode.live;
+  // The charger's BLE side: one for the app's lifetime, so a source switch
+  // keeps the chosen charger.
+  final chargerBle = ChargerBle(
+      chosenId: settings.chargerId,
+      chosenName: settings.chargerName,
+      onChosen: settings.setCharger)
+    ..watchAdapter();
   DashBackend make(SourceConfig c) => makeBackend(c, assets,
+      charger: chargerBle.connector,
       location: liveGps ? AndroidLocationSource.new : null);
   final fromEnv = SourceConfig.fromEnvironment(_env);
   DashBackend backend;
@@ -82,6 +93,11 @@ Future<void> main() async {
       homeLayout: homeLayout,
       profile: profile,
       trip: trip,
+      // Simulated data gets its own throwaway trip and the media simulator.
+      simTrip: TripTracker.memory(tripConfigFor(profile)),
+      media: NoMediaSource(),
+      simMedia: SimMediaSource(),
+      chargerBle: chargerBle,
       backendFactory: make,
       mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
     ),
@@ -91,7 +107,7 @@ Future<void> main() async {
 /// Builds an unstarted backend (the DashController starts it), turning M0's
 /// unwired modes into readable errors.
 DashBackend makeBackend(SourceConfig c, CartAssets assets,
-    {LocationSource Function()? location}) {
+    {ChargerConnector? charger, LocationSource Function()? location}) {
   if (c.excar == SourceMode.replay) {
     throw UnsupportedError('Controller replay: captures are not bundled '
         'in the app yet (use dart run tool/watch_bus.dart for replay)');
@@ -99,15 +115,13 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
   if (c.excar == SourceMode.live) {
     throw UnsupportedError('Controller live (USB serial) is wired in M2');
   }
-  if (c.charger == SourceMode.live) {
-    throw UnsupportedError('Charger live: the BLE transport is not wired '
-        'into the dash yet (M2)');
-  }
-  if (c.charger != SourceMode.sim) {
+  if (c.charger != SourceMode.sim && c.charger != SourceMode.live) {
     throw UnsupportedError('Charger ${c.charger.name} is not wired in M0');
   }
   return CoreBackend.create(c, assets,
-      bridgeConnector: tcpBridgeConnector, location: location);
+      bridgeConnector: tcpBridgeConnector,
+      chargerConnector: charger,
+      location: location);
 }
 
 /// The Mac window: exactly the head unit's 1280x720, no title bar and no

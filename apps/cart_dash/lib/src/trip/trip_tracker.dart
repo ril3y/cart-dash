@@ -36,7 +36,7 @@ TripSample tripSampleFrom(BusModel bus, CartProfile profile, DateTime at) {
 }
 
 /// Feeds the [TripMeter] from the dash's [BusModel] every [sampleEvery]
-/// and keeps it in shared_preferences (`trip.v1`): at most every
+/// and keeps it in shared_preferences (`trip.v2`): at most every
 /// [saveEvery], at once after a reset, and on dispose. Display/accounting
 /// only.
 ///
@@ -49,7 +49,10 @@ class TripTracker extends ChangeNotifier {
 
   static const Duration sampleEvery = Duration(milliseconds: 100);
 
-  static const key = 'trip.v1';
+  /// v2 (2026-10-18): only real cart data. v1 mixed simulator and real
+  /// samples (258 simulated miles), so it is dropped, not migrated.
+  static const key = 'trip.v2';
+  static const _droppedKeys = ['trip.v1'];
 
   final SharedPreferencesAsync? _prefs;
   final TripMeter meter;
@@ -73,6 +76,9 @@ class TripTracker extends ChangeNotifier {
       {DateTime Function()? clock,
       Duration saveEvery = const Duration(seconds: 30)}) async {
     var meter = TripMeter(config, startedAt: (clock ?? DateTime.now)());
+    for (final k in _droppedKeys) {
+      await prefs.remove(k);
+    }
     final raw = await prefs.getString(key);
     if (raw != null) {
       try {
@@ -92,6 +98,14 @@ class TripTracker extends ChangeNotifier {
     _bus = bus;
     _profile = profile;
     _timer ??= Timer.periodic(sampleEvery, (_) => _sample());
+  }
+
+  /// Stops sampling (the dash switched to the other trip) and saves.
+  void detach() {
+    _timer?.cancel();
+    _timer = null;
+    _bus = null;
+    unawaited(save());
   }
 
   void _sample() {

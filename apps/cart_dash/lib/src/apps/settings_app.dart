@@ -382,7 +382,7 @@ class _SourcesSectionState extends State<_SourcesSection> {
       ),
       _Row(
         label: 'Charger',
-        sub: 'Live BLE is not wired into this build yet',
+        sub: 'Live = the Lester charger over Bluetooth',
         child: seg<SourceMode>(
             'settings.charger',
             const [(SourceMode.sim, 'Sim'), (SourceMode.live, 'Live')],

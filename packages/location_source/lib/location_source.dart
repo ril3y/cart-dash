@@ -6,4 +6,5 @@ library;
 
 export 'src/geo.dart';
 export 'src/location_source.dart';
+export 'src/no_location_source.dart';
 export 'src/sim_location_source.dart';

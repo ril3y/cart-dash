@@ -167,6 +167,33 @@ void main() {
       });
     }
 
+    test('real controller: no simulated GPS or lights reach the bus',
+        () async {
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.bridge),
+          assets: assets,
+          bridgeConnector: BridgeConnector((h, p) async => _ClosableLink()));
+      core.start();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(core.bus.latest(Keys.gpsFix)?.value, isFalse);
+      expect(core.bus.latest(Keys.gpsFix)?.source, 'gps.none');
+      expect(core.bus.latest(Keys.gpsLat), isNull);
+      expect(core.bus.latest(Keys.bodyLights), isNull);
+      expect(core.simLights, isNull);
+      await core.stop();
+    });
+
+    test('simulated controller keeps the simulated GPS and lights', () async {
+      final core =
+          CartCore.create(config: const SourceConfig(), assets: assets);
+      core.start();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(core.bus.latest(Keys.gpsFix)?.source, 'gps.sim');
+      expect(core.bus.latest(Keys.bodyLights)?.value, isFalse);
+      expect(core.simLights, isNotNull);
+      await core.stop();
+    });
+
     test('bridge: stop() while the connect is still pending', () async {
       final pending = Completer<SerialLink>();
       var opened = 0;

@@ -35,6 +35,8 @@ class DashSettings extends ChangeNotifier {
   Color? _cartColor;
   SourceConfig? _sources;
   List<WateringLog> _watering = const [];
+  String? _chargerId;
+  String? _chargerName;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -71,6 +73,17 @@ class DashSettings extends ChangeNotifier {
   SourceConfig? get sources => _sources;
   List<WateringLog> get watering => _watering;
 
+  /// The charger picked in Charging › Scan (BLE device id and its label);
+  /// null = scan for the strongest charger.
+  String? get chargerId => _chargerId;
+  String? get chargerName => _chargerName;
+
+  void setCharger(String? id, String? name) {
+    _chargerId = id;
+    _chargerName = name;
+    _changed();
+  }
+
   set theme(ThemeChoice t) {
     _theme = t;
     _changed();
@@ -106,6 +119,8 @@ class DashSettings extends ChangeNotifier {
             'excar': _sources!.excar.name,
             'scenario': _sources!.scenario.name,
           },
+        if (_chargerId != null)
+          'charger': {'id': _chargerId, 'name': _chargerName},
         'watering': [
           for (final w in _watering)
             {'at': w.at.toIso8601String(), 'chargeCount': w.chargeCount}
@@ -124,6 +139,9 @@ class DashSettings extends ChangeNotifier {
         scenario: SimScenario.parse(s['scenario'] as String),
       );
     }
+    final ch = j['charger'] as Map<String, dynamic>?;
+    _chargerId = ch?['id'] as String?;
+    _chargerName = ch?['name'] as String?;
     _watering = [
       for (final w in (j['watering'] as List?) ?? const [])
         WateringLog(DateTime.parse((w as Map)['at'] as String),

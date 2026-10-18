@@ -82,6 +82,15 @@ final class BridgeConnector {
   final Future<SerialLink> Function(String host, int port) _open;
 }
 
+/// Builds the live charger transport (BLE). Opaque like [BridgeConnector]:
+/// `cart_ble` makes one for the Flutter app; nothing outside cart_core can
+/// get the transport back out of it.
+final class ChargerConnector {
+  const ChargerConnector(ChargerTransport Function() open) : _open = open;
+
+  final ChargerTransport Function() _open;
+}
+
 /// The one object that owns the drivers. Everything else in the app reads
 /// [bus]; only the built-in Charging screen receives [intentIssuer].
 class CartCore {
@@ -121,12 +130,15 @@ class CartCore {
   ///   `CartAssets(replayCaptures:)`), `bridge` (needs [bridgeConnector]);
   ///   `live` is not wired before M2 and throws [UnsupportedError].
   /// - Charger: `sim` ([simCharger] or a new [SimulatedCharger]), `live`
-  ///   (needs [liveChargerTransport], e.g. lester_ble from the Flutter app);
+  ///   (needs [chargerConnector] from `cart_ble`, or [liveChargerTransport]);
   ///   `replay` / `bridge` throw [UnsupportedError] in M0.
-  /// - [lights]: the `body.lights` input; default a [SimLightsToggle].
+  /// - [lights]: the `body.lights` input; default a [SimLightsToggle] when
+  ///   the controller is simulated, otherwise none ([NoLightsInput]).
   /// - [location]: builds the `gps.*` input (the app passes the head unit's
-  ///   receiver on Android); default a [SimLocationSource] driving its demo
-  ///   loop at `drive.speed_mph`, so the map and the speedometer agree.
+  ///   receiver on Android); default with a simulated controller is a
+  ///   [SimLocationSource] driving its demo loop at `drive.speed_mph`, so the
+  ///   map and the speedometer agree; otherwise no receiver
+  ///   ([NoLocationSource], `gps.fix` false).
   /// - [simElapsed]: scenario clock for both simulators (default: real time
   ///   since creation).
   static CartCore create({
@@ -134,6 +146,7 @@ class CartCore {
     required CartAssets assets,
     BridgeConnector? bridgeConnector,
     ChargerTransport Function()? liveChargerTransport,
+    ChargerConnector? chargerConnector,
     SimulatedCharger? simCharger,
     LightsInput? lights,
     LocationSource Function()? location,
@@ -196,8 +209,9 @@ class CartCore {
         transport = sim;
       case SourceMode.live:
         final make = liveChargerTransport ??
+            chargerConnector?._open ??
             (throw ArgumentError(
-                'charger live needs a liveChargerTransport (lester_ble)'));
+                'charger live needs a chargerConnector (cart_ble)'));
         transport = make();
       case SourceMode.replay || SourceMode.bridge:
         throw UnsupportedError(
@@ -218,11 +232,16 @@ class CartCore {
         bus: bus,
         chargerReleased: () => charger.released,
         clock: now);
-    final input = lights ?? SimLightsToggle();
+    // Simulated lights and GPS only go with the simulated cart: on real
+    // controller data a missing input stays missing (no made-up values).
+    final simCart = config.excar == SourceMode.sim;
+    final input = lights ?? (simCart ? SimLightsToggle() : const NoLightsInput());
     final gps = location?.call() ??
-        SimLocationSource(
-            speedMph: () => bus.latest(Keys.speedMph)?.asDouble ?? 0,
-            clock: now);
+        (simCart
+            ? SimLocationSource(
+                speedMph: () => bus.latest(Keys.speedMph)?.asDouble ?? 0,
+                clock: now)
+            : NoLocationSource());
 
     return CartCore._(
       config: config,

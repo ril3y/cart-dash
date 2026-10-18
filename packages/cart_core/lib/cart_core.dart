@@ -15,10 +15,11 @@
 library;
 
 export 'package:location_source/location_source.dart'
-    show LocationSource, LocationFix, SimLocationSource;
+    show LocationSource, LocationFix, NoLocationSource, SimLocationSource;
 export 'package:vehicle_bus/vehicle_bus.dart';
 
-export 'src/cart_core.dart' show CartCore, CartAssets, BridgeConnector;
+export 'src/cart_core.dart'
+    show CartCore, CartAssets, BridgeConnector, ChargerConnector;
 export 'src/battery_health.dart'
     show BatteryHealthView, CycleSample, HealthFindingView, WateringLog;
 export 'src/charger_source.dart' show chargerStage;
