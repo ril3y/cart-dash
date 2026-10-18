@@ -81,10 +81,10 @@ void main() {
         jsonDecode(jsonEncode(h.toJson())) as Map<String, Object?>,
         await core.faultCatalog());
     expect(again.readAt, h.readAt);
-    expect(again.faults.map((e) => e.toJson()),
-        h.faults.map((e) => e.toJson()));
-    expect(again.alarms.map((e) => e.toJson()),
-        h.alarms.map((e) => e.toJson()));
+    expect(
+        again.faults.map((e) => e.toJson()), h.faults.map((e) => e.toJson()));
+    expect(
+        again.alarms.map((e) => e.toJson()), h.alarms.map((e) => e.toJson()));
     expect(again.faultCounts, h.faultCounts);
     expect(again.alarmCounts, h.alarmCounts);
     expect(again.faults.first.info?.name, uv.info?.name);

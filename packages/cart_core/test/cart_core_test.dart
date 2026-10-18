@@ -167,8 +167,7 @@ void main() {
       });
     }
 
-    test('real controller: no simulated GPS or lights reach the bus',
-        () async {
+    test('real controller: no simulated GPS or lights reach the bus', () async {
       final core = CartCore.create(
           config: const SourceConfig(excar: SourceMode.bridge),
           assets: assets,

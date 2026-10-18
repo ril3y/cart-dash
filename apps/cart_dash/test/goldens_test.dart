@@ -2,6 +2,8 @@
 // only moving shot: apps look the same moving), day and night, plus
 // charging, a fault, and a red cart.
 // Night comes from body.lights (theme Auto), as in the car.
+import 'dart:io';
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
@@ -10,6 +12,7 @@ import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:location_source/location_source.dart';
 
@@ -17,6 +20,8 @@ import 'package:cart_dash/src/apps/controller_app.dart';
 import 'package:cart_dash/src/controller/power_monitor.dart';
 
 import 'package:cart_dash/src/wifi/wifi_source.dart';
+
+import 'package:cart_dash/src/map/offline/offline_maps.dart';
 
 import 'helpers.dart';
 
@@ -157,6 +162,44 @@ void main() {
           matchesGoldenFile('goldens/settings_wifi_$mode.png'));
       await tester.pumpWidget(const SizedBox());
       c.dispose();
+    });
+  }
+
+  // Map on a downloaded offline area (real Protomaps tiles, z12-15, in
+  // test/fixtures/offline_maps; OpenStreetMap data).
+  for (final night in [false, true]) {
+    final mode = night ? 'night' : 'day';
+    testWidgets('map offline ($mode)', (tester) async {
+      // vector_map_tiles asks path_provider for a temp folder.
+      final tmp = Directory.systemTemp.createTempSync('vmt');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => tmp.path);
+      final maps = (await tester.runAsync(
+          () => OfflineMaps.load(Directory('test/fixtures/offline_maps'))))!;
+      final a = maps.areas.single;
+      final b = FakeBackend(values: {
+        ...parked(lights: night),
+        Keys.gpsLat: a.center.latitude,
+        Keys.gpsLon: a.center.longitude,
+        Keys.gpsFix: true,
+      });
+      final c = controllerFor(b,
+          app: 'builtin.map',
+          offlineMaps: maps,
+          theme: night ? ThemeChoice.auto : ThemeChoice.day);
+      await pumpDash(tester, c);
+      // Tiles load and rasterize asynchronously (real time, not fake).
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/map_offline_$mode.png'));
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+      await tester.pump(const Duration(seconds: 3));
     });
   }
 

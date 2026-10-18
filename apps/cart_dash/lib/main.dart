@@ -22,6 +22,7 @@ import 'src/faults/fault_log.dart';
 import 'src/head_unit_frame.dart';
 import 'src/map/android_location.dart';
 import 'src/map/map_tiles.dart';
+import 'src/map/offline/offline_maps.dart';
 import 'src/registry.dart';
 import 'src/wifi/android_wifi.dart';
 import 'src/wifi/wifi_source.dart';
@@ -59,12 +60,16 @@ Future<void> main() async {
   final faultLog = await FaultLog.load(prefs);
   final controllerStore = await ControllerStore.load(prefs);
 
-  // Tiles cached under app support (the OS may clear the cache dir).
+  // Tiles cached under app support (the OS may clear the cache dir), and
+  // the offline map areas next to them.
   String? tileCache;
+  var offlineMaps = OfflineMaps.none();
   try {
-    tileCache = '${(await getApplicationSupportDirectory()).path}/map_tiles';
+    final support = (await getApplicationSupportDirectory()).path;
+    tileCache = '$support/map_tiles';
+    offlineMaps = await OfflineMaps.load(Directory('$support/offline_maps'));
   } on Object catch (e) {
-    debugPrint('map: no tile cache directory ($e)');
+    debugPrint('map: no app support directory ($e)');
   }
 
   final liveGps = _gpsSource.isEmpty
@@ -106,6 +111,7 @@ Future<void> main() async {
       wifi: !kIsWeb && Platform.isAndroid ? AndroidWifiSource() : null,
       simWifi: SimWifiSource(),
       faultLog: faultLog,
+      offlineMaps: offlineMaps,
       controllerStore: controllerStore,
       backendFactory: make,
       mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),

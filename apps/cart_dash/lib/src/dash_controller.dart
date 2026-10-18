@@ -14,6 +14,7 @@ import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
 import 'wifi/wifi_source.dart';
 import 'map/location_trail.dart';
+import 'map/offline/offline_maps.dart';
 import 'map/map_tiles.dart';
 import 'registry.dart';
 import 'settings.dart';
@@ -48,6 +49,7 @@ class DashController extends ChangeNotifier {
     FaultLog? faultLog,
     ControllerStore? controllerStore,
     WifiSource? wifi,
+    OfflineMaps? offlineMaps,
     WifiSource? simWifi,
     this.chargerBle,
     MapTiles? mapTiles,
@@ -62,6 +64,7 @@ class DashController extends ChangeNotifier {
         _media = media ?? SimMediaSource(),
         _simMedia = simMedia,
         _wifi = wifi,
+        offlineMaps = offlineMaps ?? OfflineMaps.none(),
         _simWifi = simWifi,
         mapTiles = mapTiles ?? MapTiles.network(profile.map),
         homeLayout =
@@ -105,6 +108,9 @@ class DashController extends ChangeNotifier {
 
   /// Cached fault history, odometer log and seen-live fault context.
   final FaultLog faultLog;
+
+  /// Map › Offline maps: downloaded areas and their tiles.
+  final OfflineMaps offlineMaps;
 
   /// Controller app: stored settings (cached) and live values.
   final ControllerStore controllerStore;
@@ -271,6 +277,7 @@ class DashController extends ChangeNotifier {
     _bus.dispose();
     _media.dispose();
     _wifi?.dispose();
+    offlineMaps.dispose();
     _simWifi?.dispose();
     _simMedia?.dispose();
     unawaited(_backend.dispose());

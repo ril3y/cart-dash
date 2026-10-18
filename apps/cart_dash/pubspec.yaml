@@ -23,13 +23,16 @@ dependencies:
   flutter_map: 8.3.2
   # Android head-unit GPS (LocationManager via forceLocationManager).
   geolocator: 14.0.3
-  latlong2: 0.9.1
+  http: ^1.2.0
+  latlong2: 0.10.1
   location_source:
     path: ../../packages/location_source
   media_source:
     path: ../../packages/media_source
   path_provider: ^2.1.5
   shared_preferences: ^2.5.3
+  vector_map_tiles: 9.0.0-beta.13
+  vector_tile_renderer: 6.1.0
   vehicle_bus:
     path: ../../packages/vehicle_bus
   window_manager: ^0.5.0
@@ -46,9 +49,18 @@ flutter:
   assets:
     - assets/art/
     - assets/cart/
+    # US ZIP centres for Map > Offline maps (Census Gazetteer, public domain).
+    - assets/map/
     # Copied from excar_tables / excar_driver by tool/sync_assets.dart;
     # test/bundled_assets_test.dart fails if they drift.
     - assets/excar/excar_tables/
     - assets/excar/excar_tables/tables/
     - assets/excar/excar_tables/faults/
     - assets/excar/excar_driver/sim/
+
+dependency_overrides:
+  # vector_map_tiles 9 (offline maps) asks for vector_tile ^2, which pins
+  # protobuf ^3; reactive_ble_mobile (charger BLE) needs protobuf ^6.
+  # vector_tile 4 is the same decoder built for protobuf 6 (checked by
+  # tool/pmtiles_probe.dart and test/offline_map_test.dart on real tiles).
+  vector_tile: 4.0.0

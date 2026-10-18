@@ -1,0 +1,4 @@
+Map data in this folder: © OpenStreetMap contributors (ODbL), via the
+Protomaps basemap build 20261018. Real tiles (z12-15, 0.3 mi around ZIP
+30269) for the offline-map golden; regenerate with
+  flutter test tool/offline_fixture.dart
