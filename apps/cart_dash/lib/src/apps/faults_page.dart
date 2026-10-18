@@ -2,17 +2,17 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
-import '../backend.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
+import '../faults/fault_log.dart';
 import '../format.dart';
 import '../shell/pane.dart';
 
-/// Settings > Faults: active faults/alarms first, with name, effect and
-/// remedy from the controller's fault table; the stored history on
-/// request, in ring-slot order with approximate times. The history's
-/// analog snapshot (rpm, currents, voltage, temperatures) is unverified and
-/// never shown.
+/// Settings › Faults: active faults and alarms, then the controller's
+/// stored history (cached, read again automatically on connect and when a
+/// new fault appears). Tapping any of them opens [FaultDetail]: what it
+/// means, what to check, the controller's snapshot from that moment, the
+/// lifetime count, and the mileage when the dash can tell it.
 class FaultsPage extends StatefulWidget {
   const FaultsPage({super.key, required this.onBack});
   final VoidCallback onBack;
@@ -21,59 +21,73 @@ class FaultsPage extends StatefulWidget {
   State<FaultsPage> createState() => _FaultsPageState();
 }
 
-class _FaultsPageState extends State<FaultsPage> {
-  Future<FaultCatalog>? _catalog;
-  Future<FaultHistoryView>? _history;
-  DashBackend? _for;
+/// What the detail view shows: a history record, or an active code.
+typedef _Selection = ({FaultHistoryEntry? entry, int code, bool alarm});
 
-  void _bind(DashController dash) {
-    if (_for != dash.backend) {
-      _for = dash.backend;
-      _catalog = dash.backend.faultCatalog();
-      _history = null;
-    }
-  }
+class _FaultsPageState extends State<FaultsPage> {
+  _Selection? _selected;
 
   @override
   Widget build(BuildContext context) {
-    final dash = context.dash;
-    _bind(dash);
+    final log = context.dash.faultLog;
+    return ListenableBuilder(
+      listenable: log,
+      builder: (context, _) {
+        final sel = _selected;
+        if (sel != null) {
+          return FaultDetail(
+            entry: sel.entry,
+            code: sel.code,
+            alarm: sel.alarm,
+            log: log,
+            onBack: () => setState(() => _selected = null),
+          );
+        }
+        return _List(
+          log: log,
+          onBack: widget.onBack,
+          onOpen: (s) => setState(() => _selected = s),
+        );
+      },
+    );
+  }
+}
+
+class _List extends StatelessWidget {
+  const _List({required this.log, required this.onBack, required this.onOpen});
+  final FaultLog log;
+  final VoidCallback onBack;
+  final ValueChanged<_Selection> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
     final bus = context.bus;
+    final cat = log.catalog;
     final faults = [for (final c in bus.list(Keys.faultCodes)) c as int];
     final alarms = [for (final c in bus.list(Keys.alarmCodes)) c as int];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      PaneHeader(title: 'Faults', back: true, onBack: widget.onBack),
+      PaneHeader(title: 'Faults', back: true, onBack: onBack),
       Expanded(
-        child: FutureBuilder<FaultCatalog>(
-          future: _catalog,
-          builder: (context, snap) {
-            final cat = snap.data;
-            return ListView(children: [
-              _Active(
-                  faults: faults,
-                  alarms: alarms,
-                  catalog: cat,
-                  stale: bus.stale(Keys.faultCodes)),
-              const SizedBox(height: 18),
-              _History(
-                future: _history,
-                onRead: () {
-                  final f = dash.backend.readFaultHistory();
-                  setState(() {
-                    _history = f;
-                  });
-                },
-              ),
-              if (cat != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 14),
-                  child: Text('Fault table ${cat.table}',
-                      style: context.type.caption
-                          .copyWith(color: context.palette.textFaint)),
-                ),
-            ]);
-          },
-        ),
+        child: ListView(children: [
+          _Active(
+              faults: faults,
+              alarms: alarms,
+              catalog: cat,
+              stale: bus.stale(Keys.faultCodes),
+              onOpen: (code, alarm) =>
+                  onOpen((entry: null, code: code, alarm: alarm))),
+          const SizedBox(height: 18),
+          _History(
+              log: log,
+              onOpen: (e) => onOpen((entry: e, code: e.code, alarm: e.alarm))),
+          if (cat != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Text('Fault table ${cat.table}',
+                  style: context.type.caption
+                      .copyWith(color: context.palette.textFaint)),
+            ),
+        ]),
       ),
     ]);
   }
@@ -85,12 +99,14 @@ class _Active extends StatelessWidget {
     required this.alarms,
     required this.catalog,
     required this.stale,
+    required this.onOpen,
   });
 
   final List<int> faults;
   final List<int> alarms;
   final FaultCatalog? catalog;
   final bool stale;
+  final void Function(int code, bool alarm) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -112,103 +128,97 @@ class _Active extends StatelessWidget {
         )
       else ...[
         for (final c in faults)
-          _FaultCard(code: c, info: catalog?[c], alarm: false),
+          _FaultCard(
+              code: c,
+              info: catalog?[c],
+              alarm: false,
+              onTap: () => onOpen(c, false)),
         for (final c in alarms)
-          _FaultCard(code: c, info: catalog?[c], alarm: true),
+          _FaultCard(
+              code: c,
+              info: catalog?[c],
+              alarm: true,
+              onTap: () => onOpen(c, true)),
       ],
     ]);
   }
 }
 
+String _effectLine(String effect) => faultDisplayName(
+    effect.replaceAll('\n', ' ').replaceAll(RegExp(r';\s*$'), '').trim());
+
 class _FaultCard extends StatelessWidget {
-  const _FaultCard(
-      {required this.code, required this.info, required this.alarm});
+  const _FaultCard({
+    required this.code,
+    required this.info,
+    required this.alarm,
+    required this.onTap,
+  });
   final int code;
   final FaultInfo? info;
   final bool alarm;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
     final c = alarm ? p.warn : p.fault;
-    return Padding(
+    return InkWell(
       key: Key('faults.active.$code'),
-      padding: const EdgeInsets.only(top: 6, bottom: 12),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 1),
-          child: Icon(alarm ? Icons.warning_rounded : Icons.error_rounded,
-              color: c, size: 26),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(info == null ? 'Code $code' : faultDisplayName(info!.name),
-                style: t.body.copyWith(fontWeight: FontWeight.w700)),
-            Text(
-                [
-                  alarm ? 'Alarm $code' : 'Fault $code',
-                  if (info?.effect != null)
-                    faultDisplayName(info!.effect!
-                        .replaceAll('\n', ' ')
-                        .replaceAll(RegExp(r';\s*$'), '')
-                        .trim()),
-                ].join(' · '),
-                style: t.caption),
-            if (info?.remedy != null) ...[
-              const SizedBox(height: 4),
-              Text(info!.remedy!, style: t.small.copyWith(color: p.text)),
-            ],
-          ]),
-        ),
-      ]),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 12),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(alarm ? Icons.warning_rounded : Icons.error_rounded,
+                color: c, size: 26),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(info == null ? 'Code $code' : faultDisplayName(info!.name),
+                  style: t.body.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                  [
+                    alarm ? 'Alarm $code' : 'Fault $code',
+                    if (info?.effect != null) _effectLine(info!.effect!),
+                  ].join(' · '),
+                  style: t.caption),
+              if (info?.remedy != null) ...[
+                const SizedBox(height: 4),
+                Text(info!.remedy!, style: t.small.copyWith(color: p.text)),
+              ],
+            ]),
+          ),
+          Icon(Icons.chevron_right_rounded, color: p.textFaint, size: 28),
+        ]),
+      ),
     );
   }
 }
 
 class _History extends StatelessWidget {
-  const _History({required this.future, required this.onRead});
-  final Future<FaultHistoryView>? future;
-  final VoidCallback onRead;
+  const _History({required this.log, required this.onOpen});
+  final FaultLog log;
+  final ValueChanged<FaultHistoryEntry> onOpen;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
-    Widget body;
-    if (future == null) {
-      body =
-          Text('Read the stored history from the controller.', style: t.small);
-    } else {
-      body = FutureBuilder<FaultHistoryView>(
-        future: future,
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return Text(
-                'Could not read the history: '
-                '${snap.error.toString().replaceFirst('Bad state: ', '')}',
-                style: t.small.copyWith(color: p.warn));
-          }
-          final h = snap.data;
-          if (h == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (h.faults.isEmpty && h.alarms.isEmpty) {
-            return Text('History is empty', style: t.small);
-          }
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (h.faults.isNotEmpty) const _Heading('Faults'),
-                for (final e in h.faults) _HistoryRow(e),
-                if (h.alarms.isNotEmpty) const _Heading('Alarms'),
-                for (final e in h.alarms) _HistoryRow(e),
-              ]);
-        },
-      );
-    }
+    final dash = context.dash;
+    final h = log.history;
+    final err = log.error;
+    final status = log.reading
+        ? 'Reading from the controller…'
+        : h == null
+            ? 'Not read yet. It is read automatically when the controller '
+                'connects.'
+            : 'Read ${shortDateText(h.readAt, dash.now())} · oldest first. '
+                'Times are key-on hours, approximate.';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Divider(height: 1, color: p.line),
       const SizedBox(height: 14),
@@ -217,22 +227,38 @@ class _History extends StatelessWidget {
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const SectionLabel('History'),
-            Text(
-                'Oldest first, by ring slot. Times are controller runtime '
-                'and approximate.',
-                style: t.caption),
+            Text(status, key: const Key('faults.status'), style: t.caption),
           ]),
         ),
         const SizedBox(width: 12),
         FilledButton.icon(
           key: const Key('faults.readHistory'),
-          onPressed: onRead,
+          onPressed: log.reading ? null : log.read,
           icon: const Icon(Icons.download_rounded, size: 22),
-          label: Text(future == null ? 'Read' : 'Read again'),
+          label: Text(h == null ? 'Read' : 'Read again'),
         ),
       ]),
+      if (err != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+              'Could not read the history: '
+              '${err.toString().replaceFirst('Bad state: ', '')}'
+              '${h == null ? '' : ' (showing the last read)'}',
+              key: const Key('faults.error'),
+              style: t.small.copyWith(color: p.warn)),
+        ),
       const SizedBox(height: 10),
-      body,
+      if (h != null && h.faults.isEmpty && h.alarms.isEmpty)
+        Text('History is empty', style: t.small),
+      if (h != null) ...[
+        if (h.faults.isNotEmpty) const _Heading('Faults'),
+        for (final e in h.faults)
+          _HistoryRow(e, log: log, onTap: () => onOpen(e)),
+        if (h.alarms.isNotEmpty) const _Heading('Alarms'),
+        for (final e in h.alarms)
+          _HistoryRow(e, log: log, onTap: () => onOpen(e)),
+      ],
     ]);
   }
 }
@@ -250,39 +276,255 @@ class _Heading extends StatelessWidget {
 }
 
 class _HistoryRow extends StatelessWidget {
-  const _HistoryRow(this.e);
+  const _HistoryRow(this.e, {required this.log, required this.onTap});
   final FaultHistoryEntry e;
+  final FaultLog log;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
-    return Padding(
+    final s = e.snapshot;
+    final mi = log.mileageAt(e.runtimeSeconds);
+    final right = [
+      if (s != null) '${s.packVolts.toStringAsFixed(1)} V',
+      if (mi != null) '${mi.exact ? '' : '~'}${mi.miles.toStringAsFixed(1)} mi',
+      e.approxRuntime,
+    ].join(' · ');
+    return InkWell(
       key: Key('faults.history.${e.alarm ? 'a' : 'f'}${e.order}'),
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(children: [
-        Icon(
-            e.alarm ? Icons.warning_amber_rounded : Icons.error_outline_rounded,
-            size: 20,
-            color: e.alarm ? p.warn : p.fault),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(faultDisplayName(e.name),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.small.copyWith(color: p.text)),
-        ),
-        // Fixed time column with a gap, so a long name never runs into it.
-        const SizedBox(width: 12),
-        SizedBox(
-          width: 168,
-          child: Text(e.approxRuntime,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          Icon(
+              e.alarm
+                  ? Icons.warning_amber_rounded
+                  : Icons.error_outline_rounded,
+              size: 22,
+              color: e.alarm ? p.warn : p.fault),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(faultDisplayName(e.name),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.small.copyWith(color: p.text)),
+          ),
+          const SizedBox(width: 12),
+          Text(right,
               textAlign: TextAlign.right,
               maxLines: 1,
               softWrap: false,
-              overflow: TextOverflow.fade,
               style: t.caption),
-        ),
+          Icon(Icons.chevron_right_rounded, color: p.textFaint, size: 26),
+        ]),
+      ),
+    );
+  }
+}
+
+/// One fault or alarm in detail.
+class FaultDetail extends StatelessWidget {
+  const FaultDetail({
+    super.key,
+    required this.entry,
+    required this.code,
+    required this.alarm,
+    required this.log,
+    required this.onBack,
+  });
+
+  /// The history record; null for an active code with no record yet.
+  final FaultHistoryEntry? entry;
+  final int code;
+  final bool alarm;
+  final FaultLog log;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final dash = context.dash;
+    final e = entry;
+    final info = e?.info ?? log.catalog?[code];
+    final count = e == null ? null : log.history?.countFor(e);
+    final s = e?.snapshot;
+    final mi = e == null ? null : log.mileageAt(e.runtimeSeconds);
+    final ev = e == null ? null : log.eventFor(e);
+    final title = info == null ? 'Code $code' : faultDisplayName(info.name);
+    final sag = (e == null || s == null) ? null : _sag(e, s, context);
+
+    Widget section(String label, List<Widget> body) => Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SectionLabel(label),
+                const SizedBox(height: 4),
+                ...body
+              ]),
+        );
+    Widget line(String text, {Key? key}) => Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(text, key: key, style: t.body.copyWith(color: p.text)),
+        );
+
+    String? eventLine(FaultEvent ev) {
+      final parts = [
+        'Seen by the dash ${shortDateText(ev.at, dash.now())}',
+        if (ev.mph != null) 'at ${ev.mph!.abs().toStringAsFixed(0)} mph',
+        if (ev.lat != null && ev.lon != null)
+          '${ev.lat!.toStringAsFixed(5)}, ${ev.lon!.toStringAsFixed(5)}',
+      ];
+      return parts.join(' · ');
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      PaneHeader(title: title, back: true, onBack: onBack),
+      Expanded(
+        child: ListView(children: [
+          Text(
+              [
+                alarm ? 'Alarm $code' : 'Fault $code',
+                if (e != null && e.subcode != 0) 'subcode ${e.subcode}',
+                if (count != null)
+                  count == 1
+                      ? 'happened once'
+                      : 'happened $count times in total',
+              ].join(' · '),
+              key: const Key('fault.detail.kind'),
+              style: t.caption),
+          if (e != null)
+            section('When', [
+              line('Key-on time ${runtimeHms(e.runtimeSeconds)} '
+                  '(approximate)'),
+              line(
+                  mi == null
+                      ? 'Mileage not known: the dash was not logging this '
+                          'controller then. The controller itself stores '
+                          'only key-on hours with a fault.'
+                      : '${mi.exact ? 'At' : 'About'} '
+                          '${mi.miles.toStringAsFixed(1)} mi on the odometer',
+                  key: const Key('fault.detail.mileage')),
+              if (ev != null)
+                line(eventLine(ev)!, key: const Key('fault.detail.event')),
+            ]),
+          if (e != null && s != null)
+            section('At that moment', [
+              Wrap(spacing: 10, runSpacing: 10, children: [
+                _Figure('Pack voltage', '${s.packVolts.toStringAsFixed(2)} V',
+                    key: const Key('fault.detail.volts')),
+                _Figure('Pack current', '${s.packAmps.toStringAsFixed(1)} A',
+                    key: const Key('fault.detail.amps')),
+                _Figure(
+                    'Speed',
+                    s.speedMph == null
+                        ? '${s.motorRpm.round()} rpm'
+                        : '${s.speedMph!.toStringAsFixed(0)} mph',
+                    sub: s.speedMph == null
+                        ? null
+                        : '${s.motorRpm.round()} rpm'),
+                _Figure('Motor current', '${s.motorAmps.toStringAsFixed(1)} A'),
+                _Figure('Motor', '${s.motorTempC} °C'),
+                _Figure('Controller', '${s.igbtTempC} °C'),
+                _Figure('Controller state', '${e.mcState}'),
+              ]),
+            ]),
+          if (sag != null)
+            section('Voltage drop', [
+              line(sag, key: const Key('fault.detail.sag')),
+            ]),
+          if (e != null && s == null)
+            section('At that moment', [
+              line('Read again to get the controller\'s snapshot for this '
+                  'record.'),
+            ]),
+          if (e == null)
+            section('History', [
+              line('Active now. The controller adds it to its history, and '
+                  'the dash reads that automatically.'),
+            ]),
+          if (info?.effect != null)
+            section(
+                'What the controller does', [line(_effectLine(info!.effect!))]),
+          if (info?.remedy != null)
+            section('What to check', [line(info!.remedy!)]),
+        ]),
+      ),
+    ]);
+  }
+
+  /// "From 50.4 V resting to 38.97 V at 180 A …", when the record shows a
+  /// real draw and a resting voltage is known.
+  String? _sag(FaultHistoryEntry e, FaultSnapshot s, BuildContext context) {
+    if (s.packAmps < 20) return null;
+    final (rest, from) = _restVolts(e, context);
+    if (rest == null) return null;
+    final r = s.resistanceOhms(rest);
+    if (r == null) return null;
+    final mohm = r * 1000;
+    return 'From ${rest.toStringAsFixed(1)} V resting ($from) to '
+        '${s.packVolts.toStringAsFixed(2)} V at '
+        '${s.packAmps.toStringAsFixed(0)} A: a drop of '
+        '${(rest - s.packVolts).toStringAsFixed(1)} V, about '
+        '${mohm.toStringAsFixed(0)} mΩ across the pack and its cables. '
+        'A healthy pack with good connections is roughly 30–40 mΩ; much '
+        'higher points to a weak battery or a loose or corroded '
+        'connection. A partly discharged pack also reads higher.';
+  }
+
+  /// A resting pack voltage near [e]: the latest earlier record in the
+  /// history with no current (within an hour of key-on time), else the
+  /// live pack voltage while parked with no current.
+  (double?, String) _restVolts(FaultHistoryEntry e, BuildContext context) {
+    final h = log.history;
+    FaultHistoryEntry? best;
+    for (final o in [...?h?.faults, ...?h?.alarms]) {
+      final os = o.snapshot;
+      if (os == null || os.packAmps.abs() > 5 || os.packVolts < 10) continue;
+      final dt = e.runtimeSeconds - o.runtimeSeconds;
+      if (dt < 0 || dt > 3600) continue;
+      if (best == null || o.runtimeSeconds > best.runtimeSeconds) best = o;
+    }
+    if (best != null) {
+      return (
+        best.snapshot!.packVolts,
+        'at ${runtimeHms(best.runtimeSeconds)} key-on'
+      );
+    }
+    final bus = context.bus;
+    final v = bus.stale(Keys.packVoltage) ? null : bus.number(Keys.packVoltage);
+    final a = bus.number(Keys.packCurrent);
+    if (v != null && !bus.moving && (a == null || a.abs() < 5)) {
+      return (v, 'parked now');
+    }
+    return (null, '');
+  }
+}
+
+class _Figure extends StatelessWidget {
+  const _Figure(this.label, this.value, {super.key, this.sub});
+  final String label;
+  final String value;
+  final String? sub;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    return Container(
+      width: 200,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+          border: Border.all(color: p.line),
+          borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: t.caption),
+        Text(value,
+            style: t.body.copyWith(color: p.text, fontWeight: FontWeight.w700)),
+        if (sub != null) Text(sub!, style: t.caption),
       ]),
     );
   }

@@ -9,6 +9,7 @@ import 'backend.dart';
 import 'builtins.dart';
 import 'bus_model.dart';
 import 'cart_profile.dart';
+import 'faults/fault_log.dart';
 import 'map/location_trail.dart';
 import 'map/map_tiles.dart';
 import 'registry.dart';
@@ -41,6 +42,7 @@ class DashController extends ChangeNotifier {
     MediaSource? simMedia,
     TripTracker? trip,
     TripTracker? simTrip,
+    FaultLog? faultLog,
     this.chargerBle,
     MapTiles? mapTiles,
     HomeLayout? homeLayout,
@@ -59,8 +61,10 @@ class DashController extends ChangeNotifier {
         now = clock ?? DateTime.now,
         _trip =
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock),
-        _simTrip = simTrip {
+        _simTrip = simTrip,
+        faultLog = faultLog ?? FaultLog.memory(clock: clock) {
     this.trip.attach(_bus, profile);
+    this.faultLog.attach(backend, _bus);
     backend.start();
     trail.attach(_bus);
     _current = initialApp ?? kHomeAppId;
@@ -80,6 +84,9 @@ class DashController extends ChangeNotifier {
   final MediaSource? _simMedia;
   final TripTracker _trip;
   final TripTracker? _simTrip;
+
+  /// Cached fault history, odometer log and seen-live fault context.
+  final FaultLog faultLog;
 
   /// The charger's Bluetooth side (scan, chosen charger); null in tests and
   /// when the charger is simulated from the start.
@@ -212,6 +219,7 @@ class DashController extends ChangeNotifier {
       _bus = BusModel(next.bus);
       if (!identical(oldTrip, trip)) oldTrip.detach();
       trip.attach(_bus, profile);
+      faultLog.attach(next, _bus);
       trail.attach(_bus);
       _sourceError = null;
       settings.sources = config;
@@ -228,6 +236,7 @@ class DashController extends ChangeNotifier {
     registry.removeListener(_registryChanged);
     settings.removeListener(notifyListeners);
     homeLayout.dispose();
+    faultLog.dispose();
     _trip.dispose();
     _simTrip?.dispose();
     trail.dispose();

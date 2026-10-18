@@ -318,7 +318,7 @@ void main() {
   });
 
   group('faults from the seeded target', () {
-    test('history decodes with unverified analog fields; no active faults',
+    test('history decodes with its snapshots; no active faults',
         () async {
       final (c, _) = await simController();
       await c.connect();
@@ -331,7 +331,6 @@ void main() {
       expect(
           f.alarms.history.chronological.map((r) => f.alarms.defFor(r)?.name),
           containsAll(['GearFault', 'HPD/SRO Fault']));
-      expect(UnverifiedAnalog.confidence, FieldConfidence.unverified);
     });
 
     test('active mask bits resolve through the table (and fallback / unknown)',

@@ -17,6 +17,7 @@ import 'src/backend.dart';
 import 'src/builtins.dart';
 import 'src/cart_profile.dart';
 import 'src/dash_controller.dart';
+import 'src/faults/fault_log.dart';
 import 'src/head_unit_frame.dart';
 import 'src/map/android_location.dart';
 import 'src/map/map_tiles.dart';
@@ -53,6 +54,7 @@ Future<void> main() async {
   final homeLayout =
       await HomeLayout.load(prefs, registry, defaultHomeLayout());
   final trip = await TripTracker.load(prefs, tripConfigFor(profile));
+  final faultLog = await FaultLog.load(prefs);
 
   // Tiles cached under app support (the OS may clear the cache dir).
   String? tileCache;
@@ -98,6 +100,7 @@ Future<void> main() async {
       media: NoMediaSource(),
       simMedia: SimMediaSource(),
       chargerBle: chargerBle,
+      faultLog: faultLog,
       backendFactory: make,
       mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
     ),

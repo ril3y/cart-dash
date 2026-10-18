@@ -235,7 +235,8 @@ class CartCore {
     // Simulated lights and GPS only go with the simulated cart: on real
     // controller data a missing input stays missing (no made-up values).
     final simCart = config.excar == SourceMode.sim;
-    final input = lights ?? (simCart ? SimLightsToggle() : const NoLightsInput());
+    final input =
+        lights ?? (simCart ? SimLightsToggle() : const NoLightsInput());
     final gps = location?.call() ??
         (simCart
             ? SimLocationSource(
@@ -376,7 +377,7 @@ class CartCore {
     }
     final f = await src.readFaults();
     final catalog = faultCatalogFromTable(f.faults.table);
-    return faultHistoryFromDriver(f, catalog, _now());
+    return faultHistoryFromDriver(f, catalog, _now(), src.pollerConfig);
   }
 
   /// Battery health from the charge history with `charger_health`.

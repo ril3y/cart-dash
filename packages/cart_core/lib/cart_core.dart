@@ -27,7 +27,13 @@ export 'src/charging_script.dart' show ChargeStage, ChargeFrame;
 export 'src/clock_sync.dart';
 export 'src/confirmed_intent.dart';
 export 'src/fault_views.dart'
-    show FaultCatalog, FaultHistoryEntry, FaultHistoryView, FaultInfo;
+    show
+        FaultCatalog,
+        FaultHistoryEntry,
+        FaultHistoryView,
+        FaultInfo,
+        FaultSnapshot,
+        runtimeHms;
 export 'src/gps.dart';
 export 'src/lights.dart';
 export 'src/source_mode.dart';
