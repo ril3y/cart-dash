@@ -96,6 +96,7 @@ class DashController extends ChangeNotifier {
   late String _current;
   String? _settingsPage;
   String? _sourceError;
+  bool _editingHome = false;
 
   DashBackend get backend => _backend;
   BusModel get bus => _bus;
@@ -105,8 +106,28 @@ class DashController extends ChangeNotifier {
   /// The open Settings page (`faults`, `display`, ...), null = the list.
   String? get settingsPage => _settingsPage;
 
+  /// Home is in edit mode (long-press a widget, or Settings › Home).
+  bool get editingHome => _editingHome;
+
+  /// Opens Home in edit mode.
+  void editHome() {
+    _current = kHomeAppId;
+    _editingHome = true;
+    notifyListeners();
+  }
+
+  void doneEditingHome() {
+    if (!_editingHome) return;
+    _editingHome = false;
+    notifyListeners();
+  }
+
   void open(String id) {
     if (registry[id] == null || !registry.isEnabled(id)) return;
+    if (id != kHomeAppId && _editingHome) {
+      _editingHome = false;
+      notifyListeners();
+    }
     final page = id == kSettingsAppId ? null : _settingsPage;
     if (id == _current && page == _settingsPage) return;
     _current = id;
@@ -121,6 +142,7 @@ class DashController extends ChangeNotifier {
   void openSettings([String? page]) {
     _current = kSettingsAppId;
     _settingsPage = page;
+    _editingHome = false;
     notifyListeners();
   }
 

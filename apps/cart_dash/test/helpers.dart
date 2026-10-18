@@ -10,6 +10,7 @@ import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
+import 'package:cart_dash/src/widgets/home_layout.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -298,6 +299,7 @@ DashController controllerFor(
   Color? color,
   DashSettings? settings,
   AppRegistry? registry,
+  HomeLayout? homeLayout,
   TripMeter? trip,
   DateTime Function()? clock,
 }) =>
@@ -305,6 +307,7 @@ DashController controllerFor(
       backend: backend,
       settings: settings ?? DashSettings.memory(theme: theme, cartColor: color),
       registry: registry ?? AppRegistry.memory(builtInApps()),
+      homeLayout: homeLayout,
       profile: loadProfile(),
       clock: clock ?? () => kNow,
       trip: trip == null

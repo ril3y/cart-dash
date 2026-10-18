@@ -258,8 +258,10 @@ void main() {
         expect(find.byKey(Key('apps.builtin.$id.enabled')), findsNothing);
       }
       await tap(tester, 'rail.builtin.home');
-      expect(find.byKey(const Key('home.builtin.battery.health')), findsNothing);
-      expect(find.byKey(const Key('home.builtin.trip.summary')), findsOneWidget);
+      expect(
+          find.byKey(const Key('home.builtin.battery.health')), findsNothing);
+      expect(
+          find.byKey(const Key('home.builtin.trip.summary')), findsOneWidget);
       c.dispose();
     });
 
@@ -270,7 +272,8 @@ void main() {
       c.registry.setEnabled('builtin.media', false);
       await tester.pump();
       expect(find.byKey(const Key('rail.builtin.media')), findsNothing);
-      expect(find.byKey(const Key('home.builtin.media.nowplaying')), findsNothing);
+      expect(
+          find.byKey(const Key('home.builtin.media.nowplaying')), findsNothing);
       expect(find.byKey(const Key('rail.builtin.settings')), findsOneWidget);
       c.dispose();
     });
@@ -297,7 +300,8 @@ void main() {
           WidgetSpec(
               id: 'test.timer.laps',
               title: 'Laps',
-              builder: (_, __) => const Text('Lap 3', key: Key('timer.widget'))),
+              builder: (_, __) =>
+                  const Text('Lap 3', key: Key('timer.widget'))),
         ],
         status: (_) =>
             const Icon(Icons.timer_outlined, key: Key('timer.status')),
@@ -349,8 +353,8 @@ void main() {
       ];
       // The default layout fits one page (Media; Map + Charging; Battery
       // + Trip).
-      final plain = await pumpDash(
-          tester, controllerFor(FakeBackend(values: parked())));
+      final plain =
+          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
       expect(find.byType(PageDots), findsNothing);
       plain.dispose();
       final c = await pumpDash(
@@ -1260,6 +1264,13 @@ void main() {
     ]) {
       check(find.byKey(Key('home.builtin.$id')));
     }
+    c.editHome();
+    await tester.pump();
+    check(keyed('home.edit.'));
+    check(keyed('home.add'));
+    check(keyed('home.done'));
+    c.doneEditingHome();
+    await tester.pump();
     c.open('builtin.charging');
     await tester.pump();
     check(keyed('pane.back'));

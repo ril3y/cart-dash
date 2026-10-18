@@ -3,6 +3,7 @@ import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/trip/trip_meter.dart';
+import 'package:cart_dash/src/widgets/home_layout.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
@@ -235,6 +236,225 @@ void main() {
           colorOf(tester, 'widget.charging.amps'), CartPalette.day.textFaint);
       expect(colorOf(tester, 'widget.charging.volts'),
           isNot(CartPalette.day.textFaint));
+      c.dispose();
+    });
+  });
+
+  group('edit mode', () {
+    Future<DashController> home(WidgetTester tester,
+            {List<AppEntry> extra = const []}) =>
+        pumpDash(
+            tester,
+            controllerFor(FakeBackend(values: parked()),
+                registry: AppRegistry.memory([...builtInApps(), ...extra])));
+
+    Future<void> tap(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    List<String> placed(DashController c) =>
+        [for (final w in c.homeLayout.visible) w.spec.id];
+
+    testWidgets('long-press enters edit mode; taps no longer open apps',
+        (tester) async {
+      final c = await home(tester);
+      await tester
+          .longPress(find.byKey(const Key('home.builtin.trip.summary')));
+      await tester.pump();
+      expect(c.editingHome, isTrue);
+      expect(find.byKey(const Key('home.done')), findsOneWidget);
+      expect(find.byKey(const Key('home.add')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('home.builtin.trip.summary')));
+      await tester.pump();
+      expect(c.currentApp, 'builtin.home');
+      await tap(tester, 'home.done');
+      expect(c.editingHome, isFalse);
+      expect(find.byKey(const Key('home.add')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('remove and resize', (tester) async {
+      final c = await home(tester);
+      c.editHome();
+      await tester.pump();
+      await tap(tester, 'home.edit.remove.builtin.battery.health');
+      expect(placed(c), isNot(contains('builtin.battery.health')));
+      await tap(tester, 'home.edit.size.builtin.trip.summary');
+      expect(c.homeLayout.visible.last.size, WidgetSize.wide);
+      expect(find.byKey(const Key('widget.trip.bar')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('drag to reorder (press and hold, then move)', (tester) async {
+      final c = await home(tester);
+      c.editHome();
+      await tester.pump();
+      final from =
+          tester.getCenter(find.byKey(const Key('home.builtin.trip.summary')));
+      final to =
+          tester.getCenter(find.byKey(const Key('home.builtin.map.mini')));
+      final g = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 700));
+      await g.moveTo(to);
+      await tester.pump();
+      await g.up();
+      await tester.pump();
+      expect(placed(c).indexOf('builtin.trip.summary'), 1);
+      c.dispose();
+    });
+
+    testWidgets('Add widget: the picker lists what is not on Home',
+        (tester) async {
+      final c = await home(tester);
+      c.editHome();
+      await tester.pump();
+      c.homeLayout.remove('builtin.battery.health');
+      await tester.pump();
+      await tap(tester, 'home.add');
+      expect(find.byKey(const Key('picker.builtin.battery.health')),
+          findsOneWidget);
+      expect(
+          find.byKey(const Key('picker.builtin.trip.summary')), findsNothing);
+      await tap(tester, 'picker.builtin.battery.health');
+      expect(placed(c).last, 'builtin.battery.health');
+      // Back on Home, still editing.
+      expect(find.byKey(const Key('home.done')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets("a new app's widget is marked New, once", (tester) async {
+      final extra = AppEntry(
+        id: 'test.garage',
+        label: 'Garage',
+        icon: Icons.garage_outlined,
+        pane: (_) => const SizedBox(),
+        widgets: [
+          WidgetSpec(
+              id: 'test.garage.door',
+              title: 'Door',
+              builder: (_, __) => const Text('Closed')),
+        ],
+      );
+      final registry = AppRegistry.memory([...builtInApps(), extra]);
+      // Home was set up before Garage existed: only the built-ins are seen.
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              registry: registry,
+              homeLayout:
+                  HomeLayout.memory(registry, defaultHomeLayout(), seen: {
+                for (final a in builtInApps())
+                  for (final w in a.widgets) w.id
+              })));
+      c.editHome();
+      await tester.pump();
+      await tap(tester, 'home.add');
+      expect(
+          find.byKey(const Key('picker.test.garage.door.new')), findsOneWidget);
+      expect(find.byKey(const Key('picker.test.garage.door')), findsOneWidget);
+      await tap(tester, 'pane.back');
+      await tap(tester, 'home.add');
+      expect(
+          find.byKey(const Key('picker.test.garage.door.new')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('picker with nothing left says so', (tester) async {
+      final c = await home(tester);
+      c.editHome();
+      await tester.pump();
+      for (final w in c.homeLayout.available) {
+        c.homeLayout.add(w.spec.id);
+      }
+      await tester.pump();
+      await tap(tester, 'home.add');
+      expect(find.byKey(const Key('picker.empty')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('an empty Home shows Add widget (not editing)', (tester) async {
+      final c = await home(tester);
+      for (final w in [...c.homeLayout.visible]) {
+        c.homeLayout.remove(w.spec.id);
+      }
+      await tester.pump();
+      expect(c.editingHome, isFalse);
+      expect(find.byKey(const Key('home.add')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('removing the last page clamps the page and the dots',
+        (tester) async {
+      final more = [
+        for (var i = 0; i < 4; i++)
+          AppEntry(
+              id: 'test.extra$i',
+              label: 'Extra $i',
+              icon: Icons.extension_outlined,
+              pane: (_) => const SizedBox(),
+              widgets: [
+                WidgetSpec(
+                    id: 'test.extra$i.w',
+                    title: 'Extra $i',
+                    builder: (_, __) => const Text('x'))
+              ]),
+      ];
+      final c = await home(tester, extra: more);
+      for (var i = 0; i < 4; i++) {
+        c.homeLayout.add('test.extra$i.w');
+      }
+      c.editHome();
+      await tester.pump();
+      expect(find.byType(PageDots), findsOneWidget);
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 2000);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      for (var i = 0; i < 4; i++) {
+        c.homeLayout.remove('test.extra$i.w');
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('home.builtin.media.nowplaying')),
+          findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('editing keeps working while moving', (tester) async {
+      final b = FakeBackend(values: parked());
+      final c = await pumpDash(tester, controllerFor(b));
+      c.editHome();
+      await tester.pump();
+      b.put(cruising());
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(c.editingHome, isTrue);
+      await tap(tester, 'home.edit.remove.builtin.map.mini');
+      expect(placed(c), isNot(contains('builtin.map.mini')));
+      c.dispose();
+    });
+
+    testWidgets('leaving Home ends edit mode', (tester) async {
+      final c = await home(tester);
+      c.editHome();
+      await tester.pump();
+      await tap(tester, 'rail.builtin.media');
+      expect(c.editingHome, isFalse);
+      await tap(tester, 'rail.builtin.home');
+      expect(find.byKey(const Key('home.done')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('Settings › Home › Edit widgets opens Home in edit mode',
+        (tester) async {
+      final c = await home(tester);
+      c.openSettings();
+      await tester.pump();
+      expect(find.byKey(const Key('settings.page.home')), findsOneWidget);
+      await tap(tester, 'settings.page.home');
+      await tap(tester, 'settings.home.edit');
+      expect(c.currentApp, 'builtin.home');
+      expect(c.editingHome, isTrue);
       c.dispose();
     });
   });

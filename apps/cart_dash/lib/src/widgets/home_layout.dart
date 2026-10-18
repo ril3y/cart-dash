@@ -39,8 +39,8 @@ class PlacedWidget {
 /// A new app's widgets are not placed; they are [isNew] until the picker
 /// is opened ([markSeen]).
 class HomeLayout extends ChangeNotifier {
-  HomeLayout._(this._prefs, this._registry, List<Placement> placements,
-      Set<String> seen)
+  HomeLayout._(
+      this._prefs, this._registry, List<Placement> placements, Set<String> seen)
       : _placements = [...placements],
         _seen = {...seen} {
     _registry.addListener(notifyListeners);
@@ -53,8 +53,10 @@ class HomeLayout extends ChangeNotifier {
   List<Placement> _placements;
   final Set<String> _seen;
 
-  factory HomeLayout.memory(AppRegistry registry, List<Placement> defaults) =>
-      HomeLayout._(null, registry, defaults, _allIds(registry));
+  /// [seen] defaults to every widget that exists now (nothing is New).
+  factory HomeLayout.memory(AppRegistry registry, List<Placement> defaults,
+          {Set<String>? seen}) =>
+      HomeLayout._(null, registry, defaults, seen ?? _allIds(registry));
 
   static Future<HomeLayout> load(SharedPreferencesAsync prefs,
       AppRegistry registry, List<Placement> defaults) async {

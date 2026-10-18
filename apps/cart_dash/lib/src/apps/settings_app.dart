@@ -22,7 +22,7 @@ const kCartColors = <String, Color>{
 };
 
 /// Settings (parked only): a list of pages (Faults first, with the active
-/// count; Display; Charger; Data sources; About). The status-bar fault
+/// count; Display; Home; Charger; Data sources; About). The status-bar fault
 /// icon opens Faults directly.
 class SettingsPane extends StatelessWidget {
   const SettingsPane({super.key});
@@ -35,6 +35,7 @@ class SettingsPane extends StatelessWidget {
       'faults' => FaultsPage(onBack: back),
       'display' =>
         _Page(title: 'Display', onBack: back, child: const _DisplaySection()),
+      'home' => _Page(title: 'Home', onBack: back, child: const _HomeSection()),
       'charger' =>
         _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
       'sources' => _Page(
@@ -75,6 +76,8 @@ class _Root extends StatelessWidget {
             ThemeChoice.day => 'Day',
             ThemeChoice.night => 'Night',
           }),
+      _Entry('home', Icons.dashboard_customize_outlined, 'Home',
+          value: '${dash.homeLayout.visible.length} widgets'),
       _Entry('charger', Icons.ev_station_rounded, 'Charger',
           value: released ? 'Released' : null),
       _Entry('sources', Icons.sensors_rounded, 'Data sources',
@@ -451,5 +454,25 @@ class _AboutSection extends StatelessWidget {
           'controller or its charger.',
           style: t.small),
     ]);
+  }
+}
+
+class _HomeSection extends StatelessWidget {
+  const _HomeSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final dash = context.dash;
+    final n = dash.homeLayout.visible.length;
+    return _Row(
+      label: 'Widgets',
+      sub: '$n on Home. You can also long-press Home to edit it.',
+      child: TextButton(
+        key: const Key('settings.home.edit'),
+        style: TextButton.styleFrom(minimumSize: const Size(64, 64)),
+        onPressed: dash.editHome,
+        child: const Text('Edit widgets'),
+      ),
+    );
   }
 }
