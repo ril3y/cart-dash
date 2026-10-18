@@ -3,8 +3,12 @@
 // charging, a fault, and a red cart.
 // Night comes from body.lights (theme Auto), as in the car.
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/widgets/widget_spec.dart';
+import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:location_source/location_source.dart';
@@ -149,6 +153,104 @@ void main() {
     await pumpDash(tester, c);
     await expectLater(find.byType(MaterialApp),
         matchesGoldenFile('goldens/home_red_derate_night.png'));
+    c.dispose();
+  });
+
+  // Each built-in widget at both sizes, with live data and with nothing on
+  // the bus ("—"), day and night: one small golden per widget and state.
+  const widgetShots = {
+    'media': 'builtin.media.nowplaying',
+    'map': 'builtin.map.mini',
+    'battery': 'builtin.battery.health',
+    'charging': 'builtin.charging.status',
+    'trip': 'builtin.trip.summary',
+  };
+  for (final e in widgetShots.entries) {
+    for (final live in [true, false]) {
+      for (final night in [false, true]) {
+        final name =
+            'widget_${e.key}_${live ? 'live' : 'missing'}_${night ? 'night' : 'day'}';
+        testWidgets(name, (tester) async {
+          final spec = builtInApps()
+              .expand((a) => a.widgets)
+              .firstWhere((w) => w.id == e.value);
+          Widget cell(BuildContext context, WidgetSize size) => SizedBox(
+                width: size == WidgetSize.wide ? 512 : 248,
+                height: 180,
+                child: CartTile(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                  child: spec.builder(context, size),
+                ),
+              );
+          final host = AppEntry(
+            id: 'test.board',
+            label: 'Board',
+            icon: Icons.crop_square,
+            pane: (context) => Align(
+              alignment: Alignment.topLeft,
+              child: RepaintBoundary(
+                key: const Key('board'),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (spec.sizes.contains(WidgetSize.small))
+                    cell(context, WidgetSize.small),
+                  const SizedBox(height: 16),
+                  if (spec.sizes.contains(WidgetSize.wide))
+                    cell(context, WidgetSize.wide),
+                ]),
+              ),
+            ),
+          );
+          final values = live
+              ? (e.key == 'charging'
+                  ? equalizing(lights: night)
+                  : parked(lights: night))
+              : <String, Object?>{Keys.bodyLights: night};
+          final b = FakeBackend(
+              values: values,
+              health: live ? sampleHealth() : null,
+              history: live ? sampleHistory() : null);
+          final c = controllerFor(b,
+              app: 'test.board',
+              trip: live ? sampleTrip() : null,
+              theme: night ? ThemeChoice.auto : ThemeChoice.day,
+              registry: AppRegistry.memory([...builtInApps(), host]));
+          await pumpDash(tester, c);
+          await tester.pump();
+          await expectLater(find.byKey(const Key('board')),
+              matchesGoldenFile('goldens/$name.png'));
+          c.dispose();
+        });
+      }
+    }
+  }
+
+  for (final night in [false, true]) {
+    final mode = night ? 'night' : 'day';
+    testWidgets('home edit ($mode)', (tester) async {
+      final c = controllerFor(FakeBackend(values: parked(lights: night)),
+          theme: night ? ThemeChoice.auto : ThemeChoice.day);
+      await pumpDash(tester, c);
+      c.editHome();
+      await tester.pump();
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/home_edit_$mode.png'));
+      c.dispose();
+    });
+  }
+
+  testWidgets('home picker (day)', (tester) async {
+    final c =
+        controllerFor(FakeBackend(values: parked()), theme: ThemeChoice.day);
+    await pumpDash(tester, c);
+    c.homeLayout.remove('builtin.battery.health');
+    c.homeLayout.remove('builtin.trip.summary');
+    c.editHome();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('home.add')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/home_picker_day.png'));
     c.dispose();
   });
 }
