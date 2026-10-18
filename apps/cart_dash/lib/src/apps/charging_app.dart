@@ -249,15 +249,18 @@ class ChargingWidget extends StatelessWidget {
     final volts = fixed(bus.number(Keys.chargerVolts), 1);
     final ah = fixed(bus.number(Keys.chargerAmpHours), 1);
     final temp = fixed(bus.number(Keys.chargerBatteryTempC));
+    Color? faint(String k) => bus.stale(k) ? context.palette.textFaint : null;
     return Glance(
       label: 'Charging',
       figure: chargingSubtitle(context) ?? 'Charging',
       figureKey: const Key('widget.charging.state'),
       figureStyle: context.type.numberM,
+      stale: bus.stale(Keys.chargerCharging),
       lines: [
         if (charging)
           glanceLine(context, '${amps ?? '—'} A',
-              key: const Key('widget.charging.amps'))
+              key: const Key('widget.charging.amps'),
+              color: faint(Keys.chargerAmps))
         else if (since.year >= 2000)
           glanceLine(context, 'Last charge ${shortDateText(since, dash.now())}',
               key: const Key('widget.charging.last')),
@@ -265,11 +268,14 @@ class ChargingWidget extends StatelessWidget {
       side: size == WidgetSize.wide
           ? Glance.column([
               glanceLine(context, '${volts ?? '—'} V',
-                  key: const Key('widget.charging.volts')),
+                  key: const Key('widget.charging.volts'),
+                  color: faint(Keys.chargerVolts)),
               glanceLine(context, '${ah ?? '—'} Ah this charge',
-                  key: const Key('widget.charging.ah')),
+                  key: const Key('widget.charging.ah'),
+                  color: faint(Keys.chargerAmpHours)),
               glanceLine(context, '${temp ?? '—'} °C battery',
-                  key: const Key('widget.charging.temp')),
+                  key: const Key('widget.charging.temp'),
+                  color: faint(Keys.chargerBatteryTempC)),
             ])
           : null,
     );

@@ -375,7 +375,11 @@ class BatteryWidget extends StatelessWidget {
         side: size == WidgetSize.wide
             ? Glance.column([
                 glanceLine(context, '${volts ?? '—'} V · ${amps ?? '—'} A',
-                    key: const Key('widget.battery.pack')),
+                    key: const Key('widget.battery.pack'),
+                    color: bus.stale(Keys.packVoltage) ||
+                            bus.stale(Keys.packCurrent)
+                        ? context.palette.textFaint
+                        : null),
                 if (v != null)
                   glanceLine(context, v.wateringLine,
                       key: const Key('widget.battery.water'),

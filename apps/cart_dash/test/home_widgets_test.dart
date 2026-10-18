@@ -4,6 +4,7 @@ import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/trip/trip_meter.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
+import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,7 @@ Future<DashController> pumpSpec(WidgetTester tester, String id, WidgetSize size,
     {Map<String, Object?>? values,
     TripMeter? trip,
     bool history = true,
+    Set<String> stale = const {},
     bool night = false}) async {
   final spec =
       builtInApps().expand((a) => a.widgets).firstWhere((w) => w.id == id);
@@ -43,6 +45,7 @@ Future<DashController> pumpSpec(WidgetTester tester, String id, WidgetSize size,
   );
   final b = FakeBackend(
       values: values ?? parked(lights: night),
+      stale: stale,
       health: history ? sampleHealth() : null,
       history: history ? sampleHistory() : null);
   final c = await pumpDash(
@@ -201,6 +204,37 @@ void main() {
       final c = await pumpSpec(tester, 'builtin.map.mini', WidgetSize.small,
           values: {...parked(), ...gpsAt(4, fix: false)});
       expect(text(tester, 'map.tile.label'), 'Map · No GPS');
+      c.dispose();
+    });
+  });
+
+  group('stale values are dimmed', () {
+    Color? colorOf(WidgetTester tester, String key) =>
+        tester.widget<Text>(find.byKey(Key(key))).style!.color;
+
+    testWidgets('battery pack line', (tester) async {
+      var c = await pumpSpec(tester, 'builtin.battery.health', WidgetSize.wide);
+      expect(colorOf(tester, 'widget.battery.pack'),
+          isNot(CartPalette.day.textFaint));
+      c.dispose();
+      c = await pumpSpec(tester, 'builtin.battery.health', WidgetSize.wide,
+          stale: {Keys.packVoltage});
+      expect(colorOf(tester, 'widget.battery.pack'), CartPalette.day.textFaint);
+      c.dispose();
+    });
+
+    testWidgets('charging amps line', (tester) async {
+      var c = await pumpSpec(tester, 'builtin.charging.status', WidgetSize.wide,
+          values: equalizing());
+      expect(colorOf(tester, 'widget.charging.amps'),
+          isNot(CartPalette.day.textFaint));
+      c.dispose();
+      c = await pumpSpec(tester, 'builtin.charging.status', WidgetSize.wide,
+          values: equalizing(), stale: {Keys.chargerAmps});
+      expect(
+          colorOf(tester, 'widget.charging.amps'), CartPalette.day.textFaint);
+      expect(colorOf(tester, 'widget.charging.volts'),
+          isNot(CartPalette.day.textFaint));
       c.dispose();
     });
   });
