@@ -5,6 +5,8 @@ import '../dash_controller.dart';
 import '../format.dart';
 import '../shell/pane.dart';
 import '../trip/trip_tracker.dart';
+import '../widgets/glance.dart';
+import '../widgets/widget_spec.dart';
 
 /// "512 Wh", "1.24 kWh"; null for unknown.
 String? energyText(double? wh) {
@@ -46,8 +48,8 @@ class TripPane extends StatelessWidget {
           _Metric('avg', 'Avg speed', (x) => mph(x.avgMph)),
           _Metric('moving', 'Moving time',
               (x) => durationText(x.movingTime.inSeconds / 60)),
-          _Metric(
-              'started', 'Started', (x) => _started(x.startedAt, dash.now())),
+          _Metric('started', 'Started',
+              (x) => shortDateText(x.startedAt, dash.now())),
         ];
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -72,31 +74,6 @@ class TripPane extends StatelessWidget {
             ]);
       },
     );
-  }
-
-  static const _months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec'
-  ];
-
-  /// "2:05" today, "Oct 15" before.
-  static String _started(DateTime at, DateTime now) {
-    final l = at.toLocal();
-    if (l.year == now.year && l.month == now.month && l.day == now.day) {
-      final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
-      return '$h:${l.minute.toString().padLeft(2, '0')}';
-    }
-    return '${_months[l.month - 1]} ${l.day}';
   }
 }
 
@@ -243,4 +220,71 @@ String? tripSubtitle(BuildContext context) {
   final w = d.whPerMile;
   final mi = '${d.miles.toStringAsFixed(1)} mi';
   return w == null ? mi : '$mi · ${w.round()} Wh/mi';
+}
+
+/// Home widget: this drive's miles and Wh/mi; wide adds the regen share
+/// and a draw-vs-regen bar.
+class TripWidget extends StatelessWidget {
+  const TripWidget({super.key, required this.size});
+  final WidgetSize size;
+
+  @override
+  Widget build(BuildContext context) {
+    final dash = context.dash;
+    return ListenableBuilder(
+      listenable: dash.trip,
+      builder: (context, _) {
+        final p = context.palette;
+        final d = dash.trip.meter.drive;
+        final w = d.whPerMile;
+        final regen = d.regenPct;
+        return Glance(
+          label: 'This drive',
+          figure: '${fixed(d.miles, 1)} mi',
+          figureKey: const Key('widget.trip.miles'),
+          lines: [
+            glanceLine(context, w == null ? '— Wh/mi' : '${w.round()} Wh/mi',
+                key: const Key('widget.trip.whmi')),
+          ],
+          side: size == WidgetSize.wide
+              ? Glance.column([
+                  glanceLine(context,
+                      regen == null ? 'Regen —' : 'Regen ${regen.round()} %',
+                      key: const Key('widget.trip.regen'),
+                      color: regen == null ? null : p.charge),
+                  const SizedBox(height: 10),
+                  _RegenBar(
+                      share: regen == null ? 0 : (regen / 100).clamp(0.0, 1.0)),
+                ])
+              : null,
+        );
+      },
+    );
+  }
+}
+
+/// Draw vs regen for this drive: the green end is the share won back.
+class _RegenBar extends StatelessWidget {
+  const _RegenBar({required this.share});
+  final double share;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: SizedBox(
+        key: const Key('widget.trip.bar'),
+        height: 8,
+        child: Stack(fit: StackFit.expand, children: [
+          ColoredBox(color: p.text),
+          FractionallySizedBox(
+            alignment: Alignment.centerRight,
+            widthFactor: share,
+            child: ColoredBox(color: p.charge),
+          ),
+        ]),
+      ),
+    );
+  }
 }

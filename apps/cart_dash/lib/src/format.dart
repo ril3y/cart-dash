@@ -68,3 +68,28 @@ String kwText(double? kw) {
     _ => (text: reason, warning: false),
   };
 }
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// "2:05" today, "Oct 15" before.
+String shortDateText(DateTime at, DateTime now) {
+  final l = at.toLocal();
+  if (l.year == now.year && l.month == now.month && l.day == now.day) {
+    final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
+    return '$h:${l.minute.toString().padLeft(2, '0')}';
+  }
+  return '${_months[l.month - 1]} ${l.day}';
+}

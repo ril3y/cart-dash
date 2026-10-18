@@ -7,6 +7,8 @@ import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../shell/pane.dart';
+import '../widgets/glance.dart';
+import '../widgets/widget_spec.dart';
 
 const _phases = ['Bulk', 'Absorb', 'Finish', 'Equalize'];
 
@@ -209,7 +211,7 @@ class _ChargingPaneState extends State<ChargingPane> {
   }
 }
 
-/// Home tile subtitle: only what the stage doesn't already say.
+/// The charge state in a few words (only what the stage doesn't say).
 String? chargingSubtitle(BuildContext context) {
   final bus = context.bus;
   final charging = bus.flag(Keys.chargerCharging) ?? false;
@@ -227,4 +229,49 @@ String? chargingSubtitle(BuildContext context) {
   }
   if (!ac) return 'Not plugged in';
   return (bus.displaySoc.value ?? 0) >= 99.5 ? 'Charge complete' : 'Plugged in';
+}
+
+/// Home widget. Unplugged: the state and when the last charge ended (the
+/// start of the "since charge" trip). Charging: the stage and amps; wide
+/// adds volts, Ah this charge and battery temperature. Never time to full
+/// (the arch shows it).
+class ChargingWidget extends StatelessWidget {
+  const ChargingWidget({super.key, required this.size});
+  final WidgetSize size;
+
+  @override
+  Widget build(BuildContext context) {
+    final bus = context.bus;
+    final dash = context.dash;
+    final charging = bus.flag(Keys.chargerCharging) ?? false;
+    final since = dash.trip.meter.sinceCharge.startedAt;
+    final amps = fixed(bus.number(Keys.chargerAmps), 1);
+    final volts = fixed(bus.number(Keys.chargerVolts), 1);
+    final ah = fixed(bus.number(Keys.chargerAmpHours), 1);
+    final temp = fixed(bus.number(Keys.chargerBatteryTempC));
+    return Glance(
+      label: 'Charging',
+      figure: chargingSubtitle(context) ?? 'Charging',
+      figureKey: const Key('widget.charging.state'),
+      figureStyle: context.type.numberM,
+      lines: [
+        if (charging)
+          glanceLine(context, '${amps ?? '—'} A',
+              key: const Key('widget.charging.amps'))
+        else if (since.year >= 2000)
+          glanceLine(context, 'Last charge ${shortDateText(since, dash.now())}',
+              key: const Key('widget.charging.last')),
+      ],
+      side: size == WidgetSize.wide
+          ? Glance.column([
+              glanceLine(context, '${volts ?? '—'} V',
+                  key: const Key('widget.charging.volts')),
+              glanceLine(context, '${ah ?? '—'} Ah this charge',
+                  key: const Key('widget.charging.ah')),
+              glanceLine(context, '${temp ?? '—'} °C battery',
+                  key: const Key('widget.charging.temp')),
+            ])
+          : null,
+    );
+  }
 }
