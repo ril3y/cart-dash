@@ -94,6 +94,11 @@ class ChargerBusSource {
     _put(Keys.chargerReleased, true);
   }
 
+  /// Skip the reconnect backoff and try now (the Charging screen's Retry).
+  void retryNow() {
+    if (!_released) _session.retryNow();
+  }
+
   /// Take the link back after [release].
   void reclaim() {
     if (!_released) return;

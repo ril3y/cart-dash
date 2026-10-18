@@ -109,6 +109,11 @@ class FakeBackend implements DashBackend {
     return history ?? (throw StateError('controller not connected'));
   }
 
+  int chargerRetries = 0;
+
+  @override
+  void retryCharger() => chargerRetries++;
+
   @override
   bool get chargerReleased => _released;
 

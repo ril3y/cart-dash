@@ -405,6 +405,9 @@ class CartCore {
   /// Takes the charger link back.
   void reclaimCharger() => _charger.reclaim();
 
+  /// Reconnect to the charger now instead of after the backoff.
+  void retryCharger() => _charger.retryNow();
+
   /// Stops every source and waits until the controller loop has ended. Safe
   /// at any moment, including while the controller link is still opening
   /// or connecting: the loop re-checks after each await, the source's stop

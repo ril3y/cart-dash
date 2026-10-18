@@ -8,6 +8,7 @@ import '../dash_controller.dart';
 import '../format.dart';
 import '../shell/pane.dart';
 import '../widgets/glance.dart';
+import 'charger_connection.dart';
 import '../widgets/widget_spec.dart';
 
 const _phases = ['Bulk', 'Absorb', 'Finish', 'Equalize'];
@@ -57,6 +58,9 @@ class _ChargingPaneState extends State<ChargingPane> {
   String? _note;
   bool _noteIsError = false;
 
+  /// Showing Charging › Connection.
+  bool _connection = false;
+
   /// The hold in progress; cart_core times it from here to the release.
   ChargerHold? _hold;
 
@@ -91,6 +95,10 @@ class _ChargingPaneState extends State<ChargingPane> {
 
   @override
   Widget build(BuildContext context) {
+    if (_connection) {
+      return ChargerConnectionView(
+          onBack: () => setState(() => _connection = false));
+    }
     final p = context.palette;
     final t = context.type;
     final bus = context.bus;
@@ -137,6 +145,7 @@ class _ChargingPaneState extends State<ChargingPane> {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const PaneHeader(title: 'Charging', back: true),
+      ChargerLinkRow(onOpen: () => setState(() => _connection = true)),
       const SizedBox(height: 4),
       Text(line,
           key: const Key('charging.headline'),

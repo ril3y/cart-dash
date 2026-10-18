@@ -263,6 +263,11 @@ class _DashTransport implements ChargerTransport {
   }
 
   Future<String> _autoFind() async {
+    // One scan at a time on the shared scanner: a manual scan from the
+    // Charging screen wins, and the session retries after it.
+    if (_owner.scanning) {
+      throw StateError('waiting for the scan on the Charging screen');
+    }
     _states.add(LinkState.connecting);
     final t = _owner.autoScanTimeout;
     List<BleAdvert> all = const [];

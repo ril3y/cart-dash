@@ -25,6 +25,9 @@ abstract class DashBackend {
   bool get chargerReleased;
   Future<void> setChargerReleased(bool released);
 
+  /// Reconnect to the charger now instead of after the backoff.
+  void retryCharger();
+
   /// Null when `body.lights` comes from a real input (no sim toggle).
   bool? get simLights;
   void setSimLights(bool on);
@@ -131,6 +134,9 @@ class CoreBackend implements DashBackend {
 
   @override
   bool get chargerReleased => _core.chargerReleased;
+
+  @override
+  void retryCharger() => _core.retryCharger();
 
   @override
   Future<void> setChargerReleased(bool released) async {
