@@ -44,7 +44,7 @@ class HomePane extends StatefulWidget {
 }
 
 class _HomePaneState extends State<HomePane> {
-  final _pager = PageController();
+  final _pager = PageController(keepPage: false);
   int _page = 0;
   bool _picking = false;
 
@@ -63,7 +63,12 @@ class _HomePaneState extends State<HomePane> {
       builder: (context, _) {
         if (_picking) {
           return WidgetPicker(
-              layout: layout, onClose: () => setState(() => _picking = false));
+              layout: layout,
+              // A fresh PageView starts on page 0; keep the dots in step.
+              onClose: () => setState(() {
+                    _picking = false;
+                    _page = 0;
+                  }));
         }
         final editing = dash.editingHome;
         final placed = layout.visible;
@@ -79,8 +84,9 @@ class _HomePaneState extends State<HomePane> {
           for (var i = 0; i < all.length; i += HomePane.rowsPerPage)
             all.sublist(i, (i + HomePane.rowsPerPage).clamp(0, all.length)),
         ];
-        if (_page >= pages.length) {
-          _page = pages.length - 1;
+        final last = pages.isEmpty ? 0 : pages.length - 1;
+        if (_page > last) {
+          _page = last;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && _pager.hasClients) _pager.jumpToPage(_page);
           });

@@ -421,6 +421,65 @@ void main() {
       c.dispose();
     });
 
+    List<AppEntry> extras() => [
+          for (var i = 0; i < 4; i++)
+            AppEntry(
+                id: 'test.extra$i',
+                label: 'Extra $i',
+                icon: Icons.extension_outlined,
+                pane: (_) => const SizedBox(),
+                widgets: [
+                  WidgetSpec(
+                      id: 'test.extra$i.w',
+                      title: 'Extra $i',
+                      builder: (_, __) => const Text('x'))
+                ]),
+        ];
+
+    testWidgets('removing every widget, then re-adding: page index stays 0',
+        (tester) async {
+      final c = await home(tester, extra: extras());
+      c.editHome();
+      await tester.pump();
+      for (final w in [...c.homeLayout.visible]) {
+        c.homeLayout.remove(w.spec.id);
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('home.done')), findsOneWidget);
+      for (var i = 0; i < 4; i++) {
+        c.homeLayout.add('test.extra$i.w');
+      }
+      for (final w in [...c.homeLayout.available]) {
+        c.homeLayout.add(w.spec.id);
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<PageDots>(find.byType(PageDots)).index, 0);
+      c.dispose();
+    });
+
+    testWidgets('the page index resets after the picker closes',
+        (tester) async {
+      final c = await home(tester, extra: extras());
+      for (var i = 0; i < 4; i++) {
+        c.homeLayout.add('test.extra$i.w');
+      }
+      c.editHome();
+      await tester.pump();
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 2000);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(tester.widget<PageDots>(find.byType(PageDots)).index, 1);
+      c.homeLayout.remove('builtin.battery.health');
+      await tester.pump();
+      await tap(tester, 'home.add');
+      await tap(tester, 'pane.back');
+      expect(tester.widget<PageDots>(find.byType(PageDots)).index, 0);
+      c.dispose();
+    });
+
     testWidgets('editing keeps working while moving', (tester) async {
       final b = FakeBackend(values: parked());
       final c = await pumpDash(tester, controllerFor(b));
