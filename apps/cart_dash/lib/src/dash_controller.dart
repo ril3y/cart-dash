@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:media_source/media_source.dart';
 
 import 'backend.dart';
+import 'builtins.dart';
 import 'bus_model.dart';
 import 'cart_profile.dart';
 import 'map/location_trail.dart';
@@ -12,6 +13,7 @@ import 'map/map_tiles.dart';
 import 'registry.dart';
 import 'settings.dart';
 import 'trip/trip_tracker.dart';
+import 'widgets/home_layout.dart';
 
 /// Builds an UNSTARTED backend; the controller starts it once the previous
 /// one has stopped.
@@ -37,6 +39,7 @@ class DashController extends ChangeNotifier {
     MediaSource? media,
     TripTracker? trip,
     MapTiles? mapTiles,
+    HomeLayout? homeLayout,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -46,6 +49,8 @@ class DashController extends ChangeNotifier {
         _bus = BusModel(backend.bus),
         media = media ?? SimMediaSource(),
         mapTiles = mapTiles ?? MapTiles.network(profile.map),
+        homeLayout =
+            homeLayout ?? HomeLayout.memory(registry, defaultHomeLayout()),
         now = clock ?? DateTime.now,
         trip =
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock) {
@@ -75,6 +80,9 @@ class DashController extends ChangeNotifier {
   /// Map tiles (network with an on-disk cache; a drawn grid in tests).
   final MapTiles mapTiles;
 
+  /// The owner's widgets on Home (`home.v1`).
+  final HomeLayout homeLayout;
+
   /// This drive's breadcrumb trail (memory only).
   final LocationTrail trail = LocationTrail();
 
@@ -88,6 +96,7 @@ class DashController extends ChangeNotifier {
   late String _current;
   String? _settingsPage;
   String? _sourceError;
+  bool _editingHome = false;
 
   DashBackend get backend => _backend;
   BusModel get bus => _bus;
@@ -97,8 +106,33 @@ class DashController extends ChangeNotifier {
   /// The open Settings page (`faults`, `display`, ...), null = the list.
   String? get settingsPage => _settingsPage;
 
+  /// Home is in edit mode (long-press a widget, or Settings › Home).
+  bool get editingHome => _editingHome;
+
+  /// Opens Home in edit mode.
+  void editHome() {
+    _current = kHomeAppId;
+    _editingHome = true;
+    notifyListeners();
+  }
+
+  void doneEditingHome() {
+    if (!_editingHome) return;
+    _editingHome = false;
+    notifyListeners();
+  }
+
   void open(String id) {
     if (registry[id] == null || !registry.isEnabled(id)) return;
+    if (id != kHomeAppId && _editingHome) {
+      _editingHome = false;
+      notifyListeners();
+    }
+    // Home on the rail while Home is editing: back to the normal Home.
+    if (id == kHomeAppId && _current == kHomeAppId && _editingHome) {
+      doneEditingHome();
+      return;
+    }
     final page = id == kSettingsAppId ? null : _settingsPage;
     if (id == _current && page == _settingsPage) return;
     _current = id;
@@ -113,6 +147,7 @@ class DashController extends ChangeNotifier {
   void openSettings([String? page]) {
     _current = kSettingsAppId;
     _settingsPage = page;
+    _editingHome = false;
     notifyListeners();
   }
 
@@ -170,6 +205,7 @@ class DashController extends ChangeNotifier {
   void dispose() {
     registry.removeListener(_registryChanged);
     settings.removeListener(notifyListeners);
+    homeLayout.dispose();
     trip.dispose();
     trail.dispose();
     _bus.dispose();

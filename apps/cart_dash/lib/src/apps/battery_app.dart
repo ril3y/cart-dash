@@ -7,19 +7,25 @@ import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../shell/pane.dart';
+import '../widgets/glance.dart';
+import '../widgets/widget_spec.dart';
 
 /// Battery (parked only): health grade from charger_health (via
 /// cart_core), a sparkline of charge time per charge (equalize charges
 /// marked), watering and equalize lines with a compact "Log watering" row,
 /// and the top findings. Plain text, no boxes; the SOC is on the stage.
-class BatteryPane extends StatefulWidget {
-  const BatteryPane({super.key});
+/// Loads the battery health view for the current backend and watering log,
+/// again when either changes. Shared by the pane and the Home widget.
+class BatteryHealthLoader extends StatefulWidget {
+  const BatteryHealthLoader({super.key, required this.builder});
+  final Widget Function(
+      BuildContext context, AsyncSnapshot<BatteryHealthView> snap) builder;
 
   @override
-  State<BatteryPane> createState() => _BatteryPaneState();
+  State<BatteryHealthLoader> createState() => _BatteryHealthLoaderState();
 }
 
-class _BatteryPaneState extends State<BatteryPane> {
+class _BatteryHealthLoaderState extends State<BatteryHealthLoader> {
   Future<BatteryHealthView>? _future;
   DashBackend? _for;
   int _wateringCount = -1;
@@ -35,13 +41,21 @@ class _BatteryPaneState extends State<BatteryPane> {
 
   @override
   Widget build(BuildContext context) {
-    final dash = context.dash;
-    _refresh(dash);
+    _refresh(context.dash);
+    return FutureBuilder<BatteryHealthView>(
+        future: _future, builder: widget.builder);
+  }
+}
+
+class BatteryPane extends StatelessWidget {
+  const BatteryPane({super.key});
+
+  @override
+  Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const PaneHeader(title: 'Battery', back: true),
       Expanded(
-        child: FutureBuilder<BatteryHealthView>(
-          future: _future,
+        child: BatteryHealthLoader(
           builder: (context, snap) {
             if (snap.hasError) {
               return Center(
@@ -331,4 +345,48 @@ class _LogWateringRowState extends State<_LogWateringRow> {
 
   static bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
+}
+
+/// Home widget: health grade and charges logged; wide adds the pack's
+/// volts and amps and the watering line. Not the SOC (it is on the arch).
+class BatteryWidget extends StatelessWidget {
+  const BatteryWidget({super.key, required this.size});
+  final WidgetSize size;
+
+  @override
+  Widget build(BuildContext context) {
+    final bus = context.bus;
+    final profile = context.dash.profile;
+    return BatteryHealthLoader(builder: (context, snap) {
+      final v = snap.hasError ? null : snap.data;
+      final volts = fixed(bus.number(Keys.packVoltage), 1);
+      final amps = fixed(profile.packSign(bus.number(Keys.packCurrent)), 1);
+      return Glance(
+        label: 'Battery',
+        figure: v?.grade ?? '—',
+        figureKey: const Key('widget.battery.grade'),
+        lines: [
+          glanceLine(context, v == null ? 'No charge history' : v.gradeLabel,
+              key: const Key('widget.battery.label')),
+          if (v != null)
+            glanceLine(context, '${v.totalCharges} charges',
+                key: const Key('widget.battery.charges')),
+        ],
+        side: size == WidgetSize.wide
+            ? Glance.column([
+                glanceLine(context, '${volts ?? '—'} V · ${amps ?? '—'} A',
+                    key: const Key('widget.battery.pack'),
+                    color: bus.stale(Keys.packVoltage) ||
+                            bus.stale(Keys.packCurrent)
+                        ? context.palette.textFaint
+                        : null),
+                if (v != null)
+                  glanceLine(context, v.wateringLine,
+                      key: const Key('widget.battery.water'),
+                      color: v.wateringOverdue ? context.palette.warn : null),
+              ])
+            : null,
+      );
+    });
+  }
 }

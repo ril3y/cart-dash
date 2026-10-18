@@ -82,11 +82,15 @@ class Transport extends StatelessWidget {
       required this.media,
       required this.state,
       this.size = 64,
-      this.keyPrefix = 'media'});
+      this.keyPrefix = 'media',
+      this.playOnly = false});
   final MediaSource media;
   final MediaState state;
   final double size;
   final String keyPrefix;
+
+  /// Only play/pause (the small Home widget).
+  final bool playOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -118,15 +122,17 @@ class Transport extends StatelessWidget {
             ),
           ),
         );
+    final play = button(
+        'play',
+        state.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+        state.playing ? 'Pause' : 'Play',
+        media.togglePlay,
+        primary: true);
+    if (playOnly) return play;
     return Row(mainAxisSize: MainAxisSize.min, children: [
       button('prev', Icons.skip_previous_rounded, 'Previous', media.previous),
       SizedBox(width: size * .2),
-      button(
-          'play',
-          state.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-          state.playing ? 'Pause' : 'Play',
-          media.togglePlay,
-          primary: true),
+      play,
       SizedBox(width: size * .2),
       button('next', Icons.skip_next_rounded, 'Next', media.next),
     ]);
@@ -142,7 +148,7 @@ String _subtitle(MediaState s) {
   return phone == null ? t.artist : '${t.artist} · $phone';
 }
 
-/// The wide Home tile: art, title, artist · phone, transport, progress.
+/// The wide Home widget: art, title, artist · phone, transport, progress.
 class MediaTile extends StatelessWidget {
   const MediaTile({super.key});
 
@@ -171,6 +177,34 @@ class MediaTile extends StatelessWidget {
             _Progress(value: s.progress),
           ]),
         ),
+      ]);
+    });
+  }
+}
+
+/// The small Home widget: title, artist · phone, play/pause.
+class MediaSmallWidget extends StatelessWidget {
+  const MediaSmallWidget({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    return _Media(builder: (context, m, s) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(s.track?.title ?? 'Media',
+            key: const Key('media.small.title'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.body.copyWith(fontWeight: FontWeight.w700)),
+        Text(_subtitle(s),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.small),
+        const Spacer(),
+        Transport(
+            media: m,
+            state: s,
+            size: 64,
+            keyPrefix: 'media.small',
+            playOnly: true),
       ]);
     });
   }

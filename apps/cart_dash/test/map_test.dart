@@ -298,9 +298,9 @@ void main() {
     expect(find.byKey(const Key('map.cart')), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('map.tile.label'))).data,
         'Map');
-    final s = tester.getSize(find.byKey(const Key('home.builtin.map')));
+    final s = tester.getSize(find.byKey(const Key('home.builtin.map.mini')));
     expect(s.height, greaterThanOrEqualTo(64));
-    await tester.tap(find.byKey(const Key('home.builtin.map')));
+    await tester.tap(find.byKey(const Key('home.builtin.map.mini')));
     await tick(tester);
     expect(c.currentApp, 'builtin.map');
     expect(find.byKey(const Key('map.view')), findsOneWidget);
