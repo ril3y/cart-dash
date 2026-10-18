@@ -261,7 +261,7 @@ class ChargingWidget extends StatelessWidget {
           glanceLine(context, '${amps ?? '—'} A',
               key: const Key('widget.charging.amps'),
               color: faint(Keys.chargerAmps))
-        else if (since.year >= 2000)
+        else if (dash.trip.meter.chargeSeen)
           glanceLine(context, 'Last charge ${shortDateText(since, dash.now())}',
               key: const Key('widget.charging.last')),
       ],

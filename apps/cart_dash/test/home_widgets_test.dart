@@ -128,6 +128,15 @@ void main() {
       c.dispose();
     });
 
+    testWidgets('fresh meter (no charge seen): no date line', (tester) async {
+      final fresh = TripMeter(sampleTrip().config, startedAt: kNow);
+      final c = await pumpSpec(
+          tester, 'builtin.charging.status', WidgetSize.small,
+          trip: fresh);
+      expect(find.byKey(const Key('widget.charging.last')), findsNothing);
+      c.dispose();
+    });
+
     testWidgets('charging, wide: stage, amps, volts, Ah, temp', (tester) async {
       final c = await pumpSpec(
           tester, 'builtin.charging.status', WidgetSize.wide,
@@ -158,6 +167,19 @@ void main() {
           trip: sampleTrip());
       expect(text(tester, 'widget.trip.regen'), 'Regen 15 %');
       expect(find.byKey(const Key('widget.trip.bar')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('wide, regen unknown: an empty track, no draw fill',
+        (tester) async {
+      final c = await pumpSpec(tester, 'builtin.trip.summary', WidgetSize.wide);
+      expect(text(tester, 'widget.trip.regen'), 'Regen —');
+      expect(find.byKey(const Key('widget.trip.bar.empty')), findsOneWidget);
+      final fills = find.descendant(
+          of: find.byKey(const Key('widget.trip.bar')),
+          matching: find.byWidgetPredicate(
+              (w) => w is ColoredBox && w.color == CartPalette.day.text));
+      expect(fills, findsNothing);
       c.dispose();
     });
 
@@ -436,6 +458,62 @@ void main() {
                 ]),
         ];
 
+    testWidgets(
+        'a widget added from the picker is shown: Home jumps to its page',
+        (tester) async {
+      final c = await home(tester, extra: extras());
+      c.editHome();
+      await tester.pump();
+      expect(find.byType(PageDots), findsNothing); // the default fills page 1
+      await tap(tester, 'home.add');
+      await tap(tester, 'picker.test.extra0.w');
+      final dots = tester.widget<PageDots>(find.byType(PageDots));
+      expect(dots.count, 2);
+      expect(dots.index, 1);
+      expect(find.byKey(const Key('home.test.extra0.w')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('backing out of the picker shows page 1', (tester) async {
+      final c = await home(tester, extra: extras());
+      c.homeLayout.add('test.extra0.w');
+      c.editHome();
+      await tester.pump();
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 2000);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await tap(tester, 'home.add');
+      await tap(tester, 'pane.back');
+      expect(tester.widget<PageDots>(find.byType(PageDots)).index, 0);
+      c.dispose();
+    });
+
+    testWidgets('Home on the rail while editing ends edit mode',
+        (tester) async {
+      final c = await home(tester);
+      c.editHome();
+      await tester.pump();
+      await tap(tester, 'rail.builtin.home');
+      expect(c.editingHome, isFalse);
+      expect(find.byKey(const Key('home.done')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('Home on the rail while the picker is open closes it',
+        (tester) async {
+      final c = await home(tester);
+      c.editHome();
+      await tester.pump();
+      await tap(tester, 'home.add');
+      expect(find.byKey(const Key('picker.empty')), findsOneWidget);
+      await tap(tester, 'rail.builtin.home');
+      expect(c.editingHome, isFalse);
+      expect(find.byKey(const Key('picker.empty')), findsNothing);
+      expect(find.byKey(const Key('home.done')), findsNothing);
+      expect(
+          find.byKey(const Key('home.builtin.trip.summary')), findsOneWidget);
+      c.dispose();
+    });
+
     testWidgets('removing every widget, then re-adding: page index stays 0',
         (tester) async {
       final c = await home(tester, extra: extras());
@@ -501,6 +579,17 @@ void main() {
       expect(c.editingHome, isFalse);
       await tap(tester, 'rail.builtin.home');
       expect(find.byKey(const Key('home.done')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('Settings row says "1 widget" for one', (tester) async {
+      final c = await home(tester);
+      for (final w in [...c.homeLayout.visible].skip(1)) {
+        c.homeLayout.remove(w.spec.id);
+      }
+      c.openSettings();
+      await tester.pump();
+      expect(find.text('1 widget'), findsOneWidget);
       c.dispose();
     });
 

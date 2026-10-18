@@ -383,4 +383,5 @@ TripMeter sampleTrip() => TripMeter.fromJson(tripConfigFor(loadProfile()), {
       'lastSoc': 88.0,
       'whPerMile': 148.0,
       'learnedMiles': 40.0,
+      'chargeSeen': true,
     });

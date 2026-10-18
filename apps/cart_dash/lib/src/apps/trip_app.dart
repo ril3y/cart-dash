@@ -246,7 +246,8 @@ class TripWidget extends StatelessWidget {
                       color: regen == null ? null : p.charge),
                   const SizedBox(height: 10),
                   _RegenBar(
-                      share: regen == null ? 0 : (regen / 100).clamp(0.0, 1.0)),
+                      share:
+                          regen == null ? null : (regen / 100).clamp(0.0, 1.0)),
                 ])
               : null,
         );
@@ -255,10 +256,11 @@ class TripWidget extends StatelessWidget {
   }
 }
 
-/// Draw vs regen for this drive: the green end is the share won back.
+/// Draw vs regen for this drive: the green end is the share won back. A
+/// null [share] (regen unknown) is a faint empty track, not a 0 % bar.
 class _RegenBar extends StatelessWidget {
   const _RegenBar({required this.share});
-  final double share;
+  final double? share;
 
   @override
   Widget build(BuildContext context) {
@@ -268,14 +270,16 @@ class _RegenBar extends StatelessWidget {
       child: SizedBox(
         key: const Key('widget.trip.bar'),
         height: 8,
-        child: Stack(fit: StackFit.expand, children: [
-          ColoredBox(color: p.text),
-          FractionallySizedBox(
-            alignment: Alignment.centerRight,
-            widthFactor: share,
-            child: ColoredBox(color: p.charge),
-          ),
-        ]),
+        child: share == null
+            ? ColoredBox(key: const Key('widget.trip.bar.empty'), color: p.line)
+            : Stack(fit: StackFit.expand, children: [
+                ColoredBox(color: p.text),
+                FractionallySizedBox(
+                  alignment: Alignment.centerRight,
+                  widthFactor: share,
+                  child: ColoredBox(color: p.charge),
+                ),
+              ]),
       ),
     );
   }

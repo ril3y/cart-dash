@@ -229,6 +229,11 @@ class TripMeter {
   double _learnedMiles = 0;
   double _pendingWh = 0, _pendingKm = 0;
   int _resets = 0;
+  bool _chargeSeen = false;
+
+  /// True once a completed charge has restarted "Since charge" (false on a
+  /// fresh meter, whose since-charge start is only the first run).
+  bool get chargeSeen => _chargeSeen;
 
   Trip get drive => _drive;
   Trip get sinceCharge => _charge;
@@ -262,6 +267,7 @@ class TripMeter {
   }
 
   void _chargeCompleted(DateTime at) {
+    _chargeSeen = true;
     _charge = Trip(startedAt: at, now: total, base: total.copy());
     resetDrive(at);
   }
@@ -395,6 +401,7 @@ class TripMeter {
         'chargeSocMax': _chargeSocMax,
         if (_whPerMile != null) 'whPerMile': _whPerMile,
         'learnedMiles': _learnedMiles,
+        'chargeSeen': _chargeSeen,
       };
 
   /// Restores a saved meter. The odometer anchor and the last sample time
@@ -426,6 +433,7 @@ class TripMeter {
     m._chargeSocMax = (j['chargeSocMax'] as num?)?.toDouble() ?? 0;
     m._whPerMile = (j['whPerMile'] as num?)?.toDouble();
     m._learnedMiles = (j['learnedMiles'] as num?)?.toDouble() ?? 0;
+    m._chargeSeen = j['chargeSeen'] as bool? ?? false;
     return m;
   }
 }

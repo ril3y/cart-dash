@@ -31,7 +31,9 @@ List<AppEntry> apps() => [
         spec('a.one', sizes: {WidgetSize.small, WidgetSize.wide}),
         spec('a.two'),
       ]),
-      app('b', [spec('b.one', sizes: {WidgetSize.wide}, defaultSize: WidgetSize.wide)]),
+      app('b', [
+        spec('b.one', sizes: {WidgetSize.wide}, defaultSize: WidgetSize.wide)
+      ]),
       app('c', []),
     ];
 
@@ -99,7 +101,8 @@ void main() {
     });
 
     test('saves and reloads', () async {
-      final l = await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
+      final l =
+          await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
       l.add('a.two');
       l.resize('a.one', WidgetSize.small);
       await Future<void>.delayed(Duration.zero);
@@ -119,7 +122,8 @@ void main() {
             ],
             'seen': ['a.one', 'a.two', 'b.one'],
           }));
-      final l = await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
+      final l =
+          await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
       expect(ids(l), ['a.two']);
       expect(l.placements.map((p) => p.widgetId), contains('gone.app'));
     });
@@ -135,17 +139,42 @@ void main() {
             ],
             'seen': [],
           }));
-      final l = await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
+      final l =
+          await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
       expect([for (final w in l.visible) w.size],
           [WidgetSize.wide, WidgetSize.small]);
     });
 
+    test('an unknown stored size name is the default size, e.g. wide',
+        () async {
+      final reg = AppRegistry.memory([
+        app('m', [
+          spec('m.one',
+              sizes: {WidgetSize.small, WidgetSize.wide},
+              defaultSize: WidgetSize.wide),
+        ]),
+      ]);
+      await prefs.setString(
+          HomeLayout.key,
+          jsonEncode({
+            'placements': [
+              {'widget': 'm.one', 'size': 'huge'},
+            ],
+            'seen': [],
+          }));
+      final l = await HomeLayout.load(prefs, reg, defaults);
+      expect(l.visible.single.size, WidgetSize.wide);
+      expect(l.placements.single.size, WidgetSize.wide);
+    });
+
     test('unreadable storage falls back to the defaults', () async {
       await prefs.setString(HomeLayout.key, '{"placements": 7');
-      final l = await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
+      final l =
+          await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
       expect(ids(l), ['a.one', 'b.one']);
       await prefs.setString(HomeLayout.key, jsonEncode({'placements': []}));
-      final l2 = await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
+      final l2 =
+          await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
       expect(ids(l2), isEmpty); // a valid, empty Home (missing `seen` is fine)
     });
 
@@ -155,7 +184,8 @@ void main() {
         ...apps(),
         app('d', [spec('d.one')])
       ];
-      final l = await HomeLayout.load(prefs, AppRegistry.memory(more), defaults);
+      final l =
+          await HomeLayout.load(prefs, AppRegistry.memory(more), defaults);
       expect(l.isNew('d.one'), isTrue);
       expect(l.isNew('a.two'), isFalse);
       expect(ids(l), isNot(contains('d.one'))); // not placed automatically

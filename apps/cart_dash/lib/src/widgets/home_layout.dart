@@ -65,11 +65,15 @@ class HomeLayout extends ChangeNotifier {
       try {
         final j = (jsonDecode(raw) as Map).cast<String, Object?>();
         final sizes = WidgetSize.values.asNameMap();
-        final placements = [
-          for (final r in j['placements'] as List)
-            Placement((r as Map)['widget'] as String,
-                sizes[r['size']] ?? WidgetSize.small),
-        ];
+        final placements = <Placement>[];
+        for (final r in j['placements'] as List) {
+          final id = (r as Map)['widget'] as String;
+          // An unknown stored size is the widget's default size (small for
+          // an id that is not registered right now).
+          final spec = _findIn(registry, id)?.spec;
+          placements.add(Placement(
+              id, sizes[r['size']] ?? spec?.defaultSize ?? WidgetSize.small));
+        }
         final seen = {
           for (final s in (j['seen'] as List?) ?? const []) s as String
         };
@@ -90,8 +94,11 @@ class HomeLayout extends ChangeNotifier {
           for (final w in a.widgets) w.id
       };
 
-  ({AppEntry app, WidgetSpec spec})? _find(String id) {
-    for (final a in _registry.all) {
+  ({AppEntry app, WidgetSpec spec})? _find(String id) => _findIn(_registry, id);
+
+  static ({AppEntry app, WidgetSpec spec})? _findIn(
+      AppRegistry registry, String id) {
+    for (final a in registry.all) {
       for (final w in a.widgets) {
         if (w.id == id) return (app: a, spec: w);
       }

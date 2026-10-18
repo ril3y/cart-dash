@@ -128,6 +128,11 @@ class DashController extends ChangeNotifier {
       _editingHome = false;
       notifyListeners();
     }
+    // Home on the rail while Home is editing: back to the normal Home.
+    if (id == kHomeAppId && _current == kHomeAppId && _editingHome) {
+      doneEditingHome();
+      return;
+    }
     final page = id == kSettingsAppId ? null : _settingsPage;
     if (id == _current && page == _settingsPage) return;
     _current = id;

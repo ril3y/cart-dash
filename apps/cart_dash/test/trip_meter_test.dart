@@ -217,6 +217,20 @@ void main() {
       expect(m.drive.startedAt, done);
     });
 
+    test('chargeSeen: false when fresh, true after a completed charge', () {
+      final m = TripMeter(cfg, startedAt: t0);
+      expect(m.chargeSeen, isFalse);
+      expect(TripMeter.fromJson(cfg, m.toJson()).chargeSeen, isFalse);
+      final legacy = m.toJson()..remove('chargeSeen');
+      expect(TripMeter.fromJson(cfg, legacy).chargeSeen, isFalse);
+      final t1 = drive(
+          m, t0, 10, (at, _) => s(at, soc: 100, charging: true, plugged: true));
+      expect(m.chargeSeen, isFalse);
+      m.add(s(t1.add(const Duration(seconds: 1)), soc: 100, plugged: true));
+      expect(m.chargeSeen, isTrue);
+      expect(TripMeter.fromJson(cfg, m.toJson()).chargeSeen, isTrue);
+    });
+
     test('charged while the dash was off: the SOC jump after key off', () {
       final m = TripMeter(cfg, startedAt: t0);
       final t1 = drive(m, t0, 60, (at, _) => s(at, mph: 20, a: 80, soc: 42));

@@ -44,9 +44,29 @@ class HomePane extends StatefulWidget {
 }
 
 class _HomePaneState extends State<HomePane> {
-  final _pager = PageController(keepPage: false);
+  PageController _pager = PageController(keepPage: false);
   int _page = 0;
   bool _picking = false;
+  bool _wasEditing = false;
+
+  /// The picker ended. A fresh PageView starts on its controller's initial
+  /// page, so show the page holding [added] (page 0 for a plain back) and
+  /// keep the dots in step.
+  void _closePicker(HomeLayout layout, String? added) {
+    var page = 0;
+    if (added != null) {
+      final all = HomePane.rows(layout.visible);
+      final row =
+          all.indexWhere((r) => r.any((c) => c != null && c.spec.id == added));
+      if (row >= 0) page = row ~/ HomePane.rowsPerPage;
+    }
+    setState(() {
+      _picking = false;
+      _page = page;
+      _pager.dispose();
+      _pager = PageController(initialPage: page, keepPage: false);
+    });
+  }
 
   @override
   void dispose() {
@@ -61,16 +81,20 @@ class _HomePaneState extends State<HomePane> {
     return ListenableBuilder(
       listenable: layout,
       builder: (context, _) {
+        final editing = dash.editingHome;
+        // Edit mode ended (Done, or the Home rail icon): leave the picker
+        // too, back on the normal Home.
+        if (_wasEditing && !editing && _picking) {
+          _picking = false;
+          _page = 0;
+          _pager.dispose();
+          _pager = PageController(keepPage: false);
+        }
+        _wasEditing = editing;
         if (_picking) {
           return WidgetPicker(
-              layout: layout,
-              // A fresh PageView starts on page 0; keep the dots in step.
-              onClose: () => setState(() {
-                    _picking = false;
-                    _page = 0;
-                  }));
+              layout: layout, onClose: (id) => _closePicker(layout, id));
         }
-        final editing = dash.editingHome;
         final placed = layout.visible;
         void pick() => setState(() => _picking = true);
         // The Add widget tile only for an empty Home outside edit mode;

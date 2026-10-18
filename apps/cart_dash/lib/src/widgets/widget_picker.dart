@@ -11,7 +11,10 @@ import 'widget_spec.dart';
 class WidgetPicker extends StatefulWidget {
   const WidgetPicker({super.key, required this.layout, required this.onClose});
   final HomeLayout layout;
-  final VoidCallback onClose;
+
+  /// Called when the picker ends: with the id of the widget just added, or
+  /// null for a plain back.
+  final void Function(String? added) onClose;
 
   @override
   State<WidgetPicker> createState() => _WidgetPickerState();
@@ -39,7 +42,8 @@ class _WidgetPickerState extends State<WidgetPicker> {
       (byApp[w.app.label] ??= []).add(w);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      PaneHeader(title: 'Add widget', back: true, onBack: widget.onClose),
+      PaneHeader(
+          title: 'Add widget', back: true, onBack: () => widget.onClose(null)),
       const SizedBox(height: 8),
       Expanded(
         child: avail.isEmpty
@@ -57,7 +61,7 @@ class _WidgetPickerState extends State<WidgetPicker> {
                         isNew: _new.contains(w.spec.id),
                         onTap: () {
                           widget.layout.add(w.spec.id);
-                          widget.onClose();
+                          widget.onClose(w.spec.id);
                         },
                       ),
                     ),

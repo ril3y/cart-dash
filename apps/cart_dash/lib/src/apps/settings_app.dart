@@ -77,7 +77,10 @@ class _Root extends StatelessWidget {
             ThemeChoice.night => 'Night',
           }),
       _Entry('home', Icons.dashboard_customize_outlined, 'Home',
-          value: '${dash.homeLayout.visible.length} widgets'),
+          value: switch (dash.homeLayout.visible.length) {
+            1 => '1 widget',
+            final n => '$n widgets',
+          }),
       _Entry('charger', Icons.ev_station_rounded, 'Charger',
           value: released ? 'Released' : null),
       _Entry('sources', Icons.sensors_rounded, 'Data sources',
