@@ -38,6 +38,18 @@ cd apps/cart_dash
 flutter run -d macos
 ```
 
+## Run on the Mac (real cart data)
+
+Start `tools/excar_tcp_bridge.py` (key fully on), then:
+
+```
+tools/run_mac_live.sh
+```
+
+It opens the app as an app rather than through `flutter run`, so macOS asks
+for Bluetooth in Cart Dash's name (from a terminal the app is killed on its
+first scan). Pick the charger under Charging › Connection.
+
 ## Safety
 
 The controller is read-only: the protocol encoder, the driver and the TCP
