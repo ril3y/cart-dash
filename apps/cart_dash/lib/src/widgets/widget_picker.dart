@@ -6,11 +6,17 @@ import 'home_layout.dart';
 import 'widget_spec.dart';
 
 /// Add widget: every enabled app's widgets that are not on Home, grouped by
-/// app, each drawn live (not interactive) at its default size. Widgets never
-/// seen in the picker before are marked New (cleared once it has opened).
+/// app, each drawn live (not interactive) at its default span. Tapping one
+/// adds it to [page] (the Home page the picker was opened from). Widgets
+/// never seen in the picker before are marked New (cleared once it has
+/// opened).
 class WidgetPicker extends StatefulWidget {
-  const WidgetPicker({super.key, required this.layout, required this.onClose});
+  const WidgetPicker(
+      {super.key, required this.layout, required this.onClose, this.page});
   final HomeLayout layout;
+
+  /// The stored page to add to; null for the last page.
+  final int? page;
 
   /// Called when the picker ends: with the id of the widget just added, or
   /// null for a plain back.
@@ -60,7 +66,7 @@ class _WidgetPickerState extends State<WidgetPicker> {
                         placed: w,
                         isNew: _new.contains(w.spec.id),
                         onTap: () {
-                          widget.layout.add(w.spec.id);
+                          widget.layout.add(w.spec.id, page: widget.page);
                           widget.onClose(w.spec.id);
                         },
                       ),
@@ -110,8 +116,8 @@ class _Entry extends StatelessWidget {
           height: 150,
           child: FractionallySizedBox(
             alignment: Alignment.centerLeft,
-            widthFactor: placed.size == WidgetSize.wide ? 1 : .5,
-            child: IgnorePointer(child: spec.builder(context, placed.size)),
+            widthFactor: placed.span.cols == kHomeCols ? 1 : .5,
+            child: IgnorePointer(child: spec.builder(context, placed.span)),
           ),
         ),
       ]),

@@ -37,11 +37,13 @@ List<AppEntry> builtInApps() => [
           WidgetSpec(
             id: 'builtin.media.nowplaying',
             title: 'Now playing',
-            sizes: const {WidgetSize.small, WidgetSize.wide},
-            defaultSize: WidgetSize.wide,
-            builder: (_, size) => size == WidgetSize.wide
-                ? const MediaTile()
-                : const MediaSmallWidget(),
+            spans: const [GridSpan.small, GridSpan.wide, GridSpan.large],
+            defaultSpan: GridSpan.wide,
+            builder: (_, span) => switch (span) {
+              GridSpan.small => const MediaSmallWidget(),
+              GridSpan.large => const MediaLargeWidget(),
+              _ => const MediaTile(),
+            },
           ),
         ],
         status: mediaStatus,
@@ -55,7 +57,15 @@ List<AppEntry> builtInApps() => [
           WidgetSpec(
             id: 'builtin.map.mini',
             title: 'Mini map',
-            sizes: const {WidgetSize.small, WidgetSize.wide},
+            // Any shape: the map just fills it.
+            spans: const [
+              GridSpan.small,
+              GridSpan.wide,
+              GridSpan.tall,
+              GridSpan.large,
+              GridSpan(1, 3),
+              GridSpan.full,
+            ],
             builder: (_, __) => const MapTile(),
           ),
         ],
@@ -70,8 +80,8 @@ List<AppEntry> builtInApps() => [
           WidgetSpec(
             id: 'builtin.charging.status',
             title: 'Charge status',
-            sizes: const {WidgetSize.small, WidgetSize.wide},
-            builder: (_, size) => ChargingWidget(size: size),
+            spans: _readout,
+            builder: (_, span) => ChargingWidget(span: span),
           ),
         ],
       ),
@@ -84,8 +94,8 @@ List<AppEntry> builtInApps() => [
           WidgetSpec(
             id: 'builtin.battery.health',
             title: 'Battery health',
-            sizes: const {WidgetSize.small, WidgetSize.wide},
-            builder: (_, size) => BatteryWidget(size: size),
+            spans: _readout,
+            builder: (_, span) => BatteryWidget(span: span),
           ),
         ],
       ),
@@ -98,8 +108,8 @@ List<AppEntry> builtInApps() => [
           WidgetSpec(
             id: 'builtin.trip.summary',
             title: 'This drive',
-            sizes: const {WidgetSize.small, WidgetSize.wide},
-            builder: (_, size) => TripWidget(size: size),
+            spans: _readout,
+            builder: (_, span) => TripWidget(span: span),
           ),
         ],
       ),
@@ -112,8 +122,8 @@ List<AppEntry> builtInApps() => [
           WidgetSpec(
             id: 'builtin.controller.power',
             title: 'Pack power',
-            sizes: const {WidgetSize.small, WidgetSize.wide},
-            builder: (_, size) => ControllerPowerWidget(size: size),
+            spans: _readout,
+            builder: (_, span) => ControllerPowerWidget(span: span),
           ),
         ],
       ),
@@ -141,11 +151,15 @@ List<AppEntry> builtInApps() => [
       ),
     ];
 
-/// Home on first run: today's first page.
+/// The spans a one-figure read-out offers: one cell, or the figure plus its
+/// detail beside it (wide) or under it (tall).
+const _readout = [GridSpan.small, GridSpan.wide, GridSpan.tall];
+
+/// Home on first run: one page, Media across the top, then two rows of two.
 List<Placement> defaultHomeLayout() => const [
-      Placement('builtin.media.nowplaying', WidgetSize.wide),
-      Placement('builtin.map.mini', WidgetSize.small),
-      Placement('builtin.charging.status', WidgetSize.small),
-      Placement('builtin.battery.health', WidgetSize.small),
-      Placement('builtin.trip.summary', WidgetSize.small),
+      Placement('builtin.media.nowplaying', span: GridSpan.wide),
+      Placement('builtin.map.mini', row: 1),
+      Placement('builtin.charging.status', row: 1, col: 1),
+      Placement('builtin.battery.health', row: 2),
+      Placement('builtin.trip.summary', row: 2, col: 1),
     ];
