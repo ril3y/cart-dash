@@ -43,7 +43,7 @@ class CarStage extends StatelessWidget {
   static const double centre = archLeft + archWidth / 2;
 
   /// The cart render's box (aspect 0.8), bottom at [cartBottom].
-  static const double cartWidth = 304, cartHeight = 380, cartBottom = 632;
+  static const double cartWidth = 304, cartHeight = 380, cartBottom = 604;
 
   /// The kW column left of the arch.
   static const double side = archLeft;
@@ -196,8 +196,8 @@ class CarStage extends StatelessWidget {
           const Positioned(
               left: archLeft,
               width: archWidth,
-              top: cartBottom + 1,
-              height: 30,
+              top: cartBottom + 2,
+              height: 48,
               child: Center(child: _OdoReadout())),
       ]),
     );
@@ -640,29 +640,51 @@ class _OdoReadout extends StatelessWidget {
     final bus = context.bus;
     final km = bus.number(Keys.ctrlOdometerKm);
     final stale = bus.stale(Keys.ctrlOdometerKm);
+    final caption = context.type.caption.copyWith(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 3,
+        color: p.textFaint);
+    Widget rule() => Container(
+        width: 28,
+        height: 1,
+        decoration: BoxDecoration(
+            gradient: LinearGradient(
+                colors: [p.textFaint.withValues(alpha: 0), p.textFaint])));
     return SmoothNumber(
       value: km == null ? null : km / kmPerMile,
       snap: stale,
       snapDelta: kSnapMiles,
       builder: (context, mi) => Semantics(
         label: 'Odometer',
-        child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              ValueText(fixed(mi, 1),
-                  key: const Key('stage.odo'),
-                  stale: stale,
-                  style: context.type.numberM.copyWith(color: p.textDim)),
-              const SizedBox(width: 8),
-              Text('ODO',
-                  style: context.type.caption.copyWith(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 2.5,
-                      color: p.textDim)),
-            ]),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          // ── ODOMETER ──, hairlines fading in towards the word.
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            rule(),
+            const SizedBox(width: 10),
+            Text('ODOMETER', style: caption),
+            const SizedBox(width: 7),
+            Transform.flip(flipX: true, child: rule()),
+          ]),
+          const SizedBox(height: 2),
+          Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                ValueText(fixed(mi, 1),
+                    key: const Key('stage.odo'),
+                    stale: stale,
+                    style: context.type.numberM
+                        .copyWith(fontSize: 22, color: p.textDim)),
+                const SizedBox(width: 5),
+                Text('mi',
+                    style: context.type.caption.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: p.textFaint)),
+              ]),
+        ]),
       ),
     );
   }
