@@ -242,6 +242,58 @@ class MediaSmallWidget extends StatelessWidget {
   }
 }
 
+/// The large (2x2) Home widget: bigger art, a two-line title, the times
+/// under the progress bar, and the transport.
+class MediaLargeWidget extends StatelessWidget {
+  const MediaLargeWidget({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    return _Media(builder: (context, m, s) {
+      final track = s.track;
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          AlbumArt(track: track, size: 168),
+          const SizedBox(width: 20),
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(track?.title ?? 'Media',
+                  key: const Key('media.large.title'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.body
+                      .copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(_subtitle(s),
+                  maxLines: 2, overflow: TextOverflow.ellipsis, style: t.small),
+            ]),
+          ),
+        ]),
+        const Spacer(),
+        Visibility.maintain(
+          visible: _timed(s),
+          child: Column(children: [
+            _Progress(value: s.progress),
+            const SizedBox(height: 4),
+            Row(children: [
+              Text(formatTrackTime(s.position), style: t.caption),
+              const Spacer(),
+              Text(formatTrackTime(track?.duration ?? Duration.zero),
+                  style: t.caption),
+            ]),
+          ]),
+        ),
+        Center(
+          child:
+              Transport(media: m, state: s, size: 64, keyPrefix: 'media.large'),
+        ),
+      ]);
+    });
+  }
+}
+
 /// Media, parked: now playing, transport, and the phones.
 class MediaPane extends StatelessWidget {
   const MediaPane({super.key});

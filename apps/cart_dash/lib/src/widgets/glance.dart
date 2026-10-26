@@ -2,8 +2,9 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 /// The body of a data widget on Home: a small label, one main figure and a
-/// line or two under it. A wide widget adds a [side] column. "—" stands in
-/// for anything missing; a stale figure is drawn faint.
+/// line or two under it. A bigger widget adds a [side] column: beside the
+/// figure when wide, under it when tall ([stacked]). "—" stands in for
+/// anything missing; a stale figure is drawn faint.
 class Glance extends StatelessWidget {
   const Glance({
     super.key,
@@ -14,6 +15,7 @@ class Glance extends StatelessWidget {
     this.stale = false,
     this.lines = const [],
     this.side,
+    this.stacked = false,
   });
 
   final String label;
@@ -25,6 +27,9 @@ class Glance extends StatelessWidget {
   final bool stale;
   final List<Widget> lines;
   final Widget? side;
+
+  /// [side] goes under the figure (a one-column, two-row widget).
+  final bool stacked;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +52,13 @@ class Glance extends StatelessWidget {
     );
     final s = side;
     if (s == null) return main;
+    if (stacked) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: main),
+        const SizedBox(height: 16),
+        Expanded(child: s),
+      ]);
+    }
     return Row(children: [
       Expanded(child: main),
       const SizedBox(width: 20),

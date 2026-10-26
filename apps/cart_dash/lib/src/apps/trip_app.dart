@@ -214,11 +214,11 @@ class _RangeBasis extends StatelessWidget {
   }
 }
 
-/// Home widget: this drive's miles and Wh/mi; wide adds the regen share
-/// and a draw-vs-regen bar.
+/// Home widget: this drive's miles and Wh/mi; wide (2x1) or tall (1x2)
+/// adds the regen share and a draw-vs-regen bar.
 class TripWidget extends StatelessWidget {
-  const TripWidget({super.key, required this.size});
-  final WidgetSize size;
+  const TripWidget({super.key, required this.span});
+  final GridSpan span;
 
   @override
   Widget build(BuildContext context) {
@@ -238,7 +238,8 @@ class TripWidget extends StatelessWidget {
             glanceLine(context, w == null ? '— Wh/mi' : '${w.round()} Wh/mi',
                 key: const Key('widget.trip.whmi')),
           ],
-          side: size == WidgetSize.wide
+          stacked: span.cols == 1,
+          side: span.detailed
               ? Glance.column([
                   glanceLine(context,
                       regen == null ? 'Regen —' : 'Regen ${regen.round()} %',

@@ -420,11 +420,11 @@ String? chargingSubtitle(BuildContext context) {
 
 /// Home widget. Unplugged: the state and when the last charge ended (the
 /// start of the "since charge" trip). Charging: the stage and amps; wide
-/// adds volts, Ah this charge and battery temperature. Never time to full
-/// (the arch shows it).
+/// (2x1) or tall (1x2) adds volts, Ah this charge and battery temperature.
+/// Never time to full (the arch shows it).
 class ChargingWidget extends StatelessWidget {
-  const ChargingWidget({super.key, required this.size});
-  final WidgetSize size;
+  const ChargingWidget({super.key, required this.span});
+  final GridSpan span;
 
   @override
   Widget build(BuildContext context) {
@@ -452,7 +452,8 @@ class ChargingWidget extends StatelessWidget {
           glanceLine(context, 'Last charge ${shortDateText(since, dash.now())}',
               key: const Key('widget.charging.last')),
       ],
-      side: size == WidgetSize.wide
+      stacked: span.cols == 1,
+      side: span.detailed
           ? Glance.column([
               glanceLine(context, '${volts ?? '—'} V',
                   key: const Key('widget.charging.volts'),

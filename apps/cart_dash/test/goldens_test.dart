@@ -60,13 +60,12 @@ void main() {
     // Parked.
     'home': Shot('builtin.home', (l) => parked(lights: l)),
     'media': Shot('builtin.media', (l) => parked(lights: l)),
-    'charging': Shot('builtin.charging', (l) => equalizing(lights: l),
-        charges: true),
+    'charging':
+        Shot('builtin.charging', (l) => equalizing(lights: l), charges: true),
     'charging_history': Shot('builtin.charging', (l) => equalizing(lights: l),
         charges: true, taps: ['charging.view.history']),
     'charging_detail': Shot('builtin.charging', (l) => equalizing(lights: l),
-        charges: true,
-        taps: ['charging.view.history', 'charging.history.1']),
+        charges: true, taps: ['charging.view.history', 'charging.history.1']),
     'battery': Shot('builtin.battery', (l) => parked(lights: l)),
     'lighting': Shot('builtin.lighting', (l) => parked(lights: l)),
     'trip': Shot('builtin.trip', (l) => parked(lights: l), trip: true),
@@ -328,8 +327,8 @@ void main() {
           final spec = builtInApps()
               .expand((a) => a.widgets)
               .firstWhere((w) => w.id == e.value);
-          Widget cell(BuildContext context, WidgetSize size) => SizedBox(
-                width: size == WidgetSize.wide ? 512 : 248,
+          Widget cell(BuildContext context, GridSpan size) => SizedBox(
+                width: size == GridSpan.wide ? 512 : 248,
                 height: 180,
                 child: CartTile(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
@@ -345,11 +344,11 @@ void main() {
               child: RepaintBoundary(
                 key: const Key('board'),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  if (spec.sizes.contains(WidgetSize.small))
-                    cell(context, WidgetSize.small),
+                  if (spec.spans.contains(GridSpan.small))
+                    cell(context, GridSpan.small),
                   const SizedBox(height: 16),
-                  if (spec.sizes.contains(WidgetSize.wide))
-                    cell(context, WidgetSize.wide),
+                  if (spec.spans.contains(GridSpan.wide))
+                    cell(context, GridSpan.wide),
                 ]),
               ),
             ),
@@ -391,6 +390,21 @@ void main() {
       c.dispose();
     });
   }
+
+  // Bigger spans: Media at 2x2 and This drive at 2x1 on page 1; what they
+  // pushed is on page 2 (the dots).
+  testWidgets('home spans (day)', (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        trip: sampleTrip(), theme: ThemeChoice.day);
+    await pumpDash(tester, c);
+    c.homeLayout.resize('builtin.media.nowplaying', GridSpan.large);
+    c.homeLayout.move('builtin.trip.summary', page: 0, col: 0, row: 2);
+    c.homeLayout.resize('builtin.trip.summary', GridSpan.wide);
+    await tester.pump();
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/home_spans_day.png'));
+    c.dispose();
+  });
 
   testWidgets('home picker (day)', (tester) async {
     final c =

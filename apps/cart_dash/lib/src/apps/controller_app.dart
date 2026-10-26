@@ -798,10 +798,11 @@ class _InputRow extends StatelessWidget {
 }
 
 /// Home widget: the pack as the controller sees it. Small: voltage and
-/// current now, lowest voltage. Wide adds the pack resistance.
+/// current now, lowest voltage. Wide (2x1) or tall (1x2) adds the pack
+/// resistance.
 class ControllerPowerWidget extends StatelessWidget {
-  const ControllerPowerWidget({super.key, required this.size});
-  final WidgetSize size;
+  const ControllerPowerWidget({super.key, required this.span});
+  final GridSpan span;
 
   @override
   Widget build(BuildContext context) {
@@ -828,7 +829,8 @@ class ControllerPowerWidget extends StatelessWidget {
           figureKey: const Key('widget.controller.volts'),
           stale: bus.stale(Keys.packVoltage),
           lines: lines,
-          side: size == WidgetSize.wide && r != null
+          stacked: span.cols == 1,
+          side: span.detailed && r != null
               ? Glance.column([
                   glanceLine(context,
                       'Resistance ${r.milliohms.toStringAsFixed(0)} mΩ',

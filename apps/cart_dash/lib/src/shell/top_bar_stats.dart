@@ -40,15 +40,15 @@ class TopBarStat {
   /// Apps whose pane shows this figure.
   final Set<String> panes;
 
-  /// Home widgets (by id) that show it, at these sizes.
-  final Map<String, Set<WidgetSize>> widgets;
+  /// Home widgets (by id) that show it, at the spans the test passes.
+  final Map<String, bool Function(GridSpan)> widgets;
 
   /// True while a pane or Home widget showing this figure is on screen.
   bool shownElsewhere(DashController dash) {
     if (panes.contains(dash.currentApp)) return true;
     if (dash.currentApp != kHomeAppId) return false;
     return dash.homeLayout.visible
-        .any((w) => widgets[w.spec.id]?.contains(w.size) ?? false);
+        .any((w) => widgets[w.spec.id]?.call(w.span) ?? false);
   }
 }
 
@@ -61,7 +61,8 @@ StatReading _bus(BuildContext context, String key, int decimals, String unit,
 }
 
 const _battery = 'builtin.battery', _controller = 'builtin.controller';
-const _both = {WidgetSize.small, WidgetSize.wide};
+bool _any(GridSpan _) => true;
+bool _detailed(GridSpan s) => s.detailed;
 
 /// Every figure offered, in the order Settings lists them. Keys are
 /// vehicle_bus keys, except This drive (the Trip meter).
@@ -72,8 +73,8 @@ final List<TopBarStat> kTopBarStats = [
     read: (c) => _bus(c, Keys.packVoltage, 1, 'V'),
     panes: const {_battery, _controller},
     widgets: const {
-      'builtin.battery.health': {WidgetSize.wide},
-      'builtin.controller.power': _both,
+      'builtin.battery.health': _detailed,
+      'builtin.controller.power': _any,
     },
   ),
   TopBarStat(
@@ -82,8 +83,8 @@ final List<TopBarStat> kTopBarStats = [
     read: (c) => _bus(c, Keys.packCurrent, 0, 'A', signed: true),
     panes: const {_battery, _controller},
     widgets: const {
-      'builtin.battery.health': {WidgetSize.wide},
-      'builtin.controller.power': _both,
+      'builtin.battery.health': _detailed,
+      'builtin.controller.power': _any,
     },
   ),
   TopBarStat(
@@ -124,7 +125,7 @@ final List<TopBarStat> kTopBarStats = [
       return (value: fixed(mi, mi < 9.95 ? 1 : 0), unit: 'mi', stale: false);
     },
     panes: const {'builtin.trip'},
-    widgets: const {'builtin.trip.summary': _both},
+    widgets: const {'builtin.trip.summary': _any},
   ),
 ];
 

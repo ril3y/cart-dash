@@ -124,7 +124,7 @@ void main() {
               settings: DashSettings.memory(theme: ThemeChoice.day),
               registry: registry,
               homeLayout: HomeLayout.memory(registry, const [
-                Placement('builtin.battery.health', WidgetSize.wide)
+                Placement('builtin.battery.health', span: GridSpan.wide)
               ])));
       expect(stat('pack.voltage'), findsNothing);
       c2.dispose();

@@ -348,11 +348,12 @@ class _LogWateringRowState extends State<_LogWateringRow> {
       a.year == b.year && a.month == b.month && a.day == b.day;
 }
 
-/// Home widget: health grade and charges logged; wide adds the pack's
-/// volts and amps and the watering line. Not the SOC (it is on the arch).
+/// Home widget: health grade and charges logged; wide (2x1) or tall (1x2)
+/// adds the pack's volts and amps and the watering line. Not the SOC (it is
+/// on the arch).
 class BatteryWidget extends StatelessWidget {
-  const BatteryWidget({super.key, required this.size});
-  final WidgetSize size;
+  const BatteryWidget({super.key, required this.span});
+  final GridSpan span;
 
   @override
   Widget build(BuildContext context) {
@@ -373,7 +374,8 @@ class BatteryWidget extends StatelessWidget {
             glanceLine(context, '${v.totalCharges} charges',
                 key: const Key('widget.battery.charges')),
         ],
-        side: size == WidgetSize.wide
+        stacked: span.cols == 1,
+        side: span.detailed
             ? Glance.column([
                 glanceLine(context, '${volts ?? '—'} V · ${amps ?? '—'} A',
                     key: const Key('widget.battery.pack'),
