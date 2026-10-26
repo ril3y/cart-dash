@@ -7,5 +7,6 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         WifiChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        QfBluetoothChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 }

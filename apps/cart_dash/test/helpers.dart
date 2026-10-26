@@ -331,6 +331,7 @@ DashController controllerFor(
   DateTime Function()? clock,
   WifiSource? wifi,
   OfflineMaps? offlineMaps,
+  MediaSource? media,
 }) =>
     DashController(
       backend: backend,
@@ -345,7 +346,7 @@ DashController controllerFor(
               meter: trip, clock: clock ?? () => kNow),
       initialApp: app,
       initialSettingsPage: page,
-      media: SimMediaSource(),
+      media: media ?? SimMediaSource(),
       wifi: wifi,
       offlineMaps: offlineMaps,
       // Never the network in tests: a drawn grid.

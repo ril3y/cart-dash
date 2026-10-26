@@ -23,6 +23,7 @@ import 'src/head_unit_frame.dart';
 import 'src/map/android_location.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
+import 'src/media/qf_media.dart';
 import 'src/registry.dart';
 import 'src/wifi/android_wifi.dart';
 import 'src/wifi/wifi_source.dart';
@@ -111,7 +112,8 @@ Future<void> main() async {
       trip: trip,
       // Simulated data gets its own throwaway trip and the media simulator.
       simTrip: TripTracker.memory(tripConfigFor(profile)),
-      media: NoMediaSource(),
+      // The head unit's phone is on the firmware's own Bluetooth app.
+      media: !kIsWeb && Platform.isAndroid ? QfMediaSource() : NoMediaSource(),
       simMedia: SimMediaSource(),
       chargerBle: chargerBle,
       wifi: !kIsWeb && Platform.isAndroid ? AndroidWifiSource() : null,

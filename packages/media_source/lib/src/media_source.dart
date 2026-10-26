@@ -111,9 +111,9 @@ class MediaState {
 /// Now playing + transport + phones + volume, whatever plays the audio.
 ///
 /// The Mac build uses [SimMediaSource]. On the head unit the phone's audio
-/// arrives over classic Bluetooth (A2DP sink / AVRCP) through Android's own
-/// Bluetooth stack, and a MediaSession-backed implementation reads and
-/// controls it; nothing here is BLE.
+/// arrives over classic Bluetooth (A2DP sink / AVRCP), held by the
+/// firmware's own Bluetooth app rather than Android's stack, so the app's
+/// implementation talks to that app (no MediaSession); nothing here is BLE.
 abstract class MediaSource {
   /// The current snapshot; listeners hear every change.
   ValueListenable<MediaState> get state;

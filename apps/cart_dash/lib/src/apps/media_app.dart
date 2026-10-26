@@ -141,12 +141,20 @@ class Transport extends StatelessWidget {
 
 String _subtitle(MediaState s) {
   final t = s.track;
-  if (t == null) {
-    return s.source == null ? 'No phone connected' : 'Nothing playing';
-  }
   final phone = s.source?.name;
-  return phone == null ? t.artist : '${t.artist} · $phone';
+  if (t == null) {
+    if (phone == null) return 'No phone connected';
+    // Audio before the phone has named the track (it only does on a
+    // change).
+    return s.playing ? 'Playing from $phone' : 'Nothing playing';
+  }
+  return [if (t.artist.isNotEmpty) t.artist, if (phone != null) phone]
+      .join(' · ');
 }
+
+/// Progress only for a track whose length is known.
+bool _timed(MediaState s) =>
+    (s.track?.duration ?? Duration.zero) > Duration.zero;
 
 /// The wide Home widget: art, title, artist · phone, transport, progress.
 class MediaTile extends StatelessWidget {
@@ -174,7 +182,8 @@ class MediaTile extends StatelessWidget {
             const Spacer(),
             Transport(media: m, state: s, size: 64, keyPrefix: 'media.tile'),
             const SizedBox(height: 6),
-            _Progress(value: s.progress),
+            Visibility.maintain(
+                visible: _timed(s), child: _Progress(value: s.progress)),
           ]),
         ),
       ]);
@@ -229,13 +238,17 @@ class MediaPane extends StatelessWidget {
           Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(track?.title ?? 'Nothing playing',
+              Text(
+                  track?.title ??
+                      (s.source != null && s.playing
+                          ? 'Bluetooth audio'
+                          : 'Nothing playing'),
                   key: const Key('media.title'),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: t.title.copyWith(fontSize: 26)),
               const SizedBox(height: 6),
-              if (track != null)
+              if (track != null && track.artist.isNotEmpty)
                 Text(track.artist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -248,15 +261,20 @@ class MediaPane extends StatelessWidget {
           ),
         ]),
         const SizedBox(height: 22),
-        _Progress(value: s.progress),
-        const SizedBox(height: 6),
-        Row(children: [
-          Text(formatTrackTime(s.position),
-              key: const Key('media.position'), style: t.caption),
-          const Spacer(),
-          Text(formatTrackTime(track?.duration ?? Duration.zero),
-              style: t.caption),
-        ]),
+        Visibility.maintain(
+          visible: _timed(s),
+          child: Column(children: [
+            _Progress(value: s.progress),
+            const SizedBox(height: 6),
+            Row(children: [
+              Text(formatTrackTime(s.position),
+                  key: const Key('media.position'), style: t.caption),
+              const Spacer(),
+              Text(formatTrackTime(track?.duration ?? Duration.zero),
+                  style: t.caption),
+            ]),
+          ]),
+        ),
         const SizedBox(height: 4),
         Center(child: Transport(media: m, state: s, size: 72)),
         const Spacer(),
