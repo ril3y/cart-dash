@@ -5,6 +5,7 @@ import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     private var screen: ScreenChannel? = null
+    private var location: LocationChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -13,6 +14,13 @@ class MainActivity : FlutterActivity() {
         TimeChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         AdbChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         screen = ScreenChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        location = LocationChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back to the front: make sure the GPS request is still there.
+        location?.request()
     }
 
     override fun onPause() {

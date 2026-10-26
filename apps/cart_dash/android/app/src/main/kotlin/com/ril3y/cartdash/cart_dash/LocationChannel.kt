@@ -1,0 +1,155 @@
+package com.ril3y.cartdash.cart_dash
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.GnssStatus
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.EventChannel
+
+/**
+ * `cartdash/location`: the head unit's own GPS receiver, straight from
+ * Android's LocationManager (GPS_PROVIDER, one fix a second), plus the
+ * satellite count from GnssStatus. Standard Android, so it works the same on
+ * any Android head unit.
+ *
+ * Replaces the geolocator plugin's position stream, whose location service
+ * kept dropping its request on the K706 (Android showed the app's GPS request
+ * active for 6 of 62 minutes while the receiver had an 11-satellite fix).
+ * Here the request lives in the app process for as long as Dart listens.
+ *
+ * Events are maps: `{type: fix, lat, lon, speed?, bearing?, accuracy?,
+ * altitude?, time}`, `{type: sats, used, visible}`, `{type: lost}`,
+ * `{type: error, message}`.
+ */
+class LocationChannel(context: Context, messenger: BinaryMessenger) :
+    EventChannel.StreamHandler {
+
+    private val app = context.applicationContext
+    private val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    private val main = Handler(Looper.getMainLooper())
+    private var sink: EventChannel.EventSink? = null
+    private var lastFixAt = 0L
+    private var active = false // permission and receiver checked
+
+    // The K706 location service has been seen dropping the app's request
+    // right after a start (Android then shows it inactive with no
+    // removeUpdates from us), so while Dart listens, a request that has
+    // delivered nothing for 10 s is made again. Indoors, with no fix at all,
+    // that is one cheap re-request every 10 s.
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (sink == null) return
+            if (System.currentTimeMillis() - lastFixAt > STALE_MS) request()
+            main.postDelayed(this, STALE_MS)
+        }
+    }
+
+    private val listener = object : LocationListener {
+        override fun onLocationChanged(l: Location) {
+            lastFixAt = System.currentTimeMillis()
+            sink?.success(
+                mapOf(
+                    "type" to "fix",
+                    "lat" to l.latitude,
+                    "lon" to l.longitude,
+                    "speed" to (if (l.hasSpeed()) l.speed.toDouble() else null),
+                    "bearing" to (if (l.hasBearing()) l.bearing.toDouble() else null),
+                    "accuracy" to (if (l.hasAccuracy()) l.accuracy.toDouble() else null),
+                    "altitude" to (if (l.hasAltitude()) l.altitude else null),
+                    "time" to l.time,
+                )
+            )
+        }
+
+        override fun onProviderDisabled(provider: String) {
+            sink?.success(mapOf("type" to "lost"))
+        }
+
+        override fun onProviderEnabled(provider: String) {}
+
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    }
+
+    private val gnss = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+            var used = 0
+            for (i in 0 until status.satelliteCount) if (status.usedInFix(i)) used++
+            sink?.success(
+                mapOf("type" to "sats", "used" to used, "visible" to status.satelliteCount)
+            )
+        }
+
+        override fun onStopped() {
+            sink?.success(mapOf("type" to "lost"))
+        }
+    }
+
+    private companion object {
+        const val TAG = "CartDashGps"
+        const val STALE_MS = 10_000L
+    }
+
+    init {
+        EventChannel(messenger, "cartdash/location").setStreamHandler(this)
+    }
+
+    @SuppressLint("MissingPermission") // checked just below
+    override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+        Log.i(TAG, "listen")
+        sink = events
+        if (app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            events.success(mapOf("type" to "error", "message" to "location permission denied"))
+            return
+        }
+        if (!lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
+            events.success(mapOf("type" to "error", "message" to "no GPS receiver"))
+            return
+        }
+        active = true
+        request()
+        lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let {
+            // Only a recent one: an old last-known position isn't a fix.
+            if (System.currentTimeMillis() - it.time < 10_000L) listener.onLocationChanged(it)
+        }
+        main.removeCallbacks(watchdog)
+        main.postDelayed(watchdog, STALE_MS)
+    }
+
+    /** (Re)registers the GPS request and the satellite callback. */
+    @SuppressLint("MissingPermission") // onListen checked it
+    fun request() {
+        val events = sink ?: return
+        if (!active) return
+        try {
+            lm.removeUpdates(listener)
+            lm.unregisterGnssStatusCallback(gnss)
+            lm.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()
+            )
+            lm.registerGnssStatusCallback(gnss, main)
+        } catch (e: Exception) {
+            events.success(mapOf("type" to "error", "message" to (e.message ?: e.toString())))
+        }
+    }
+
+    override fun onCancel(arguments: Any?) {
+        Log.i(TAG, "cancel")
+        main.removeCallbacks(watchdog)
+        active = false
+        lm.removeUpdates(listener)
+        lm.unregisterGnssStatusCallback(gnss)
+        sink = null
+    }
+}
