@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
@@ -13,7 +11,9 @@ import '../format.dart';
 import '../shell/pane.dart';
 import '../widgets/glance.dart';
 import '../widgets/widget_spec.dart';
+import '../controller/input_mapping.dart';
 import 'faults_page.dart';
+import 'input_mapping_page.dart';
 
 enum ControllerTab { live, changes, power, settings, faults, info }
 
@@ -30,8 +30,23 @@ class ControllerPane extends StatefulWidget {
 class _ControllerPaneState extends State<ControllerPane> {
   late ControllerTab _tab = widget.initialTab;
 
+  /// The input mapping wizard replaces the tabs while it is open.
+  bool _mapping = false;
+
   @override
   Widget build(BuildContext context) {
+    if (_mapping) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        PaneHeader(
+            title: 'Input mapping',
+            back: true,
+            onBack: () => setState(() => _mapping = false)),
+        Expanded(
+          child:
+              InputMappingPage(onClose: () => setState(() => _mapping = false)),
+        ),
+      ]);
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const PaneHeader(title: 'Controller'),
       const _Identity(),
@@ -54,7 +69,8 @@ class _ControllerPaneState extends State<ControllerPane> {
       Expanded(
         child: switch (_tab) {
           ControllerTab.live => const _LiveTab(),
-          ControllerTab.changes => const _ChangesTab(),
+          ControllerTab.changes =>
+            _ChangesTab(onInputMapping: () => setState(() => _mapping = true)),
           ControllerTab.power => const _PowerTab(),
           ControllerTab.settings => const _SettingsTab(),
           ControllerTab.faults => const FaultsPage(),
@@ -264,34 +280,24 @@ class _ValueRowState extends State<_ValueRow> {
 
 // -------------------------------------------------------------- Changes --
 
-/// How recently a reading must have changed to stay on the list. The default
-/// (~5 s) is a couple of poll cycles; the owner can widen it while hunting a
-/// register that only flips briefly.
-const List<(Duration, String)> _kWindows = [
-  (Duration(seconds: 5), '5s'),
-  (Duration(seconds: 15), '15s'),
-  (Duration(seconds: 60), '60s'),
-];
-
-/// A row is highlighted (flashes) for this long after it changes.
-const Duration _kFlashFor = Duration(milliseconds: 1200);
-
 /// The vendor group of unscaled ADC counts (phase currents, throttle/brake
 /// AI, pin signals). They jitter every poll at rest, so they're hidden unless
-/// the owner turns them on; otherwise they push a real 0↔1 flip off screen.
-const String _kRawGroup = 'Raw Signal';
+/// the owner turns them on; otherwise they bury a real 0↔1 flip.
+const String _kRawGroup = kRawSignalGroup;
 
-/// The diagnostic view: only the readings whose value is actively changing,
-/// most-recently-changed first, so a physical input (brake, throttle, key,
-/// gear, pedal) can be mapped to its register during bring-up.
+/// The diagnostic view: every reading that has moved since the view opened
+/// (or since Reset), one dense line each — name, current value, observed
+/// min–max and a dot when it moved in the newest poll — so a physical input
+/// (brake, throttle, key, gear, pedal) can be mapped to its register.
 ///
-/// It taps the same live source as the Live tab — the shared
-/// [ControllerStore] poll (`watchLive`), not a second poll loop — and keeps a
-/// [ControllerChangeTracker] of the previous value per reading. A light
-/// ticker re-renders so the "Xs ago" ages, rows fade as they go quiet, and
-/// they drop off once past the window; it polls nothing.
+/// Rows are in table order and never expire, so positions stay put and the
+/// eye can watch values tick; nothing redraws between polls (no timers, no
+/// ages, no animation). It taps the shared [ControllerStore] poll in fast
+/// mode (`watchLive(fast: true)`: back-to-back reads while it is open), not
+/// a second poll loop. "Input mapping" opens the guided wizard.
 class _ChangesTab extends StatefulWidget {
-  const _ChangesTab();
+  const _ChangesTab({required this.onInputMapping});
+  final VoidCallback onInputMapping;
 
   @override
   State<_ChangesTab> createState() => _ChangesTabState();
@@ -301,30 +307,20 @@ class _ChangesTabState extends State<_ChangesTab> {
   final _tracker = ControllerChangeTracker();
   ControllerStore? _store;
   ControllerReadout? _lastIngested;
-  Duration _window = _kWindows.first.$1;
+  Map<String, int> _order = const {};
   bool _showRaw = false;
-  Timer? _ticker;
-
-  @override
-  void initState() {
-    super.initState();
-    // UI-only ticker: fade / "Xs ago" / expiry between the 2 s data polls.
-    _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (mounted) setState(() {});
-    });
-  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final s = context.dash.controllerStore;
     if (!identical(s, _store)) {
-      _store?.unwatchLive();
+      _store?.unwatchLive(fast: true);
       _store?.removeListener(_onStore);
       _tracker.reset();
       _lastIngested = null;
       _store = s
-        ..watchLive()
+        ..watchLive(fast: true)
         ..addListener(_onStore);
       _onStore();
     }
@@ -332,19 +328,23 @@ class _ChangesTabState extends State<_ChangesTab> {
 
   void _onStore() {
     final live = _store?.live;
-    // Each poll makes a new readout; ignore notifications that are not a
-    // fresh snapshot (e.g. a settings read notifying the same store).
-    if (live != null && !identical(live, _lastIngested)) {
-      _lastIngested = live;
-      _tracker.ingest(live);
-    }
+    // Each poll makes a new readout; only a fresh snapshot redraws.
+    if (live == null || identical(live, _lastIngested)) return;
+    _lastIngested = live;
+    _tracker.ingest(live);
+    _order = {for (final (i, v) in live.values.indexed) v.name: i};
     if (mounted) setState(() {});
   }
 
+  void _reset() => setState(() {
+        _tracker.reset();
+        final l = _lastIngested;
+        if (l != null) _tracker.ingest(l); // re-baseline on the newest poll
+      });
+
   @override
   void dispose() {
-    _ticker?.cancel();
-    _store?.unwatchLive();
+    _store?.unwatchLive(fast: true);
     _store?.removeListener(_onStore);
     super.dispose();
   }
@@ -353,27 +353,32 @@ class _ChangesTabState extends State<_ChangesTab> {
   Widget build(BuildContext context) {
     final t = context.type;
     final bus = context.bus;
-    final dash = context.dash;
-    final now = dash.now();
+    // Everything that moved since reset (a ten-year window: no expiry).
     final changes = [
-      for (final c in _tracker.changesWithin(now, _window))
+      for (final c in _tracker.changesWithin(
+          _lastIngested?.readAt ?? DateTime(2000), const Duration(days: 3650)))
         if (_showRaw || c.current.group != _kRawGroup) c
-    ];
+    ]..sort((a, b) =>
+        (_order[a.name] ?? 1 << 30).compareTo(_order[b.name] ?? 1 << 30));
     final link = bus.text(Keys.ctrlLink);
     final connected = link == 'connected';
+    final ms = _store?.lastLiveReadTime?.inMilliseconds;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Expanded(
           child: Text(
               connected
-                  ? 'Readings that changed in the last ${_fmt(_window)}'
+                  ? 'Readings that moved since opened'
+                      '${ms == null ? '' : ' · full read $ms ms'}'
                   : 'Controller link: ${link ?? 'off'} — showing last seen',
               key: const Key('controller.changes.status'),
-              style: t.caption.copyWith(
-                  color: connected ? null : context.palette.warn)),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.caption
+                  .copyWith(color: connected ? null : context.palette.warn)),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 8),
         FilterChip(
           key: const Key('controller.changes.raw'),
           label: const Text('Raw'),
@@ -381,21 +386,20 @@ class _ChangesTabState extends State<_ChangesTab> {
           onSelected: (v) => setState(() => _showRaw = v),
         ),
         const SizedBox(width: 8),
-        SegmentedButton<Duration>(
-          key: const Key('controller.changes.window'),
-          showSelectedIcon: false,
-          style: const ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-          segments: [
-            for (final (d, l) in _kWindows)
-              ButtonSegment(value: d, label: Text(l)),
-          ],
-          selected: {_window},
-          onSelectionChanged: (v) => setState(() => _window = v.single),
+        OutlinedButton(
+          key: const Key('controller.changes.reset'),
+          onPressed: _reset,
+          child: const Text('Reset'),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.icon(
+          key: const Key('controller.changes.mapping'),
+          onPressed: widget.onInputMapping,
+          icon: const Icon(Icons.route_outlined),
+          label: const Text('Input mapping'),
         ),
       ]),
-      const SizedBox(height: 12),
+      const SizedBox(height: 8),
       Expanded(
         child: changes.isEmpty
             ? Center(
@@ -409,80 +413,22 @@ class _ChangesTabState extends State<_ChangesTab> {
             : ListView.builder(
                 key: const Key('controller.changes.list'),
                 itemCount: changes.length,
-                itemBuilder: (context, i) =>
-                    _ChangeRow(changes[i], now: now, window: _window),
+                itemExtent: ReadingLine.height,
+                itemBuilder: (context, i) {
+                  final c = changes[i];
+                  return ReadingLine(
+                    key: Key('controller.changes.row.${c.name}'),
+                    valueKey: Key('controller.changes.row.${c.name}.value'),
+                    name: c.name,
+                    label: c.latest.label,
+                    value: ReadingLine.valueText(c.latest),
+                    range: ReadingLine.rangeText(c.latest, c.min, c.max),
+                    marked: c.changedLastPoll,
+                  );
+                },
               ),
       ),
     ]);
-  }
-
-  static String _fmt(Duration d) => '${d.inSeconds}s';
-}
-
-/// One changed reading: name, old → new (with unit), a flash while fresh, and
-/// a fade + "Xs ago" as it goes quiet.
-class _ChangeRow extends StatelessWidget {
-  const _ChangeRow(this.change, {required this.now, required this.window});
-  final ReadingChange change;
-  final DateTime now;
-  final Duration window;
-
-  static String _text(ControllerValue v) =>
-      '${v.text}${v.unit == null ? '' : ' ${v.unit}'}';
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final t = context.type;
-    final age = now.difference(change.changedAt);
-    final ageMs = age.inMilliseconds;
-    final fresh = ageMs < _kFlashFor.inMilliseconds;
-    // 1.0 at the moment of change, fading to a floor as it nears the window.
-    final frac = (ageMs / window.inMilliseconds).clamp(0.0, 1.0);
-    final opacity = 1.0 - 0.65 * frac;
-    final ageText = ageMs < 1000 ? 'now' : '${(ageMs / 1000).round()}s ago';
-    final cur = change.current;
-
-    return AnimatedContainer(
-      key: Key('controller.changes.row.${change.name}'),
-      duration: const Duration(milliseconds: 250),
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: fresh ? p.accent.withValues(alpha: 0.18) : Colors.transparent,
-        border: Border.all(color: fresh ? p.accent : p.line),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Opacity(
-        opacity: opacity,
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Expanded(
-              child: Text(cur.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.body.copyWith(color: p.text)),
-            ),
-            const SizedBox(width: 12),
-            Text(ageText, style: t.caption),
-          ]),
-          const SizedBox(height: 2),
-          Row(children: [
-            Expanded(
-              child: Text('${cur.name}  ·  ${_text(change.previous)} → ',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.small),
-            ),
-            Text(_text(cur),
-                key: Key('controller.changes.row.${change.name}.value'),
-                style: t.small
-                    .copyWith(color: p.text, fontWeight: FontWeight.w700)),
-          ]),
-        ]),
-      ),
-    );
   }
 }
 

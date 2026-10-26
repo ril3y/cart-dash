@@ -9,7 +9,11 @@ class ReadingChange {
     required this.current,
     required this.previous,
     required this.changedAt,
-  });
+    ControllerValue? latest,
+    this.min,
+    this.max,
+    this.changedLastPoll = false,
+  }) : latest = latest ?? current;
 
   /// The reading as of the snapshot that recorded the change.
   final ControllerValue current;
@@ -19,6 +23,17 @@ class ReadingChange {
 
   /// Timestamp of the snapshot that recorded the change.
   final DateTime changedAt;
+
+  /// The reading in the newest snapshot (ticks with sub-threshold jitter,
+  /// unlike [current], which is frozen at the last counted change).
+  final ControllerValue latest;
+
+  /// Smallest / largest numeric value seen since the tracker was reset
+  /// (null for enum / digital readings).
+  final double? min, max;
+
+  /// Moved past the threshold in the newest snapshot.
+  final bool changedLastPoll;
 
   String get name => current.name;
 }
@@ -69,18 +84,41 @@ class ControllerChangeTracker {
   final Map<String, ControllerValue> _current = {};
   final Map<String, ControllerValue> _previous = {};
   final Map<String, DateTime> _changedAt = {};
+  final Map<String, ControllerValue> _latest = {};
+  final Map<String, (double, double)> _range = {};
+  Set<String> _lastPollChanged = const {};
 
   /// Drops all history (e.g. when the controller link changes).
   void reset() {
     _current.clear();
     _previous.clear();
     _changedAt.clear();
+    _latest.clear();
+    _range.clear();
+    _lastPollChanged = const {};
+  }
+
+  /// Numeric value of [v] for the observed range: the scaled value, or the
+  /// raw register when the reading is unscaled (text is just the number).
+  static double? _numeric(ControllerValue v) {
+    if (v.value != null) return v.value!.toDouble();
+    final r = v.raw;
+    if (r != null && v.text.trim() == '$r') return r.toDouble();
+    return null;
   }
 
   /// Folds one snapshot in, recording a change for every reading that moved
   /// past the threshold since its last recorded value.
   void ingest(ControllerReadout readout) {
+    final moved = <String>{};
     for (final v in readout.values) {
+      _latest[v.name] = v;
+      final n = _numeric(v);
+      if (n != null) {
+        final r = _range[v.name];
+        _range[v.name] =
+            r == null ? (n, n) : (math.min(r.$1, n), math.max(r.$2, n));
+      }
       final cur = _current[v.name];
       if (cur == null) {
         _current[v.name] = v; // baseline: not a change
@@ -90,9 +128,11 @@ class ControllerChangeTracker {
         _previous[v.name] = cur;
         _current[v.name] = v;
         _changedAt[v.name] = readout.readAt;
+        moved.add(v.name);
       }
       // Unchanged (within epsilon): keep the frozen value and timestamp.
     }
+    _lastPollChanged = moved;
   }
 
   /// Readings that changed within [window] of [now], most recent first.
@@ -104,6 +144,10 @@ class ControllerChangeTracker {
           current: _current[e.key]!,
           previous: _previous[e.key]!,
           changedAt: e.value,
+          latest: _latest[e.key],
+          min: _range[e.key]?.$1,
+          max: _range[e.key]?.$2,
+          changedLastPoll: _lastPollChanged.contains(e.key),
         ));
       }
     }
