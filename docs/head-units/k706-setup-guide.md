@@ -1,0 +1,208 @@
+# From a stock K706 head unit to a Cart Dash cart
+
+How to take a stock ROCO K706 Android head unit (QF/Unisoc UIS7862, sold for golf carts) and turn it
+into the Cart Dash dashboard on a Bintelli cart with an EXCAR controller and a Lester charger. Written
+as a runbook first and a blog outline second. Every change lists how to undo it.
+
+Status: **work in progress.** Steps marked ✅ were done and verified on the owner's unit (2026-10-26).
+Steps marked 🔜 are planned. The "Change log" at the end records every change actually made to this
+unit, in order.
+
+Background research lives next to this file: `k706.md` (everything learned about the head unit),
+`k706-harness.json` (the vendor pin view, transcribed), `../carts/owner-cart.md` (the cart's wiring),
+`../controller/` (controller input mapping), `../specs/hardware-profiles.md` and
+`../specs/head-unit-abstraction.md` (where this is heading in code).
+
+---
+
+## 0. What you start with
+
+- **Head unit:** "Android 15" on the box; actually **Android 10** (SDK 29), Unisoc UMS512, 1280×720 at
+  density 160, model `K706`, brand `ROCO`, manufacturer `mid`, `ro.qf.platform=7862`, hardware
+  revision `QF001`. The firmware is "QF" (qianfeng): the stock launcher, settings, Bluetooth, music,
+  DSP and vehicle apps are all `com.qf.*` system apps.
+- **Cart:** Bintelli 6-seater (2023), 48 V flooded lead-acid pack, EXCAR motor controller
+  (variable table TFW-P0301, firmware 3.1), Lester Summit charger with Bluetooth LE.
+- **Cable:** the controller's diagnostic cable is an FTDI FT232 USB-serial adapter
+  (`0403:6001`, "CC-CBL-EXCSE"), plugged into a USB 2.0 hub on the head unit.
+
+## 1. Back up the whole unit first ✅
+
+Before changing anything, dump every partition. With a root adb shell (step 2):
+
+```sh
+adb shell ls -l /dev/block/by-name/            # the partition map
+# for each partition (boot, recovery, super, uboot, trustos, vbmeta*, persist, qfdata*, userdata, ...):
+adb exec-out "dd if=/dev/block/by-name/<name> bs=4M 2>/dev/null | gzip -1" > <name>.img.gz
+```
+
+Also save `getprop`, both `build.prop` files, `/proc/partitions` and `pm list packages -f`, and take
+SHA-256 sums on the device. The owner's backup is on the home server (`headunit-k706-dump/`, see
+`k706.md`). Restore a partition with `gunzip -c <name>.img.gz | adb shell "dd of=/dev/block/by-name/<name>"`.
+
+## 2. Get adb (root) on the unit ✅
+
+The stock firmware hides Android's Developer options behind a factory code.
+
+1. Open **Car Settings**, find the factory password field, enter **`114477`**. This toggles
+   `persist.sys.qf.development` and shows Android's **Developer options**.
+2. Android **Settings → Developer options → USB debugging: on.**
+3. Wireless adb: the owner's unit listened on **port 9876**. Make it survive reboots:
+   `adb shell setprop persist.adb.tcp.port 9876`. Then `adb connect <unit-ip>:9876`.
+4. The adb shell is **root** (`uid=0`, context `u:r:su:s0`). `ro.adb.secure=0`, so adb needs **no
+   authorization**: anyone on the same network can get a root shell. See "Security" below.
+
+**Trap 1: adb switches itself off.** Car Settings runs `CheckDevelopmentRunnable` on every key-on: it
+sets `adb_enabled` to 1 only if `persist.sys.qf.usb.debug=true`, otherwise to 0. Manual USB debugging
+therefore lasts until the next key cycle or reboot.
+
+**Trap 2: don't "fix" trap 1 with `persist.sys.qf.usb.debug=true`.** `/system/bin/boot_init.sh` reads
+the same flag at boot and, when true, puts the USB port into **device** mode
+(`/sys/devices/platform/soc/soc:aon/5fff0000.usb/musb_mode = device`). The hub and the controller cable
+then vanish. Factory code `77889912` does the same thing. If it happens, put the port back:
+`adb shell 'echo host > /sys/devices/platform/soc/soc:aon/5fff0000.usb/musb_mode'` and set the flag
+back to `false`.
+
+🔜 **Planned fix:** grant Cart Dash `WRITE_SECURE_SETTINGS`
+(`adb shell pm grant com.ril3y.cartdash.cart_dash android.permission.WRITE_SECURE_SETTINGS`) and have
+it re-enable adb at start-up and on key-on (a developer-mode setting), keeping
+`persist.sys.qf.usb.debug=false` so the port stays a host.
+
+## 3. Install Cart Dash ✅
+
+Build (on the Mac, from `cart-dash/apps/cart_dash`):
+
+```sh
+flutter build apk --config-only
+cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \
+  ./gradlew assembleRelease -Ptarget-platform=android-arm64 \
+  -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
+adb install -r ../build/app/outputs/apk/release/app-release.apk
+```
+
+- Why the odd build: `flutter build apk --release` fails a Google Play lint because the app targets
+  **SDK 28 on purpose** (so it can manage Wi-Fi itself on Android 10). Skipping just that lint is fine
+  for sideloading. Use JDK 21: the JDK bundled with Android Studio was empty here and JDK 25 is too new
+  for this Gradle.
+- **Play Protect** blocks the first install ("Unsafe app blocked … built for an older version of
+  Android"). Tap *More details → Install anyway* on the unit, or turn off *Verify apps over USB* in
+  Developer options.
+- Grant **location** when asked (GPS and Bluetooth scanning need it).
+- On first launch Cart Dash defaults to **live** hardware on the head unit (controller over USB,
+  charger over BLE); simulation is for the Mac/dev build only.
+
+## 4. Make Cart Dash the home screen ✅ (survives reboot: 🔜 to verify)
+
+The vendor home key ignores Android's HOME role; it launches whatever package
+`persist.sys.qf.launcher` names, and the vendor resets that to its own launcher at boot.
+
+1. Cart Dash declares itself a HOME app (manifest) and runs full-screen (immersive), so the vendor
+   status bar disappears.
+2. Disable every stock launcher theme so nothing else can take Home:
+   ```sh
+   for p in $(adb shell pm list packages | grep 'com.android.launcher\.' | cut -d: -f2); do
+     adb shell pm disable-user --user 0 $p; done
+   ```
+   (11 packages: city, gradient.black, simple.blue, morning.light, water.droplets, swood.grain,
+   black.blue, blue.light, star.blue, undercurrent, fantasy.purple.)
+3. Point the vendor at Cart Dash and set Android's home:
+   ```sh
+   adb shell setprop persist.sys.new_set_launcher 1
+   adb shell setprop persist.sys.qf.launcher com.ril3y.cartdash.cart_dash
+   adb shell cmd package set-home-activity com.ril3y.cartdash.cart_dash/.MainActivity
+   ```
+- Undo: `pm enable` the launcher packages, set `persist.sys.qf.launcher` back to
+  `com.android.launcher.city`. With all stock launchers disabled, if Cart Dash ever fails to start,
+  recovery is over adb, which is why step 2's adb fix matters.
+- 🔜 The vendor's own picker also updates a config-service item (`launcher_default_app`); check whether
+  Home still opens Cart Dash after a reboot, and if not, update that item too.
+
+## 5. Bluetooth: turn on Dual BT so apps can use BLE ✅
+
+Out of the box the phone runs on an **external** Bluetooth module (SuDing, Realtek RTL8761) driven by
+the vendor's `gocsdk` stack, and Android's own Bluetooth stack never starts its core
+(`message loop is null for thread bt_main_thread`). No app can scan BLE, so the Lester charger can't be
+reached.
+
+1. Enable **Dual BT**: factory code **`20231006`**, or `adb shell setprop persist.sys.double_bt true`,
+   then reboot. (`20231007` turns it off again.)
+2. After the reboot Android's Bluetooth is a **separate internal radio** that starts **off**. Turn it
+   on (Android Settings → Bluetooth, or `adb shell svc bluetooth enable`). It comes up with its own
+   address and all profiles, including GATT.
+3. The phone stays on the vendor module (handsfree, music) and isn't affected.
+
+Verified 2026-10-26: Cart Dash's charger scan sees ~30 BLE devices, connects to the Lester charger, and
+reads charger output volts/amps, AC line volts and amp-hours.
+
+## 6. Time zone 🔜
+
+The clock (UTC) is right; the zone is `Asia/Shanghai` and nothing updates it (no SIM). Cart Dash
+Settings → **Time & date** shows the dash in any zone you pick, and its **"Set system zone"** button
+writes `persist.sys.timezone` (works because SELinux is permissive). The rest of Android follows after
+the next reboot. Undo: `adb shell setprop persist.sys.timezone Asia/Shanghai`.
+
+## 7. The controller (EXCAR) ✅
+
+- No kernel FTDI driver on this unit (`CONFIG_USB_SERIAL_FTDI_SIO` off), so Cart Dash drives the cable
+  from userspace through Android's USB host API (38400 8N1, DTR on). Strictly **read-only**: only
+  whitelisted read frames are ever sent.
+- A USB-attach filter grants the app USB permission when the cable is plugged in.
+- Check: Controller → Live shows ~188 live readings; Controller → Info shows the firmware and table.
+
+## 8. Map this cart's inputs with the wizard ✅
+
+Controller → Changes → **Input mapping**: a 10-second "leave the cart alone" baseline, then guided steps
+(reverse, neutral, forward, brake, park brake, throttle, key). It reports which register moved for each
+step and exports a report to the unit. On the owner's cart: park brake = `DISignal` bit 14
+(active-low), foot pedal not sensed, gear = `FwdDI`/`RevDI`. Those facts live in the cart profile
+(`assets/cart/cart_profile.json`) with verified dates. 🔜 The wizard will write the profile itself.
+
+## 9. Still to do 🔜
+
+- Keep adb alive without device mode (step 2's planned fix).
+- Verify Home after reboot (step 4).
+- Put Cart Dash on the vendor's **sleep whitelist** so it isn't killed when the cart sleeps
+  (`/great/sleep/sleep_whitelist`, one package per line, or Car Settings → Factory → Sleep White List),
+  and handle the ACC on/off broadcasts.
+- Headlights: wire the head unit's ILL input (`sys.qf.vehicle.headlight_state`), or use the relay box.
+- Custom boot animation at `/great/bootanimation.zip`.
+- Lock down adb (see Security).
+
+## Security
+
+- adb accepts unauthenticated connections and gives root (`ro.adb.secure=0`, su context). On a shared
+  or public network, turn wireless adb off when not developing.
+- SELinux is permissive. The vendor MCU binder (`mcu_service`) and the EQ service check no
+  permissions: any installed app can change volume, EQ or send raw CAN frames.
+- Factory codes `225588`, `22558800`, `22558899` reset the unit (`22558800` wipes it). Don't enter them.
+
+---
+
+## Change log for the owner's unit
+
+Every change made to this unit, in order. "Undo" restores the previous state.
+
+| When (2026-10-26) | Change | How | Undo |
+|---|---|---|---|
+| before session | Wireless adb on 9876, developer options shown | owner, via Car Settings + Developer options | toggle off |
+| ~02:51 | Installed Cart Dash (`com.ril3y.cartdash.cart_dash`) | adb install (owner tapped Play Protect "install anyway") | `pm uninstall` |
+| ~02:58 | Cart Dash made a HOME app + full-screen | app build (manifest) | reinstall older build |
+| ~03:15 | Home key → Cart Dash | `setprop persist.sys.new_set_launcher 1`, `persist.sys.qf.launcher=com.ril3y.cartdash.cart_dash`, `cmd package set-home-activity` | `persist.sys.qf.launcher=com.android.launcher.city` |
+| ~03:10 | Installed Charger Link (`com.rileyporter.charger_link`) | adb install | `pm uninstall` |
+| ~03:33 | Cleared Cart Dash app data once | `pm clear` (to apply the live-source default) | — |
+| ~03:33 | Location permission granted to Cart Dash | owner tapped the prompt | revoke in Settings |
+| ~04:51 | Debug prop set and cleared (diff-format test) | `setprop debug.cartdash.test 1` then `""` | none needed |
+| ~04:49 | Helper script on the unit | `/data/local/tmp/propwatch.sh` (+ `a`, `b`, `pw_prev`, `pw_cur`) | `rm` |
+| 05:04 | Android Bluetooth restarted (diagnosis) | `svc bluetooth disable; svc bluetooth enable` | — |
+| ~05:10 | Wireless adb port persisted | `setprop persist.adb.tcp.port 9876` | `setprop persist.adb.tcp.port ""` |
+| ~05:10 | **Dual BT on** + reboot | `setprop persist.sys.double_bt true`; `adb reboot` | `setprop persist.sys.double_bt false` (or code `20231007`) + reboot |
+| ~05:20 | USB debugging re-enabled | owner (Developer options) | — |
+| ~05:20 | adb kept on (later reverted) | `setprop persist.sys.qf.usb.debug true`; `settings put global adb_enabled 1` | see next rows |
+| ~05:21 | Android Bluetooth (internal radio) on | `svc bluetooth enable` | `svc bluetooth disable` |
+| ~05:22 | Installed combined Cart Dash build (park-brake light, time & date, recorder fix, input maps) | adb install | reinstall older build |
+| ~05:22 | **All 11 stock launchers disabled**; Home → Cart Dash again | `pm disable-user --user 0 com.android.launcher.*`; launcher props + set-home-activity | `pm enable <pkg>` for each |
+| ~05:30 | USB port back to host (the hub had vanished) | `echo host > …/5fff0000.usb/musb_mode` | — |
+| ~05:31 | `persist.sys.qf.usb.debug` back to **false** (it forces device mode at boot) | `setprop persist.sys.qf.usb.debug false` | — |
+
+Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
+to make it.
