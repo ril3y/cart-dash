@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../bus_model.dart';
 import '../dash_controller.dart';
+import '../faults/expected_alarms.dart';
 import '../faults/fault_log.dart';
 import '../format.dart';
 import '../shell/pane.dart';
@@ -142,6 +143,7 @@ class _Active extends StatelessWidget {
               code: c,
               info: catalog?[c],
               alarm: true,
+              expected: alarmExpectedReason(catalog?[c], context.bus),
               onTap: () => onOpen(c, true)),
       ],
     ]);
@@ -157,17 +159,22 @@ class _FaultCard extends StatelessWidget {
     required this.info,
     required this.alarm,
     required this.onTap,
+    this.expected,
   });
   final int code;
   final FaultInfo? info;
   final bool alarm;
   final VoidCallback onTap;
 
+  /// Why this alarm is expected right now (shown calm, with this note).
+  final String? expected;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
-    final c = alarm ? p.warn : p.fault;
+    final calm = expected != null;
+    final c = calm ? p.textDim : (alarm ? p.warn : p.fault);
     return InkWell(
       key: Key('faults.active.$code'),
       onTap: onTap,
@@ -176,8 +183,12 @@ class _FaultCard extends StatelessWidget {
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(alarm ? Icons.warning_rounded : Icons.error_rounded,
-                color: c, size: 26),
+            child: Icon(
+                calm
+                    ? Icons.info_outline_rounded
+                    : (alarm ? Icons.warning_rounded : Icons.error_rounded),
+                color: c,
+                size: 26),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -191,7 +202,12 @@ class _FaultCard extends StatelessWidget {
                     if (info?.effect != null) _effectLine(info!.effect!),
                   ].join(' · '),
                   style: t.caption),
-              if (info?.remedy != null) ...[
+              if (calm) ...[
+                const SizedBox(height: 4),
+                Text(expected!,
+                    key: Key('faults.expected.$code'),
+                    style: t.small.copyWith(color: p.text)),
+              ] else if (info?.remedy != null) ...[
                 const SizedBox(height: 4),
                 Text(info!.remedy!, style: t.small.copyWith(color: p.text)),
               ],

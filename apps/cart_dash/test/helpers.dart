@@ -199,6 +199,12 @@ final kCatalog = FaultCatalog('TFW-P0301', {
       isAlarm: true,
       remedy: '1. Normal operation. Fault shows that the batteries need '
           'recharging.'),
+  24: const FaultInfo(
+      code: 24,
+      name: 'OverVoltageCutback',
+      isAlarm: true,
+      remedy: '1. Normal operation. Fault shows that regen braking currents '
+          'elevated the battery voltage during regen braking.'),
   68: const FaultInfo(
       code: 68,
       name: 'GearFault',

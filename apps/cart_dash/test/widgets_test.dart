@@ -143,6 +143,27 @@ void main() {
       c.dispose();
     });
 
+    testWidgets(
+        'over-voltage cutback while charging is expected: no alert, a calm '
+        'note in Faults; unplugged it alerts again', (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.chargerCharging: true,
+        Keys.alarmCodes: [24],
+      });
+      final c = await pumpDash(tester, controllerFor(b));
+      await tick(tester);
+      expect(find.byKey(const Key('status.alert')), findsNothing);
+      c.openSettings('faults');
+      await tick(tester);
+      expect(find.byKey(const Key('faults.expected.24')), findsOneWidget);
+      c.goHome();
+      b.put({Keys.chargerCharging: false, Keys.chargerAcPresent: false});
+      await tick(tester);
+      expect(find.byKey(const Key('status.alert')), findsOneWidget);
+      c.dispose();
+    });
+
     testWidgets('wordmark and dev marker leave while moving', (tester) async {
       final b = FakeBackend(values: parked());
       final c = await pumpDash(tester, controllerFor(b));

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../bus_model.dart';
 import '../cart_profile.dart';
 import '../dash_controller.dart';
+import '../faults/expected_alarms.dart';
 import '../format.dart';
 import '../head_unit/head_unit.dart';
 import '../settings.dart';
@@ -83,7 +84,7 @@ class _Root extends StatelessWidget {
     final dash = context.dash;
     final bus = context.bus;
     final faults = bus.list(Keys.faultCodes).length;
-    final alarms = bus.list(Keys.alarmCodes).length;
+    final alarms = unexpectedAlarms(bus, dash.faultLog.catalog).length;
     final active = [
       if (faults > 0) '$faults fault${faults == 1 ? '' : 's'}',
       if (alarms > 0) '$alarms alarm${alarms == 1 ? '' : 's'}',

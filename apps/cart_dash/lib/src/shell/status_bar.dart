@@ -7,6 +7,7 @@ import 'package:media_source/media_source.dart';
 
 import '../bus_model.dart';
 import '../dash_controller.dart';
+import '../faults/expected_alarms.dart';
 import '../time/wall_clock.dart';
 import 'top_bar_stats.dart';
 
@@ -192,10 +193,21 @@ class _Alert extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final bus = context.bus;
     final faults = bus.list(Keys.faultCodes).length;
-    final alarms = bus.list(Keys.alarmCodes).length;
+    // Alarms expected right now (e.g. over-voltage cutback while charging)
+    // stay in Faults but don't raise the alert. The fault table that names
+    // them loads after start, hence the listener.
+    final log = context.dashRead.faultLog;
+    return ListenableBuilder(
+      listenable: log,
+      builder: (context, _) =>
+          _slot(context, faults, unexpectedAlarms(bus, log.catalog).length),
+    );
+  }
+
+  Widget _slot(BuildContext context, int faults, int alarms) {
+    final p = context.palette;
     if (faults == 0 && alarms == 0) return const SizedBox.shrink();
     final label = [
       if (faults > 0) '$faults fault${faults == 1 ? '' : 's'}',
