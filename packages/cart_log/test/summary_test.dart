@@ -90,6 +90,14 @@ void main() {
     expect(m[ChargeMetrics.socEnd], 100);
   });
 
+  test('end volts: while current last flowed, not at rest', () {
+    final m = a.summarize(session, {
+      Keys.chargerVolts: series([(0, 50.0), (100, 62.4), (110, 52.4)]),
+      Keys.chargerAmps: series([(0, 18.0), (100, 2.8), (110, 0.0)]),
+    });
+    expect(m[ChargeMetrics.endV], 62.4);
+  });
+
   test('bands from stage samples', () {
     final b = bandsFrom(
         [

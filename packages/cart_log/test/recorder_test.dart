@@ -88,6 +88,18 @@ void main() {
     expect(after.last.value, 2.0);
   });
 
+  test('a reading from just before the open is stamped at the start', () {
+    put({
+      Keys.chargerCharging: true,
+      Keys.chargerAcPresent: true,
+      Keys.chargerStage: 'bulk',
+    }, 0.4);
+    rec.tick(at(1));
+    final s = rec.current(SessionTypes.charge)!;
+    final stage = store.samples([Keys.chargerStage], s.startedAt, at(10));
+    expect(stage[Keys.chargerStage]!.single.at, s.startedAt);
+  });
+
   test('stale values are not recorded', () {
     charge(0, 5);
     final n = store.counts().samples;

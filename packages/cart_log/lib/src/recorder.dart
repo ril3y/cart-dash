@@ -68,6 +68,9 @@ class Recorder {
 
   /// Readings seen but not recorded (newest last), per key; see _closeOut.
   final _held = <String, List<SampleRow>>{};
+
+  /// Per key: the start of a session that just opened (see [_sample]).
+  final _notBefore = <String, DateTime>{};
   static const _holdMax = 40;
   DateTime? _flushedAt;
   final _changes = StreamController<RecorderChange>.broadcast(sync: true);
@@ -153,6 +156,7 @@ class Recorder {
       for (final k in d.signals) {
         _lastAt.remove(k);
         _lastValue.remove(k);
+        _notBefore[k] = s.startedAt;
       }
     }
   }
@@ -165,8 +169,14 @@ class Recorder {
     for (final k in keys) {
       final s = bus.latest(k);
       if (s == null || !s.isFresh) continue;
-      final row = _row(s);
+      var row = _row(s);
       if (row == null) continue;
+      // A value read just before the session opened is its first value: it
+      // is stamped at the start so the session's time range holds it.
+      final floor = _notBefore[k];
+      if (floor != null && row.at.isBefore(floor)) {
+        row = SampleRow(k, floor, value: row.value, text: row.text);
+      }
       final hint = Keys.spec(k)?.record ?? defaultHint;
       final lastAt = _lastAt[k];
       if (lastAt != null && !s.timestamp.isAfter(lastAt)) continue;
@@ -182,6 +192,7 @@ class Recorder {
       }
       if (_registered.add(k)) store.registerSignal(k, unit: Keys.spec(k)?.unit);
       _held.remove(k);
+      _notBefore.remove(k);
       _buffer.add(row);
       _lastAt[k] = s.timestamp;
       _lastValue[k] = s.value;

@@ -109,7 +109,15 @@ class ChargeAnalyzer implements SessionAnalyzer {
     if (amps.isNotEmpty && volts.isNotEmpty) {
       m[ChargeMetrics.whIn] = integrate(amps, volts).area / 3600;
     }
-    if (volts.isNotEmpty) m[ChargeMetrics.endV] = volts.last.value!;
+    if (volts.isNotEmpty) {
+      // The voltage while current last flowed, not the resting voltage
+      // once the charger stopped.
+      final lastOn =
+          amps.lastWhere((p) => p.value! > 0.5, orElse: () => volts.last);
+      final v = volts.lastWhere((p) => !p.at.isAfter(lastOn.at),
+          orElse: () => volts.last);
+      m[ChargeMetrics.endV] = v.value!;
+    }
     if (ac.isNotEmpty) {
       m[ChargeMetrics.acVAvg] =
           ac.map((p) => p.value!).reduce((a, b) => a + b) / ac.length;
