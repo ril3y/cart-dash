@@ -41,7 +41,7 @@ first plan.
 | Fact | Evidence | Tag |
 |---|---|---|
 | Wi-Fi is on and connected to `<home>`, 5 GHz (5765 MHz, ch 153), RSSI −38 to −45 dBm, 390 Mbps, `Metered hint: false`, NetworkAgent score 60, `NOT_METERED&…&VALIDATED` | `dumpsys wifi` (`mWifiInfo`), `dumpsys connectivity` | verified |
-| Three saved networks: id 0 `"1"` (open/PSK, 8 associations, validated internet, created 01-01 by uid 1000); id 1 `QF-GSM_5G` (hidden, never connected; factory AP); id 2 `<home>` (created by uid 1000). All have `PRIO: 0` and `autoJoin: true`. None was created by Cart Dash | `dumpsys wifi` "Configured networks" | verified |
+| Three saved networks: id 0 `"1"` (open/PSK, 8 associations, validated internet, created 01-01 by uid 1000); id 1 `QF-GSM_5G` (hidden, never connected; factory AP); id 2 `<home>` (created by uid 1000). All have `PRIO: 0` and `autoJoin: true`. None was created by Cart Dash. `"1"` has a connect choice of `QF-GSM_5G` (the only stored "prefer X") | `dumpsys wifi` "Configured networks" | verified |
 | No phone hotspot is saved yet, unless `"1"` is the owner's phone (see open questions) | same | verified / open |
 | `WifiConfigManager - Last selected network ID -1` (nothing "user-selected" since boot) | same | verified |
 | Scoring params: `rssi2=-83:-80:-73:-60` and `rssi5=-80:-77:-70:-57` (exit:entry:sufficient:good) | `dumpsys wifi` "ScoringParams" | verified |
@@ -387,9 +387,12 @@ else's "iPhone" network.
 
 ## 6. Open questions (for the owner / team lead)
 
-1. **What is saved network `"1"`?** It is open/PSK, created by system, joined 8 times, and had
-   internet. Possibly the owner's phone hotspot, a shop/test AP, or a factory leftover. If it is the
-   phone, it is already a working fallback today, and Cart Dash would adopt it as `<hotspot>`.
+1. **What is saved network `"1"`?** It is open/PSK, created by system with an unset clock
+   (`01-01 08:00`), joined 8 times, and had internet. It carries a user connect choice
+   "prefer `QF-GSM_5G`", set at the same moment `QF-GSM_5G` was created (`08-17 15:05`)
+   (**verified**). That pattern points to **factory/test APs**, not the owner's phone
+   (**inferred**). If it is the phone after all, it is already a working fallback, and Cart Dash
+   would adopt it as `<hotspot>`.
 2. **Phone model:** iPhone or Android? This decides the metered default and the "screen open"
    friction, and makes PAN more or less attractive. (The BT-connected phone is
    `persist.sys.qf.bt.connect.addr`; the model isn't read here.)
