@@ -1,3 +1,5 @@
+import 'time/wall_clock.dart';
+
 /// Display helpers. Null -> null (ValueText shows an em dash).
 String? fixed(double? v, [int decimals = 0]) => v?.toStringAsFixed(decimals);
 
@@ -84,12 +86,13 @@ const _months = [
   'Dec',
 ];
 
-/// "2:05" today, "Oct 15" before.
+/// "2:05" (or "14:05") today, "Oct 15" before, in the owner's zone
+/// ([displayClock]).
 String shortDateText(DateTime at, DateTime now) {
-  final l = at.toLocal();
-  if (l.year == now.year && l.month == now.month && l.day == now.day) {
-    final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
-    return '$h:${l.minute.toString().padLeft(2, '0')}';
+  final l = displayClock.wall(at);
+  final n = displayClock.wall(now);
+  if (l.year == n.year && l.month == n.month && l.day == n.day) {
+    return displayClock.time(at);
   }
   return '${_months[l.month - 1]} ${l.day}';
 }

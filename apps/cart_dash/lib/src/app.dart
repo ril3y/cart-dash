@@ -8,6 +8,7 @@ import 'dash_controller.dart';
 import 'head_unit_frame.dart';
 import 'settings.dart';
 import 'shell/shell_scaffold.dart';
+import 'time/wall_clock.dart';
 
 /// Root widget: scopes, day/night theme, the head-unit frame and the shell.
 class DashApp extends StatelessWidget {
@@ -69,13 +70,13 @@ class _Schedule extends StatefulWidget {
 
 class _ScheduleState extends State<_Schedule> {
   Timer? _t;
-  late bool _night = nightBySchedule(widget.now());
+  late bool _night = nightBySchedule(displayClock.wall(widget.now()));
 
   @override
   void initState() {
     super.initState();
     _t = Timer.periodic(const Duration(minutes: 1), (_) {
-      final n = nightBySchedule(widget.now());
+      final n = nightBySchedule(displayClock.wall(widget.now()));
       if (n != _night) setState(() => _night = n);
     });
   }

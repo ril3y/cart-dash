@@ -18,6 +18,7 @@ import 'map/offline/offline_maps.dart';
 import 'map/map_tiles.dart';
 import 'registry.dart';
 import 'settings.dart';
+import 'time/wall_clock.dart';
 import 'trip/trip_tracker.dart';
 import 'widgets/home_layout.dart';
 
@@ -86,8 +87,15 @@ class DashController extends ChangeNotifier {
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
     _settingsPage = initialSettingsPage;
     registry.addListener(_registryChanged);
+    // Before notifyListeners, so listeners see the new zone.
+    _syncClock();
+    settings.addListener(_syncClock);
     settings.addListener(notifyListeners);
   }
+
+  /// Points every wall-clock label at the owner's zone and 12/24 h choice.
+  void _syncClock() => displayClock =
+      WallClock(zoneId: settings.timeZone, use24h: settings.use24h);
 
   final DashSettings settings;
   final AppRegistry registry;
@@ -266,6 +274,7 @@ class DashController extends ChangeNotifier {
   @override
   void dispose() {
     registry.removeListener(_registryChanged);
+    settings.removeListener(_syncClock);
     settings.removeListener(notifyListeners);
     homeLayout.dispose();
     faultLog.dispose();

@@ -8,6 +8,9 @@ import '../dash_controller.dart';
 import '../settings.dart';
 import '../shell/pane.dart';
 import '../shell/top_bar_stats.dart';
+import '../time/system_time.dart';
+import '../time/time_page.dart';
+import '../time/wall_clock.dart';
 import '../wifi/wifi_page.dart';
 import '../wifi/wifi_source.dart';
 import 'faults_page.dart';
@@ -25,7 +28,8 @@ const kCartColors = <String, Color>{
 };
 
 /// Settings (parked only): a list of pages (Faults first, with the active
-/// count; Display, with its Top bar page; Home; Charger; Data sources;
+/// count; Display, with its Top bar page; Time & date; Home; Charger; Data
+/// sources;
 /// About). The status-bar fault
 /// icon opens Faults directly.
 class SettingsPane extends StatelessWidget {
@@ -44,6 +48,7 @@ class SettingsPane extends StatelessWidget {
           title: 'Top bar',
           onBack: () => dash.openSettings('display'),
           child: const _TopBarSection()),
+      'time' => TimePage(onBack: back, system: SystemTime.platform()),
       'home' => _Page(title: 'Home', onBack: back, child: const _HomeSection()),
       'charger' =>
         _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
@@ -73,37 +78,44 @@ class _Root extends StatelessWidget {
     final released =
         bus.flag(Keys.chargerReleased) ?? dash.backend.chargerReleased;
     final c = dash.backend.config;
+    // Scrolls: with Wi-Fi (Android) the pages outgrow the pane.
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const PaneHeader(title: 'Settings'),
       const SizedBox(height: 8),
-      _Entry('faults', Icons.report_gmailerrorred_rounded, 'Faults',
-          value: active.isEmpty ? 'None active' : active,
-          valueColor: faults > 0 ? p.fault : (alarms > 0 ? p.warn : null)),
-      if (dash.wifi != null)
-        ValueListenableBuilder<WifiState>(
-          valueListenable: dash.wifi!.state,
-          builder: (context, w, _) => _Entry(
-              'wifi', Icons.wifi_rounded, 'Wi-Fi',
-              value: !w.enabled ? 'Off' : (w.ssid ?? 'Not connected')),
-        ),
-      _Entry('display', Icons.contrast_rounded, 'Display',
-          value: switch (dash.settings.theme) {
-            ThemeChoice.auto => 'Auto',
-            ThemeChoice.day => 'Day',
-            ThemeChoice.night => 'Night',
-          }),
-      _Entry('home', Icons.dashboard_customize_outlined, 'Home',
-          value: switch (dash.homeLayout.visible.length) {
-            1 => '1 widget',
-            final n => '$n widgets',
-          }),
-      _Entry('charger', Icons.ev_station_rounded, 'Charger',
-          value: released ? 'Released' : null),
-      _Entry('sources', Icons.sensors_rounded, 'Data sources',
-          value: c.excar == c.charger
-              ? _mode(c.excar)
-              : '${_mode(c.excar)} · ${_mode(c.charger)}'),
-      _Entry('about', Icons.info_outline_rounded, 'About'),
+      Expanded(
+          child: ListView(children: [
+        _Entry('faults', Icons.report_gmailerrorred_rounded, 'Faults',
+            value: active.isEmpty ? 'None active' : active,
+            valueColor: faults > 0 ? p.fault : (alarms > 0 ? p.warn : null)),
+        if (dash.wifi != null)
+          ValueListenableBuilder<WifiState>(
+            valueListenable: dash.wifi!.state,
+            builder: (context, w, _) => _Entry(
+                'wifi', Icons.wifi_rounded, 'Wi-Fi',
+                value: !w.enabled ? 'Off' : (w.ssid ?? 'Not connected')),
+          ),
+        _Entry('display', Icons.contrast_rounded, 'Display',
+            value: switch (dash.settings.theme) {
+              ThemeChoice.auto => 'Auto',
+              ThemeChoice.day => 'Day',
+              ThemeChoice.night => 'Night',
+            }),
+        _Entry('time', Icons.schedule_rounded, 'Time & date',
+            value: '${displayClock.time(dash.now())} · '
+                '${dash.settings.timeZone == null ? 'System zone' : zoneLabel(dash.settings.timeZone!)}'),
+        _Entry('home', Icons.dashboard_customize_outlined, 'Home',
+            value: switch (dash.homeLayout.visible.length) {
+              1 => '1 widget',
+              final n => '$n widgets',
+            }),
+        _Entry('charger', Icons.ev_station_rounded, 'Charger',
+            value: released ? 'Released' : null),
+        _Entry('sources', Icons.sensors_rounded, 'Data sources',
+            value: c.excar == c.charger
+                ? _mode(c.excar)
+                : '${_mode(c.excar)} · ${_mode(c.charger)}'),
+        _Entry('about', Icons.info_outline_rounded, 'About'),
+      ])),
     ]);
   }
 

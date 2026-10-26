@@ -7,6 +7,7 @@ import 'package:media_source/media_source.dart';
 
 import '../bus_model.dart';
 import '../dash_controller.dart';
+import '../time/wall_clock.dart';
 import 'top_bar_stats.dart';
 
 /// 56 px status bar: battery glyph (the SOC number lives on the arch) and
@@ -299,10 +300,8 @@ class _ClockState extends State<_Clock> {
 
   @override
   Widget build(BuildContext context) {
-    final t = widget.now();
-    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
-    final m = t.minute.toString().padLeft(2, '0');
-    return Text('$h:$m',
+    // The owner's zone (Settings › Time & date), not the system zone.
+    return Text(displayClock.time(widget.now()),
         key: const Key('status.clock'),
         style: context.type.numberM.copyWith(fontWeight: FontWeight.w600));
   }

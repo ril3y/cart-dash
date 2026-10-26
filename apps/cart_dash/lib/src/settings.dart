@@ -46,6 +46,8 @@ class DashSettings extends ChangeNotifier {
   String? _chargerName;
   String? _cartName;
   List<String> _topBar = kTopBarDefault;
+  String? _timeZone;
+  bool _use24h = false;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -54,13 +56,17 @@ class DashSettings extends ChangeNotifier {
       Color? cartColor,
       SourceConfig? sources,
       List<WateringLog> watering = const [],
-      List<String> topBar = kTopBarDefault}) {
+      List<String> topBar = kTopBarDefault,
+      String? timeZone,
+      bool use24h = false}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
       .._cartColor = cartColor
       .._sources = sources
       .._watering = watering
-      .._topBar = _capTopBar(topBar);
+      .._topBar = _capTopBar(topBar)
+      .._timeZone = timeZone
+      .._use24h = use24h;
   }
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
@@ -99,6 +105,21 @@ class DashSettings extends ChangeNotifier {
   List<String> get topBar => _topBar;
   set topBar(List<String> ids) {
     _topBar = _capTopBar(ids);
+    _changed();
+  }
+
+  /// The IANA zone the dash shows time in (Settings › Time & date); null =
+  /// the head unit's system zone.
+  String? get timeZone => _timeZone;
+  set timeZone(String? id) {
+    _timeZone = (id == null || id.isEmpty) ? null : id;
+    _changed();
+  }
+
+  /// 24-hour clock (default 12-hour, no AM/PM).
+  bool get use24h => _use24h;
+  set use24h(bool on) {
+    _use24h = on;
     _changed();
   }
 
@@ -153,6 +174,8 @@ class DashSettings extends ChangeNotifier {
           },
         if (_cartName != null) 'cartName': _cartName,
         'topBar': _topBar,
+        if (_timeZone != null) 'timeZone': _timeZone,
+        if (_use24h) 'use24h': true,
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
         'watering': [
@@ -176,6 +199,8 @@ class DashSettings extends ChangeNotifier {
     _cartName = j['cartName'] as String?;
     final top = j['topBar'] as List?;
     if (top != null) _topBar = _capTopBar(top.cast<String>());
+    _timeZone = j['timeZone'] as String?;
+    _use24h = j['use24h'] == true;
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;

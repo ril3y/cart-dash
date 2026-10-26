@@ -8,5 +8,6 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         WifiChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         QfBluetoothChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        TimeChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 }

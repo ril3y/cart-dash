@@ -7,6 +7,7 @@ import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../shell/pane.dart';
+import '../time/wall_clock.dart';
 import '../widgets/glance.dart';
 import '../widgets/widget_spec.dart';
 
@@ -286,7 +287,7 @@ class _LogWateringRowState extends State<_LogWateringRow> {
   @override
   Widget build(BuildContext context) {
     final dash = context.dash;
-    final today = dash.now();
+    final today = displayClock.wall(dash.now());
     final d = _date ?? DateTime(today.year, today.month, today.day);
     final label =
         _sameDay(d, today) ? 'Today' : '${d.month}/${d.day}/${d.year}';

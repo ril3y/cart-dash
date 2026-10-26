@@ -37,6 +37,10 @@ dependencies:
     path: ../../packages/media_source
   path_provider: ^2.1.5
   shared_preferences: ^2.5.3
+  # Settings › Time & date: the IANA database, so the dash shows the owner's
+  # zone even when the head unit's system zone is wrong (K706: no SIM, stuck
+  # on Asia/Shanghai). Pure Dart, data embedded; pinned exact.
+  timezone: 0.11.1
   # Controller `live`: Android USB host + FTDI FT232 (VID 0403 / PID 6001) in
   # userspace (no kernel ftdi_sio, so no /dev/ttyUSB*). Pinned exact; wraps
   # UsbManager and handles the runtime USB permission dialog.
