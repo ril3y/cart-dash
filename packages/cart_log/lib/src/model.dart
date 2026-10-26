@@ -1,0 +1,125 @@
+/// One recorded value of one bus key. Numbers and flags (1/0) go in
+/// [value], text (e.g. the charge stage) in [text].
+class SampleRow {
+  const SampleRow(this.key, this.at, {this.value, this.text});
+
+  final String key;
+  final DateTime at;
+  final double? value;
+  final String? text;
+
+  @override
+  String toString() =>
+      'SampleRow($key@${at.toIso8601String()}=${value ?? text})';
+}
+
+/// One point of a series read back from the store.
+class SamplePoint {
+  const SamplePoint(this.at, {this.value, this.text});
+  final DateTime at;
+  final double? value;
+  final String? text;
+}
+
+/// Session types. A detector owns one type.
+abstract final class SessionTypes {
+  static const charge = 'charge';
+
+  /// Slice 2 (not built): key on to key off.
+  static const trip = 'trip';
+}
+
+/// Why a session closed.
+abstract final class EndReasons {
+  /// The charger finished (not charging, AC still there).
+  static const complete = 'complete';
+
+  /// The charger reported AC gone.
+  static const unplugged = 'unplugged';
+
+  /// No fresh data for longer than the grace (link lost, or the charger
+  /// lost power when it was unplugged). Ended where it was last seen; may be
+  /// reopened when the same charge shows up again.
+  static const lost = 'lost';
+
+  /// A new charge replaced it (the charger's minutes-charging count
+  /// restarted while the head unit was away).
+  static const replaced = 'replaced';
+}
+
+/// A time span of one type (a charge, later a trip) with its summary
+/// metrics stored separately (`metrics` table).
+class SessionRecord {
+  const SessionRecord({
+    this.id,
+    required this.type,
+    required this.sim,
+    required this.startedAt,
+    required this.lastSeenAt,
+    this.startKnown = false,
+    this.endedAt,
+    this.endReason,
+    this.startSoc,
+    this.source,
+  });
+
+  /// Store row id; null until inserted.
+  final int? id;
+  final String type;
+
+  /// Recorded from simulated data (kept apart from real sessions in views).
+  final bool sim;
+
+  /// When it began. For a charge first seen mid-way this is backdated from
+  /// the charger's own minutes-charging count when [startKnown].
+  final DateTime startedAt;
+
+  /// [startedAt] is the real start (seen, or dated by the source), not just
+  /// when the head unit first noticed it.
+  final bool startKnown;
+
+  /// The last time fresh data said the session was still running.
+  final DateTime lastSeenAt;
+  final DateTime? endedAt;
+  final String? endReason;
+
+  /// SOC at the start, only when the start itself was seen (or the charge
+  /// was at most a couple of minutes old).
+  final double? startSoc;
+
+  /// The bus source it was detected from (`charger.live`, `charger.sim`).
+  final String? source;
+
+  bool get isOpen => endedAt == null;
+
+  /// Start to end (or to last seen while open).
+  Duration get duration => (endedAt ?? lastSeenAt).difference(startedAt);
+
+  SessionRecord copyWith({
+    int? id,
+    DateTime? startedAt,
+    bool? startKnown,
+    DateTime? lastSeenAt,
+    DateTime? endedAt,
+    String? endReason,
+    double? startSoc,
+    bool reopen = false,
+  }) =>
+      SessionRecord(
+        id: id ?? this.id,
+        type: type,
+        sim: sim,
+        startedAt: startedAt ?? this.startedAt,
+        startKnown: startKnown ?? this.startKnown,
+        lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+        endedAt: reopen ? null : (endedAt ?? this.endedAt),
+        endReason: reopen ? null : (endReason ?? this.endReason),
+        startSoc: startSoc ?? this.startSoc,
+        source: source,
+      );
+
+  @override
+  String toString() => 'Session#$id($type${sim ? ' sim' : ''} '
+      '${startedAt.toIso8601String()}..${endedAt?.toIso8601String() ?? 'open'}'
+      '${endReason == null ? '' : ' $endReason'})';
+}

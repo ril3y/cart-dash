@@ -152,6 +152,9 @@ class ChargerBusSource implements ChargerCommandLink {
     _put(Keys.chargerSocPct, s.stateOfCharge.percent, at: at);
     _put(Keys.chargerMinutesLeft, s.minutesRemaining, at: at);
     _put(Keys.chargerAmpHours, s.ampHoursInCharge, at: at);
+    // Null when idle or unreadable: the session recorder then dates the
+    // charge from when it first saw it.
+    _put(Keys.chargerMinutesCharging, s.minutesCharging, at: at);
     if (s.acVoltage != null) _put(Keys.chargerAcVolts, s.acVoltage, at: at);
     if (s.batteryTempC != null) {
       _put(Keys.chargerBatteryTempC, s.batteryTempC, at: at);

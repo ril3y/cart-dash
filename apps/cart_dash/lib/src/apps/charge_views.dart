@@ -1,0 +1,414 @@
+import 'package:cart_core/cart_core.dart';
+import 'package:cart_log/cart_log.dart';
+import 'package:cart_ui/cart_ui.dart';
+import 'package:flutter/material.dart';
+
+import '../dash_controller.dart';
+import '../format.dart';
+import '../log/session_log.dart';
+import '../shell/pane.dart';
+import '../time/wall_clock.dart';
+
+/// Charges recorded from the simulator are listed only while the charger is
+/// simulated, real ones only while it is live.
+bool chargesSim(DashController dash) =>
+    dash.backend.config.charger == SourceMode.sim;
+
+/// Stage tint for chart bands: deeper green as the charge goes on.
+Color stageTint(CartPalette p, String stage) {
+  final a = switch (stage) {
+    'bulk' => .07,
+    'absorb' => .12,
+    'finish' => .16,
+    'equalize' || 'balance' => .21,
+    _ => .10,
+  };
+  return p.charge.withValues(alpha: p.isNight ? a * 1.4 : a);
+}
+
+String stageName(String s) => switch (s) {
+      'bulk' => 'Bulk',
+      'absorb' => 'Absorb',
+      'finish' => 'Finish',
+      'equalize' => 'Equalize',
+      'balance' => 'Balance',
+      _ => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}',
+    };
+
+double _sec(DateTime t) => t.millisecondsSinceEpoch / 1000;
+
+/// Binds [ChartSpec] signals of one session to a [TimeSeriesChart]:
+/// volts (blue, left) and amps (green, right) with stage bands.
+class SessionChart extends StatelessWidget {
+  const SessionChart({
+    super.key,
+    required this.session,
+    required this.samples,
+    required this.end,
+    this.live = false,
+    this.spec = ChartSpec.charge,
+    this.emptyText,
+  });
+
+  final SessionRecord session;
+  final Map<String, List<SamplePoint>> samples;
+
+  /// Right edge of the time axis (now while live).
+  final DateTime end;
+  final bool live;
+  final ChartSpec spec;
+  final String? emptyText;
+
+  /// A young charge still gets a readable axis (the line grows into it).
+  static const minWindow = Duration(minutes: 30);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final start = session.startedAt;
+    final right =
+        end.difference(start) < minWindow ? start.add(minWindow) : end;
+    final lines = [
+      for (final s in spec.signals)
+        ChartLine(
+          label: s.label,
+          unit: s.unit ?? '',
+          side: s.axis == ChartAxis.left ? ChartSide.left : ChartSide.right,
+          color: s.axis == ChartAxis.left ? p.accent : p.charge,
+          zeroBased: s.axis == ChartAxis.right,
+          minSpan: s.axis == ChartAxis.left ? 4 : 10,
+          points: [
+            for (final pt in samples[s.key] ?? const <SamplePoint>[])
+              if (pt.value != null) ChartPoint(_sec(pt.at), pt.value!)
+          ],
+        ),
+    ];
+    final bandKey = spec.bandKey;
+    final bands = bandKey == null
+        ? const <ChartBand>[]
+        : [
+            for (final b in bandsFrom(samples[bandKey] ?? const [], end,
+                hidden: {...spec.hiddenBands, 'done'}))
+              ChartBand(stageName(b.label), _sec(b.from), _sec(b.to),
+                  stageTint(p, b.label)),
+          ];
+    return TimeSeriesChart(
+      key: const Key('charging.chart'),
+      lines: lines,
+      bands: bands,
+      minX: _sec(start),
+      maxX: _sec(right),
+      live: live,
+      xLabel: (t) => displayClock
+          .time(DateTime.fromMillisecondsSinceEpoch((t * 1000).round())),
+      emptyText: emptyText,
+    );
+  }
+}
+
+/// The hero chart on Charging › Now: the charge being recorded, growing as
+/// it goes; between charges, the last one (faded label).
+///
+/// The pane above rebuilds at the bus rate; this one rebuilds only when the
+/// log writes (every few seconds while charging), so the chart is laid out
+/// and painted once per batch of samples, not per bus update.
+class LiveChargeChart extends StatefulWidget {
+  const LiveChargeChart({super.key, required this.charging});
+  final bool charging;
+
+  @override
+  State<LiveChargeChart> createState() => _LiveChargeChartState();
+}
+
+class _LiveChargeChartState extends State<LiveChargeChart> {
+  Widget? _built;
+  (int, bool, CartPalette)? _builtFor;
+
+  @override
+  Widget build(BuildContext context) {
+    final dash = context.dash;
+    final log = dash.sessionLog;
+    final palette = context.palette;
+    return ListenableBuilder(
+      listenable: log,
+      builder: (context, _) {
+        final key = (log.revision, widget.charging, palette);
+        if (_builtFor == key && _built != null) return _built!;
+        _builtFor = key;
+        return _built = _chart(context, dash, log, widget.charging);
+      },
+    );
+  }
+
+  static Widget _chart(BuildContext context, DashController dash,
+      SessionLog log, bool charging) {
+    final now = dash.now();
+    final open = log.currentCharge;
+    if (open != null) {
+      return SessionChart(
+        session: open,
+        samples: {for (final k in ChartSpec.charge.keys) k: log.live(k)},
+        end: now,
+        live: true,
+        emptyText: 'Recording the charge curve…',
+      );
+    }
+    final last = log.charges(sim: chargesSim(dash), limit: 1).firstOrNull;
+    if (last != null &&
+        now.difference(last.session.endedAt ?? now) <
+            const Duration(hours: 12)) {
+      final s = last.session;
+      return Stack(children: [
+        Positioned.fill(
+          child: SessionChart(
+              session: s,
+              samples: log.samplesFor(s),
+              end: s.endedAt ?? s.lastSeenAt),
+        ),
+        Positioned(
+          right: 52,
+          bottom: 30,
+          child: Text('Last charge',
+              key: const Key('charging.chart.last'),
+              style: context.type.caption
+                  .copyWith(color: context.palette.textFaint)),
+        ),
+      ]);
+    }
+    return SessionChart(
+      session: SessionRecord(
+          type: SessionTypes.charge,
+          sim: false,
+          startedAt: now,
+          lastSeenAt: now),
+      samples: const {},
+      end: now,
+      emptyText: charging
+          ? 'Recording the charge curve…'
+          : 'The charge curve shows here while charging',
+    );
+  }
+}
+
+/// "Today 9:14", "Oct 25 21:40" (owner's zone and 12/24 h).
+String chargeDateText(DateTime at, DateTime now) {
+  final day = shortDateText(at, now);
+  final time = displayClock.time(at);
+  return day == time ? 'Today $time' : '$day $time';
+}
+
+String? _hm(double? seconds) =>
+    seconds == null ? null : durationText(seconds / 60);
+
+/// Charging › History: every recorded charge, newest first.
+class ChargeHistoryList extends StatelessWidget {
+  const ChargeHistoryList({super.key, required this.onOpen});
+  final void Function(ChargeEntry entry) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final dash = context.dash;
+    final p = context.palette;
+    final t = context.type;
+    return ListenableBuilder(
+      listenable: dash.sessionLog,
+      builder: (context, _) {
+        final now = dash.now();
+        final list = dash.sessionLog.charges(sim: chargesSim(dash));
+        if (list.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 40),
+            child: Text(
+              'No charges recorded yet.\nThe head unit records every charge '
+              'from start to finish, with its curve.',
+              key: const Key('charging.history.empty'),
+              style: t.small,
+            ),
+          );
+        }
+        return ListView.separated(
+          key: const Key('charging.history'),
+          padding: EdgeInsets.zero,
+          itemCount: list.length,
+          separatorBuilder: (_, __) => Divider(height: 1, color: p.line),
+          itemBuilder: (context, i) {
+            final e = list[i];
+            final s = e.session;
+            final open = s.isOpen;
+            final dur = durationText(
+                (open ? now : s.endedAt!).difference(s.startedAt).inMinutes);
+            final ah = open
+                ? dash.bus.number(Keys.chargerAmpHours)
+                : e.ahIn;
+            return InkWell(
+              key: Key('charging.history.$i'),
+              onTap: () => onOpen(e),
+              child: SizedBox(
+                height: 76,
+                child: Row(children: [
+                  Container(
+                    width: 6,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: open ? p.charge : p.charge.withValues(alpha: .35),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(chargeDateText(s.startedAt, now),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                t.body.copyWith(fontWeight: FontWeight.w700)),
+                        Text(
+                            open
+                                ? 'Charging now · ${dur ?? '—'}'
+                                : '${dur ?? '—'}${s.endReason == EndReasons.lost ? ' · link lost' : ''}',
+                            maxLines: 1,
+                            style: t.small
+                                .copyWith(color: open ? p.charge : p.textDim)),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('${fixed(ah, 1) ?? '—'} Ah',
+                          style: t.numberM.copyWith(color: p.charge)),
+                      Text(
+                          e.endVolts == null
+                              ? ''
+                              : 'ended ${fixed(e.endVolts, 1)} V',
+                          style: t.caption),
+                    ],
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(Icons.chevron_right_rounded, color: p.textFaint),
+                ]),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// One charge: the full curve and its summary.
+class ChargeDetailView extends StatelessWidget {
+  const ChargeDetailView(
+      {super.key, required this.entry, required this.onBack});
+  final ChargeEntry entry;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final dash = context.dash;
+    final log = dash.sessionLog;
+    final p = context.palette;
+    final t = context.type;
+    final now = dash.now();
+    final s = log.store.session(entry.session.id!) ?? entry.session;
+    final open = s.isOpen;
+    final m = open ? log.summarizeNow(s) : log.store.metrics(s.id!);
+    final end = s.endedAt ?? now;
+    final stages = [
+      for (final e in m.entries)
+        if (e.key.startsWith(ChargeMetrics.stagePrefix))
+          (e.key.substring(ChargeMetrics.stagePrefix.length), e.value)
+    ];
+    final soc0 = m[ChargeMetrics.socStart], soc1 = m[ChargeMetrics.socEnd];
+    final facts = <(String, String?, Color?)>[
+      ('Duration', _hm(end.difference(s.startedAt).inSeconds.toDouble()), null),
+      ('Put in', fixed(chargeAhIn(m), 1)?.let((v) => '$v Ah'), p.charge),
+      (
+        'Energy',
+        m[ChargeMetrics.whIn]
+            ?.let((v) => '${(v / 1000).toStringAsFixed(2)} kWh'),
+        null
+      ),
+      (
+        'Peak current',
+        fixed(m[ChargeMetrics.peakA], 1)?.let((v) => '$v A'),
+        null
+      ),
+      (
+        'End voltage',
+        fixed(m[ChargeMetrics.endV], 1)?.let((v) => '$v V'),
+        p.accent
+      ),
+      ('AC line', fixed(m[ChargeMetrics.acVAvg])?.let((v) => '$v V'), null),
+      (
+        'Battery temp',
+        fixed(m[ChargeMetrics.tempCMax])?.let((v) => '$v °C max'),
+        null
+      ),
+      (
+        'State of charge',
+        soc1 == null
+            ? null
+            : '${soc0 == null ? '' : '${fixed(soc0)} → '}${fixed(soc1)} %',
+        null
+      ),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      PaneHeader(
+          key: const Key('charging.detail'),
+          title: chargeDateText(s.startedAt, now),
+          back: true,
+          onBack: onBack),
+      Text(
+          open
+              ? 'Charging now'
+              : '${displayClock.time(s.startedAt)} – ${displayClock.time(end)}'
+                  '${s.startKnown ? '' : ' (start first seen)'}'
+                  '${s.endReason == EndReasons.lost ? ' · link lost at the end' : ''}',
+          style: t.small.copyWith(color: open ? p.charge : p.textDim)),
+      const SizedBox(height: 10),
+      SizedBox(
+        height: 250,
+        child: SessionChart(
+            session: s,
+            samples: log.samplesFor(s),
+            end: end,
+            live: open,
+            emptyText: 'No curve recorded for this charge'),
+      ),
+      const SizedBox(height: 12),
+      Expanded(
+        child: ListView(padding: EdgeInsets.zero, children: [
+          Wrap(runSpacing: 14, children: [
+            for (final (label, value, color) in facts)
+              SizedBox(
+                width: 170,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: t.caption),
+                      Text(value ?? '—',
+                          maxLines: 1,
+                          style: t.numberM.copyWith(color: color ?? p.text)),
+                    ]),
+              ),
+          ]),
+          if (stages.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const SectionLabel('Time in each stage'),
+            for (final (stage, sec) in stages)
+              FactRow(label: stageName(stage), value: _hm(sec)),
+          ],
+        ]),
+      ),
+    ]);
+  }
+}
+
+extension _Let<T extends Object> on T {
+  R let<R>(R Function(T) f) => f(this);
+}

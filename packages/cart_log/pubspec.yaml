@@ -1,0 +1,23 @@
+name: cart_log
+description: >-
+  Cart Dash sessions and telemetry: a recorder that samples the vehicle bus
+  (read-only) while a session is open, session detectors (charge; trips and
+  BMS later), analyzers that sum a session up, and the store they share.
+  Pure Dart; the SQLite adapter is a separate library (package:cart_log/sqlite.dart).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  # SQLite through dart:ffi. Pinned exact. The app adds
+  # sqlite3_flutter_libs to bundle libsqlite3 on Android; macOS and the
+  # tests use the system library.
+  sqlite3: 2.9.4
+  vehicle_bus:
+    path: ../vehicle_bus
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0

@@ -15,6 +15,9 @@ dependencies:
     path: ../../packages/cart_ble
   cart_core:
     path: ../../packages/cart_core
+  # Charge sessions: recorder, detectors, analyzers and the SQLite store.
+  cart_log:
+    path: ../../packages/cart_log
   cart_ui:
     path: ../../packages/cart_ui
   # Controller `live`: the read-only SerialLink implemented over the FTDI
@@ -37,6 +40,9 @@ dependencies:
     path: ../../packages/media_source
   path_provider: ^2.1.5
   shared_preferences: ^2.5.3
+  # Bundles libsqlite3 for cart_log's store (package:sqlite3) on Android;
+  # pinned exact. macOS uses the system library.
+  sqlite3_flutter_libs: 0.5.42
   # Settings › Time & date: the IANA database, so the dash shows the owner's
   # zone even when the head unit's system zone is wrong (K706: no SIM, stuck
   # on Asia/Shanghai). Pure Dart, data embedded; pinned exact.

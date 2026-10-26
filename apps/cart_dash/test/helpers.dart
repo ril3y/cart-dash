@@ -7,6 +7,8 @@ import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/log/session_log.dart';
+import 'package:cart_log/cart_log.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -72,7 +74,8 @@ class FakeBackend implements DashBackend {
   bool _lights = false;
   int historyReads = 0;
 
-  void put(Map<String, Object?> values, {Set<String> stale = const {}}) {
+  void put(Map<String, Object?> values,
+      {Set<String> stale = const {}, DateTime? at}) {
     for (final e in values.entries) {
       if (e.key == Keys.bodyLights) _lights = e.value == true;
       _w.publish(Signal(
@@ -81,7 +84,7 @@ class FakeBackend implements DashBackend {
         unit: Keys.spec(e.key)?.unit,
         quality:
             stale.contains(e.key) ? SignalQuality.stale : SignalQuality.sim,
-        timestamp: kNow,
+        timestamp: at ?? kNow,
         source: 'test',
       ));
     }
@@ -353,6 +356,7 @@ DashController controllerFor(
   OfflineMaps? offlineMaps,
   MediaSource? media,
   AlbumArtService? albumArt,
+  SessionLog? sessionLog,
 }) =>
     DashController(
       backend: backend,
@@ -371,6 +375,7 @@ DashController controllerFor(
       albumArt: albumArt,
       wifi: wifi,
       offlineMaps: offlineMaps,
+      sessionLog: sessionLog,
       // Never the network in tests: a drawn grid.
       mapTiles: const MapTiles.grid(),
     );
@@ -495,3 +500,76 @@ ControllerReadout sampleLive() => ControllerReadout(
             retained: false),
       ],
     );
+
+/// A 48 V flooded charge as the recorder stores it: one sample a minute of
+/// volts/amps (bulk 18 A up to 57.6 V, absorb tapering, finish, then
+/// equalize at 62.4 V), the stage, Ah and SOC, from [start] for [minutes].
+List<SampleRow> sampleChargeRows(DateTime start, int minutes) {
+  final rows = <SampleRow>[];
+  var ah = 0.0;
+  String? lastStage;
+  for (var m = 0; m <= minutes; m++) {
+    final f = m / 420;
+    final at = start.add(Duration(minutes: m));
+    final (stage, v, a) = f < .45
+        ? ('bulk', 48.6 + 9.0 * (f / .45), 18.0 - 1.0 * (f / .45))
+        : f < .78
+            ? ('absorb', 57.6 + 1.2 * ((f - .45) / .33),
+                13.8 * (1 - (f - .45) / .33) + 3.2)
+            : f < .9
+                ? ('finish', 58.8 + 1.0 * ((f - .78) / .12), 3.2 - .3 * ((f - .78) / .12))
+                : ('equalize', 62.4, 2.8);
+    ah += a / 60;
+    rows
+      ..add(SampleRow(Keys.chargerVolts, at, value: v))
+      ..add(SampleRow(Keys.chargerAmps, at, value: a))
+      ..add(SampleRow(Keys.chargerAmpHours, at, value: ah));
+    if (m % 10 == 0) {
+      rows
+        ..add(SampleRow(Keys.chargerSocPct, at, value: (35 + 65 * f).clamp(0, 100).roundToDouble()))
+        ..add(SampleRow(Keys.chargerAcVolts, at, value: 238.0 - (m % 30) / 10))
+        ..add(SampleRow(Keys.chargerBatteryTempC, at, value: 21.0 + 6 * f));
+    }
+    if (stage != lastStage || m % 10 == 0) {
+      rows.add(SampleRow(Keys.chargerStage, at, text: stage));
+      lastStage = stage;
+    }
+  }
+  return rows;
+}
+
+/// A [SessionLog] holding past charges and (when [open]) one still running
+/// that ends at [kNow] (the recorder resumes it on its first step).
+SessionLog sampleChargeLog({bool open = true, bool sim = true}) {
+  final store = MemoryLogStore();
+  for (final (days, mins) in [(1, 452), (3, 407), (6, 380)]) {
+    final start = kNow.subtract(Duration(days: days, hours: 2));
+    final end = start.add(Duration(minutes: mins));
+    store.addSamples(sampleChargeRows(start, mins));
+    final s = store.insertSession(SessionRecord(
+        type: SessionTypes.charge,
+        sim: sim,
+        startedAt: start,
+        startKnown: true,
+        lastSeenAt: end,
+        endedAt: end,
+        endReason: EndReasons.complete,
+        startSoc: 35));
+    const a = ChargeAnalyzer();
+    store.putMetrics(
+        s.id!, a.summarize(s, store.samples(a.inputs, start, end)),
+        version: a.version);
+  }
+  if (open) {
+    final start = kNow.subtract(const Duration(minutes: 395));
+    store.addSamples(sampleChargeRows(start, 395));
+    store.insertSession(SessionRecord(
+        type: SessionTypes.charge,
+        sim: sim,
+        startedAt: start,
+        startKnown: true,
+        lastSeenAt: kNow,
+        startSoc: 35));
+  }
+  return SessionLog(store, clock: () => kNow);
+}
