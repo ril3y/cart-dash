@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
+import 'qf_volume.dart';
+
 /// The firmware Bluetooth app's music commands (com.qf.action.BT.MUSIC.CONTROL).
 abstract final class QfCommand {
   static const previous = 1;
@@ -23,19 +25,28 @@ abstract final class QfCommand {
 /// The play state follows our own commands at once and the firmware's
 /// property after [hold] (it lags about a second); without that property
 /// it stays optimistic, and a new track counts as playing. The phone's
-/// name never comes through, so it is "Phone". Volume is not wired: the
-/// controls do nothing.
+/// name never comes through, so it is "Phone".
+///
+/// Volume and mute are the head unit's own ([HeadUnitVolume], by default
+/// [QfVolume]): the rail shows the real level and follows the hardware
+/// keys; without it (or before the first reading) the controls do nothing.
+/// The source owns [volume] and disposes it.
 class QfMediaSource extends MediaSource {
   QfMediaSource({
     Stream<Object?>? events,
     Future<void> Function(int command)? send,
     DateTime Function()? now,
+    HeadUnitVolume? volume,
     this.hold = const Duration(milliseconds: 2500),
   })  : _send = send ?? _sendBroadcast,
-        _now = now ?? DateTime.now {
+        _now = now ?? DateTime.now,
+        _volume = volume ?? (events == null ? QfVolume() : null) {
     _sub = (events ?? _events.receiveBroadcastStream())
         .listen(_onEvent, onError: (Object e) => debugPrint('qfbt: $e'));
+    _volume?.state.addListener(_emit);
   }
+
+  final HeadUnitVolume? _volume;
 
   static const _methods = MethodChannel('cartdash/qfbt');
   static const _events = EventChannel('cartdash/qfbt/events');
@@ -64,7 +75,7 @@ class QfMediaSource extends MediaSource {
   ValueListenable<MediaState> get state => _state;
 
   @override
-  int get maxVolume => 30;
+  int get maxVolume => _volume?.state.value?.max ?? 32;
 
   void _onEvent(Object? e) {
     if (e is! Map) return;
@@ -129,6 +140,7 @@ class QfMediaSource extends MediaSource {
 
   void _emit() {
     final title = _title;
+    final vol = _volume?.state.value;
     final s = MediaState(
       track: !_connected || title == null
           ? null
@@ -146,11 +158,15 @@ class QfMediaSource extends MediaSource {
                   id: _address ?? 'phone', name: 'Phone', connected: true)
             ]
           : const [],
+      volume: vol?.volume ?? 0,
+      muted: vol?.muted ?? false,
     );
     final o = _state.value;
     if (s.track == o.track &&
         s.position == o.position &&
         s.playing == o.playing &&
+        s.volume == o.volume &&
+        s.muted == o.muted &&
         listEquals(s.phones, o.phones)) {
       return;
     }
@@ -184,10 +200,13 @@ class QfMediaSource extends MediaSource {
   void previous() => _command(QfCommand.previous);
 
   @override
-  void setVolume(int volume) {}
+  void setVolume(int volume) => _volume?.setVolume(volume);
 
   @override
-  void toggleMute() {}
+  void toggleMute() {
+    final v = _volume?.state.value;
+    if (v != null) _volume!.setMuted(!v.muted);
+  }
 
   @override
   Future<String> addPhone() async =>
@@ -197,6 +216,8 @@ class QfMediaSource extends MediaSource {
   @override
   void dispose() {
     unawaited(_sub.cancel());
+    _volume?.state.removeListener(_emit);
+    _volume?.dispose();
     _state.dispose();
   }
 }

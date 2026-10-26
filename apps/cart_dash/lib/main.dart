@@ -6,6 +6,7 @@ import 'package:cart_core/io.dart' show tcpBridgeConnector;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:media_source/media_source.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +25,7 @@ import 'src/head_unit_frame.dart';
 import 'src/map/android_location.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
+import 'src/media/album_art.dart';
 import 'src/media/qf_media.dart';
 import 'src/registry.dart';
 import 'src/wifi/android_wifi.dart';
@@ -80,6 +82,21 @@ Future<void> main() async {
     debugPrint('map: no app support directory ($e)');
   }
 
+  // Album art for the phone's music: opt-in online lookup (Settings ›
+  // Media), covers cached under app support. Head unit only.
+  AlbumArtService? albumArt;
+  if (!kIsWeb && Platform.isAndroid) {
+    try {
+      final support = (await getApplicationSupportDirectory()).path;
+      albumArt = AlbumArtService(
+          lookup: ITunesArtworkLookup(http.Client()),
+          cache: ArtDiskCache(Directory('$support/album_art')),
+          enabled: () => settings.albumArtOnline);
+    } on Object catch (e) {
+      debugPrint('album art: no app support directory ($e)');
+    }
+  }
+
   final liveGps = _gpsSource.isEmpty
       ? !kIsWeb && Platform.isAndroid
       : SourceMode.parse(_gpsSource) == SourceMode.live;
@@ -127,6 +144,7 @@ Future<void> main() async {
       // The head unit's phone is on the firmware's own Bluetooth app.
       media: !kIsWeb && Platform.isAndroid ? QfMediaSource() : NoMediaSource(),
       simMedia: SimMediaSource(),
+      albumArt: albumArt,
       chargerBle: chargerBle,
       wifi: !kIsWeb && Platform.isAndroid ? AndroidWifiSource() : null,
       simWifi: SimWifiSource(),

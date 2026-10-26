@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/media/album_art.dart';
 import 'package:cart_dash/src/app.dart';
 import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
@@ -351,6 +352,7 @@ DashController controllerFor(
   WifiSource? wifi,
   OfflineMaps? offlineMaps,
   MediaSource? media,
+  AlbumArtService? albumArt,
 }) =>
     DashController(
       backend: backend,
@@ -366,6 +368,7 @@ DashController controllerFor(
       initialApp: app,
       initialSettingsPage: page,
       media: media ?? SimMediaSource(),
+      albumArt: albumArt,
       wifi: wifi,
       offlineMaps: offlineMaps,
       // Never the network in tests: a drawn grid.

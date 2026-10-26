@@ -52,6 +52,8 @@ class SettingsPane extends StatelessWidget {
           child: const _TopBarSection()),
       'time' => TimePage(onBack: back, system: SystemTime.platform()),
       'home' => _Page(title: 'Home', onBack: back, child: const _HomeSection()),
+      'media' =>
+        _Page(title: 'Media', onBack: back, child: const _MediaSection()),
       'charger' =>
         _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
       'sources' => _Page(
@@ -118,6 +120,10 @@ class _Root extends StatelessWidget {
               1 => '1 widget',
               final n => '$n widgets',
             }),
+        _Entry('media', Icons.music_note_rounded, 'Media',
+            value: dash.settings.albumArtOnline
+                ? 'Album art online'
+                : 'Album art off'),
         _Entry('charger', Icons.ev_station_rounded, 'Charger',
             value: released ? 'Released' : null),
         _Entry('sources', Icons.sensors_rounded, 'Data sources',
@@ -425,6 +431,32 @@ class _DimSection extends StatelessWidget {
         ),
       ],
     ]);
+  }
+}
+
+/// Settings › Media: the opt-in album-art lookup.
+class _MediaSection extends StatelessWidget {
+  const _MediaSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.dash.settings;
+    final on = settings.albumArtOnline;
+    return CartTile(
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+      onTap: () => settings.albumArtOnline = !on,
+      child: _SwitchRow(
+        label: 'Look up album art online',
+        sub: 'Sends the song title and artist to Apple\'s iTunes search to '
+            'find the cover. Only on a network that isn\'t metered; covers are '
+            'saved on the head unit.',
+        toggle: Switch(
+          key: const Key('settings.albumArtOnline'),
+          value: on,
+          onChanged: (v) => settings.albumArtOnline = v,
+        ),
+      ),
+    );
   }
 }
 
