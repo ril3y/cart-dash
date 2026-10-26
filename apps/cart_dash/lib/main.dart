@@ -45,6 +45,12 @@ const _gpsSource = String.fromEnvironment('GPS_SOURCE');
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb && Platform.isMacOS) await _fixedWindow();
+  // On the head unit Cart Dash is the whole screen: its own 56 px status
+  // bar replaces the firmware's, which a swipe from the edge brings back
+  // for a moment.
+  if (!kIsWeb && Platform.isAndroid) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
 
   final assets = await CartAssets.fromReader(
       (p) => rootBundle.loadString('assets/excar/$p'));
