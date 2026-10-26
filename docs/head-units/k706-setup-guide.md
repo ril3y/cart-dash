@@ -220,6 +220,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~05:32 | Tested: adb switched off on purpose, Cart Dash switched it back on | `settings put global adb_enabled 0` | — |
 | ~05:45 | Cart Dash build with charger label fixes installed (grant kept) | adb install -r | reinstall older build |
 | ~06:05 | Cart Dash build: auto-open Charging on plug-in, plug icon, red (P) | adb install -r | reinstall older build |
+| ~06:30 | Cart Dash build: charging animation, ODO under the cart, bigger stage (stage agent) | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
