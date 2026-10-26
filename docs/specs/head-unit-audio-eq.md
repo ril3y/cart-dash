@@ -87,8 +87,21 @@ abstract class BassControl {
 }
 ```
 
-`SoundProfile` is Cart Dash's own record of what it wants: gains, preset name, balance,
-fader, loudness and bass. It is stored in `DashSettings` beside the other settings, never in
+**Model vs. hardware (owner decision, 2026-10-26).** The UI and the saved settings never use
+a unit's encoding. The EQ curve is stored hardware-neutral as dB at fixed reference
+frequencies (ISO octave centres 31.5 Hz … 16 kHz). Each unit resamples that curve onto its own
+bands (`BandEq.bandCentresHz`, or labels where the unit has no real centres) and quantises it
+to its own steps. The same goes for the other settings:
+- presets are Cart Dash curves of the same kind;
+- balance and fader are −1..+1;
+- bass is a gain plus a frequency in Hz.
+
+`setGains` above is the unit-side call the translator makes, not what the UI or the settings
+hold. So a saved sound carries over to another head unit as closely as that unit allows, and
+a new unit only needs a translator.
+
+`SoundProfile` is Cart Dash's own record of what it wants: the neutral curve, preset name,
+balance, fader, loudness and bass. It is stored in `DashSettings` beside the other settings, never in
 the vendor's prefs. A unit converts it to its own encoding. Surround levels, time delay,
 subwoofer and the "bass filtering" sliders are left out for now. They stay vendor-owned until
 a live test shows the MCU acts on them (section 5).
