@@ -367,13 +367,16 @@ class _ChartPainter extends CustomPainter {
     Offset o, {
     TextAlign align = TextAlign.left,
     double? maxWidth,
+    bool wholeOnly = false,
   }) {
     final tp = TextPainter(
       text: TextSpan(text: s, style: st),
       textDirection: TextDirection.ltr,
       maxLines: 1,
-      ellipsis: '…',
-    )..layout(maxWidth: maxWidth ?? double.infinity);
+      ellipsis: wholeOnly ? null : '…',
+    )..layout(maxWidth: wholeOnly ? double.infinity : maxWidth ?? double.infinity);
+    // A clipped band name ("A…") says nothing; leave it out.
+    if (wholeOnly && maxWidth != null && tp.width > maxWidth) return;
     final dx = switch (align) {
       TextAlign.right => o.dx - tp.width,
       TextAlign.center => o.dx - tp.width / 2,
@@ -409,15 +412,14 @@ class _ChartPainter extends CustomPainter {
         RRect.fromRectAndRadius(rect, const Radius.circular(6)),
         Paint()..color = b.color,
       );
-      if (z - a > 30) {
-        _text(
-          canvas,
-          b.label.toUpperCase(),
-          style.band,
-          Offset(a + 6, r.top - 10),
-          maxWidth: z - a - 8,
-        );
-      }
+      _text(
+        canvas,
+        b.label.toUpperCase(),
+        style.band,
+        Offset(a + 6, r.top - 10),
+        maxWidth: z - a - 8,
+        wholeOnly: true,
+      );
     }
     // Grid: the left scale's ticks (or the right's).
     final grid = Paint()

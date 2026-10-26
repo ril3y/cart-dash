@@ -48,6 +48,7 @@ class SessionChart extends StatelessWidget {
     this.live = false,
     this.spec = ChartSpec.charge,
     this.emptyText,
+    this.window,
   });
 
   final SessionRecord session;
@@ -59,13 +60,19 @@ class SessionChart extends StatelessWidget {
   final ChartSpec spec;
   final String? emptyText;
 
+  /// Show only the last [window] of the session (null = all of it).
+  final Duration? window;
+
   /// A young charge still gets a readable axis (the line grows into it).
   static const minWindow = Duration(minutes: 30);
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final start = session.startedAt;
+    final w = window;
+    final start = w != null && end.difference(session.startedAt) > w
+        ? end.subtract(w)
+        : session.startedAt;
     final right =
         end.difference(start) < minWindow ? start.add(minWindow) : end;
     final lines = [
@@ -122,26 +129,39 @@ class LiveChargeChart extends StatefulWidget {
 
 class _LiveChargeChartState extends State<LiveChargeChart> {
   Widget? _built;
-  (int, bool, CartPalette)? _builtFor;
+  (int, bool, CartPalette, Duration?)? _builtFor;
+
+  /// The owner's time window; kept while the app runs (null = whole charge).
+  static Duration? _window;
 
   @override
   Widget build(BuildContext context) {
     final dash = context.dash;
     final log = dash.sessionLog;
     final palette = context.palette;
-    return ListenableBuilder(
-      listenable: log,
-      builder: (context, _) {
-        final key = (log.revision, widget.charging, palette);
-        if (_builtFor == key && _built != null) return _built!;
-        _builtFor = key;
-        return _built = _chart(context, dash, log, widget.charging);
-      },
-    );
+    return Column(children: [
+      ChartWindowPicker(
+        window: _window,
+        onChanged: (w) => setState(() => _window = w),
+      ),
+      const SizedBox(height: 4),
+      Expanded(
+        child: ListenableBuilder(
+          listenable: log,
+          builder: (context, _) {
+            final key = (log.revision, widget.charging, palette, _window);
+            if (_builtFor == key && _built != null) return _built!;
+            _builtFor = key;
+            return _built =
+                _chart(context, dash, log, widget.charging, _window);
+          },
+        ),
+      ),
+    ]);
   }
 
   static Widget _chart(BuildContext context, DashController dash,
-      SessionLog log, bool charging) {
+      SessionLog log, bool charging, Duration? window) {
     final now = dash.now();
     final open = log.currentCharge;
     if (open != null) {
@@ -150,6 +170,7 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
         samples: {for (final k in ChartSpec.charge.keys) k: log.live(k)},
         end: now,
         live: true,
+        window: window,
         emptyText: 'Recording the charge curve…',
       );
     }
@@ -163,7 +184,8 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
           child: SessionChart(
               session: s,
               samples: log.samplesFor(s),
-              end: s.endedAt ?? s.lastSeenAt),
+              end: s.endedAt ?? s.lastSeenAt,
+              window: window),
         ),
         Positioned(
           right: 52,
@@ -186,6 +208,52 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
       emptyText: charging
           ? 'Recording the charge curve…'
           : 'The charge curve shows here while charging',
+    );
+  }
+}
+
+/// All · 2 h · 1 h · 30 m: how much of the charge the chart shows.
+class ChartWindowPicker extends StatelessWidget {
+  const ChartWindowPicker(
+      {super.key, required this.window, required this.onChanged});
+  final Duration? window;
+  final ValueChanged<Duration?> onChanged;
+
+  static const choices = <(String, Duration?)>[
+    ('All', null),
+    ('2 h', Duration(hours: 2)),
+    ('1 h', Duration(hours: 1)),
+    ('30 m', Duration(minutes: 30)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final (label, w) in choices)
+          GestureDetector(
+            key: Key('charging.window.${w?.inMinutes ?? 'all'}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onChanged(w),
+            child: Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: w == window ? p.surfaceHigh : Colors.transparent,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(label,
+                  style: t.caption.copyWith(
+                      color: w == window ? p.text : p.textDim,
+                      fontWeight:
+                          w == window ? FontWeight.w700 : FontWeight.w500)),
+            ),
+          ),
+      ]),
     );
   }
 }
