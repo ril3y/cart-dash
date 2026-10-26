@@ -47,3 +47,16 @@ throttle pressed, so the interlock most likely reads the same physical input as 
      footwell lights itself and therefore knows their state. Blinkers / high beams would need
      relay-box inputs (12 V → 3.3 V through a divider or optocoupler) to show on screen. The relay
      board's header pins are not meter-checked yet.
+
+## Speakers (2026-10-26)
+
+- With the K706 only one of the cart's two speakers plays; both played on the old radio.
+- **The head unit's settings are not the cause.** In the vendor sound app, balance and fader are
+  centred (`eq_page4_balance_data_value` 12.0,12.0) and loudness is off. **verified**
+- **Sound-field test** (moving the vendor app's balance dot to each corner): the working speaker
+  plays on the side opposite the one the UI shows. So left and right are swapped somewhere in
+  the cart's speaker wiring. **verified (owner)**
+- The silent speaker is still unexplained. The K706 drives each speaker with both wires live, so
+  neither "–" may touch chassis ground or the other speaker's "–". The old radio may have
+  tolerated a common ground. To check with the head unit unplugged: continuity from each speaker
+  "–" wire to chassis ground (should be open), and from one "–" to the other (should be open).
