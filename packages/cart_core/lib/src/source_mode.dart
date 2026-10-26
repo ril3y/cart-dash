@@ -70,15 +70,18 @@ class SourceConfig {
   final int bridgePort;
 
   /// From `--dart-define`s / environment: `CHARGER_SOURCE`, `EXCAR_SOURCE`,
-  /// `SIM_SCENARIO`, `EXCAR_BRIDGE` (`host:port`). Missing or empty = default.
-  factory SourceConfig.fromEnvironment(Map<String, String> env) {
+  /// `SIM_SCENARIO`, `EXCAR_BRIDGE` (`host:port`). A missing or empty value
+  /// falls back to [defaults] (the all-sim [SourceConfig] unless the caller
+  /// passes another, e.g. live on the head unit).
+  factory SourceConfig.fromEnvironment(Map<String, String> env,
+      {SourceConfig defaults = const SourceConfig()}) {
     String? get(String k) {
       final v = env[k]?.trim();
       return v == null || v.isEmpty ? null : v;
     }
 
-    var host = '127.0.0.1';
-    var port = 5331;
+    var host = defaults.bridgeHost;
+    var port = defaults.bridgePort;
     final bridge = get('EXCAR_BRIDGE');
     if (bridge != null) {
       final i = bridge.lastIndexOf(':');
@@ -91,9 +94,9 @@ class SourceConfig {
       }
     }
     return SourceConfig(
-      charger: SourceMode.parse(get('CHARGER_SOURCE') ?? 'sim'),
-      excar: SourceMode.parse(get('EXCAR_SOURCE') ?? 'sim'),
-      scenario: SimScenario.parse(get('SIM_SCENARIO') ?? 'drive'),
+      charger: SourceMode.parse(get('CHARGER_SOURCE') ?? defaults.charger.name),
+      excar: SourceMode.parse(get('EXCAR_SOURCE') ?? defaults.excar.name),
+      scenario: SimScenario.parse(get('SIM_SCENARIO') ?? defaults.scenario.name),
       bridgeHost: host,
       bridgePort: port,
     );

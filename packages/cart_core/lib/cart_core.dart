@@ -19,7 +19,7 @@ export 'package:location_source/location_source.dart'
 export 'package:vehicle_bus/vehicle_bus.dart';
 
 export 'src/cart_core.dart'
-    show CartCore, CartAssets, BridgeConnector, ChargerConnector;
+    show CartCore, CartAssets, BridgeConnector, ChargerConnector, SerialConnector;
 export 'src/battery_health.dart'
     show BatteryHealthView, CycleSample, HealthFindingView, WateringLog;
 export 'src/charger_source.dart' show chargerStage;

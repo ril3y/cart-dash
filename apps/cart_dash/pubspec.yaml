@@ -17,6 +17,12 @@ dependencies:
     path: ../../packages/cart_core
   cart_ui:
     path: ../../packages/cart_ui
+  # Controller `live`: the read-only SerialLink implemented over the FTDI
+  # cable lives in lib/src/controller/usb_serial_link.dart and needs the
+  # SerialLink interface + read-only frame guard from excar_driver. cart_core
+  # stays the only package that drives the controller; this is just the type.
+  excar_driver:
+    path: ../../packages/excar_driver
   flutter:
     sdk: flutter
   # Map app: raster tiles with flutter_map's built-in on-disk cache.
@@ -31,6 +37,10 @@ dependencies:
     path: ../../packages/media_source
   path_provider: ^2.1.5
   shared_preferences: ^2.5.3
+  # Controller `live`: Android USB host + FTDI FT232 (VID 0403 / PID 6001) in
+  # userspace (no kernel ftdi_sio, so no /dev/ttyUSB*). Pinned exact; wraps
+  # UsbManager and handles the runtime USB permission dialog.
+  usb_serial: 0.5.2
   vector_map_tiles: 9.0.0-beta.13
   vector_tile_renderer: 6.1.0
   vehicle_bus:

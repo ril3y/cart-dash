@@ -89,9 +89,11 @@ void main() {
     expect(
         () => makeBackend(const SourceConfig(excar: SourceMode.replay), assets),
         throwsUnsupportedError);
-    expect(
-        () => makeBackend(const SourceConfig(excar: SourceMode.live), assets),
-        throwsUnsupportedError);
+    // Controller `live` is wired now: makeBackend builds the backend with the
+    // USB-serial connector (the FTDI link is opened lazily on start, so this
+    // succeeds off-device); it no longer throws.
+    expect(makeBackend(const SourceConfig(excar: SourceMode.live), assets),
+        isA<DashBackend>());
   });
 
   testWidgets('sim charging scenario: battery health and fault history',

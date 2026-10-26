@@ -106,12 +106,14 @@ class CoreBackend implements DashBackend {
   static CoreBackend create(SourceConfig config, CartAssets assets,
           {BridgeConnector? bridgeConnector,
           ChargerConnector? chargerConnector,
+          SerialConnector? serialConnector,
           LocationSource Function()? location}) =>
       CoreBackend(CartCore.create(
           config: config,
           assets: assets,
           bridgeConnector: bridgeConnector,
           chargerConnector: chargerConnector,
+          serialConnector: serialConnector,
           location: location));
 
   @override

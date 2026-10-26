@@ -17,6 +17,7 @@ import 'src/backend.dart';
 import 'src/builtins.dart';
 import 'src/cart_profile.dart';
 import 'src/controller/controller_store.dart';
+import 'src/controller/usb_serial_link.dart' show usbSerialConnector;
 import 'src/dash_controller.dart';
 import 'src/faults/fault_log.dart';
 import 'src/head_unit_frame.dart';
@@ -92,7 +93,16 @@ Future<void> main() async {
   DashBackend make(SourceConfig c) => makeBackend(c, assets,
       charger: chargerBle.connector,
       location: liveGps ? AndroidLocationSource.new : null);
-  final fromEnv = SourceConfig.fromEnvironment(_env);
+  // On the head unit the cart is real, so default to live hardware (the
+  // controller over USB, the charger over BLE); the Mac/dev build and tests
+  // keep the simulator. A saved choice in Settings and any --dart-define
+  // source still win over this.
+  const onDeviceDefaults = SourceConfig(
+      excar: SourceMode.live, charger: SourceMode.live);
+  final defaults = !kIsWeb && Platform.isAndroid
+      ? onDeviceDefaults
+      : const SourceConfig();
+  final fromEnv = SourceConfig.fromEnvironment(_env, defaults: defaults);
   DashBackend backend;
   try {
     backend = make(settings.sources ?? fromEnv);
@@ -135,15 +145,13 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
     throw UnsupportedError('Controller replay: captures are not bundled '
         'in the app yet (use dart run tool/watch_bus.dart for replay)');
   }
-  if (c.excar == SourceMode.live) {
-    throw UnsupportedError('Controller live (USB serial) is wired in M2');
-  }
   if (c.charger != SourceMode.sim && c.charger != SourceMode.live) {
     throw UnsupportedError('Charger ${c.charger.name} is not wired in M0');
   }
   return CoreBackend.create(c, assets,
       bridgeConnector: tcpBridgeConnector,
       chargerConnector: charger,
+      serialConnector: usbSerialConnector,
       location: location);
 }
 

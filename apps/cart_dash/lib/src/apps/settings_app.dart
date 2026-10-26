@@ -415,14 +415,15 @@ class _SourcesSectionState extends State<_SourcesSection> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _Row(
         label: 'Controller',
-        sub:
-            'Bridge = tools/excar_tcp_bridge.py on ${d.bridgeHost}:${d.bridgePort}',
+        sub: 'Live = the FTDI cable on the head unit; Bridge = '
+            'tools/excar_tcp_bridge.py on ${d.bridgeHost}:${d.bridgePort}',
         child: seg<SourceMode>(
             'settings.excar',
             const [
               (SourceMode.sim, 'Sim'),
               (SourceMode.replay, 'Replay'),
               (SourceMode.bridge, 'Bridge'),
+              (SourceMode.live, 'Live'),
             ],
             d.excar,
             (v) => _draft = d.copyWith(excar: v)),

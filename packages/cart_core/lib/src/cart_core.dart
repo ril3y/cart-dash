@@ -92,6 +92,17 @@ final class ChargerConnector {
   final ChargerTransport Function() _open;
 }
 
+/// Opens the in-device read-only link to the controller (EXCAR `live`: the
+/// FTDI cable on the head unit, via the app's USB-serial plugin). Opaque,
+/// like [BridgeConnector]: an app builds one around its platform link and
+/// hands it to [CartCore.create]; cart_core stays free of any plugin import
+/// and has no public member that returns the link.
+final class SerialConnector {
+  const SerialConnector(Future<SerialLink> Function() open) : _open = open;
+
+  final Future<SerialLink> Function() _open;
+}
+
 /// The one object that owns the drivers. Everything else in the app reads
 /// [bus]; only the built-in Charging screen receives [intentIssuer].
 class CartCore {
@@ -128,8 +139,9 @@ class CartCore {
   /// Builds the bus and the sources for [config].
   ///
   /// - EXCAR: `sim` (needs [CartAssets.simSeedJson]), `replay` (needs
-  ///   `CartAssets(replayCaptures:)`), `bridge` (needs [bridgeConnector]);
-  ///   `live` is not wired before M2 and throws [UnsupportedError].
+  ///   `CartAssets(replayCaptures:)`), `bridge` (needs [bridgeConnector]),
+  ///   `live` (needs [serialConnector]: the app's read-only USB-serial link
+  ///   to the FTDI cable on the head unit).
   /// - Charger: `sim` ([simCharger] or a new [SimulatedCharger]), `live`
   ///   (needs [chargerConnector] from `cart_ble`, or [liveChargerTransport]);
   ///   `replay` / `bridge` throw [UnsupportedError] in M0.
@@ -146,6 +158,7 @@ class CartCore {
     required SourceConfig config,
     required CartAssets assets,
     BridgeConnector? bridgeConnector,
+    SerialConnector? serialConnector,
     ChargerTransport Function()? liveChargerTransport,
     ChargerConnector? chargerConnector,
     SimulatedCharger? simCharger,
@@ -189,8 +202,10 @@ class CartCore {
                 '(package:cart_core/io.dart: tcpBridgeConnector)'));
         excarLink = () => connect._open(config.bridgeHost, config.bridgePort);
       case SourceMode.live:
-        throw UnsupportedError('EXCAR live (USB serial) is wired in M2; '
-            'use sim, replay or bridge');
+        final connect = serialConnector ??
+            (throw ArgumentError('EXCAR live (USB serial) needs a '
+                'serialConnector (the app provides the FTDI link)'));
+        excarLink = () => connect._open();
     }
 
     // ---- charger transport -----------------------------------------------
