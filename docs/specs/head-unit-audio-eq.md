@@ -13,19 +13,30 @@ This fills the `audio()` slot of the HeadUnit abstraction (`docs/specs/head-unit
 which is being built now. Volume and mute are not in this note; they already have their own
 capability (`HeadUnit.volume()`).
 
+**Scope: the QF platform, not one model.** The Sound app, `mcu_service` and the MCU audio
+commands belong to the QF firmware stack (`com.qf.*`, `mcu_service`, `persist.sys.qf.*`).
+Many head-unit brands ship that stack. The `audio()` implementation therefore belongs to the
+QF platform unit (`QfHeadUnit`), and the K706 is one model of it. Within the platform, the
+Sound app branches on the unit's **DSP type**. Section 3 says which parts hold on every QF
+unit and which depend on the DSP type. The K706 is DSP type 0, the generic MCU path, and
+everything marked **verified** was seen on it.
+
 ## 1. Answer
 
-- **How the unit does it.** The QF Sound app (`com.qf.soundeffect`) shapes sound on this unit
-  by sending short command frames to the MCU, through `mcu_service` `RPC_SetEQData`
-  (transaction 18), from its own process. **verified**
+- **How the QF platform does it.** The QF Sound app (`com.qf.soundeffect`) shapes sound by
+  sending short command frames to the MCU, through `mcu_service` `RPC_SetEQData`
+  (transaction 18), from its own process. On the K706 this is **verified**. On other QF
+  units it is **code**: the same APK sends the frames for every DSP type.
   - The frame commands are 0x80 (16-band EQ), 0x81 (balance/fader + loudness), 0x88 (bass),
     0x89 (surround), 0x8B (subwoofer) and 0x8C (time delay).
-  - No AKM DSP is fitted, so the app's AKM-only pages do nothing here.
+  - QF units with an AKM DSP (AK7738 or AK7604) also program that chip through the Sound
+    app's JNI library. The K706 has none, so the AKM-only pages do nothing there.
 - **Its exported AIDL service doesn't help.** `EQServer.requestSyncAmpState` writes an older
-  EQ model that this unit's UI no longer uses. It never sends a frame. **code**
-- **Recommended K706 path.** Cart Dash calls `RPC_SetEQData` itself with the same frames.
+  EQ model that the DSP UI doesn't use. It never sends a frame. **code**
+- **Recommended QF path.** Cart Dash calls `RPC_SetEQData` itself with the same frames.
   `mcu_service` has no permission check, and Cart Dash already reaches `android.qf.*` this way
-  for volume.
+  for volume. This covers DSP type 0 (the K706) now. AKM units need the extra DSP writes
+  (section 3).
 - **The cost of that path.** The Sound app's saved state and screen won't know about Cart
   Dash's changes. The Sound app replays its own saved frames whenever its process starts
   (boot). So Cart Dash must own the frames it sends and re-apply them after the vendor
@@ -41,7 +52,7 @@ sketch's `eq` / `fader` members. Volume, mute and channel stay outside this capa
 ```dart
 // apps/cart_dash/lib/src/head_unit/audio/head_unit_audio.dart (sketch, pure Dart)
 abstract class HeadUnitAudio {
-  /// What the settings reach: every source the unit plays (the K706 MCU), or
+  /// What the settings reach: every source the unit plays (the QF MCU path), or
   /// only audio Android itself plays (audiofx). The UI says which.
   AudioScope get scope;              // allSources | androidMediaOnly
 
@@ -58,19 +69,19 @@ abstract class HeadUnitAudio {
 }
 
 abstract class BandEq {
-  List<String> get bandLabels;       // UI labels; K706: 16 vendor label pairs
-  double get minDb, maxDb, stepDb;   // K706: -12, +12, 2
+  List<String> get bandLabels;       // UI labels; QF generic: 16 vendor label pairs
+  double get minDb, maxDb, stepDb;   // QF generic: -12, +12, 2
   List<EqPreset> get presets;        // Cart Dash's own named curves
   Future<void> setGains(List<double> db);   // one call = one frame
 }
 abstract class BalanceFader {        // -1.0 (left / rear) .. 0 .. +1.0 (right / front)
-  int get steps;                     // K706: 12 each side
+  int get steps;                     // QF generic: 12 each side (AKM types: 7)
   Future<void> set({required double balance, required double fader});
 }
 abstract class Loudness { Future<void> setOn(bool on); }
 abstract class BassControl {
-  int get maxGain;                   // K706: 12
-  List<int?> get centreHz;           // K706: [null(OFF),54,68,86,108,134,172,214]
+  int get maxGain;                   // QF: 12
+  List<int?> get centreHz;           // QF: [null(OFF),54,68,86,108,134,172,214]
   bool get hasRear, hasSubwoofer;
   Future<void> set(BassSettings s);
 }
@@ -82,12 +93,92 @@ the vendor's prefs. A unit converts it to its own encoding. Surround levels, tim
 subwoofer and the "bass filtering" sliders are left out for now. They stay vendor-owned until
 a live test shows the MCU acts on them (section 5).
 
-## 3. QF / K706 implementation (`QfHeadUnit.audio()`)
+## 3. QF platform implementation (`QfHeadUnit.audio()`)
 
-**Gate.** Offer the capability only on the QF platform's generic DSP path: the 2nd character
-of the last field of `persist.sys.qf.mcu.version` is not 2 or 3 (that is, no AKM DSP), and
-`mcu_service` exists. The AKM variants take the JNI path in the Sound app and would need
-their own implementation; return null for them until one exists.
+The capability lives on the QF platform unit, not on a model. A `QfModel` entry such as
+`k706` adds no audio code. The unit chooses a **branch** from facts it reads at start-up,
+the same ones the Sound app uses.
+
+### 3.1 How the Sound app branches (all QF units, one APK)
+
+All of this is **code**, from `QF_DSP.apk`.
+
+- **UI family.** The app uses the DSP UI unless the unit is the "M18" client (`ro.qf.platform`
+  7862 and client product `zhuotaida_1440x720`). That client gets the old bass/mid/treble UI,
+  which drives `android.media.audiofx.Equalizer` on the sessions listed in
+  `Settings.System audio_session_id`. The old-UI start-up code also has a condensed
+  0x80/0x81 variant for 7731-platform units.
+- **DSP type.** Read the last dotted field of `persist.sys.qf.mcu.version` and take its 2nd
+  character. Digits are used as they are; letters map to 10 and up. The DSP type selects:
+
+| DSP type | Sound app UI | What it writes |
+|---|---|---|
+| 0 (and other values not listed) | `DSPActivity`: 5 tabs | MCU frames only |
+| 1 | `DSPActivity` without Surround sound, Bass filtering or the Loudness switch | MCU frames only (fewer of them) |
+| 2 = AKM AK7738 | `AK7738DSPActivity`: 7 tabs, adding Stereo enhancement and Reverb | MCU frames **plus** AK7738 register writes through `libdsp-native-lib.so` (`DspJni`, `/dev/ak7738-dsp`) |
+| 3 = AKM AK7604 | `AK7604DSPActivity`: 5 tabs, AKM variants | MCU frames **plus** AK7604 writes (`/dev/ak7604-dsp`) |
+
+The K706 is type 0 (`…004121`). **verified**
+
+### 3.2 What holds on every QF unit vs. what depends on the DSP type
+
+**Platform-wide (every QF DSP-UI unit, from the shared code):**
+
+- **Transport.** `mcu_service` / `android.qf.mcu.IMcuManager`, `RPC_SetEQData` = transaction
+  18, no permission check. Byte 0 is the MCU command and the rest is payload. The UART frame
+  is `FF FD FE len 01 cmd … xor FF`, and `RPC_GetEQData` returns fixed defaults. These live in
+  `framework.jar` / `com.qf.framework`, not in the Sound app. **code**; **verified** on the K706.
+- **Command ids.** 0x80 EQ, 0x81 balance + loudness, 0x88 bass, 0x89 surround, 0x8B subwoofer,
+  0x8C delay. The AKM fragments send the same ids. The AKM tabs without an MCU counterpart
+  (stereo enhancement, reverb) send no frame.
+- **The EQ frame (0x80).** It is built by one fragment (`EQPage1BarFrag`) on every DSP type,
+  so its layout is the same everywhere. That covers the 16 nibbles, the Q bits and the preset
+  byte.
+  - The bar count is 32, or 48 on client `shengpai` or with `persist.sys.max.eq.items=48`.
+    With 48 bars each nibble averages three bars instead of two, so read the prop.
+  - On AKM types the same fragment also sends a 15-band dB curve and the preset to the DSP
+    through JNI.
+- **Persistence and replay.** The Sound app's prefs are in `eq_save_data.xml`, and the
+  `QFInitServer` start at boot creates its process, which replays every tab's saved frame.
+- **AKM wake resync.** Only AKM units also re-sync on ACC wake (`sleep_state`).
+- **The `EQServer` dead end.** On every DSP-UI unit, `EQServer.requestSyncAmpState` only
+  touches the old model.
+
+**Depends on the DSP type (or client):**
+
+- **Balance scale.** 0–24 with centre 12 on types 0 and 1. 0–14 on AKM types
+  (`BALANCE_SCALE_MAX` 14).
+- **Which tabs and frames exist.** Type 1 has no surround, bass-filter or loudness controls.
+  The AKM types add the stereo-enhancement and reverb pages.
+- **Payload layouts of 0x88, 0x89, 0x8B and 0x8C on AKM types.** These are built by
+  AKM-specific fragments; only the type-0 layouts are documented (k706.md). The AK7738
+  "bass filtering" default is `0,170` instead of `12,0`, which points to a different range.
+  Treat AKM layouts as unknown until read.
+- **Whether the MCU frames are the whole story.** On type 0 they are. On AKM types the
+  audible EQ is most likely the DSP's (**inferred**), so sending MCU frames alone would leave
+  the AKM chip on the vendor's curve.
+
+### 3.3 Branches in Cart Dash
+
+- **`mcuGeneric` (types 0 and 1).** Gate: `mcu_service` exists, the DSP UI is in use (not the
+  M18 client), and the type is not 2 or 3. Implemented as below. For type 1, leave
+  `loudness` null and keep surround and filters out, mirroring the hidden tabs.
+- **`akm7738` / `akm7604` (types 2 and 3).** `audio()` returns null for now. A later
+  implementation would send the same MCU frames (with the 0–14 balance scale) **plus** the
+  DSP writes, needing three things:
+  - The AKM fragments must be read for the 0x88/0x89/0x8B/0x8C layouts.
+  - A way to reach the DSP from Cart Dash: open `/dev/ak77xx-dsp` itself, or find out
+    whether the vendor's JNI library can be loaded outside its own app. Both are unchecked.
+    The device nodes are world-writable on the K706, but the K706 has no chip behind them.
+  - An AKM unit to test on.
+- **`legacyEq` (M18 client).** Null. That client's own UI uses audiofx, so the generic-Android
+  fallback (section 4) would be the honest equivalent, but only for Android-played audio.
+- **Not QF** (no `mcu_service`). Section 4.
+
+The branch and DSP type go in `HeadUnitIdentity` / Settings › About next to the existing QF
+props, so a report from another QF unit says which branch it took.
+
+### 3.4 The `mcuGeneric` implementation
 
 **Native side.** Add `QfAudioChannel.kt`, the same pattern as `QfVolumeChannel.kt`:
 
@@ -142,9 +233,9 @@ their own implementation; return null for them until one exists.
   replays its saved state on the next boot. Note this on the toggle. It could also tell the
   owner to open and close a vendor tab to push its frame now.
 
-**Why not the vendor service.** On this unit `EQServer.requestSyncAmpState` stores bass,
+**Why not the vendor service.** On every DSP-UI QF unit `EQServer.requestSyncAmpState` stores bass,
 mid and treble in the older `SoundEffectManager` model. That model reaches the MCU only when
-the old non-DSP UI is active, which it isn't here. `registerClient` reports only that older
+the old non-DSP UI is active (only the M18 client). `registerClient` reports only that older
 model. So binding the service would keep nothing in sync and change nothing. **code**
 
 ## 4. Generic Android fallback (`GenericAndroidHeadUnit.audio()`)
