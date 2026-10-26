@@ -14,8 +14,9 @@ const double _kmhPerMph = 1.609344;
 /// TCP bridge, or later the real cable) and mirrors it onto the bus:
 /// drive.*, pack.*, ctrl.*, fault.*, plus the derived `ctrl.limit_reason`.
 /// `drive.park_brake` / `drive.brake_pedal` come from the active input map
-/// ([inputMap]: chosen by the controller's identity, or the owner's manual
-/// pick), and only for inputs the map says this cart senses; `ctrl.input_map`
+/// ([inputMap]: the cart profile's inputs when the controller is the one the
+/// profile names, else the vendor default), and only for inputs the map
+/// says this cart senses; `ctrl.input_map`
 /// names the map and `ctrl.inputs_verified` lists the inputs it has checked
 /// on a real cart (the UI shows only those).
 ///
@@ -35,12 +36,12 @@ class ExcarBusSource {
     this.maskEveryCycles = 10,
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     this.pollerConfig = const PollerConfig(),
-    List<InputMap> inputMaps = const [],
-    String? inputMapOverride,
+    InputMap? cartInputs,
+    List<InputMap> defaultInputMaps = const [],
     DateTime Function()? clock,
   })  : _writer = writer,
-        _inputMaps = inputMaps,
-        _override = inputMapOverride,
+        _cartInputs = cartInputs,
+        _defaultMaps = defaultInputMaps,
         _now = clock ?? DateTime.now,
         _controller = ExcarController(link, tables, config: controllerConfig);
 
@@ -59,8 +60,8 @@ class ExcarBusSource {
 
   /// Sticky: once [stop] is called, [run] never (re)starts polling.
   bool _stopRequested = false;
-  final List<InputMap> _inputMaps;
-  String? _override;
+  final InputMap? _cartInputs;
+  final List<InputMap> _defaultMaps;
   InputMapSelection? _selection;
   List<ActiveFault> _faults = const [];
   List<ActiveFault> _alarms = const [];
@@ -86,30 +87,10 @@ class ExcarBusSource {
           {bool verified = false}) =>
       _controller.readMany(vars, verified: verified);
 
-  /// The active input map and how it was chosen (null before [connect]).
+  /// The active input map: the cart profile's inputs when this controller
+  /// matches the profile's expected identity, else the vendor default
+  /// (null before [connect]).
   InputMapSelection? get inputMap => _selection;
-
-  /// Every input map this source can choose from.
-  List<InputMap> get inputMaps => _inputMaps;
-
-  /// The owner's pick (a map id), or null = by the controller's identity.
-  String? get inputMapOverride => _override;
-
-  /// Re-selects the input map; when it changes while connected, the poll
-  /// plan is rebuilt for the new map's variables (between two cycles).
-  void setInputMapOverride(String? id) {
-    _override = id;
-    if (_poller == null) return;
-    final before = _selection?.map;
-    _select();
-    if (!identical(before, _selection?.map)) {
-      _poller = _newPoller();
-      // Inputs the new map does not sense are no longer known.
-      for (final e in _semantic.entries) {
-        if (_activeSource(e.key) == null) _put(e.value, null, _now());
-      }
-    }
-  }
 
   /// Semantic input -> bus key, for the inputs this source publishes.
   static const Map<String, String> _semantic = {
@@ -136,7 +117,8 @@ class ExcarBusSource {
   void _select() {
     final id = _identity, t = _controller.table;
     if (id == null || t == null) return;
-    _selection = selectInputMap(_inputMaps, id, t, overrideId: _override);
+    _selection = selectInputMap(
+        cart: _cartInputs, defaults: _defaultMaps, identity: id, table: t);
     final m = _selection!.map;
     final at = _now();
     _put(Keys.ctrlInputMap, m?.id, at);

@@ -46,7 +46,6 @@ class DashSettings extends ChangeNotifier {
   String? _chargerName;
   String? _cartName;
   List<String> _topBar = kTopBarDefault;
-  String? _inputMap;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -55,15 +54,13 @@ class DashSettings extends ChangeNotifier {
       Color? cartColor,
       SourceConfig? sources,
       List<WateringLog> watering = const [],
-      List<String> topBar = kTopBarDefault,
-      String? inputMap}) {
+      List<String> topBar = kTopBarDefault}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
       .._cartColor = cartColor
       .._sources = sources
       .._watering = watering
-      .._topBar = _capTopBar(topBar)
-      .._inputMap = inputMap;
+      .._topBar = _capTopBar(topBar);
   }
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
@@ -93,14 +90,6 @@ class DashSettings extends ChangeNotifier {
   set cartName(String? n) {
     final t = n?.trim();
     _cartName = (t == null || t.isEmpty) ? null : t;
-    _changed();
-  }
-
-  /// Controller › Info › Inputs: the owner's controller input map (a map
-  /// id), or null = chosen by the controller's identity.
-  String? get inputMap => _inputMap;
-  set inputMap(String? id) {
-    _inputMap = id;
     _changed();
   }
 
@@ -163,7 +152,6 @@ class DashSettings extends ChangeNotifier {
             'scenario': _sources!.scenario.name,
           },
         if (_cartName != null) 'cartName': _cartName,
-        if (_inputMap != null) 'inputMap': _inputMap,
         'topBar': _topBar,
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
@@ -186,7 +174,6 @@ class DashSettings extends ChangeNotifier {
       );
     }
     _cartName = j['cartName'] as String?;
-    _inputMap = j['inputMap'] as String?;
     final top = j['topBar'] as List?;
     if (top != null) _topBar = _capTopBar(top.cast<String>());
     final ch = j['charger'] as Map<String, dynamic>?;

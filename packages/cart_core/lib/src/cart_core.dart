@@ -8,6 +8,7 @@ import 'package:location_source/location_source.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'battery_health.dart';
+import 'cart_inputs.dart';
 import 'charger_source.dart';
 import 'charging_script.dart';
 import 'confirmed_intent.dart';
@@ -125,9 +126,9 @@ class CartCore {
     this.simLights,
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     LimitSettings limits = const LimitSettings(),
-    String? inputMapOverride,
+    CartInputs? cartInputs,
   })  : _writer = writer,
-        _inputMapOverride = inputMapOverride,
+        _cartInputs = cartInputs,
         _charger = charger,
         _gate = gate,
         _lights = lights,
@@ -156,9 +157,10 @@ class CartCore {
   ///   [SimLocationSource] driving its demo loop at `drive.speed_mph`, so the
   ///   map and the speedometer agree; otherwise no receiver
   ///   ([NoLocationSource], `gps.fix` false).
-  /// - [inputMapOverride]: the owner's controller input map pick (a map id;
-  ///   null = chosen by the controller's identity). See
-  ///   [setInputMapOverride].
+  /// - [cartInputs]: the cart profile's controller input map (expected
+  ///   controller identity + which variable carries each input). Used when
+  ///   the connected controller matches it; otherwise the vendor default
+  ///   from `excar_tables` (unverified) and [inputMap] says why.
   /// - [simElapsed]: scenario clock for both simulators (default: real time
   ///   since creation).
   static CartCore create({
@@ -178,7 +180,7 @@ class CartCore {
     Duration reconnectDelay = const Duration(seconds: 2),
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     LimitSettings limits = const LimitSettings(),
-    String? inputMapOverride,
+    CartInputs? cartInputs,
   }) {
     final now = clock ?? DateTime.now;
     final sw = Stopwatch()..start();
@@ -285,7 +287,7 @@ class CartCore {
       simLights: input is SimLightsToggle ? input : null,
       controllerConfig: controllerConfig,
       limits: limits,
-      inputMapOverride: inputMapOverride,
+      cartInputs: cartInputs,
     );
   }
 
@@ -311,7 +313,7 @@ class CartCore {
   final ExcarControllerConfig _controllerConfig;
   final LimitSettings _limits;
   ExcarBusSource? _excar;
-  String? _inputMapOverride;
+  final CartInputs? _cartInputs;
   List<InputMap>? _inputMaps;
   SerialLink? _excarLink;
   Timer? _sweep;
@@ -363,8 +365,8 @@ class CartCore {
             mode: config.excar,
             limits: _limits,
             controllerConfig: _controllerConfig,
-            inputMaps: maps,
-            inputMapOverride: _inputMapOverride,
+            cartInputs: _cartInputs == null ? null : cartInputsMap(_cartInputs),
+            defaultInputMaps: maps,
             clock: _now);
         // ... or while the controller was being identified.
         if (await src.connect() && _started) await src.run();
@@ -388,22 +390,14 @@ class CartCore {
     }
   }
 
-  /// The shipped input maps; none when they cannot be loaded (then no
-  /// park brake / brake pedal is published, never a guess).
+  /// The shipped vendor-default input maps; none when they cannot be
+  /// loaded (then only the cart profile's inputs can apply).
   Future<List<InputMap>> _loadInputMaps() async {
     try {
       return _inputMaps ??= await _assets._tables.inputMaps();
     } on Object {
       return _inputMaps = const [];
     }
-  }
-
-  /// The owner's controller input map pick (a map id), or null to choose by
-  /// the controller's identity. Applies to the running connection.
-  String? get inputMapOverride => _inputMapOverride;
-  void setInputMapOverride(String? id) {
-    _inputMapOverride = id;
-    _excar?.setInputMapOverride(id);
   }
 
   /// The input map in use, null before the controller is identified.

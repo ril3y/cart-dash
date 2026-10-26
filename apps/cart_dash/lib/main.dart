@@ -92,7 +92,8 @@ Future<void> main() async {
     ..watchAdapter();
   DashBackend make(SourceConfig c) => makeBackend(c, assets,
       charger: chargerBle.connector,
-      location: liveGps ? AndroidLocationSource.new : null);
+      location: liveGps ? AndroidLocationSource.new : null,
+      cartInputs: profile.inputs);
   // On the head unit the cart is real, so default to live hardware (the
   // controller over USB, the charger over BLE); the Mac/dev build and tests
   // keep the simulator. A saved choice in Settings and any --dart-define
@@ -140,7 +141,9 @@ Future<void> main() async {
 /// Builds an unstarted backend (the DashController starts it), turning M0's
 /// unwired modes into readable errors.
 DashBackend makeBackend(SourceConfig c, CartAssets assets,
-    {ChargerConnector? charger, LocationSource Function()? location}) {
+    {ChargerConnector? charger,
+    LocationSource Function()? location,
+    CartInputs? cartInputs}) {
   if (c.excar == SourceMode.replay) {
     throw UnsupportedError('Controller replay: captures are not bundled '
         'in the app yet (use dart run tool/watch_bus.dart for replay)');
@@ -152,7 +155,8 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
       bridgeConnector: tcpBridgeConnector,
       chargerConnector: charger,
       serialConnector: usbSerialConnector,
-      location: location);
+      location: location,
+      cartInputs: cartInputs);
 }
 
 /// The Mac window: exactly the head unit's 1280x720, no title bar and no

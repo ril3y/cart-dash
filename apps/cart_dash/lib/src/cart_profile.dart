@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:ui';
 
+import 'package:cart_core/cart_core.dart' show CartInputs;
+
 /// Per-cart config (`assets/cart/cart_profile.json`): the car-stage art
 /// (one `stage` entry: swap the render by editing it), where the headlights
 /// and the pack slab sit (fractions of the image), and the power range.
@@ -16,6 +18,7 @@ class CartProfile {
     this.invertPackCurrent = false,
     this.battery = const PackSpec(),
     this.map = const MapConfig(),
+    this.inputs,
   });
 
   factory CartProfile.fromJson(Map<String, dynamic> j) {
@@ -57,7 +60,22 @@ class CartProfile {
       map: j['map'] == null
           ? const MapConfig()
           : MapConfig.fromJson(j['map'] as Map<String, dynamic>),
+      inputs: _inputs(j),
     );
+  }
+
+  /// `controller` (expected identity) + `inputs` (which variable carries
+  /// each input), strictly parsed; null when the profile has neither. A
+  /// malformed block throws [FormatException].
+  static CartInputs? _inputs(Map<String, dynamic> j) {
+    final c = j['controller'], i = j['inputs'];
+    if (c == null && i == null) return null;
+    if (c == null || i == null) {
+      throw const FormatException(
+          'cart profile: "controller" and "inputs" go together');
+    }
+    return CartInputs.fromProfile(
+        name: j['name'] as String, controller: c, inputs: i);
   }
 
   factory CartProfile.parse(String json) =>
@@ -67,6 +85,11 @@ class CartProfile {
 
   final String name;
   final Color defaultColor;
+
+  /// This cart's controller inputs (park brake, ...) and the controller
+  /// they apply to; passed to cart_core, which uses them only while the
+  /// connected controller matches.
+  final CartInputs? inputs;
 
   /// Status-bar wordmark (text; never a vendor logo).
   final String wordmark;

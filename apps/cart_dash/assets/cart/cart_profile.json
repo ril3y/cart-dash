@@ -47,5 +47,39 @@
     "tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     "attribution": "© OpenStreetMap contributors",
     "maxNativeZoom": 19
+  },
+  "controller": {
+    "_doc": "The motor controller fitted to this cart, as Controller > Info shows it (table, firmware FWVarsID.FWVarsVer, ConfigurationID, SWID). The inputs below are used only while the connected controller matches; otherwise the dash falls back to the EXCAR vendor default (unverified) and says so in Controller > Info.",
+    "table": "TFW-P0301",
+    "firmware": "3.1",
+    "configId": 149,
+    "swId": 4
+  },
+  "inputs": {
+    "_doc": "Which controller variable carries each input on THIS cart (docs/controller/input-maps.md). A source decodes the raw value: bit = that bit is 1, equals = raw equals it, neither = non-zero; activeLow inverts. null = not sensed on this cart (never shown). verified = date checked on the cart (or false); source = where the finding came from. The input-mapping wizard will update this block.",
+    "park_brake": {
+      "var": "DISignal",
+      "bit": 14,
+      "activeLow": true,
+      "verified": "2026-10-26",
+      "source": "docs/controller/input-mapping-2026-10-26.md",
+      "note": "Rest 0x4025 (released); lever on 0x002D, off 0x402D. HandBrakeSwitchDI / HandBrakeState / SignalRawPin23 do not follow the lever (HandBrakeDIPortSet = 23 is not the pin it is on). Bench-observed, not vendor-documented."
+    },
+    "brake_pedal": null,
+    "gear_forward": {
+      "var": "FwdDI",
+      "verified": "2026-10-26",
+      "source": "docs/controller/input-mapping-2026-10-26.md"
+    },
+    "gear_reverse": {
+      "var": "RevDI",
+      "verified": "2026-10-26",
+      "source": "docs/controller/input-mapping-2026-10-26.md"
+    },
+    "throttle_switch": {
+      "var": "ThrottleDI",
+      "verified": "2026-10-26",
+      "source": "docs/controller/input-mapping-2026-10-26.md"
+    }
   }
 }

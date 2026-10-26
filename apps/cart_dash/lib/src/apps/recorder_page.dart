@@ -199,7 +199,12 @@ class _RecorderPageState extends State<RecorderPage> {
     final alarms = bus.list(Keys.alarmCodes);
     final faults = bus.list(Keys.faultCodes);
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    // One scrolling column, markers straight under Record: on the head unit
+    // the pane is ~512 px wide and short, and a grid in an Expanded below
+    // the path and fault lines was squeezed out of sight.
+    return SingleChildScrollView(
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Expanded(
           child: Text(
@@ -251,8 +256,37 @@ class _RecorderPageState extends State<RecorderPage> {
           ),
         ),
       ]),
+      const SizedBox(height: 12),
+      LayoutBuilder(builder: (context, box) {
+        const gap = 8.0;
+        final cols = box.maxWidth < 360 ? 2 : 3;
+        final w = ((box.maxWidth - gap * (cols - 1)) / cols).floorToDouble();
+        return Wrap(
+          key: const Key('recorder.markers'),
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final m in kRecorderMarkers)
+              SizedBox(
+                  width: w, height: 56, child: _markerButton(context, m, m)),
+            SizedBox(
+                width: w,
+                height: 56,
+                child: _markerButton(context, 'Mark', null)),
+          ],
+        );
+      }),
+      if (_recentMarkers.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('Marked: ${_recentMarkers.join(' · ')}',
+              key: const Key('recorder.recent'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.caption.copyWith(color: p.text)),
+        ),
       if (_lastPath != null) ...[
-        const SizedBox(height: 4),
+        const SizedBox(height: 8),
         SelectableText(_lastPath!,
             key: const Key('recorder.path'), style: t.caption),
       ],
@@ -264,29 +298,7 @@ class _RecorderPageState extends State<RecorderPage> {
           'alarms: ${alarms.isEmpty ? '—' : alarms.join(', ')}',
           key: const Key('recorder.faults'),
           style: t.caption),
-      const SizedBox(height: 12),
-      Expanded(
-        child: GridView.count(
-          crossAxisCount: 3,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          childAspectRatio: 2.2,
-          children: [
-            for (final m in kRecorderMarkers) _markerButton(context, m, m),
-            _markerButton(context, 'Mark', null),
-          ],
-        ),
-      ),
-      if (_recentMarkers.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text('Marked: ${_recentMarkers.join(' · ')}',
-              key: const Key('recorder.recent'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.caption.copyWith(color: p.text)),
-        ),
-    ]);
+    ]));
   }
 
   Widget _markerButton(BuildContext context, String title, String? label) {

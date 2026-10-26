@@ -20,6 +20,7 @@ export 'package:vehicle_bus/vehicle_bus.dart';
 
 export 'src/cart_core.dart'
     show CartCore, CartAssets, BridgeConnector, ChargerConnector, SerialConnector;
+export 'src/cart_inputs.dart' show CartInputs;
 export 'src/battery_health.dart'
     show BatteryHealthView, CycleSample, HealthFindingView, WateringLog;
 export 'src/charger_source.dart' show chargerStage;
@@ -32,7 +33,6 @@ export 'src/controller_views.dart'
         ControllerReadout,
         ControllerValue,
         InputMapInputView,
-        InputMapOption,
         InputMapView,
         ReadoutKind;
 export 'src/fault_views.dart'

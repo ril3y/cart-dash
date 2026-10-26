@@ -4,99 +4,113 @@ Which controller variable carries the parking brake, the brake pedal, the
 gear selector and the throttle switch depends on how a cart is wired, not
 only on the controller firmware. On the owner's cart the configured
 `HandBrakeDIPortSet = 23` is not where the lever switch is: the lever shows up
-as `DISignal` bit 14. So these facts live in data, one JSON file per
-controller/cart, selected by the controller's identity with a manual override
-(the same pattern as docs/specs/head-unit-abstraction.md).
+as `DISignal` bit 14. So these are hardware facts in data:
 
-Code: `packages/excar_tables/lib/src/input_map.dart` (parser, decode,
-selection; pure Dart). Files: `packages/excar_tables/assets/input_maps/`, each
-listed in `kInputMapFiles`, bundled into the app by
-`apps/cart_dash/tool/sync_assets.dart`.
+- **The cart's own inputs live in its cart profile**
+  (`apps/cart_dash/assets/cart/cart_profile.json`, blocks `controller` and
+  `inputs`), checked on that cart.
+- **A vendor default** (ExCarLIVE logic, unverified) ships in
+  `packages/excar_tables/assets/input_maps/` for any other controller.
 
-## Schema
+There is no Settings override: hardware facts are not user toggles. The
+cart profile is where they change (later: the input-mapping wizard writes
+its `inputs` block).
+
+Code: `packages/excar_tables/lib/src/input_map.dart` (`InputMap` parser,
+decode, `selectInputMap`; pure Dart). cart_core wraps the cart's map in the
+opaque `CartInputs` (packages/cart_core/lib/src/cart_inputs.dart; no
+excar_tables type leaves cart_core). The app parses the profile
+(`CartProfile.inputs`, apps/cart_dash/lib/src/cart_profile.dart, via
+`CartInputs.fromProfile`) and passes it to `CartCore.create(cartInputs:)`.
+
+## Cart profile blocks
 
 ```json
-{
-  "id": "bintelli-beyond-tfw-p0301",
-  "name": "Bintelli Beyond (owner's cart, TFW-P0301)",
-  "source": "docs/controller/input-mapping-2026-10-26.md",
-  "note": "optional",
-  "match": {"table": "TFW-P0301", "firmware": "3.1", "configId": 149, "swId": 4},
-  "inputs": {
-    "park_brake": {"var": "DISignal", "bit": 14, "activeLow": true,
-                   "verified": "2026-10-26", "note": "optional"},
-    "brake_pedal": null,
-    "gear_forward": {"var": "FwdDI", "verified": "2026-10-26"}
-  }
+"controller": {
+  "table": "TFW-P0301",
+  "firmware": "3.1",
+  "configId": 149,
+  "swId": 4
+},
+"inputs": {
+  "park_brake": {
+    "var": "DISignal", "bit": 14, "activeLow": true,
+    "verified": "2026-10-26",
+    "source": "docs/controller/input-mapping-2026-10-26.md",
+    "note": "optional"
+  },
+  "brake_pedal": null,
+  "gear_forward": {"var": "FwdDI", "verified": "2026-10-26"},
+  "gear_reverse": {"var": "RevDI", "verified": "2026-10-26"},
+  "throttle_switch": {"var": "ThrottleDI", "verified": "2026-10-26"}
 }
 ```
 
-- `id`: lower-case letters, digits, `.`, `_`, `-`. Stored as the owner's pick.
-- `match`: every field given must equal the controller's. `table` is a name or
-  a list of names (required). Optional: `firmware` (`"FWVarsID.FWVarsVer"`,
-  e.g. `"3.1"`), `configId` (ConfigurationID), `swId` (SWID), `swVer` (SWVer),
-  `motId` (MotID). These are the identity words the controller reports at
-  connect (addresses 122..139). There is no hardware revision: GETINFO gives
-  only the FreeMASTER protocol/buffer facts and "CM7 FreeMASTER", and no
-  variable in the table holds a board revision.
+- `controller`: the identity the inputs apply to. Every field given must
+  equal the connected controller's. `table` is a name or a list (required).
+  Optional: `firmware` (`"FWVarsID.FWVarsVer"`, e.g. `"3.1"`), `configId`
+  (ConfigurationID), `swId` (SWID), `swVer` (SWVer), `motId` (MotID): the
+  identity words the controller reports at connect (addresses 122..139).
+  There is no hardware revision: GETINFO gives only FreeMASTER
+  protocol/buffer facts and "CM7 FreeMASTER", and no table variable holds a
+  board revision.
 - `inputs`: keys from `park_brake`, `brake_pedal`, `gear_forward`,
   `gear_reverse`, `throttle_switch`. A value is a source object, or `null` =
-  **not sensed on this cart** (the dash hides it, never guesses). An input
-  left out is unknown and is also not shown.
+  **not sensed on this cart** (never shown, never guessed). An input left
+  out is unknown and also not shown.
 - A source decodes the variable's **raw** value (the integer in controller
-  memory, before any scale; Word16 taken as unsigned for bit tests):
-  - `bit` (0..31, and within the variable's width): on = that bit is 1;
+  memory, before any scale; taken as unsigned for bit tests):
+  - `bit` (0..31, within the variable's width): on = that bit is 1;
   - `equals` (integer): on = raw == equals;
   - neither: on = raw != 0;
   - `activeLow: true` inverts the result (with `bit` or neither; not with
-    `equals`).
-  - `verified`: the date it was checked on a real cart (`YYYY-MM-DD`) or
-    `false`. Required.
-- Parsing is strict: unknown fields, unknown inputs, a bad bit or date, or
-  `bit` with `equals` are errors. `problemsOn(table)` rejects a map whose
-  variables the connected table lacks or whose bit is beyond the variable.
+    `equals`);
+  - `verified`: date checked on the cart (`YYYY-MM-DD`) or `false`
+    (required); `source`, `note`: free text.
+- Keys starting with `_` (`_doc`) are comments. Anything else unknown is an
+  error: unknown fields or inputs, a bad bit or date, `bit` with `equals`,
+  `controller` without `inputs`. The bundled profile is checked by
+  apps/cart_dash/test/input_map_info_test.dart.
 
-## Shipped maps
+The vendor-default file uses the same shape as a standalone map:
+`{id, name, source, note, match: {...controller fields...}, inputs: {...}}`.
 
-| id | match | park brake | brake pedal | status |
+| map | applies to | park brake | brake pedal | status |
 |---|---|---|---|---|
-| `bintelli-beyond-tfw-p0301` | TFW-P0301, firmware 3.1, configuration 149, SWID 4 | `DISignal` bit 14, active-low | not sensed | verified 2026-10-26 (wizard report) |
-| `excar-vendor-default-tfw-p030x` | TFW-P0300..P0304 | `HandBrakeState == 1` | `BrakeState == 1` | unverified (ExCarLIVE logic) |
+| cart profile (owner's cart) | TFW-P0301, firmware 3.1, configuration 149, SWID 4 | `DISignal` bit 14, active-low | not sensed | verified 2026-10-26 (wizard report) |
+| `excar-vendor-default-tfw-p030x` | TFW-P0300..P0304 | `HandBrakeState == 1` | `BrakeState == 1` | unverified |
 
 The vendor default holds only where a cart is wired as its controller is
 configured. On type-0 controllers (MotorControllerNo = 0) the tables hide
 `HandBrakeSwitchDI`/`HandBrakeState` and ExCarLIVE's HAND BRK LED is
 unreliable; on the owner's cart `HandBrakeState` does not follow the lever.
-The bit-14 rule is bench-observed, not vendor-documented.
+The bit-14 rule is bench-observed, not vendor-documented, which is why it is
+gated on this exact controller identity.
 
 ## Selection
 
-On connect, `ExcarBusSource` builds the identity (table, firmware, ConfigurationID,
-SWID, SWVer, MotID) and calls `selectInputMap`:
+On connect `ExcarBusSource` builds the identity (table, firmware,
+ConfigurationID, SWID, SWVer, MotID) and calls `selectInputMap`:
 
-1. The owner's pick (`DashSettings.inputMap`, persisted in `settings.v1` as
-   `inputMap`) when it names a shipped map whose variables exist in the
-   connected table. A pick that does not fit is reported and ignored.
-2. Otherwise the most specific map whose `match` fits and whose variables
-   exist (specificity = number of match fields; ties by id). The owner's
-   cart gets its own map; any other TFW-P030x controller gets the vendor
-   default.
-3. No map fits: no brake inputs are published.
+1. The cart profile's inputs when the controller matches its `controller`
+   block and their variables exist in the connected table.
+2. Otherwise the most specific vendor default that fits (ties by id), and
+   the mismatch is flagged ("The cart profile expects ...; this controller
+   is ...") in Controller › Info.
+3. Nothing fits: no brake inputs are published.
 
-The variables the map names are added to the slow poll lane
-(`PollerConfig.withSlowVars`, ~1 Hz); a change of pick while connected
-rebuilds the poll plan between two cycles. Read-only throughout (READMEM).
+The variables of the active map are added to the slow poll lane
+(`PollerConfig.withSlowVars`, ~1 Hz). Read-only throughout (READMEM).
 
-Controller › Info › Inputs shows the active map, verified or unverified,
-automatic or picked, and each input's source; tap it to pick a map or go
-back to Automatic.
+Controller › Info › Inputs shows, read-only: cart profile or vendor default,
+verified or unverified, the identity it applies to, any mismatch, and each
+input's source with its verified date (or "Not sensed").
 
 ## Bus keys
 
 - `drive.park_brake`, `drive.brake_pedal` (boolean, slow lane, stale after
-  5 s): published only for inputs the active map has a source for. Inputs the
-  map marks not sensed are never published (and cleared on a map change).
-- `ctrl.input_map`: id of the active map (null: none).
+  5 s): published only for inputs the active map has a source for.
+- `ctrl.input_map`: `cart-profile`, the vendor map's id, or null.
 - `ctrl.inputs_verified`: the active map's inputs with a `verified` date.
 
 Unverified inputs are published (diagnostics can read them) but the stage
@@ -105,21 +119,18 @@ circle with arcs, "Parking brake") while `drive.park_brake` is on and fresh,
 and the pedal-brake telltale only if `brake_pedal` is verified (not on the
 owner's cart). Gear stays on its existing `FwdDI`/`RevDI` logic for now.
 
-## Adding a map from a wizard report
+## Updating a cart's inputs from a wizard report
 
 1. Run Controller › Tools › Input mapping on the cart and export the report
-   (e.g. `docs/controller/input-mapping-2026-10-26.md`). Read its
-   Interpretation: which variable (and bit, and polarity) follows each input,
-   and which inputs changed nothing (`null`, not sensed).
-2. Note the identity from Controller › Info: table, firmware, Configuration,
-   Software.
-3. Write `assets/input_maps/<id>.json` with a `match` pinning that identity,
-   `verified` set to the report date, and `source` pointing at the report.
-4. Add the file name to `kInputMapFiles`, run
-   `dart run tool/sync_assets.dart` in `apps/cart_dash`, and run
-   `dart test test/input_map_test.dart` in `packages/excar_tables` (it checks
-   every listed map parses and fits its tables, and that no file is unlisted).
+   (e.g. `docs/controller/input-mapping-2026-10-26.md`). Its Interpretation
+   says which variable (bit, polarity) follows each input and which inputs
+   changed nothing (`null`).
+2. Copy the identity from Controller › Info into the profile's `controller`
+   block.
+3. Edit the profile's `inputs`: `verified` = the report date, `source` = the
+   report path.
+4. Run `flutter test test/input_map_info_test.dart` in `apps/cart_dash`.
 
-Next step: have the wizard emit this JSON directly (a "Save as input map"
-action next to the Markdown export), so step 3 is a review rather than
-hand-writing.
+Next step: the wizard writes/updates the cart profile's `inputs` itself
+(per-entry `verified` and `source` are there for that), so step 3 becomes a
+review.

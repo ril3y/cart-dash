@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart';
+import 'package:cart_core/src/cart_inputs.dart';
 import 'package:cart_core/src/excar_source.dart';
 import 'package:excar_driver/excar_driver.dart';
 import 'package:excar_tables/excar_tables.dart';
@@ -67,10 +68,34 @@ void main() {
 
   late MuteLink lastLink;
 
+  // The owner's cart profile inputs (apps/cart_dash/assets/cart/
+  // cart_profile.json `controller` + `inputs`), as the app hands them in.
+  final ownerCart = cartInputsMap(CartInputs.fromProfile(
+    name: 'White 6-seater (2023)',
+    controller: {
+      'table': 'TFW-P0301',
+      'firmware': '3.1',
+      'configId': 149,
+      'swId': 4,
+    },
+    inputs: {
+      'park_brake': {
+        'var': 'DISignal',
+        'bit': 14,
+        'activeLow': true,
+        'verified': '2026-10-26',
+      },
+      'brake_pedal': null,
+      'gear_forward': {'var': 'FwdDI', 'verified': '2026-10-26'},
+      'gear_reverse': {'var': 'RevDI', 'verified': '2026-10-26'},
+      'throttle_switch': {'var': 'ThrottleDI', 'verified': '2026-10-26'},
+    },
+  ));
+
   Future<(ExcarBusSource, VehicleBus, FakeClock)> rig(
       {bool drive = true,
       Map<String, int> poke = const {},
-      String? inputMap}) async {
+      bool withCart = true}) async {
     final clock = FakeClock();
     final table = await tables.varTable('TFW-P0301');
     final link = MuteLink(SimulatedExcarLink.fromSeed(assets.simSeedJson!,
@@ -87,8 +112,8 @@ void main() {
         writer: bus.claimWriter(),
         mode: SourceMode.sim,
         controllerConfig: fastController,
-        inputMaps: await tables.inputMaps(),
-        inputMapOverride: inputMap,
+        cartInputs: withCart ? ownerCart : null,
+        defaultInputMaps: await tables.inputMaps(),
         clock: clock.now);
     expect(await src.connect(), isTrue);
     return (src, bus, clock);
@@ -169,7 +194,7 @@ void main() {
   });
 
   group('input map: park brake / brake pedal', () {
-    const owner = 'bintelli-beyond-tfw-p0301';
+    const owner = 'cart-profile';
     const vendor = 'excar-vendor-default-tfw-p030x';
 
     Future<void> tick(ExcarBusSource src, FakeClock clock) async {
@@ -180,7 +205,8 @@ void main() {
     test('the owner\'s controller: verified map, DISignal polled', () async {
       final (src, bus, clock) = await rig(drive: false);
       expect(src.inputMap!.map!.id, owner);
-      expect(src.inputMap!.choice, InputMapChoice.auto);
+      expect(src.inputMap!.origin, InputMapOrigin.cartProfile);
+      expect(src.inputMap!.mismatch, isNull);
       await tick(src, clock);
       expect(bus.text(Keys.ctrlInputMap), owner);
       expect(bus.latest(Keys.ctrlInputsVerified)!.asList,
@@ -218,6 +244,9 @@ void main() {
       final (src, bus, clock) =
           await rig(drive: false, poke: {'ConfigurationID': 150});
       expect(src.inputMap!.map!.id, vendor);
+      expect(src.inputMap!.origin, InputMapOrigin.vendorDefault);
+      expect(src.inputMap!.mismatch, contains('configuration 149'));
+      expect(src.inputMap!.mismatch, contains('configuration 150'));
       await tick(src, clock);
       expect(bus.text(Keys.ctrlInputMap), vendor);
       expect(bus.latest(Keys.ctrlInputsVerified)!.asList, isEmpty);
@@ -227,18 +256,12 @@ void main() {
       await src.close();
     });
 
-    test('manual pick, then back to automatic, while connected', () async {
-      final (src, bus, clock) = await rig(drive: false, inputMap: vendor);
-      expect(src.inputMap!.choice, InputMapChoice.manual);
-      await tick(src, clock);
-      expect(bus.latest(Keys.brakePedal)?.asBool, isFalse);
-      src.setInputMapOverride(null);
-      expect(src.inputMap!.map!.id, owner);
-      // The pedal is not sensed under the owner's map: cleared at once.
-      expect(bus.latest(Keys.brakePedal)?.value, isNull);
+    test('no cart profile inputs: vendor default, no mismatch', () async {
+      final (src, bus, clock) = await rig(drive: false, withCart: false);
+      expect(src.inputMap!.map!.id, vendor);
+      expect(src.inputMap!.mismatch, isNull);
       await tick(src, clock);
       expect(bus.latest(Keys.parkBrake)?.asBool, isTrue);
-      expect(bus.latest(Keys.brakePedal)?.value, isNull);
       await src.close();
     });
 

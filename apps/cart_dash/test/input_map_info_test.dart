@@ -1,38 +1,24 @@
+import 'dart:io';
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/controller_app.dart';
 import 'package:cart_dash/src/bus_model.dart';
+import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
-import 'package:cart_dash/src/settings.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
-import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'helpers.dart';
 
 const _sim = SourceConfig();
 
-const _options = [
-  InputMapOption(
-      id: 'bintelli-beyond-tfw-p0301',
-      name: "Bintelli Beyond (owner's cart, TFW-P0301)",
-      verified: true,
-      matches: true),
-  InputMapOption(
-      id: 'excar-vendor-default-tfw-p030x',
-      name: 'EXCAR vendor default (TFW-P030x)',
-      verified: false,
-      matches: true),
-];
-
-const ownerMap = InputMapView(
-  id: 'bintelli-beyond-tfw-p0301',
-  name: "Bintelli Beyond (owner's cart, TFW-P0301)",
+const cartMap = InputMapView(
+  fromCartProfile: true,
+  name: 'White 6-seater (2023)',
   verified: true,
-  manual: false,
   match: 'table TFW-P0301 · firmware 3.1 · configuration 149 · software 4',
+  source: 'cart profile',
   inputs: [
     InputMapInputView(
         id: 'park_brake',
@@ -41,7 +27,22 @@ const ownerMap = InputMapView(
         verified: '2026-10-26'),
     InputMapInputView(id: 'brake_pedal', label: 'Brake pedal'),
   ],
-  options: _options,
+);
+
+const vendorMap = InputMapView(
+  fromCartProfile: false,
+  name: 'EXCAR vendor default (TFW-P030x)',
+  verified: false,
+  match: 'table TFW-P0300/TFW-P0301/TFW-P0302/TFW-P0303/TFW-P0304',
+  mismatch: 'The cart profile expects table TFW-P0301 · firmware 3.1 · '
+      'configuration 149 · software 4; this controller is table TFW-P0301 · '
+      'firmware 3.1 · configuration 150 · software 4',
+  inputs: [
+    InputMapInputView(
+        id: 'park_brake',
+        label: 'Parking brake',
+        source: 'HandBrakeState == 1'),
+  ],
 );
 
 void main() {
@@ -77,74 +78,66 @@ void main() {
   String text(WidgetTester tester, String key) =>
       tester.widget<Text>(find.byKey(Key(key))).data!;
 
-  testWidgets('no map section before the controller is identified',
+  Finder inRow(String id, String t) => find.descendant(
+      of: find.byKey(Key('controller.inputs.$id')), matching: find.text(t));
+
+  testWidgets('no inputs section before the controller is identified',
       (tester) async {
     final c = await pump(tester, FakeBackend(config: _sim, values: parked()));
-    expect(find.byKey(const Key('controller.inputs.map')), findsNothing);
+    expect(find.byKey(const Key('controller.inputs.status')), findsNothing);
     await finish(tester, c);
   });
 
-  testWidgets('active map, verified, each input; pick another and back',
+  testWidgets('cart profile inputs: verified, each input, read-only',
       (tester) async {
-    final b = FakeBackend(config: _sim, values: parked())..inputMap = ownerMap;
+    final b = FakeBackend(config: _sim, values: parked())..inputMap = cartMap;
     final c = await pump(tester, b);
-    expect(b.inputMapOverride, isNull, reason: 'automatic by default');
-    expect(text(tester, 'controller.inputs.name'),
-        "Bintelli Beyond (owner's cart, TFW-P0301)");
     expect(text(tester, 'controller.inputs.status'),
-        "Verified on a cart · chosen by the controller's identity");
+        'Cart profile · verified on this cart');
+    expect(text(tester, 'controller.inputs.match'),
+        'For table TFW-P0301 · firmware 3.1 · configuration 149 · software 4');
+    expect(find.byKey(const Key('controller.inputs.mismatch')), findsNothing);
     expect(
-        find.descendant(
-            of: find.byKey(const Key('controller.inputs.park_brake')),
-            matching:
-                find.text('DISignal bit 14 active-low · verified 2026-10-26')),
+        inRow('park_brake', 'DISignal bit 14 active-low · verified 2026-10-26'),
         findsOneWidget);
-    expect(
-        find.descendant(
-            of: find.byKey(const Key('controller.inputs.brake_pedal')),
-            matching: find.text('Not sensed')),
-        findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('controller.inputs.map')));
-    await tester.pumpAndSettle();
-    expect(find.text('Controller inputs'), findsOneWidget);
-    await tester.tap(find.byKey(
-        const Key('controller.inputs.option.excar-vendor-default-tfw-p030x')));
-    await tester.pumpAndSettle();
-    expect(b.inputMapOverride, 'excar-vendor-default-tfw-p030x');
-    expect(c.settings.inputMap, 'excar-vendor-default-tfw-p030x');
-
-    await tester.tap(find.byKey(const Key('controller.inputs.map')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('controller.inputs.option.auto')));
-    await tester.pumpAndSettle();
-    expect(b.inputMapOverride, isNull);
-    expect(c.settings.inputMap, isNull);
+    expect(inRow('brake_pedal', 'Not sensed'), findsOneWidget);
+    // Hardware facts, not a setting: nothing to tap.
+    expect(find.byType(SimpleDialog), findsNothing);
     await finish(tester, c);
   });
 
-  testWidgets('a saved pick reaches the backend at start', (tester) async {
-    final b = FakeBackend(config: _sim, values: parked());
-    final c = controllerFor(b,
-        settings:
-            DashSettings.memory(inputMap: 'excar-vendor-default-tfw-p030x'));
-    expect(b.inputMapOverride, 'excar-vendor-default-tfw-p030x');
-    c.dispose();
+  testWidgets('another controller: vendor default, mismatch flagged',
+      (tester) async {
+    final b = FakeBackend(config: _sim, values: parked())..inputMap = vendorMap;
+    final c = await pump(tester, b);
+    expect(text(tester, 'controller.inputs.status'),
+        'Vendor default · unverified');
+    expect(text(tester, 'controller.inputs.mismatch'),
+        contains('configuration 150'));
+    expect(inRow('park_brake', 'HandBrakeState == 1 · unverified'),
+        findsOneWidget);
+    await finish(tester, c);
   });
 
-  test('the pick is persisted in settings.v1', () async {
-    SharedPreferencesAsyncPlatform.instance =
-        InMemorySharedPreferencesAsync.empty();
-    final prefs = SharedPreferencesAsync();
-    Future<DashSettings> load() =>
-        DashSettings.load(prefs, defaultColor: const Color(0xFFFFFFFF));
-    final s = await load();
-    expect(s.inputMap, isNull);
-    s.inputMap = 'bintelli-beyond-tfw-p0301';
-    await Future<void>.delayed(Duration.zero);
-    expect((await load()).inputMap, 'bintelli-beyond-tfw-p0301');
-    s.inputMap = null;
-    await Future<void>.delayed(Duration.zero);
-    expect((await load()).inputMap, isNull);
+  test('the bundled cart profile carries the verified inputs', () {
+    final p = CartProfile.parse(
+        File('assets/cart/cart_profile.json').readAsStringSync());
+    final m = p.inputs!;
+    expect(m.controller,
+        'table TFW-P0301 · firmware 3.1 · configuration 149 · software 4');
+    expect(m.verified, isTrue);
+    expect(m.sources['park_brake'], 'DISignal bit 14 active-low');
+    expect(m.verifiedOn('park_brake'), '2026-10-26');
+    expect(m.decode('park_brake', 0x4025), isFalse, reason: 'released');
+    expect(m.decode('park_brake', 0x002D), isTrue, reason: 'set');
+    expect(m.sources.containsKey('brake_pedal'), isTrue);
+    expect(m.sources['brake_pedal'], isNull, reason: 'not sensed');
+    expect(m.decode('brake_pedal', 1), isNull);
+  });
+
+  test('a profile with controller but no inputs is rejected', () {
+    final j = File('assets/cart/cart_profile.json').readAsStringSync();
+    expect(() => CartProfile.parse(j.replaceFirst('"inputs"', '"_inputs"')),
+        throwsFormatException);
   });
 }

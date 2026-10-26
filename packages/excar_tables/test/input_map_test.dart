@@ -8,6 +8,37 @@ import 'package:test/test.dart';
 const owner = ControllerIdentityFacts(
     table: 'TFW-P0301', fwId: 3, fwVer: 1, configId: 149, swId: 4, swVer: 201);
 
+const vendorId = 'excar-vendor-default-tfw-p030x';
+
+/// The owner's cart profile inputs, as the app builds them from
+/// cart_profile.json (`controller` + `inputs`).
+final Map<String, Object?> ownerCartJson = {
+  'id': 'cart-profile',
+  'name': 'White 6-seater (2023)',
+  'source': 'cart profile',
+  'match': {
+    '_doc': 'comments are allowed',
+    'table': 'TFW-P0301',
+    'firmware': '3.1',
+    'configId': 149,
+    'swId': 4,
+  },
+  'inputs': {
+    '_doc': 'comments are allowed',
+    'park_brake': {
+      'var': 'DISignal',
+      'bit': 14,
+      'activeLow': true,
+      'verified': '2026-10-26',
+      'source': 'docs/controller/input-mapping-2026-10-26.md',
+    },
+    'brake_pedal': null,
+    'gear_forward': {'var': 'FwdDI', 'verified': '2026-10-26'},
+    'gear_reverse': {'var': 'RevDI', 'verified': '2026-10-26'},
+    'throttle_switch': {'var': 'ThrottleDI', 'verified': '2026-10-26'},
+  },
+};
+
 Map<String, Object?> minimal() => {
       'id': 'test-map',
       'name': 'Test',
@@ -24,24 +55,25 @@ void expectRejected(Map<String, Object?> j, String why) => expect(
 
 void main() {
   late ExcarTableStore store;
-  late List<InputMap> maps;
+  late List<InputMap> defaults;
   late VarTable p0301;
+  late InputMap cart;
   setUpAll(() async {
     store = await packageTableStore();
-    maps = await store.inputMaps();
+    defaults = await store.inputMaps();
     p0301 = await store.varTable('TFW-P0301');
+    cart = InputMap.fromJson(ownerCartJson);
   });
 
   group('decode', () {
     test('owner park brake: DISignal bit 14, active-low', () {
-      final park = maps
-          .firstWhere((m) => m.id == 'bintelli-beyond-tfw-p0301')
-          .inputs['park_brake']!;
+      final park = cart.inputs['park_brake']!;
       expect(park.decode(0x4025), isFalse, reason: 'rest: released');
       expect(park.decode(0x402D), isFalse, reason: 'lever off, forward on');
       expect(park.decode(0x002D), isTrue, reason: 'lever on');
       expect(park.decode(0x0025), isTrue, reason: 'the dump (parked)');
       expect(park.describe(), 'DISignal bit 14 active-low');
+      expect(park.source, 'docs/controller/input-mapping-2026-10-26.md');
     });
 
     test('equals, plain non-zero, bit 15 of a negative raw', () {
@@ -62,26 +94,25 @@ void main() {
   });
 
   group('parser', () {
-    test('the shipped maps parse and fit their tables', () async {
-      expect(maps.map((m) => m.id), [
-        'bintelli-beyond-tfw-p0301',
-        'excar-vendor-default-tfw-p030x',
-      ]);
-      for (final m in maps) {
-        for (final t in m.match.tables) {
-          expect(m.problemsOn(await store.varTable(t)), isEmpty,
-              reason: '${m.id} on $t');
-        }
+    test('only the vendor default ships here; it fits its tables', () async {
+      expect(defaults.map((m) => m.id), [vendorId]);
+      final vendor = defaults.single;
+      for (final t in vendor.match.tables) {
+        expect(vendor.problemsOn(await store.varTable(t)), isEmpty, reason: t);
       }
-      final owner = maps.first;
-      expect(owner.inputs.containsKey('brake_pedal'), isTrue);
-      expect(owner.inputs['brake_pedal'], isNull, reason: 'not sensed');
-      expect(owner.verified, isTrue);
-      expect(owner.match.specificity, 4);
-      final vendor = maps.last;
       expect(vendor.verified, isFalse);
       expect(vendor.inputs['park_brake']!.equals, 1);
+      expect(vendor.inputs['park_brake']!.varName, 'HandBrakeState');
       expect(vendor.inputs['brake_pedal']!.varName, 'BrakeState');
+    });
+
+    test('the cart profile shape: comments, null = not sensed, verified', () {
+      expect(cart.inputs.containsKey('brake_pedal'), isTrue);
+      expect(cart.inputs['brake_pedal'], isNull);
+      expect(cart.verified, isTrue);
+      expect(cart.match.specificity, 4);
+      expect(cart.problemsOn(p0301), isEmpty);
+      expect(cart.varNames, {'DISignal', 'FwdDI', 'RevDI', 'ThrottleDI'});
     });
 
     test('every file in assets/input_maps is listed', () async {
@@ -91,13 +122,6 @@ void main() {
           if (f.path.endsWith('.json')) f.uri.pathSegments.last
       ]..sort();
       expect(files, [...kInputMapFiles]..sort());
-    });
-
-    test('a minimal map', () {
-      final m = InputMap.fromJson(minimal());
-      expect(m.varNames, {'DISignal'});
-      expect(m.verified, isFalse);
-      expect(m.problemsOn(p0301), isEmpty);
     });
 
     test('rejects unknown fields, inputs and malformed sources', () {
@@ -166,6 +190,10 @@ void main() {
         'match': {'table': 'TFW-P0301', 'firmware': 3.1}
       }, 'firmware');
       expectRejected({...minimal(), 'inputs': {}}, 'non-empty');
+      expectRejected({
+        ...minimal(),
+        'inputs': {'_doc': 'only a comment'}
+      }, 'non-empty');
       expectRejected({...minimal(), 'id': 'Bad Id'}, '"id"');
       expect(() => InputMap.parse('{'), throwsFormatException);
     });
@@ -189,13 +217,22 @@ void main() {
   });
 
   group('selection', () {
-    test('the owner\'s controller gets the owner\'s map', () {
-      final s = selectInputMap(maps, owner, p0301);
-      expect(s.map!.id, 'bintelli-beyond-tfw-p0301');
-      expect(s.choice, InputMapChoice.auto);
+    InputMapSelection select(ControllerIdentityFacts id,
+            {InputMap? cartMap, VarTable? table}) =>
+        selectInputMap(
+            cart: cartMap,
+            defaults: defaults,
+            identity: id,
+            table: table ?? p0301);
+
+    test('the owner\'s controller gets the cart profile\'s inputs', () {
+      final s = select(owner, cartMap: cart);
+      expect(s.map, same(cart));
+      expect(s.origin, InputMapOrigin.cartProfile);
+      expect(s.mismatch, isNull);
     });
 
-    test('another configuration falls back to the vendor default', () {
+    test('another controller: vendor default, mismatch flagged', () {
       for (final id in [
         const ControllerIdentityFacts(
             table: 'TFW-P0301', fwId: 3, fwVer: 1, configId: 150, swId: 4),
@@ -203,52 +240,64 @@ void main() {
             table: 'TFW-P0301', fwId: 3, fwVer: 1, configId: 149, swId: 5),
         const ControllerIdentityFacts(table: 'TFW-P0301'),
       ]) {
-        expect(selectInputMap(maps, id, p0301).map!.id,
-            'excar-vendor-default-tfw-p030x');
+        final s = select(id, cartMap: cart);
+        expect(s.map!.id, vendorId);
+        expect(s.origin, InputMapOrigin.vendorDefault);
+        expect(s.mismatch, startsWith('The cart profile expects table '));
       }
+    });
+
+    test('no cart inputs: vendor default without a mismatch', () {
+      final s = select(owner);
+      expect(s.map!.id, vendorId);
+      expect(s.mismatch, isNull);
+    });
+
+    test('cart inputs that do not fit the table: vendor default', () {
+      final bad = InputMap.fromJson({
+        ...ownerCartJson,
+        'inputs': {
+          'park_brake': {'var': 'NoSuchVar', 'verified': '2026-10-26'}
+        }
+      });
+      final s = select(owner, cartMap: bad);
+      expect(s.map!.id, vendorId);
+      expect(s.mismatch, contains('NoSuchVar'));
     });
 
     test('other tables: vendor default; unknown table: none', () async {
       final p0303 = await store.varTable('TFW-P0303');
       expect(
-          selectInputMap(maps,
-                  const ControllerIdentityFacts(table: 'TFW-P0303'), p0303)
+          select(const ControllerIdentityFacts(table: 'TFW-P0303'),
+                  table: p0303)
               .map!
               .id,
-          'excar-vendor-default-tfw-p030x');
-      expect(
-          selectInputMap(maps,
-                  const ControllerIdentityFacts(table: 'TFW-P0999'), p0301)
-              .map,
-          isNull);
+          vendorId);
+      final none = select(const ControllerIdentityFacts(table: 'TFW-P0999'));
+      expect(none.map, isNull);
+      expect(none.origin, isNull);
     });
 
-    test('most specific wins; ties by id', () {
-      InputMap m(String id, Map<String, Object?> match) => InputMap.fromJson({
-            ...minimal(),
-            'id': id,
-            'match': match,
-          });
+    test('most specific default wins; ties by id', () {
+      InputMap m(String id, Map<String, Object?> match) =>
+          InputMap.fromJson({...minimal(), 'id': id, 'match': match});
       final list = [
         m('b-table', {'table': 'TFW-P0301'}),
         m('a-table', {'table': 'TFW-P0301'}),
         m('fw', {'table': 'TFW-P0301', 'firmware': '3.1'}),
         m('fw-sw', {'table': 'TFW-P0301', 'firmware': '3.1', 'swVer': 201}),
       ];
-      expect(selectInputMap(list, owner, p0301).map!.id, 'fw-sw');
-      expect(selectInputMap(list.take(2).toList(), owner, p0301).map!.id,
+      expect(
+          selectInputMap(defaults: list, identity: owner, table: p0301).map!.id,
+          'fw-sw');
+      expect(
+          selectInputMap(
+                  defaults: list.take(2).toList(),
+                  identity: owner,
+                  table: p0301)
+              .map!
+              .id,
           'a-table');
-    });
-
-    test('manual override wins; a bad one falls back with a reason', () {
-      final s = selectInputMap(maps, owner, p0301,
-          overrideId: 'excar-vendor-default-tfw-p030x');
-      expect(s.map!.id, 'excar-vendor-default-tfw-p030x');
-      expect(s.choice, InputMapChoice.manual);
-      final bad = selectInputMap(maps, owner, p0301, overrideId: 'nope');
-      expect(bad.map!.id, 'bintelli-beyond-tfw-p0301');
-      expect(bad.choice, InputMapChoice.auto);
-      expect(bad.overrideProblem, contains('nope'));
     });
   });
 }

@@ -2,13 +2,16 @@ import 'dart:convert';
 
 import 'var_table.dart';
 
-/// Input map files shipped in `assets/input_maps/` (see
-/// docs/controller/input-maps.md). Adding a map = drop the file in and
-/// list it here.
+/// Vendor-default input map files shipped in `assets/input_maps/` (see
+/// docs/controller/input-maps.md). A cart's own, verified inputs live in its
+/// cart profile, not here.
 const List<String> kInputMapFiles = [
-  'bintelli-beyond-tfw-p0301.json',
   'excar-vendor-default-tfw-p030x.json',
 ];
+
+/// Keys starting with `_` (`_doc`, `_comment`) are comments, allowed
+/// anywhere in an input map.
+bool _comment(Object? k) => k is String && k.startsWith('_');
 
 /// The semantic inputs an input map may describe, in display order.
 const List<String> kInputIds = [
@@ -46,6 +49,7 @@ class InputSource {
       this.equals,
       this.activeLow = false,
       this.verified,
+      this.source,
       this.note});
 
   final String varName;
@@ -56,6 +60,9 @@ class InputSource {
   /// The date this input was checked on a real cart (`YYYY-MM-DD`), or null
   /// when it is not verified (e.g. vendor logic only).
   final String? verified;
+
+  /// Where this entry came from (a wizard report, vendor logic).
+  final String? source;
   final String? note;
 
   bool get isVerified => verified != null;
@@ -87,13 +94,14 @@ class InputSource {
     'equals',
     'activeLow',
     'verified',
+    'source',
     'note'
   };
 
   static InputSource _parse(String where, Object? j) {
     if (j is! Map) throw FormatException('$where: expected an object or null');
     for (final k in j.keys) {
-      if (!_fields.contains(k)) {
+      if (!_fields.contains(k) && !_comment(k)) {
         throw FormatException('$where: unknown field "$k"');
       }
     }
@@ -132,9 +140,10 @@ class InputSource {
     if (!j.containsKey('verified')) {
       throw FormatException('$where: "verified" is required (date or false)');
     }
-    final note = j['note'];
-    if (note != null && note is! String) {
-      throw FormatException('$where: "note" must be text');
+    for (final k in ['source', 'note']) {
+      if (j[k] != null && j[k] is! String) {
+        throw FormatException('$where: "$k" must be text');
+      }
     }
     return InputSource(
         varName: v,
@@ -142,7 +151,8 @@ class InputSource {
         equals: eq as int?,
         activeLow: low,
         verified: verified,
-        note: note as String?);
+        source: j['source'] as String?,
+        note: j['note'] as String?);
   }
 
   Map<String, Object?> toJson() => {
@@ -151,6 +161,7 @@ class InputSource {
         if (equals != null) 'equals': equals,
         if (activeLow) 'activeLow': true,
         'verified': verified ?? false,
+        if (source != null) 'source': source,
         if (note != null) 'note': note,
       };
 }
@@ -172,6 +183,14 @@ class ControllerIdentityFacts {
 
   /// `3.1` (FWVarsID.FWVarsVer), as the vendor tool shows it.
   String? get firmware => fwId == null || fwVer == null ? null : '$fwId.$fwVer';
+
+  /// `table TFW-P0301 · firmware 3.1 · configuration 149 · software 4`.
+  String describe() => [
+        'table $table',
+        if (firmware != null) 'firmware $firmware',
+        if (configId != null) 'configuration $configId',
+        if (swId != null) 'software $swId',
+      ].join(' · ');
 }
 
 /// Identity a map applies to. Every field given must equal the
@@ -225,7 +244,7 @@ class InputMapMatch {
   static InputMapMatch _parse(String where, Object? j) {
     if (j is! Map) throw FormatException('$where: "match" must be an object');
     for (final k in j.keys) {
-      if (!_fields.contains(k)) {
+      if (!_fields.contains(k) && !_comment(k)) {
         throw FormatException('$where: unknown match field "$k"');
       }
     }
@@ -308,7 +327,6 @@ class InputMap {
     'inputs',
     'source',
     'note',
-    '_comment'
   };
 
   /// Strict parse: unknown fields or inputs, malformed sources and bad
@@ -332,7 +350,7 @@ class InputMap {
     }
     final where = 'input map $id';
     for (final k in j.keys) {
-      if (!_fields.contains(k)) {
+      if (!_fields.contains(k) && !_comment(k)) {
         throw FormatException('$where: unknown field "$k"');
       }
     }
@@ -351,8 +369,12 @@ class InputMap {
       throw FormatException('$where: "inputs" must be a non-empty object');
     }
     final inputs = <String, InputSource?>{};
+    if (ins.keys.every(_comment)) {
+      throw FormatException('$where: "inputs" must be a non-empty object');
+    }
     for (final e in ins.entries) {
       final k = e.key as String;
+      if (_comment(k)) continue;
       if (!kInputIds.contains(k)) {
         throw FormatException('$where: unknown input "$k" '
             '(known: ${kInputIds.join(', ')})');
@@ -382,53 +404,59 @@ class InputMap {
       ];
 }
 
-/// How the active map was chosen.
-enum InputMapChoice {
-  /// The most specific map matching the controller's identity.
-  auto,
+/// Where the active map came from.
+enum InputMapOrigin {
+  /// The cart profile's own inputs (checked on this cart).
+  cartProfile,
 
-  /// The owner picked it (Controller › Info).
-  manual,
+  /// A shipped vendor-default map (ExCarLIVE logic, unverified).
+  vendorDefault,
 }
 
-/// The selected map and why.
+/// The selected map, where it came from, and why the cart profile's inputs
+/// were not used (when it has some).
 class InputMapSelection {
-  const InputMapSelection(this.map, this.choice, {this.overrideProblem});
+  const InputMapSelection(this.map, this.origin, {this.mismatch});
 
-  /// Null when no map matches and none was picked.
+  /// Null when nothing fits the connected controller.
   final InputMap? map;
-  final InputMapChoice choice;
+  final InputMapOrigin? origin;
 
-  /// Why a manual pick was not used (unknown id, or it does not fit the
-  /// connected table); the selection then fell back to [InputMapChoice.auto].
-  final String? overrideProblem;
+  /// The cart profile names a different controller (or its inputs do not
+  /// fit the connected table): its inputs are not used.
+  final String? mismatch;
 }
 
-/// Picks the input map for [identity]: the manual [overrideId] when it
-/// names a map that fits [table]; otherwise the most specific map whose
-/// `match` fits the identity and whose variables exist in [table] (ties:
-/// lowest id). Pure; no I/O.
+/// Picks the input map for [identity]: the cart profile's [cart] map when
+/// the controller matches its expected identity and its variables exist in
+/// [table]; otherwise the most specific of [defaults] that fits (ties:
+/// lowest id), with [InputMapSelection.mismatch] saying why the cart's was
+/// not used. Pure; no I/O.
 InputMapSelection selectInputMap(
-    List<InputMap> maps, ControllerIdentityFacts identity, VarTable table,
-    {String? overrideId}) {
-  String? problem;
-  if (overrideId != null) {
-    final m = maps.where((m) => m.id == overrideId).firstOrNull;
-    if (m == null) {
-      problem = 'no input map "$overrideId"';
+    {InputMap? cart,
+    required List<InputMap> defaults,
+    required ControllerIdentityFacts identity,
+    required VarTable table}) {
+  String? mismatch;
+  if (cart != null) {
+    if (!cart.match.matches(identity)) {
+      mismatch = 'The cart profile expects ${cart.match.describe()}; '
+          'this controller is ${identity.describe()}';
     } else {
-      final p = m.problemsOn(table);
-      if (p.isEmpty) return InputMapSelection(m, InputMapChoice.manual);
-      problem = p.join('; ');
+      final p = cart.problemsOn(table);
+      if (p.isEmpty) return InputMapSelection(cart, InputMapOrigin.cartProfile);
+      mismatch = 'The cart profile\'s inputs do not fit ${table.name}: '
+          '${p.join('; ')}';
     }
   }
   final fits = [
-    for (final m in maps)
+    for (final m in defaults)
       if (m.match.matches(identity) && m.problemsOn(table).isEmpty) m
   ]..sort((a, b) {
       final s = b.match.specificity.compareTo(a.match.specificity);
       return s != 0 ? s : a.id.compareTo(b.id);
     });
-  return InputMapSelection(fits.firstOrNull, InputMapChoice.auto,
-      overrideProblem: problem);
+  final m = fits.firstOrNull;
+  return InputMapSelection(m, m == null ? null : InputMapOrigin.vendorDefault,
+      mismatch: mismatch);
 }

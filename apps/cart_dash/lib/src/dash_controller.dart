@@ -80,7 +80,6 @@ class DashController extends ChangeNotifier {
     this.faultLog.attach(backend, _bus);
     this.controllerStore.attach(backend, _bus);
     powerMonitor.attach(_bus, profile);
-    backend.setInputMapOverride(settings.inputMap);
     backend.start();
     trail.attach(_bus);
     _current = initialApp ?? kHomeAppId;
@@ -215,13 +214,6 @@ class DashController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Controller › Info › Inputs: use input map [id] (null = by the
-  /// controller's identity). Saved, and applied to the running controller.
-  void setInputMap(String? id) {
-    settings.inputMap = id;
-    _backend.setInputMapOverride(id);
-  }
-
   /// Rebuilds the backend for [config] (Settings > Sources). On failure the
   /// running backend stays and [sourceError] says why.
   ///
@@ -251,7 +243,6 @@ class DashController extends ChangeNotifier {
       final commands = next.claimChargerCommands();
       await old.dispose();
       if (released) await next.setChargerReleased(true);
-      next.setInputMapOverride(settings.inputMap);
       next.start();
       _backend = next;
       _commands = commands;

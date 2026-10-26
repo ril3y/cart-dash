@@ -38,9 +38,12 @@ void main() {
     final assets = (await tester.runAsync(bundled))!;
     late DashBackend backend;
     await tester.runAsync(() async {
-      backend = makeBackend(const SourceConfig(), assets)..start();
+      backend = makeBackend(const SourceConfig(), assets,
+          cartInputs: loadProfile().inputs)
+        ..start();
       final end = DateTime.now().add(const Duration(seconds: 10));
       while (backend.bus.latest(Keys.speedMph) == null ||
+          backend.bus.latest(Keys.parkBrake) == null ||
           backend.bus.latest(Keys.ctrlLink)?.value != 'connected') {
         if (DateTime.now().isAfter(end)) fail('controller sim did not start');
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -65,16 +68,14 @@ void main() {
     expect(find.byKey(const Key('status.bluetooth')), findsOneWidget);
 
     // The sim is the owner's controller (TFW-P0301, firmware 3.1,
-    // configuration 149, software 4): the bundled verified input map wins.
-    expect(backend.bus.latest(Keys.ctrlInputMap)?.value,
-        'bintelli-beyond-tfw-p0301');
+    // configuration 149, software 4): the cart profile's inputs apply.
+    expect(backend.bus.latest(Keys.ctrlInputMap)?.value, 'cart-profile');
     final map = backend.inputMap!;
+    expect(map.fromCartProfile, isTrue);
     expect(map.verified, isTrue);
-    expect(map.manual, isFalse);
-    expect(map.options.map((o) => o.id), [
-      'bintelli-beyond-tfw-p0301',
-      'excar-vendor-default-tfw-p030x',
-    ]);
+    expect(map.mismatch, isNull);
+    expect(backend.bus.latest(Keys.parkBrake)?.asBool, isTrue,
+        reason: 'the sim starts parked');
 
     // The controller holds the one charger command port; nothing else that
     // reaches the backend can claim it.

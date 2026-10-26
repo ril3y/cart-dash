@@ -143,6 +143,70 @@ void main() {
     });
   });
 
+  testWidgets('recorder page on the head unit: every marker on screen',
+      (tester) async {
+    // The Controller pane on the 1280x720 head unit: ~512 px wide, and
+    // short once the status bar and the tool header are drawn.
+    const live =
+        SourceConfig(excar: SourceMode.bridge, charger: SourceMode.live);
+    final b = FakeBackend(config: live, values: parked())
+      ..liveReadout = readout(0);
+    final c = controllerFor(b, app: 'builtin.controller');
+    final out = StringBuffer();
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    const area = Rect.fromLTWH(0, 0, 512, 380);
+    await tester.pumpWidget(DashScope(
+      controller: c,
+      child: BusScope(
+        model: c.bus,
+        child: CartTheme(
+          palette: CartPalette.night,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: area.width,
+                  height: area.height,
+                  child: RecorderPage(
+                    onClose: () {},
+                    opener: (name) async =>
+                        RecordingSink('/sdcard/rec/$name', out.write, () {}),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('recorder.record')));
+    await tester.pump();
+    await tester.pump();
+    for (final m in [...kRecorderMarkers, 'Mark']) {
+      final r = tester.getRect(find.byKey(Key('recorder.marker.$m')));
+      expect(
+          area.contains(r.topLeft) &&
+              area.contains(r.bottomRight - const Offset(1, 1)),
+          isTrue,
+          reason: '$m at $r is outside the pane');
+      expect(r.height, greaterThanOrEqualTo(48), reason: '$m: touch target');
+    }
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    await tester.tap(find.byKey(const Key('recorder.marker.Reverse')));
+    await tester.pump();
+    expect(find.textContaining('Marked: Reverse'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('recorder.stop')));
+    await tester.pump();
+    expect(out.toString(), contains(',marker,Reverse,'));
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('recorder page: record, polls, markers, stop (pane width)',
       (tester) async {
     const live =

@@ -30,9 +30,8 @@ abstract class DashBackend {
   ControllerInfoView? get controllerInfo;
 
   /// The controller input map in use (null before the controller is
-  /// identified), and the owner's pick: a map id, or null = by identity.
+  /// identified): the cart profile's inputs or the vendor default.
   InputMapView? get inputMap;
-  void setInputMapOverride(String? id);
 
   bool get chargerReleased;
   Future<void> setChargerReleased(bool released);
@@ -114,14 +113,16 @@ class CoreBackend implements DashBackend {
           {BridgeConnector? bridgeConnector,
           ChargerConnector? chargerConnector,
           SerialConnector? serialConnector,
-          LocationSource Function()? location}) =>
+          LocationSource Function()? location,
+          CartInputs? cartInputs}) =>
       CoreBackend(CartCore.create(
           config: config,
           assets: assets,
           bridgeConnector: bridgeConnector,
           chargerConnector: chargerConnector,
           serialConnector: serialConnector,
-          location: location));
+          location: location,
+          cartInputs: cartInputs));
 
   @override
   SourceConfig get config => _core.config;
@@ -162,8 +163,6 @@ class CoreBackend implements DashBackend {
   ControllerInfoView? get controllerInfo => _core.controllerInfo;
   @override
   InputMapView? get inputMap => _core.inputMap;
-  @override
-  void setInputMapOverride(String? id) => _core.setInputMapOverride(id);
 
   @override
   Future<void> setChargerReleased(bool released) async {
