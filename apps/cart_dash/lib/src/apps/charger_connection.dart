@@ -207,7 +207,7 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
           [
             'Bluetooth: ${_adapterText(ble.adapter)}',
             ble.chosenName == null
-                ? 'no charger chosen (the strongest one is used)'
+                ? 'no charger chosen yet: pick yours below'
                 : 'charger: ${ble.chosenName}',
           ].join(' · '),
           key: const Key('connection.detail'),

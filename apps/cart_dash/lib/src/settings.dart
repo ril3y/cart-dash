@@ -127,7 +127,7 @@ class DashSettings extends ChangeNotifier {
       List.unmodifiable(ids.toSet().take(kTopBarMax));
 
   /// The charger picked in Charging › Scan (BLE device id and its label);
-  /// null = scan for the strongest charger.
+  /// null = none chosen yet (the owner picks one in Charging › Connection).
   String? get chargerId => _chargerId;
   String? get chargerName => _chargerName;
 

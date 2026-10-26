@@ -55,7 +55,9 @@ class NearbyDevice {
 
 /// Picks and finds the cart's charger over BLE. The chosen device is
 /// remembered by the app through [onChosen]; with none chosen, the first
-/// connect scans and takes the strongest charger.
+/// connect scans and lists the chargers it hears; it never picks one by itself
+/// (a neighbour's may be the strongest). The owner chooses once in Connection
+/// and that charger is kept until Forget.
 ///
 /// Read-only by construction: the transport only carries what cart_core's
 /// charger session sends (status polls; commands only through its
@@ -188,12 +190,22 @@ class ChargerBle extends ChangeNotifier {
     unawaited(_transport?.retarget());
   }
 
-  /// Called by the transport's auto-scan when it picked a charger itself.
-  void _found(NearbyDevice d) {
-    _chosenId = d.id;
-    _chosenName = d.label;
-    onChosen?.call(_chosenId, _chosenName);
-    _setNote(null);
+  /// Called by the transport's scan when no charger is chosen: shows what it
+  /// heard (Charging › Connection lists them) and asks the owner to choose.
+  void _offer(List<BleAdvert> all) {
+    _lastAll = all;
+    _nearby = [
+      for (final a in all)
+        if (!a.isOta)
+          NearbyDevice(
+              id: a.deviceId,
+              name: cleanBleName(a.name),
+              rssi: a.rssi,
+              isCharger: a.isCharger),
+    ];
+    final n = _nearby.where((d) => d.isCharger).length;
+    _setNote('Choose your charger in Connection '
+        '($n charger${n == 1 ? '' : 's'} nearby)');
   }
 
   void _setNote(String? n) {
@@ -234,7 +246,7 @@ class ChargerBle extends ChangeNotifier {
 }
 
 /// The transport cart_core's charger session drives. Follows the owner's
-/// chosen device; with none chosen, scans for the strongest charger.
+/// chosen device; with none chosen, scans and asks the owner to choose.
 class _DashTransport implements ChargerTransport {
   _DashTransport(this._owner);
 
@@ -304,10 +316,12 @@ class _DashTransport implements ChargerTransport {
       _states.add(LinkState.disconnected);
       throw StateError('no Lester charger advertising nearby');
     }
-    final a = chargers.first; // strongest first
-    _owner._found(NearbyDevice(
-        id: a.deviceId, name: cleanBleName(a.name), rssi: a.rssi, isCharger: true));
-    return a.deviceId;
+    // Never pick one by itself: a neighbour's charger may be the strongest.
+    // List what was heard and wait for the owner to choose; the choice is
+    // kept until Forget.
+    _owner._offer(all);
+    _states.add(LinkState.disconnected);
+    throw StateError('no charger chosen yet');
   }
 
   ChargerTransport _attach(ChargerTransport t, String id) {
