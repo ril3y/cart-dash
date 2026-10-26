@@ -174,12 +174,22 @@ void main() {
         color: const Color(0xFF4BB3E6),
         glow: const Color(0x99FFFFFF),
         gap: 120,
-        fill: .5,
-        fillColor: const Color(0xFF23A061),
-        pulse: .5,
         radius: 64,
         stroke: 4,
       ).paint(canvas, const Size(300, 440));
+      final phase = AnimationController(
+          vsync: const TestVSync(), value: .3, duration: Durations.long1);
+      for (final surge in [false, true]) {
+        StageFillPainter(
+          level: .5,
+          color: const Color(0xFF23A061),
+          pulse: .5,
+          phase: surge ? phase : null,
+          surge: surge,
+          breathe: surge,
+        ).paint(canvas, const Size(300, 440));
+      }
+      phase.dispose();
       rec.endRecording().dispose();
     });
   });

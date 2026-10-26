@@ -1,6 +1,7 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../bus_model.dart';
 import '../cart_profile.dart';
@@ -15,26 +16,40 @@ import '../format.dart';
 ///   only while the SOC is known and fresh);
 /// - speed + MPH inside the arch, and the limit reason as one quiet line
 ///   under MPH only while something limits;
-/// - the circled gear letter top right, a headlight icon beside it only
-///   while the lights are on, the parking-brake telltale while
+/// - the circled gear letter top right and, in a column under it, the
+///   parking-brake telltale while
 ///   `drive.park_brake` is on and a brake telltale while `drive.brake_pedal`
-///   is on: each only while fresh and only when the active input map has
-///   checked that input on a real cart (`ctrl.inputs_verified`); unknown,
-///   stale, unverified or not sensed shows nothing;
+///   is on (each only while fresh and only when the active input map has
+///   checked that input on a real cart, `ctrl.inputs_verified`; unknown,
+///   stale, unverified or not sensed shows nothing), then a headlight icon
+///   only while the lights are on;
 /// - kW (left) with a thin centre-zero power line inside the arch (draw up,
-///   regen down in green), and ODO (right) while parked.
+///   regen down in green);
+/// - ODO, small, under the cart while parked.
 ///
 /// Driving: blue arch. Charging or plugged in (and not moving): green arch,
-/// rising fill, SOC in the arch and time to full under it.
+/// rising fill, SOC in the arch and time to full under it; while the
+/// charger reports (fresh) that it is charging, soft bands rise from the
+/// bottom of the arch to the level, behind the cart (static under reduced
+/// motion or while the app is hidden).
 class CarStage extends StatelessWidget {
   const CarStage({super.key});
 
   static const double width = 640;
-  static const double archLeft = 155, archTop = 52, archWidth = 330;
-  static const double archHeight = 470;
+  static const double archLeft = 150, archTop = 52, archWidth = 390;
+  static const double archHeight = 560;
 
-  /// The side columns left and right of the arch (kW, ODO).
+  /// The arch's (and the cart's) centre line.
+  static const double centre = archLeft + archWidth / 2;
+
+  /// The cart render's box (aspect 0.8), bottom at [cartBottom].
+  static const double cartWidth = 304, cartHeight = 380, cartBottom = 632;
+
+  /// The kW column left of the arch.
   static const double side = archLeft;
+
+  /// The arch readouts' top (speed, or SOC while charging).
+  static const double readoutTop = archTop + 28;
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +74,8 @@ class CarStage extends StatelessWidget {
     final park = telltale(Keys.parkBrake, 'park_brake');
     final pedal = telltale(Keys.brakePedal, 'brake_pedal');
     final archColor = chargeMode ? p.charge : p.accent;
+    // The rising charge animation: only on a fresh "charging".
+    final surge = chargeMode && charging && !bus.stale(Keys.chargerCharging);
     final range =
         chargeMode || soc.stale ? null : dash.trip.meter.rangeMiles(soc.value);
 
@@ -73,24 +90,25 @@ class CarStage extends StatelessWidget {
           child: _Arch(
             key: const Key('stage.arch'),
             color: archColor,
-            gap: chargeMode ? 64 : (range == null ? 150 : 264),
+            gap: chargeMode ? 64 : (range == null ? 160 : 290),
             fill: chargeMode ? (soc.value ?? 0) / 100 : null,
-            pulse: pulse,
+            surge: surge,
+            breathe: pulse,
           ),
         ),
         // The cart, seated on the grid by a soft contact shadow; the
         // render's cropped bottom edge fades into the ground.
         const Positioned(
-            left: 320 - 160,
-            top: 604,
-            width: 320,
-            height: 54,
+            left: centre - 175,
+            top: cartBottom - 30,
+            width: 350,
+            height: 58,
             child: ContactShadow()),
         Positioned(
-          left: 320 - 140,
-          top: 284,
-          width: 280,
-          height: 350,
+          left: centre - cartWidth / 2,
+          top: cartBottom - cartHeight,
+          width: cartWidth,
+          height: cartHeight,
           child: RepaintBoundary(
             child: CartArtFrame(
               aspect: art.aspect,
@@ -119,9 +137,9 @@ class CarStage extends StatelessWidget {
         // On top of the arch: SOC (driving) or the charge glyph.
         Positioned(
           left: 0,
-          right: 0,
-          top: archTop - 21,
-          height: 44,
+          width: centre * 2,
+          top: archTop - 23,
+          height: 46,
           child: Center(
               child: chargeMode
                   ? _ChargeGlyph(color: p.charge)
@@ -130,7 +148,7 @@ class CarStage extends StatelessWidget {
         Positioned(
           left: archLeft,
           width: archWidth,
-          top: archTop + 34,
+          top: readoutTop,
           child: chargeMode
               ? _ChargeReadout(soc: soc, charging: charging)
               : const _SpeedReadout(),
@@ -138,31 +156,32 @@ class CarStage extends StatelessWidget {
         Positioned(
           top: 22,
           right: 28,
-          child: Row(children: [
-            if (lamp) ...[
-              const HeadlampIcon(
-                  key: Key('stage.headlights'),
-                  size: 30,
-                  label: 'Headlights on'),
-              const SizedBox(width: 18),
-            ],
-            if (pedal) ...[
-              const BrakeIcon(
-                  key: Key('stage.brake'), size: 30, label: 'Brake on'),
-              const SizedBox(width: 18),
-            ],
-            if (park) ...[
-              ParkingBrakeIcon(
-                  key: const Key('stage.park_brake'),
-                  size: 30,
-                  color: context.palette.fault,
-                  label: 'Parking brake'),
-              const SizedBox(width: 18),
-            ],
+          // Telltales stack under the gear, clear of the wide arch.
+          child: Column(children: [
             GearCircle(
                 key: const Key('stage.gear'),
                 gear: bus.text(Keys.gear),
                 stale: bus.stale(Keys.gear)),
+            if (park) ...[
+              const SizedBox(height: 16),
+              ParkingBrakeIcon(
+                  key: const Key('stage.park_brake'),
+                  size: 32,
+                  color: context.palette.fault,
+                  label: 'Parking brake'),
+            ],
+            if (pedal) ...[
+              const SizedBox(height: 16),
+              const BrakeIcon(
+                  key: Key('stage.brake'), size: 32, label: 'Brake on'),
+            ],
+            if (lamp) ...[
+              const SizedBox(height: 16),
+              const HeadlampIcon(
+                  key: Key('stage.headlights'),
+                  size: 32,
+                  label: 'Headlights on'),
+            ],
           ]),
         ),
         if (!chargeMode)
@@ -172,11 +191,13 @@ class CarStage extends StatelessWidget {
               top: _PowerReadout.zero - _PowerReadout.up,
               height: _PowerReadout.up + _PowerReadout.down,
               child: _PowerReadout()),
+        // ODO, small, on the ground under the cart.
         if (!moving)
           const Positioned(
-              right: 0,
-              width: side,
-              top: _PowerReadout.zero - 18,
+              left: archLeft,
+              width: archWidth,
+              top: cartBottom + 1,
+              height: 30,
               child: Center(child: _OdoReadout())),
       ]),
     );
@@ -199,31 +220,65 @@ class StageArtLayer extends StatelessWidget {
       );
 }
 
-/// The arch; breathes while equalizing/balancing.
+/// The arch and its charge level. One repeating controller drives the
+/// level: rising bands while [surge] (charging), breathing while
+/// [breathe] (equalizing/balancing). It runs only while one of those is
+/// on, the platform allows motion (`MediaQuery.disableAnimations` off) and
+/// the app is in front; otherwise the level is static. Frames repaint the
+/// level's own layer only (see [StageArch]); nothing rebuilds.
 class _Arch extends StatefulWidget {
   const _Arch({
     super.key,
     required this.color,
     required this.gap,
     required this.fill,
-    required this.pulse,
+    required this.surge,
+    required this.breathe,
   });
   final Color color;
   final double gap;
   final double? fill;
-  final bool pulse;
+  final bool surge;
+  final bool breathe;
+
+  /// One surge (and one breath).
+  static const Duration period = Duration(milliseconds: 2600);
 
   @override
   State<_Arch> createState() => _ArchState();
 }
 
 class _ArchState extends State<_Arch> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1800));
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: _Arch.period);
+  late final AppLifecycleListener _life =
+      AppLifecycleListener(onStateChange: (_) => setState(_sync));
+  bool _still = false;
+
+  bool get _visible => switch (SchedulerBinding.instance.lifecycleState) {
+        AppLifecycleState.hidden ||
+        AppLifecycleState.paused ||
+        AppLifecycleState.detached =>
+          false,
+        _ => true,
+      };
+
+  bool get _run =>
+      widget.fill != null &&
+      (widget.surge || widget.breathe) &&
+      !_still &&
+      _visible;
 
   @override
   void initState() {
     super.initState();
+    _life;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _still = MediaQuery.disableAnimationsOf(context);
     _sync();
   }
 
@@ -234,30 +289,34 @@ class _ArchState extends State<_Arch> with SingleTickerProviderStateMixin {
   }
 
   void _sync() {
-    if (widget.pulse && !_c.isAnimating) {
-      _c.repeat(reverse: true);
-    } else if (!widget.pulse && _c.isAnimating) {
+    final run = _run;
+    if (run && !_c.isAnimating) {
+      _c.repeat();
+    } else if (!run && _c.isAnimating) {
       _c.stop();
-      _c.value = 1;
     }
-    if (!widget.pulse) _c.value = 1;
+    _running = run;
   }
+
+  /// Whether the level gets the phase (it repaints from it, no rebuilds).
+  bool _running = false;
 
   @override
   void dispose() {
+    _life.dispose();
     _c.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) => StageArch(
-          color: widget.color,
-          gap: widget.gap,
-          fill: widget.fill,
-          pulse: Curves.easeInOut.transform(_c.value),
-        ),
+  Widget build(BuildContext context) => StageArch(
+        color: widget.color,
+        gap: widget.gap,
+        fill: widget.fill,
+        phase: _running ? _c : null,
+        surge: widget.surge,
+        breathe: widget.breathe,
+        fillKey: const Key('stage.chargeFlow'),
       );
 }
 
@@ -272,14 +331,15 @@ class _ArchSoc extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
+    final big = t.numberL.copyWith(fontSize: 32);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Container(
-        width: 30,
-        height: 30,
+        width: 34,
+        height: 34,
         decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(color: p.accent, width: 2.5)),
-        child: Icon(Icons.bolt_rounded, size: 20, color: p.accent),
+        child: Icon(Icons.bolt_rounded, size: 22, color: p.accent),
       ),
       const SizedBox(width: 10),
       SmoothNumber(
@@ -291,20 +351,20 @@ class _ArchSoc extends StatelessWidget {
             unit: '%',
             gap: '',
             stale: soc.stale,
-            style: t.numberL,
-            unitStyle: t.numberL.copyWith(color: p.text)),
+            style: big,
+            unitStyle: big.copyWith(color: p.text)),
       ),
       if (rangeMiles case final mi?) ...[
         const SizedBox(width: 14),
-        Container(width: 2, height: 24, color: p.line),
+        Container(width: 2, height: 28, color: p.line),
         const SizedBox(width: 14),
         Semantics(
           label: 'Range',
           child: ValueText(fixed(mi),
               key: const Key('stage.range'),
               unit: 'mi',
-              style: t.numberL.copyWith(fontWeight: FontWeight.w600),
-              unitStyle: t.label),
+              style: big.copyWith(fontWeight: FontWeight.w600),
+              unitStyle: t.label.copyWith(fontSize: 26)),
         ),
       ],
     ]);
@@ -318,13 +378,13 @@ class _ChargeGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         key: const Key('stage.chargeGlyph'),
-        width: 36,
-        height: 36,
+        width: 40,
+        height: 40,
         decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(color: color, width: 2.5)),
         child: Icon(Icons.bolt_rounded,
-            size: 24, color: color, semanticLabel: 'Charging'),
+            size: 27, color: color, semanticLabel: 'Charging'),
       );
 }
 
@@ -353,7 +413,7 @@ class _SpeedReadout extends StatelessWidget {
       ),
       const SizedBox(height: 2),
       Text('MPH', style: t.unit.copyWith(color: p.text)),
-      const SizedBox(height: 10),
+      const SizedBox(height: 6),
       SizedBox(
         height: 30,
         child: limit == null
@@ -393,7 +453,7 @@ class _ChargeReadout extends StatelessWidget {
         snapDelta: kSnapSoc,
         builder: (context, v) => SizedBox(
           width: CarStage.archWidth - 56,
-          height: 132,
+          height: 150,
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: ValueText(fixed(v),
@@ -401,12 +461,12 @@ class _ChargeReadout extends StatelessWidget {
                 unit: '%',
                 gap: '',
                 stale: soc.stale,
-                style: t.speed,
-                unitStyle: t.speed.copyWith(fontSize: 52, color: p.text)),
+                style: t.speed.copyWith(fontSize: 150),
+                unitStyle: t.speed.copyWith(fontSize: 58, color: p.text)),
           ),
         ),
       ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 8),
       SizedBox(
         height: 30,
         child: line == null
@@ -432,8 +492,8 @@ class _PowerReadout extends StatelessWidget {
   static const double up = 76, down = 58;
 
   /// The zero tick (and the kW number's middle), level with the speed
-  /// digits; ODO matches it on the right.
-  static const double zero = 172;
+  /// digits.
+  static const double zero = 166;
 
   @override
   Widget build(BuildContext context) {
@@ -586,18 +646,23 @@ class _OdoReadout extends StatelessWidget {
       snapDelta: kSnapMiles,
       builder: (context, mi) => Semantics(
         label: 'Odometer',
-        child: Column(children: [
-          ValueText(fixed(mi, 1),
-              key: const Key('stage.odo'),
-              stale: stale,
-              style: context.type.numberL),
-          Text('ODO',
-              style: context.type.caption.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 2.5,
-                  color: p.textDim)),
-        ]),
+        child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              ValueText(fixed(mi, 1),
+                  key: const Key('stage.odo'),
+                  stale: stale,
+                  style: context.type.numberM.copyWith(color: p.textDim)),
+              const SizedBox(width: 8),
+              Text('ODO',
+                  style: context.type.caption.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 2.5,
+                      color: p.textDim)),
+            ]),
       ),
     );
   }

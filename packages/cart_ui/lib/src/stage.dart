@@ -138,7 +138,15 @@ class GroundGridPainter extends CustomPainter {
 /// label that sits on it ([gap] px wide, centred).
 ///
 /// [fill] (0..1, null = none) draws a rising level inside the arch in
-/// [fillColor] (charging: SOC); [pulse] (0..1) breathes its opacity.
+/// [fillColor] (charging: SOC). The level is painted by a
+/// [StageFillPainter] in its own repaint boundary, so the frame is painted
+/// once and only the level repaints while [phase] runs:
+///
+/// - [surge]: soft bands rise from the bottom of the arch up to the level
+///   (or, below 45 %, a little past it, fading), one after another;
+/// - [breathe]: the level's opacity breathes;
+/// - [phase] null (not charging, reduced motion, app hidden): the static
+///   level at [pulse].
 class StageArch extends StatelessWidget {
   const StageArch({
     super.key,
@@ -147,6 +155,10 @@ class StageArch extends StatelessWidget {
     this.fill,
     this.fillColor,
     this.pulse = 1,
+    this.phase,
+    this.surge = false,
+    this.breathe = false,
+    this.fillKey,
     this.radius = 64,
     this.stroke = 4,
   });
@@ -155,58 +167,90 @@ class StageArch extends StatelessWidget {
   final double gap;
   final double? fill;
   final Color? fillColor;
+
+  /// The level's opacity (0..1) while [phase] is null.
   final double pulse;
+
+  /// A repeating 0..1 phase (one surge period); null = static.
+  final Animation<double>? phase;
+  final bool surge;
+  final bool breathe;
+
+  /// Key for the level's [CustomPaint] (tests).
+  final Key? fillKey;
   final double radius;
   final double stroke;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final level = fill;
     return CustomPaint(
-      size: Size.infinite,
       painter: StageArchPainter(
         color: color,
         glow: p.archFill.withValues(alpha: p.isNight ? .07 : .6),
         gap: gap,
-        fill: fill,
-        fillColor: fillColor ?? color,
-        pulse: pulse,
         radius: radius,
         stroke: stroke,
       ),
+      child: level == null
+          ? const SizedBox.expand()
+          : RepaintBoundary(
+              child: CustomPaint(
+                key: fillKey,
+                size: Size.infinite,
+                painter: StageFillPainter(
+                  level: level,
+                  color: fillColor ?? color,
+                  night: p.isNight,
+                  pulse: pulse,
+                  phase: phase,
+                  surge: surge,
+                  breathe: breathe,
+                  radius: radius,
+                  stroke: stroke,
+                ),
+              ),
+            ),
     );
   }
 }
 
+/// The inside of the arch (rounded top, open bottom) for a frame of
+/// [stroke] and corner [radius].
+Path stageArchInside(Size size, double stroke, double radius) {
+  final s = stroke / 2;
+  final l = s, t = s, r = size.width - s, b = size.height;
+  final rad = math.min(radius, (r - l) / 2);
+  return Path()
+    ..moveTo(l, b)
+    ..lineTo(l, t + rad)
+    ..arcToPoint(Offset(l + rad, t), radius: Radius.circular(rad))
+    ..lineTo(r - rad, t)
+    ..arcToPoint(Offset(r, t + rad), radius: Radius.circular(rad))
+    ..lineTo(r, b)
+    ..close();
+}
+
+/// The arch's frame and glow (static: no level).
 class StageArchPainter extends CustomPainter {
   StageArchPainter({
     required this.color,
     required this.glow,
     required this.gap,
-    required this.fill,
-    required this.fillColor,
-    required this.pulse,
     required this.radius,
     required this.stroke,
   });
 
-  final Color color, glow, fillColor;
-  final double gap, radius, stroke, pulse;
-  final double? fill;
+  final Color color, glow;
+  final double gap, radius, stroke;
 
   @override
   void paint(Canvas canvas, Size size) {
     final s = stroke / 2;
     final l = s, t = s, r = size.width - s, b = size.height;
     final rad = math.min(radius, (r - l) / 2);
-    final inside = Path()
-      ..moveTo(l, b)
-      ..lineTo(l, t + rad)
-      ..arcToPoint(Offset(l + rad, t), radius: Radius.circular(rad))
-      ..lineTo(r - rad, t)
-      ..arcToPoint(Offset(r, t + rad), radius: Radius.circular(rad))
-      ..lineTo(r, b)
-      ..close();
+    final inside = stageArchInside(size, stroke, radius);
     final box = Offset.zero & size;
 
     // Soft glow inside, fading down.
@@ -219,29 +263,6 @@ class StageArchPainter extends CustomPainter {
             colors: [glow, glow.withValues(alpha: 0)],
             stops: const [0, .75],
           ).createShader(box));
-
-    final level = fill;
-    if (level != null && level > 0) {
-      final top = t + (b - t) * (1 - level.clamp(0.0, 1.0));
-      canvas.save();
-      canvas.clipPath(inside);
-      final a = .07 + .11 * pulse;
-      canvas.drawRect(
-          Rect.fromLTRB(0, top, size.width, b),
-          Paint()
-            ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                fillColor.withValues(alpha: a),
-                fillColor.withValues(alpha: 0),
-              ],
-            ).createShader(Rect.fromLTRB(0, top, size.width, b)));
-      canvas.drawRect(
-          Rect.fromLTRB(0, top, size.width, top + 2.5),
-          Paint()..color = fillColor.withValues(alpha: .35 + .4 * pulse));
-      canvas.restore();
-    }
 
     // The frame, open at the top for the label. A gap wider than the flat
     // top starts each side on its corner curve (not on a straight stub
@@ -294,9 +315,112 @@ class StageArchPainter extends CustomPainter {
       o.color != color ||
       o.glow != glow ||
       o.gap != gap ||
-      o.fill != fill ||
-      o.fillColor != fillColor ||
+      o.radius != radius ||
+      o.stroke != stroke;
+}
+
+/// The charge level inside the arch, and while [phase] runs the rising
+/// surge bands and/or breathing (see [StageArch]). Repaints from [phase]
+/// alone: no widget rebuilds per frame.
+class StageFillPainter extends CustomPainter {
+  StageFillPainter({
+    required this.level,
+    required this.color,
+    this.night = false,
+    this.pulse = 1,
+    this.phase,
+    this.surge = false,
+    this.breathe = false,
+    this.radius = 64,
+    this.stroke = 4,
+  }) : super(repaint: phase);
+
+  final double level;
+  final Color color;
+  final bool night;
+  final double pulse;
+  final Animation<double>? phase;
+  final bool surge;
+  final bool breathe;
+  final double radius;
+  final double stroke;
+
+  /// Bands in flight at once.
+  static const int bands = 2;
+
+  /// Below this level the bands rise past it (fading) to this height.
+  static const double minReach = .45;
+
+  /// Whether this paints motion (the phase drives it).
+  bool get animated => phase != null && (surge || breathe);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final v = level.clamp(0.0, 1.0);
+    final t = stroke / 2, b = size.height;
+    final top = t + (b - t) * (1 - v);
+    final ph = phase?.value;
+    final glow = ph != null && breathe
+        ? .5 - .5 * math.cos(2 * math.pi * ph)
+        : (ph != null ? 1.0 : pulse);
+    canvas.save();
+    canvas.clipPath(stageArchInside(size, stroke, radius));
+    if (v > 0) {
+      final a = .07 + .11 * glow;
+      final rect = Rect.fromLTRB(0, top, size.width, b);
+      canvas.drawRect(
+          rect,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [color.withValues(alpha: a), color.withValues(alpha: 0)],
+            ).createShader(rect));
+    }
+    if (ph != null && surge) {
+      // Each band: a bright front with a soft tail below it, rising from
+      // the bottom to the level, fading in and out on the way.
+      final end = math.min(top, b - (b - t) * minReach);
+      final travel = b - end;
+      final tail = math.max(56.0, size.height * .2);
+      final peak = night ? .30 : .26;
+      for (var k = 0; k < bands; k++) {
+        final q = (ph + k / bands) % 1;
+        final y = b - travel * Curves.easeOut.transform(q);
+        final a = peak * math.sin(math.pi * q);
+        if (a <= .004) continue;
+        final rect = Rect.fromLTRB(0, y, size.width, y + tail);
+        canvas.drawRect(
+            rect,
+            Paint()
+              ..shader = LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  color.withValues(alpha: 0),
+                  color.withValues(alpha: a),
+                  color.withValues(alpha: 0),
+                ],
+                stops: const [0, .12, 1],
+              ).createShader(rect));
+      }
+    }
+    if (v > 0) {
+      canvas.drawRect(Rect.fromLTRB(0, top, size.width, top + 2.5),
+          Paint()..color = color.withValues(alpha: .35 + .4 * glow));
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(StageFillPainter o) =>
+      o.level != level ||
+      o.color != color ||
+      o.night != night ||
       o.pulse != pulse ||
+      o.phase != phase ||
+      o.surge != surge ||
+      o.breathe != breathe ||
       o.radius != radius ||
       o.stroke != stroke;
 }
