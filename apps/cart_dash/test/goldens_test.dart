@@ -29,7 +29,11 @@ typedef Values = Map<String, Object?> Function(bool lights);
 
 class Shot {
   const Shot(this.app, this.values,
-      {this.page, this.readHistory = false, this.trip = false});
+      {this.page,
+      this.readHistory = false,
+      this.trip = false,
+      this.charges = false,
+      this.taps = const []});
   final String app;
   final Values values;
   final String? page;
@@ -37,6 +41,12 @@ class Shot {
 
   /// Seed the trip meter with [sampleTrip] (else it is new: default Wh/mi).
   final bool trip;
+
+  /// Seed recorded charges ([sampleChargeLog]), one still running.
+  final bool charges;
+
+  /// Keys tapped before the shot.
+  final List<String> taps;
 }
 
 Map<String, Object?> withFault(bool l) => {
@@ -50,7 +60,13 @@ void main() {
     // Parked.
     'home': Shot('builtin.home', (l) => parked(lights: l)),
     'media': Shot('builtin.media', (l) => parked(lights: l)),
-    'charging': Shot('builtin.charging', (l) => equalizing(lights: l)),
+    'charging': Shot('builtin.charging', (l) => equalizing(lights: l),
+        charges: true),
+    'charging_history': Shot('builtin.charging', (l) => equalizing(lights: l),
+        charges: true, taps: ['charging.view.history']),
+    'charging_detail': Shot('builtin.charging', (l) => equalizing(lights: l),
+        charges: true,
+        taps: ['charging.view.history', 'charging.history.1']),
     'battery': Shot('builtin.battery', (l) => parked(lights: l)),
     'lighting': Shot('builtin.lighting', (l) => parked(lights: l)),
     'trip': Shot('builtin.trip', (l) => parked(lights: l), trip: true),
@@ -91,8 +107,15 @@ void main() {
             app: s.app,
             page: s.page,
             trip: s.trip ? sampleTrip() : null,
+            sessionLog: s.charges ? sampleChargeLog() : null,
             theme: night ? ThemeChoice.auto : ThemeChoice.day);
+        // One recorder step: it resumes the running charge.
+        if (s.charges) c.sessionLog.recorder.tick(kNow);
         await pumpDash(tester, c);
+        for (final k in s.taps) {
+          await tester.tap(find.byKey(Key(k)));
+          await tester.pump();
+        }
         if (s.readHistory) {
           await tester.tap(find.byKey(const Key('faults.readHistory')));
           await settle(tester);

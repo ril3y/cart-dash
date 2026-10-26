@@ -34,10 +34,23 @@ enum Namespace {
 
 enum ValueKind { number, boolean, text, list }
 
+/// How a session recorder samples a key while a session that wants it is
+/// open (`cart_log`): a sample at least every [every], and sooner when the
+/// value moves by [deadband] or more (any change for text and flags).
+class RecordHint {
+  const RecordHint({required this.every, this.deadband = 0});
+
+  final Duration every;
+
+  /// Change that is worth a sample before [every] runs out (numbers only;
+  /// 0 = any change).
+  final double deadband;
+}
+
 /// Registry entry for one key.
 class KeySpec {
   const KeySpec(this.key, this.kind,
-      {this.unit, this.maxAge, required this.description});
+      {this.unit, this.maxAge, this.record, required this.description});
 
   final String key;
   final ValueKind kind;
@@ -47,6 +60,9 @@ class KeySpec {
   /// `BusWriter.sweepStale`. Null = event-driven, never ages out.
   final Duration? maxAge;
   final String description;
+
+  /// Sampling hint for the session recorder; null = not recorded.
+  final RecordHint? record;
 
   Namespace get namespace => Namespace.of(key)!;
 
@@ -66,6 +82,16 @@ const _charger = Duration(seconds: 20);
 
 /// GPS fixes arrive at 1-2 Hz; a few missed ones mean the fix is gone.
 const _gps = Duration(seconds: 5);
+
+// Recording hints (cart_log): the charge curve every 5 s, slow figures
+// every minute, both sooner on a real change.
+const _curveRec = RecordHint(every: Duration(seconds: 5), deadband: 0.2);
+const _ampsRec = RecordHint(every: Duration(seconds: 5), deadband: 0.5);
+const _slowRec = RecordHint(every: Duration(minutes: 1), deadband: 1);
+const _eventRec = RecordHint(every: Duration(minutes: 1));
+const _minutesRec = RecordHint(every: Duration(minutes: 1), deadband: 5);
+const _ahRec = RecordHint(every: Duration(minutes: 1), deadband: 0.5);
+const _acRec = RecordHint(every: Duration(minutes: 1), deadband: 3);
 
 /// Every key the bus accepts. Publishing anything else throws, so a typo
 /// fails loudly instead of creating a value nobody reads.
@@ -117,6 +143,7 @@ abstract final class Keys {
   static const chargerStage = 'charger.stage';
   static const chargerSocPct = 'charger.soc_pct';
   static const chargerMinutesLeft = 'charger.minutes_left';
+  static const chargerMinutesCharging = 'charger.minutes_charging';
   static const chargerAmpHours = 'charger.amp_hours';
   static const chargerAcVolts = 'charger.ac_volts';
   static const chargerAcPresent = 'charger.ac_present';
@@ -169,13 +196,16 @@ abstract final class Keys {
             'where the cart does not sense the pedal; trust it only when '
             'ctrl.inputs_verified lists brake_pedal'),
     KeySpec(packVoltage, ValueKind.number,
-        unit: 'V', maxAge: _fast, description: 'Pack voltage (DCVoltage)'),
+        unit: 'V', maxAge: _fast, record: _curveRec,
+        description: 'Pack voltage (DCVoltage)'),
     KeySpec(packCurrent, ValueKind.number,
         unit: 'A',
         maxAge: _fast,
+        record: _ampsRec,
         description: 'Pack current (DCCurrent); negative = regen'),
     KeySpec(packSocPct, ValueKind.number,
-        unit: '%', maxAge: _slow, description: 'SOC (BatBdiPercentage)'),
+        unit: '%', maxAge: _slow, record: _slowRec,
+        description: 'SOC (BatBdiPercentage)'),
     KeySpec(ctrlLink, ValueKind.text,
         description: 'off | connecting | connected | lost'),
     KeySpec(ctrlMotorCurrent, ValueKind.number,
@@ -224,29 +254,45 @@ abstract final class Keys {
     KeySpec(chargerOtherClient, ValueKind.boolean,
         description: 'Another phone/tablet seems connected to the charger'),
     KeySpec(chargerCharging, ValueKind.boolean,
-        maxAge: _charger, description: 'A charge cycle is running'),
+        maxAge: _charger, record: _eventRec,
+        description: 'A charge cycle is running'),
     KeySpec(chargerPhase, ValueKind.number,
-        maxAge: _charger, description: 'Raw charge phase (-1 = idle)'),
+        maxAge: _charger, record: _eventRec,
+        description: 'Raw charge phase (-1 = idle)'),
     KeySpec(chargerStage, ValueKind.text,
         maxAge: _charger,
+        record: _eventRec,
         description: 'idle | bulk | absorb | finish | equalize | balance | '
             'phase N'),
     KeySpec(chargerSocPct, ValueKind.number,
-        unit: '%', maxAge: _charger, description: 'Charger SOC estimate'),
+        unit: '%', maxAge: _charger, record: _slowRec,
+        description: 'Charger SOC estimate'),
     KeySpec(chargerMinutesLeft, ValueKind.number,
-        unit: 'min', maxAge: _charger, description: 'Charge time remaining'),
+        unit: 'min', maxAge: _charger, record: _minutesRec,
+        description: 'Charge time remaining'),
+    KeySpec(chargerMinutesCharging, ValueKind.number,
+        unit: 'min',
+        maxAge: _charger,
+        description: 'Minutes since this charge started, by the charger\'s '
+            'own count (dates a charge first seen mid-way)'),
     KeySpec(chargerAmpHours, ValueKind.number,
-        unit: 'Ah', maxAge: _charger, description: 'Ah into this charge'),
+        unit: 'Ah', maxAge: _charger, record: _ahRec,
+        description: 'Ah into this charge'),
     KeySpec(chargerAcVolts, ValueKind.number,
-        unit: 'V', maxAge: _charger, description: 'AC line voltage'),
+        unit: 'V', maxAge: _charger, record: _acRec,
+        description: 'AC line voltage'),
     KeySpec(chargerAcPresent, ValueKind.boolean,
-        maxAge: _charger, description: 'AC present (heartbeat)'),
+        maxAge: _charger, record: _eventRec,
+        description: 'AC present (heartbeat)'),
     KeySpec(chargerVolts, ValueKind.number,
-        unit: 'V', maxAge: _charger, description: 'Output voltage (heartbeat)'),
+        unit: 'V', maxAge: _charger, record: _curveRec,
+        description: 'Output voltage (heartbeat)'),
     KeySpec(chargerAmps, ValueKind.number,
-        unit: 'A', maxAge: _charger, description: 'Output current (heartbeat)'),
+        unit: 'A', maxAge: _charger, record: _ampsRec,
+        description: 'Output current (heartbeat)'),
     KeySpec(chargerBatteryTempC, ValueKind.number,
-        unit: '°C', maxAge: _charger, description: 'Battery probe temperature'),
+        unit: '°C', maxAge: _charger, record: _slowRec,
+        description: 'Battery probe temperature'),
     KeySpec(chargerLedFault, ValueKind.text,
         maxAge: _charger, description: 'Fault inferred from the LEDs'),
     KeySpec(chargerProfile, ValueKind.number,

@@ -56,6 +56,7 @@ void main() {
     expect(find.byKey(const Key('connection.scan')), findsNothing);
     await tester.tap(find.byKey(const Key('pane.back')));
     await settle(tester);
+    expect(find.byKey(const Key('charging.chart')), findsOneWidget);
     expect(find.byKey(const Key('charging.start')), findsOneWidget);
     c.dispose();
   });

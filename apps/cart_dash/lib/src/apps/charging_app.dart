@@ -6,8 +6,10 @@ import '../backend.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
+import '../log/session_log.dart';
 import '../shell/pane.dart';
 import '../widgets/glance.dart';
+import 'charge_views.dart';
 import 'charger_connection.dart';
 import 'charger_notice.dart';
 import '../widgets/widget_spec.dart';
@@ -44,11 +46,14 @@ String chargeStateLine({
       _ => 'AC unplugged',
     };
 
-/// Charging, parked: what the charger is doing, the phase track, charger
-/// volts/amps, AC line and amp-hours put in, and hold-to-confirm Start /
-/// Stop (ConfirmedIntent through the scoped command port: logged in sim,
-/// sent and checked with the live charger). SOC and time to full are on the
-/// stage.
+/// Charging, graphics first. **Now:** what the charger is doing, the lit
+/// stage bar, four big figures (amps, volts, Ah in, time to full; their
+/// colours are the chart's legend) and the hero chart: this charge's volts
+/// and amps as it is recorded, stage bands behind, a pulse at the leading
+/// edge. Hold-to-confirm Start / Stop (ConfirmedIntent through the scoped
+/// command port: logged in sim, sent and checked with the live charger)
+/// in one row under the chart. **History:**
+/// every recorded charge, then its curve and summary. SOC is on the stage.
 class ChargingPane extends StatefulWidget {
   const ChargingPane({super.key});
 
@@ -62,6 +67,12 @@ class _ChargingPaneState extends State<ChargingPane> {
 
   /// Showing Charging › Connection.
   bool _connection = false;
+
+  /// Now or History.
+  bool _history = false;
+
+  /// A charge opened from History.
+  ChargeEntry? _detail;
 
   /// The hold in progress; cart_core times it from here to the release.
   ChargerHold? _hold;
@@ -106,9 +117,32 @@ class _ChargingPaneState extends State<ChargingPane> {
       return ChargerConnectionView(
           onBack: () => setState(() => _connection = false));
     }
+    final detail = _detail;
+    if (detail != null) {
+      return ChargeDetailView(
+          entry: detail, onBack: () => setState(() => _detail = null));
+    }
+    final header = PaneHeader(
+      title: 'Charging',
+      back: true,
+      trailing: _ViewToggle(
+        history: _history,
+        onChanged: (h) => setState(() => _history = h),
+      ),
+    );
+    if (_history) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        header,
+        const SizedBox(height: 8),
+        Expanded(
+            child:
+                ChargeHistoryList(onOpen: (e) => setState(() => _detail = e))),
+      ]);
+    }
     final p = context.palette;
     final t = context.type;
     final bus = context.bus;
+    final dash = context.dash;
     final port = ChargerCommandScope.of(context);
     final stage = bus.text(Keys.chargerStage);
     final charging = bus.flag(Keys.chargerCharging) ?? false;
@@ -123,6 +157,7 @@ class _ChargingPaneState extends State<ChargingPane> {
         charging: charging,
         plugged: ac,
         complete: complete);
+    final commands = port != null;
 
     String? reason(ChargerCommand c) {
       if (port == null) return 'not available here';
@@ -136,93 +171,230 @@ class _ChargingPaneState extends State<ChargingPane> {
 
     Widget holdButton(
             ChargerCommand c, String key, IconData icon, ChipTone tone) =>
-        HoldToConfirmButton(
-          key: Key(key),
-          label: _label(c),
-          icon: icon,
-          tone: tone,
-          hold: IntentIssuer.minHold,
-          disabledReason: reason(c),
-          onHoldStart: () => _begin(port, c),
-          onHoldCancel: () => _hold = null,
-          onDisabledTap: reason(c) == ChargerCommandGate.noticeReason
-              ? () => showChargerNotice(context, context.dash.settings)
-                  .then((_) => mounted ? setState(() {}) : null)
-              : null,
-          onConfirmed: (_) => _confirm(port, c),
+        Expanded(
+          child: HoldToConfirmButton(
+            key: Key(key),
+            label: _label(c),
+            icon: icon,
+            tone: tone,
+            hold: IntentIssuer.minHold,
+            disabledReason: reason(c),
+            onHoldStart: () => _begin(port, c),
+            onHoldCancel: () => _hold = null,
+            onDisabledTap: reason(c) == ChargerCommandGate.noticeReason
+                ? () => showChargerNotice(context, dash.settings)
+                    .then((_) => mounted ? setState(() {}) : null)
+                : null,
+            onConfirmed: (_) => _confirm(port, c),
+          ),
         );
 
+    final temp = bus.number(Keys.chargerBatteryTempC);
+    final acV = bus.number(Keys.chargerAcVolts);
+    final extras = [
+      if (acV != null) 'AC line ${fixed(acV)} V',
+      if (temp != null) 'Battery ${fixed(temp)} °C',
+    ].join('   ·   ');
+
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const PaneHeader(title: 'Charging', back: true),
+      header,
       ChargerLinkRow(onOpen: () => setState(() => _connection = true)),
-      const SizedBox(height: 4),
+      const SizedBox(height: 2),
       Text(line,
           key: const Key('charging.headline'),
           style: t.label.copyWith(
               color: charging || complete ? p.charge : p.text,
               fontWeight: FontWeight.w700)),
-      const SizedBox(height: 18),
-      PhaseTrack(
+      const SizedBox(height: 14),
+      StageBar(
           key: const Key('charging.phases'),
           steps: _phases,
           active: charging ? idx : null,
           complete: complete),
-      const SizedBox(height: 22),
-      // Charger values step at 4 Hz (the charger's poll); eased.
-      SmoothNumber(
-        value: bus.number(Keys.chargerVolts),
-        snap: bus.stale(Keys.chargerVolts),
-        builder: (context, v) => SmoothNumber(
-          value: bus.number(Keys.chargerAmps),
-          snap: bus.stale(Keys.chargerAmps),
-          builder: (context, a) => FactRow(
-              label: 'Charger output',
-              value: _va(v, a),
+      const SizedBox(height: 16),
+      Row(children: [
+        Expanded(
+          child: _HeroFigure(
+              key: const Key('charging.amps'),
+              label: 'Current',
+              value: bus.number(Keys.chargerAmps),
+              decimals: 1,
+              unit: 'A',
+              color: p.charge,
+              stale: bus.stale(Keys.chargerAmps)),
+        ),
+        Expanded(
+          child: _HeroFigure(
+              key: const Key('charging.volts'),
+              label: 'Voltage',
+              value: bus.number(Keys.chargerVolts),
+              decimals: 1,
+              unit: 'V',
+              color: p.accent,
               stale: bus.stale(Keys.chargerVolts)),
         ),
-      ),
-      SmoothNumber(
-        value: bus.number(Keys.chargerAcVolts),
-        snap: bus.stale(Keys.chargerAcVolts),
-        builder: (context, v) => FactRow(
-            label: 'AC line',
-            value: v == null ? null : '${fixed(v)} V',
-            stale: bus.stale(Keys.chargerAcVolts)),
-      ),
-      SmoothNumber(
-        value: bus.number(Keys.chargerAmpHours),
-        snap: bus.stale(Keys.chargerAmpHours),
-        builder: (context, ah) => FactRow(
-            label: 'Put in this charge',
-            value: ah == null ? null : '${fixed(ah, 1)} Ah',
-            stale: bus.stale(Keys.chargerAmpHours),
-            last: true),
-      ),
-      const Spacer(),
-      holdButton(ChargerCommand.start, 'charging.start',
-          Icons.play_arrow_rounded, ChipTone.charge),
-      const SizedBox(height: 12),
-      holdButton(ChargerCommand.stop, 'charging.stop', Icons.stop_rounded,
-          ChipTone.warn),
+        Expanded(
+          child: _HeroFigure(
+              key: const Key('charging.ah'),
+              label: 'Put in',
+              value: bus.number(Keys.chargerAmpHours),
+              decimals: (bus.number(Keys.chargerAmpHours) ?? 0) >= 100 ? 0 : 1,
+              unit: 'Ah',
+              color: p.text,
+              stale: bus.stale(Keys.chargerAmpHours)),
+        ),
+        Expanded(
+          child: _HeroFigure(
+              key: const Key('charging.left'),
+              label: 'To full',
+              text: charging
+                  ? durationText(bus.number(Keys.chargerMinutesLeft))
+                  : null,
+              color: p.text,
+              stale: bus.stale(Keys.chargerMinutesLeft)),
+        ),
+      ]),
+      const SizedBox(height: 6),
+      Expanded(child: LiveChargeChart(charging: charging)),
       SizedBox(
-        height: 30,
-        child: Align(
-          alignment: Alignment.bottomLeft,
-          child: Text(
-            _note ?? '',
-            key: const Key('charging.note'),
+        height: 24,
+        child: Text(extras,
+            key: const Key('charging.extras'),
             maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.caption.copyWith(color: _noteIsError ? p.warn : p.textDim),
+            style: t.caption.copyWith(
+                color:
+                    bus.stale(Keys.chargerAcVolts) ? p.textFaint : p.textDim)),
+      ),
+      if (commands) ...[
+        const SizedBox(height: 8),
+        Row(children: [
+          holdButton(ChargerCommand.start, 'charging.start',
+              Icons.play_arrow_rounded, ChipTone.charge),
+          const SizedBox(width: 10),
+          holdButton(ChargerCommand.stop, 'charging.stop', Icons.stop_rounded,
+              ChipTone.warn),
+        ]),
+        SizedBox(
+          height: 26,
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: Text(
+              _note ?? '',
+              key: const Key('charging.note'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  t.caption.copyWith(color: _noteIsError ? p.warn : p.textDim),
+            ),
           ),
         ),
-      ),
+      ],
     ]);
   }
+}
 
-  static String? _va(double? v, double? a) {
-    if (v == null && a == null) return null;
-    return '${fixed(v, 1) ?? '—'} V · ${fixed(a, 1) ?? '—'} A';
+/// Now | History, in the pane header.
+class _ViewToggle extends StatelessWidget {
+  const _ViewToggle({required this.history, required this.onChanged});
+  final bool history;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    Widget seg(String label, bool on, bool value) => GestureDetector(
+          key: Key('charging.view.${label.toLowerCase()}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onChanged(value),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? p.surfaceHigh : p.surface,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Text(label,
+                style: t.small.copyWith(
+                    color: on ? p.text : p.textDim,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
+          ),
+        );
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+          color: p.surface, borderRadius: BorderRadius.circular(28)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        seg('Now', !history, false),
+        seg('History', history, true),
+      ]),
+    );
+  }
+}
+
+/// A big glanceable figure: a small label over a large number in the
+/// chart's colour for that signal (so the figures double as its legend).
+class _HeroFigure extends StatelessWidget {
+  const _HeroFigure({
+    super.key,
+    required this.label,
+    required this.color,
+    this.value,
+    this.decimals = 0,
+    this.unit = '',
+    this.text,
+    this.stale = false,
+  });
+
+  final String label;
+  final double? value;
+  final int decimals;
+  final String unit;
+
+  /// Shown instead of [value] (already formatted).
+  final String? text;
+  final Color color;
+  final bool stale;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final c = stale ? p.textFaint : color;
+    final big = t.numberL.copyWith(
+        color: c, fontSize: 32, fontWeight: FontWeight.w800, height: 1.05);
+    Widget figure(double? v) {
+      final s = text ?? fixed(v, decimals);
+      return Text.rich(
+        TextSpan(children: [
+          TextSpan(text: s ?? '—', style: big),
+          if (text == null && s != null && unit.isNotEmpty)
+            TextSpan(
+                text: ' $unit',
+                style: t.caption.copyWith(
+                    color: c, fontSize: 17, fontWeight: FontWeight.w700)),
+        ]),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.fade,
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label.toUpperCase(),
+          style: t.caption.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.4,
+              color: p.textDim)),
+      const SizedBox(height: 2),
+      if (text != null || value == null)
+        figure(value)
+      else
+        SmoothNumber(value: value, snap: stale, builder: (_, v) => figure(v)),
+    ]);
   }
 }
 

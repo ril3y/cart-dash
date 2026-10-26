@@ -15,4 +15,6 @@ export 'src/pack_slab.dart';
 export 'src/smooth.dart';
 export 'src/sparkline.dart';
 export 'src/stage.dart';
+export 'src/stage_bar.dart';
+export 'src/time_series_chart.dart';
 export 'src/tokens.dart';

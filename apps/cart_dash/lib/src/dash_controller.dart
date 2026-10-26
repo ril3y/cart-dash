@@ -12,6 +12,7 @@ import 'cart_profile.dart';
 import 'controller/controller_store.dart';
 import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
+import 'log/session_log.dart';
 import 'wifi/wifi_source.dart';
 import 'map/location_trail.dart';
 import 'map/offline/offline_maps.dart';
@@ -48,6 +49,7 @@ class DashController extends ChangeNotifier {
     TripTracker? trip,
     TripTracker? simTrip,
     FaultLog? faultLog,
+    SessionLog? sessionLog,
     ControllerStore? controllerStore,
     WifiSource? wifi,
     OfflineMaps? offlineMaps,
@@ -75,10 +77,13 @@ class DashController extends ChangeNotifier {
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock),
         _simTrip = simTrip,
         faultLog = faultLog ?? FaultLog.memory(clock: clock),
+        sessionLog = sessionLog ?? SessionLog.memory(clock: clock),
         controllerStore = controllerStore ?? ControllerStore.memory(),
         powerMonitor = PowerMonitor(clock: clock) {
     this.trip.attach(_bus, profile);
     this.faultLog.attach(backend, _bus);
+    // Charge sessions are recorded whichever screen is open.
+    this.sessionLog.attach(backend.bus);
     this.controllerStore.attach(backend, _bus);
     powerMonitor.attach(_bus, profile);
     backend.start();
@@ -140,6 +145,10 @@ class DashController extends ChangeNotifier {
 
   /// Cached fault history, odometer log and seen-live fault context.
   final FaultLog faultLog;
+
+  /// Charge sessions and their curves (cart_log): recorded from the bus for
+  /// the app's lifetime, shown on Charging.
+  final SessionLog sessionLog;
 
   /// Map › Offline maps: downloaded areas and their tiles.
   final OfflineMaps offlineMaps;
@@ -282,6 +291,7 @@ class DashController extends ChangeNotifier {
       if (!identical(oldTrip, trip)) oldTrip.detach();
       trip.attach(_bus, profile);
       faultLog.attach(next, _bus);
+      sessionLog.attach(next.bus);
       controllerStore.attach(next, _bus);
       powerMonitor.attach(_bus, profile);
       trail.attach(_bus);
@@ -303,6 +313,8 @@ class DashController extends ChangeNotifier {
     settings.removeListener(notifyListeners);
     homeLayout.dispose();
     faultLog.dispose();
+    // Flushes samples and saves the open charge's last-seen time.
+    sessionLog.dispose();
     controllerStore.dispose();
     powerMonitor.dispose();
     _trip.dispose();

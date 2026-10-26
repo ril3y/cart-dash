@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cart_ble/cart_ble.dart';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart' show tcpBridgeConnector;
+import 'package:cart_log/sqlite.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,7 @@ import 'src/controller/controller_store.dart';
 import 'src/controller/usb_serial_link.dart' show usbSerialConnector;
 import 'src/dash_controller.dart';
 import 'src/faults/fault_log.dart';
+import 'src/log/session_log.dart';
 import 'src/head_unit_frame.dart';
 import 'src/map/android_location.dart';
 import 'src/map/map_tiles.dart';
@@ -72,10 +74,18 @@ Future<void> main() async {
   // the offline map areas next to them.
   String? tileCache;
   var offlineMaps = OfflineMaps.none();
+  SessionLog? sessionLog;
   try {
     final support = (await getApplicationSupportDirectory()).path;
     tileCache = '$support/map_tiles';
     offlineMaps = await OfflineMaps.load(Directory('$support/offline_maps'));
+    // Charge sessions and curves (cart_log). Without it the dash still
+    // runs; charges are then only kept in memory.
+    try {
+      sessionLog = SessionLog(SqliteLogStore.open('$support/cart_log.db'));
+    } on Object catch (e) {
+      debugPrint('cart_log: no database ($e); recording in memory');
+    }
   } on Object catch (e) {
     debugPrint('map: no app support directory ($e)');
   }
@@ -131,6 +141,7 @@ Future<void> main() async {
       wifi: !kIsWeb && Platform.isAndroid ? AndroidWifiSource() : null,
       simWifi: SimWifiSource(),
       faultLog: faultLog,
+      sessionLog: sessionLog,
       offlineMaps: offlineMaps,
       controllerStore: controllerStore,
       backendFactory: make,
