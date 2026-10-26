@@ -230,6 +230,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~07:11 (unit clock) | Cart Dash build: phone song restored after an app restart (last song saved in app prefs) | adb install -r | reinstall older build |
 | ~07:25 (unit clock) | Cart Dash build: charge chart window picker (All / 2 h / 1 h / 30 m), no clipped stage labels | adb install -r | reinstall older build |
 | ~07:35 (unit clock) | Cart Dash build: over-voltage cutback alarm while charging shown as expected (no status-bar alert) | adb install -r | reinstall older build |
+| ~07:45 (unit clock) | Cart Dash build: resizable Home widgets and owner-arranged pages (layout migrated, home.v1 kept); over-voltage cutback also expected while stopped | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.

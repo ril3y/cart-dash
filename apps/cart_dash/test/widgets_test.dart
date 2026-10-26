@@ -144,8 +144,8 @@ void main() {
     });
 
     testWidgets(
-        'over-voltage cutback while charging is expected: no alert, a calm '
-        'note in Faults; unplugged it alerts again', (tester) async {
+        'over-voltage cutback is expected while charging or stopped: no '
+        'alert, a calm note in Faults; driving it alerts', (tester) async {
       final b = FakeBackend(values: {
         ...parked(),
         Keys.chargerCharging: true,
@@ -159,6 +159,13 @@ void main() {
       expect(find.byKey(const Key('faults.expected.24')), findsOneWidget);
       c.goHome();
       b.put({Keys.chargerCharging: false, Keys.chargerAcPresent: false});
+      await tick(tester);
+      // Unplugged but parked: still no alert (regen needs motion).
+      expect(find.byKey(const Key('status.alert')), findsNothing);
+      b.put({
+        ...cruising(),
+        Keys.alarmCodes: [24]
+      });
       await tick(tester);
       expect(find.byKey(const Key('status.alert')), findsOneWidget);
       c.dispose();
