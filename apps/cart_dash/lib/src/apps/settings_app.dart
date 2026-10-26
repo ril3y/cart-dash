@@ -32,8 +32,8 @@ const kCartColors = <String, Color>{
 };
 
 /// Settings (parked only): a list of pages (Faults first, with the active
-/// count; Display, with its Top bar page; Time & date; Home; Charger; Data
-/// sources;
+/// count; Display, with its Top bar page; Time & date; Home; Charger;
+/// Trips; Data sources;
 /// About). The status-bar fault
 /// icon opens Faults directly.
 class SettingsPane extends StatelessWidget {
@@ -58,6 +58,8 @@ class SettingsPane extends StatelessWidget {
         _Page(title: 'Media', onBack: back, child: const _MediaSection()),
       'charger' =>
         _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
+      'trips' =>
+        _Page(title: 'Trips', onBack: back, child: const _TripsSection()),
       'sources' => _Page(
           title: 'Data sources',
           onBack: back,
@@ -128,6 +130,8 @@ class _Root extends StatelessWidget {
                 : 'Album art off'),
         _Entry('charger', Icons.ev_station_rounded, 'Charger',
             value: released ? 'Released' : null),
+        _Entry('trips', Icons.route_rounded, 'Trips',
+            value: 'Kept past ${tripKeepLabel(dash.settings.tripKeepMeters)}'),
         _Entry('sources', Icons.sensors_rounded, 'Data sources',
             value: c.excar == c.charger
                 ? _mode(c.excar)
@@ -250,6 +254,48 @@ class _SwitchRow extends StatelessWidget {
           toggle,
         ]),
       );
+}
+
+/// "500 yd", "½ mi", "1 mi" for a trip length in metres.
+String tripKeepLabel(double m) {
+  final mi = m / 1609.344;
+  if ((mi - 1).abs() < 1e-6) return '1 mi';
+  if ((mi - .5).abs() < 1e-6) return '½ mi';
+  if (mi >= .5) return '${mi.toStringAsFixed(2)} mi';
+  return '${(m / 0.9144).round()} yd';
+}
+
+/// Settings › Trips: how far a drive must go to be logged as a trip.
+class _TripsSection extends StatelessWidget {
+  const _TripsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.dash.settings;
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) => _Row(
+        label: 'Keep trips longer than',
+        sub: 'A key on that covers less (moving the cart in the garage, '
+            'checking the dash) is not logged',
+        child: SegmentedButton<double>(
+          key: const Key('settings.tripKeep'),
+          showSelectedIcon: false,
+          segments: [
+            for (final m in kTripKeepChoices)
+              ButtonSegment(value: m, label: Text(tripKeepLabel(m))),
+          ],
+          selected: {
+            kTripKeepChoices.reduce((a, b) =>
+                (a - s.tripKeepMeters).abs() <= (b - s.tripKeepMeters).abs()
+                    ? a
+                    : b)
+          },
+          onSelectionChanged: (v) => s.tripKeepMeters = v.single,
+        ),
+      ),
+    );
+  }
 }
 
 class _DisplaySection extends StatelessWidget {

@@ -1,6 +1,7 @@
 # Sessions and telemetry: charge curves, trips, and battery analysis
 
-**Status:** DESIGN, 2026-10-26. Not built. Owner's goals, in their words: show voltage and current
+**Status:** slices 1 (charges, `packages/cart_log`) and 2 (trips, see `2026-10-26-trips-app.md`)
+built, 2026-10-26; slices 3–5 are design. Owner's goals, in their words: show voltage and current
 graphs during a charge (like the Charger Link phone app) and keep them; log trips ("a trip is turn on,
 drive, turn off"), with GPS and controller data; use both to analyse the charger, batteries and (later)
 BMS performance; make it modular so new drivers (BMS, other chargers) slot in.
@@ -132,6 +133,9 @@ Run when a session closes, results stored as metrics so trends are cheap.
 1. **Charge sessions + graphs** (most wanted): signal recording hints, recorder + store, charge
    detector, Charging pane live curve + past charges + detail. Reuses Charger Link's recorder logic.
 2. **Trip sessions:** key on/off detector, controller + GPS recording, Trips list + detail with map.
+   **Built** (2026-10-26): `TripDetector` / `TripAnalyzer` in `cart_log`, the Trips app (Now,
+   History, detail with route, Trends), Settings › Trips minimum length. Rules, metrics and the
+   resistance method: `2026-10-26-trips-app.md`. Open: head-unit ACC (`body.acc`) not published yet.
 3. **Analyzers + Battery trends:** charge factor, capacity, resistance, Wh/mi; merge `charger_health`.
 4. **Charts everywhere:** Home widgets, mini-app chart widget, CSV export.
 5. **BMS drivers:** per-cell signals recorded and charted automatically.

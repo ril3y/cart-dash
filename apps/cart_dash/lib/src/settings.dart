@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_log/cart_log.dart' show kTripKeepMeters;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -39,6 +40,14 @@ const int kDimDelayDefault = 5;
 const List<double> kDimLevels = [0.10, 0.20, 0.35];
 const double kDimLevelDefault = 0.20;
 
+/// Settings › Trips › "Keep trips longer than": the lengths offered, in
+/// metres (100 yd, 250 yd, 500 yd, ½ mi, 1 mi), the default being
+/// [kTripKeepMeters] (500 yd) ...
+const List<double> kTripKeepChoices = [91.44, 228.6, 457.2, 804.672, 1609.344];
+
+/// ... and the range a saved value is held to (0.05 to 1 mi).
+const double kTripKeepMin = 80.4672, kTripKeepMax = 1609.344;
+
 /// Owner settings, persisted with shared_preferences (`settings.v1`).
 class DashSettings extends ChangeNotifier {
   DashSettings._(this._prefs, this.defaultColor);
@@ -64,6 +73,7 @@ class DashSettings extends ChangeNotifier {
   bool _dimWhenIdle = true;
   int _dimDelayMin = kDimDelayDefault;
   double _dimLevel = kDimLevelDefault;
+  double _tripKeepM = kTripKeepMeters;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -79,7 +89,8 @@ class DashSettings extends ChangeNotifier {
       DateTime? chargerNoticeAcceptedAt,
       bool dimWhenIdle = true,
       int dimDelayMinutes = kDimDelayDefault,
-      double dimLevel = kDimLevelDefault}) {
+      double dimLevel = kDimLevelDefault,
+      double tripKeepMeters = kTripKeepMeters}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
       .._cartColor = cartColor
@@ -92,7 +103,8 @@ class DashSettings extends ChangeNotifier {
       .._chargerNoticeAcceptedAt = chargerNoticeAcceptedAt
       .._dimWhenIdle = dimWhenIdle
       .._dimDelayMin = _capDelay(dimDelayMinutes)
-      .._dimLevel = _capLevel(dimLevel);
+      .._dimLevel = _capLevel(dimLevel)
+      .._tripKeepM = _capTripKeep(tripKeepMeters);
   }
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
@@ -204,6 +216,17 @@ class DashSettings extends ChangeNotifier {
     _changed();
   }
 
+  /// A trip is kept once the cart has gone this far (metres; 0.05 to
+  /// 1 mi); shorter key-ons are not logged.
+  double get tripKeepMeters => _tripKeepM;
+  set tripKeepMeters(double m) {
+    _tripKeepM = _capTripKeep(m);
+    _changed();
+  }
+
+  static double _capTripKeep(double m) =>
+      m.isFinite ? m.clamp(kTripKeepMin, kTripKeepMax) : kTripKeepMeters;
+
   static int _capDelay(int m) => m.clamp(1, 60);
   static double _capLevel(double l) =>
       l.isFinite ? l.clamp(.05, .5) : kDimLevelDefault;
@@ -267,6 +290,7 @@ class DashSettings extends ChangeNotifier {
           'level': _dimLevel,
         },
         if (_albumArtOnline) 'albumArtOnline': true,
+        if (_tripKeepM != kTripKeepMeters) 'tripKeepM': _tripKeepM,
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
         if (_chargerNoticeAcceptedAt != null)
@@ -303,6 +327,7 @@ class DashSettings extends ChangeNotifier {
       if (dim['level'] case final num l) _dimLevel = _capLevel(l.toDouble());
     }
     _albumArtOnline = j['albumArtOnline'] == true;
+    if (j['tripKeepM'] case final num m) _tripKeepM = _capTripKeep(m.toDouble());
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;

@@ -579,3 +579,103 @@ SessionLog sampleChargeLog({bool open = true, bool sim = true}) {
   }
   return SessionLog(store, clock: () => kNow);
 }
+
+/// A drive as the recorder stores it, every 2 s from [start] for
+/// [minutes]: speed in stop-and-go waves up to ~15 mph, pack amps with the
+/// speed (regen on the slow-downs), volts sagging 25 mΩ from a resting
+/// [restV], SOC, temperatures, the odometer, and the route around the sim
+/// demo loop. [current] / [odometer]: whether the controller publishes them.
+List<SampleRow> sampleTripRows(DateTime start, int minutes,
+    {double restV = 50.6,
+    double whScale = 1,
+    bool current = true,
+    bool odometer = true}) {
+  final rows = <SampleRow>[];
+  final loop = simLoop();
+  var km = 232.8, pos = 0.0, soc = 90.0;
+  double? lastMph;
+  for (var s = 0; s <= minutes * 60; s += 2) {
+    final at = start.add(Duration(seconds: s));
+    final wave = (s % 240) / 240;
+    final mph =
+        s < 10 || wave > .9 ? 0.0 : 15 * (1 - (2 * wave - 1).abs() * .6);
+    final decel = lastMph != null && mph < lastMph - 0.05;
+    lastMph = mph;
+    final a = mph == 0 ? 1.5 : (decel ? -25.0 : (18 + mph * 5) * whScale);
+    final v = restV - 0.025 * a;
+    km += mph * 1.609344 * 2 / 3600;
+    soc -= a > 0 ? a * 2 / 3600 / 2.2 : 0;
+    pos += mph * 2 / 3600 * 40;
+    final i = pos.floor() % loop.length;
+    final f = pos - pos.floor();
+    final (la1, lo1) = loop[i];
+    final (la2, lo2) = loop[(i + 1) % loop.length];
+    rows
+      ..add(SampleRow(Keys.speedMph, at, value: mph))
+      ..add(SampleRow(Keys.gpsLat, at, value: la1 + (la2 - la1) * f))
+      ..add(SampleRow(Keys.gpsLon, at, value: lo1 + (lo2 - lo1) * f));
+    if (current) {
+      rows
+        ..add(SampleRow(Keys.packCurrent, at, value: a))
+        ..add(SampleRow(Keys.packVoltage, at, value: v));
+    }
+    if (odometer && s % 30 == 0) {
+      rows.add(SampleRow(Keys.ctrlOdometerKm, at,
+          value: (km * 10).floorToDouble() / 10));
+    }
+    if (s % 60 == 0) {
+      rows
+        ..add(SampleRow(Keys.packSocPct, at, value: soc.roundToDouble()))
+        ..add(SampleRow(Keys.ctrlMotorTempC, at, value: 30 + s / 120))
+        ..add(SampleRow(Keys.ctrlIgbtTempC, at, value: 28 + s / 200));
+    }
+  }
+  return rows;
+}
+
+/// A [SessionLog] holding six past trips (one a day, the pack sagging a
+/// little more each time) and, when [open], one still running that ends at
+/// [kNow] (the recorder resumes it on its first step).
+SessionLog sampleTripLog(
+    {bool open = true,
+    bool sim = true,
+    bool current = true,
+    bool odometer = true}) {
+  final store = MemoryLogStore();
+  const a = TripAnalyzer();
+  for (var d = 6; d >= 1; d--) {
+    final start = kNow.subtract(Duration(days: d, hours: 3));
+    const mins = 34;
+    final end = start.add(const Duration(minutes: mins));
+    store.addSamples(sampleTripRows(start, mins,
+        restV: 50.2 + d * 0.1,
+        whScale: 1 + (6 - d) * 0.03,
+        current: current,
+        odometer: odometer));
+    final s = store.insertSession(SessionRecord(
+        type: SessionTypes.trip,
+        sim: sim,
+        startedAt: start,
+        startKnown: true,
+        lastSeenAt: end,
+        endedAt: end,
+        endReason: EndReasons.keyOff,
+        startSoc: 90));
+    store.putMetrics(
+        s.id!, a.summarize(s, store.samples(a.inputs, start, end)),
+        version: a.version);
+  }
+  if (open) {
+    final start = kNow.subtract(const Duration(minutes: 22));
+    store.addSamples(sampleTripRows(start, 22,
+        current: current, odometer: odometer));
+    store.insertSession(SessionRecord(
+        type: SessionTypes.trip,
+        sim: sim,
+        startedAt: start,
+        startKnown: true,
+        lastSeenAt: kNow,
+        startSoc: 90));
+  }
+  return SessionLog(store, clock: () => kNow);
+}

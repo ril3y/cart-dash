@@ -37,8 +37,9 @@ String stageName(String s) => switch (s) {
 
 double _sec(DateTime t) => t.millisecondsSinceEpoch / 1000;
 
-/// Binds [ChartSpec] signals of one session to a [TimeSeriesChart]:
-/// volts (blue, left) and amps (green, right) with stage bands.
+/// Binds [ChartSpec] signals of one session to a [TimeSeriesChart]: for a
+/// charge, volts (blue, left) and amps (green, right) with stage bands;
+/// other specs pass their own [colors] (a trip's draw amps are not green).
 class SessionChart extends StatelessWidget {
   const SessionChart({
     super.key,
@@ -49,6 +50,9 @@ class SessionChart extends StatelessWidget {
     this.spec = ChartSpec.charge,
     this.emptyText,
     this.window,
+    this.colors,
+    this.minWindow = defaultMinWindow,
+    this.chartKey = const Key('charging.chart'),
   });
 
   final SessionRecord session;
@@ -63,8 +67,13 @@ class SessionChart extends StatelessWidget {
   /// Show only the last [window] of the session (null = all of it).
   final Duration? window;
 
-  /// A young charge still gets a readable axis (the line grows into it).
-  static const minWindow = Duration(minutes: 30);
+  /// Line colour per signal (default: left blue, right green).
+  final Color Function(PlotSignal s, CartPalette p)? colors;
+
+  /// A young session still gets a readable axis (the line grows into it).
+  final Duration minWindow;
+  static const defaultMinWindow = Duration(minutes: 30);
+  final Key chartKey;
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +90,8 @@ class SessionChart extends StatelessWidget {
           label: s.label,
           unit: s.unit ?? '',
           side: s.axis == ChartAxis.left ? ChartSide.left : ChartSide.right,
-          color: s.axis == ChartAxis.left ? p.accent : p.charge,
+          color: colors?.call(s, p) ??
+              (s.axis == ChartAxis.left ? p.accent : p.charge),
           zeroBased: s.axis == ChartAxis.right,
           minSpan: s.axis == ChartAxis.left ? 4 : 10,
           points: [
@@ -100,7 +110,7 @@ class SessionChart extends StatelessWidget {
                   stageTint(p, b.label)),
           ];
     return TimeSeriesChart(
-      key: const Key('charging.chart'),
+      key: chartKey,
       lines: lines,
       bands: bands,
       minX: _sec(start),

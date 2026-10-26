@@ -433,7 +433,7 @@ class CartMap extends StatelessWidget {
         },
       ),
       children: [
-        _Tiles(tiles: dash.mapTiles, filter: mapTileFilter(p)),
+        DashTileLayer(tiles: dash.mapTiles, filter: mapTileFilter(p)),
         if (dash.offlineMaps.areas.isNotEmpty)
           OfflineMapLayer(maps: dash.offlineMaps, night: p.isNight),
         ListenableBuilder(
@@ -469,16 +469,18 @@ class CartMap extends StatelessWidget {
 }
 
 /// The tile layer, owning its provider (a [TileLayer] disposes it).
-class _Tiles extends StatefulWidget {
-  const _Tiles({required this.tiles, required this.filter});
+/// The dash's raster tiles under [filter] (the Atlas look); also the
+/// Trips app's route map.
+class DashTileLayer extends StatefulWidget {
+  const DashTileLayer({super.key, required this.tiles, required this.filter});
   final MapTiles tiles;
   final ColorFilter filter;
 
   @override
-  State<_Tiles> createState() => _TilesState();
+  State<DashTileLayer> createState() => _DashTileLayerState();
 }
 
-class _TilesState extends State<_Tiles> {
+class _DashTileLayerState extends State<DashTileLayer> {
   late final TileProvider _provider = widget.tiles.provider();
 
   @override
