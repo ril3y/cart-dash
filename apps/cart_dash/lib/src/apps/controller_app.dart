@@ -276,6 +276,11 @@ const List<(Duration, String)> _kWindows = [
 /// A row is highlighted (flashes) for this long after it changes.
 const Duration _kFlashFor = Duration(milliseconds: 1200);
 
+/// The vendor group of unscaled ADC counts (phase currents, throttle/brake
+/// AI, pin signals). They jitter every poll at rest, so they're hidden unless
+/// the owner turns them on; otherwise they push a real 0↔1 flip off screen.
+const String _kRawGroup = 'Raw Signal';
+
 /// The diagnostic view: only the readings whose value is actively changing,
 /// most-recently-changed first, so a physical input (brake, throttle, key,
 /// gear, pedal) can be mapped to its register during bring-up.
@@ -297,6 +302,7 @@ class _ChangesTabState extends State<_ChangesTab> {
   ControllerStore? _store;
   ControllerReadout? _lastIngested;
   Duration _window = _kWindows.first.$1;
+  bool _showRaw = false;
   Timer? _ticker;
 
   @override
@@ -349,7 +355,10 @@ class _ChangesTabState extends State<_ChangesTab> {
     final bus = context.bus;
     final dash = context.dash;
     final now = dash.now();
-    final changes = _tracker.changesWithin(now, _window);
+    final changes = [
+      for (final c in _tracker.changesWithin(now, _window))
+        if (_showRaw || c.current.group != _kRawGroup) c
+    ];
     final link = bus.text(Keys.ctrlLink);
     final connected = link == 'connected';
 
@@ -365,6 +374,13 @@ class _ChangesTabState extends State<_ChangesTab> {
                   color: connected ? null : context.palette.warn)),
         ),
         const SizedBox(width: 12),
+        FilterChip(
+          key: const Key('controller.changes.raw'),
+          label: const Text('Raw'),
+          selected: _showRaw,
+          onSelected: (v) => setState(() => _showRaw = v),
+        ),
+        const SizedBox(width: 8),
         SegmentedButton<Duration>(
           key: const Key('controller.changes.window'),
           showSelectedIcon: false,
