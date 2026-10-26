@@ -59,7 +59,11 @@ class SettingsPane extends StatelessWidget {
           onBack: back,
           child: const Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [_SourcesSection(), SizedBox(height: 24), _AdbSection()])),
+              children: [
+                _SourcesSection(),
+                SizedBox(height: 24),
+                _AdbSection()
+              ])),
       'about' =>
         _Page(title: 'About', onBack: back, child: const _AboutSection()),
       _ => const _Root(),
@@ -357,6 +361,69 @@ class _DisplaySection extends StatelessWidget {
           ]),
         ]),
       ),
+      const _DimSection(),
+    ]);
+  }
+}
+
+/// Display › Dim when idle (burn-in protection; see DimLayer).
+class _DimSection extends StatelessWidget {
+  const _DimSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.dash.settings;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.only(bottom: 22),
+        child: CartTile(
+          padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+          onTap: () => s.dimWhenIdle = !s.dimWhenIdle,
+          child: _SwitchRow(
+            label: 'Dim when idle',
+            sub: 'Parked and untouched, the screen dims to protect it, and '
+                'later shows only the charge and time. Never while driving; '
+                'a touch wakes it',
+            toggle: Switch(
+              key: const Key('settings.dim'),
+              value: s.dimWhenIdle,
+              onChanged: (v) => s.dimWhenIdle = v,
+            ),
+          ),
+        ),
+      ),
+      if (s.dimWhenIdle) ...[
+        _Row(
+          label: 'Dim after',
+          child: SegmentedButton<int>(
+            key: const Key('settings.dimDelay'),
+            showSelectedIcon: false,
+            segments: [
+              for (final m in kDimDelays)
+                ButtonSegment(value: m, label: Text('$m min')),
+            ],
+            selected: {s.dimDelayMinutes},
+            onSelectionChanged: (v) => s.dimDelayMinutes = v.single,
+          ),
+        ),
+        _Row(
+          label: 'Dim level',
+          sub: 'How much light is left while dimmed',
+          child: SegmentedButton<double>(
+            key: const Key('settings.dimLevel'),
+            showSelectedIcon: false,
+            segments: [
+              for (final l in kDimLevels)
+                ButtonSegment(value: l, label: Text('${(l * 100).round()}%')),
+            ],
+            selected: {
+              kDimLevels.reduce((a, b) =>
+                  (a - s.dimLevel).abs() <= (b - s.dimLevel).abs() ? a : b)
+            },
+            onSelectionChanged: (v) => s.dimLevel = v.single,
+          ),
+        ),
+      ],
     ]);
   }
 }

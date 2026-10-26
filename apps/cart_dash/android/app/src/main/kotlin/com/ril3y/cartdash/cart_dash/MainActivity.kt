@@ -4,11 +4,20 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
+    private var screen: ScreenChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         WifiChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         QfBluetoothChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         TimeChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         AdbChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        screen = ScreenChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun onPause() {
+        // The idle dimmer's backlight override never outlives the foreground.
+        screen?.restore()
+        super.onPause()
     }
 }

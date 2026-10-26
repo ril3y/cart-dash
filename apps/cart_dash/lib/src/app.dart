@@ -7,6 +7,7 @@ import 'bus_model.dart';
 import 'dash_controller.dart';
 import 'head_unit_frame.dart';
 import 'settings.dart';
+import 'shell/dim_layer.dart';
 import 'shell/shell_scaffold.dart';
 import 'time/wall_clock.dart';
 
@@ -38,8 +39,9 @@ class DashApp extends StatelessWidget {
               final palette = night ? CartPalette.night : CartPalette.day;
               final shell = BusScope(
                 model: controller.bus,
-                child:
-                    CartTheme(palette: palette, child: const ShellScaffold()),
+                child: CartTheme(
+                    palette: palette,
+                    child: const DimLayer(child: ShellScaffold())),
               );
               return MaterialApp(
                 title: 'Cart Dash',

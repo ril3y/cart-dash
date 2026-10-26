@@ -29,6 +29,16 @@ const int kTopBarMax = 3;
 /// ... and pack voltage until the owner chooses (ids from `kTopBarStats`).
 const List<String> kTopBarDefault = ['pack.voltage'];
 
+/// Settings › Display › Dim when idle: the delays offered (minutes) ...
+const List<int> kDimDelays = [1, 5, 10, 20];
+
+/// ... the default ...
+const int kDimDelayDefault = 5;
+
+/// ... and the dim levels offered (the share of normal brightness left).
+const List<double> kDimLevels = [0.10, 0.20, 0.35];
+const double kDimLevelDefault = 0.20;
+
 /// Owner settings, persisted with shared_preferences (`settings.v1`).
 class DashSettings extends ChangeNotifier {
   DashSettings._(this._prefs, this.defaultColor);
@@ -50,6 +60,9 @@ class DashSettings extends ChangeNotifier {
   bool _use24h = false;
   DateTime? _chargerNoticeAcceptedAt;
   bool _chargerNoticeThisRun = false;
+  bool _dimWhenIdle = true;
+  int _dimDelayMin = kDimDelayDefault;
+  double _dimLevel = kDimLevelDefault;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -61,7 +74,10 @@ class DashSettings extends ChangeNotifier {
       List<String> topBar = kTopBarDefault,
       String? timeZone,
       bool use24h = false,
-      DateTime? chargerNoticeAcceptedAt}) {
+      DateTime? chargerNoticeAcceptedAt,
+      bool dimWhenIdle = true,
+      int dimDelayMinutes = kDimDelayDefault,
+      double dimLevel = kDimLevelDefault}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
       .._cartColor = cartColor
@@ -70,7 +86,10 @@ class DashSettings extends ChangeNotifier {
       .._topBar = _capTopBar(topBar)
       .._timeZone = timeZone
       .._use24h = use24h
-      .._chargerNoticeAcceptedAt = chargerNoticeAcceptedAt;
+      .._chargerNoticeAcceptedAt = chargerNoticeAcceptedAt
+      .._dimWhenIdle = dimWhenIdle
+      .._dimDelayMin = _capDelay(dimDelayMinutes)
+      .._dimLevel = _capLevel(dimLevel);
   }
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
@@ -152,6 +171,32 @@ class DashSettings extends ChangeNotifier {
     _changed();
   }
 
+  /// Dim the screen when parked and untouched (burn-in / image retention
+  /// protection on a dash that sits on Charging for hours). Default on.
+  bool get dimWhenIdle => _dimWhenIdle;
+  set dimWhenIdle(bool on) {
+    _dimWhenIdle = on;
+    _changed();
+  }
+
+  /// Minutes without a touch, parked, before the screen dims.
+  int get dimDelayMinutes => _dimDelayMin;
+  set dimDelayMinutes(int m) {
+    _dimDelayMin = _capDelay(m);
+    _changed();
+  }
+
+  /// Share of normal brightness left while dimmed (0.05 to 0.5).
+  double get dimLevel => _dimLevel;
+  set dimLevel(double l) {
+    _dimLevel = _capLevel(l);
+    _changed();
+  }
+
+  static int _capDelay(int m) => m.clamp(1, 60);
+  static double _capLevel(double l) =>
+      l.isFinite ? l.clamp(.05, .5) : kDimLevelDefault;
+
   static List<String> _capTopBar(List<String> ids) =>
       List.unmodifiable(ids.toSet().take(kTopBarMax));
 
@@ -205,6 +250,11 @@ class DashSettings extends ChangeNotifier {
         'topBar': _topBar,
         if (_timeZone != null) 'timeZone': _timeZone,
         if (_use24h) 'use24h': true,
+        'dim': {
+          'on': _dimWhenIdle,
+          'delayMin': _dimDelayMin,
+          'level': _dimLevel,
+        },
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
         if (_chargerNoticeAcceptedAt != null)
@@ -234,6 +284,12 @@ class DashSettings extends ChangeNotifier {
     if (top != null) _topBar = _capTopBar(top.cast<String>());
     _timeZone = j['timeZone'] as String?;
     _use24h = j['use24h'] == true;
+    final dim = j['dim'] as Map<String, dynamic>?;
+    if (dim != null) {
+      _dimWhenIdle = dim['on'] != false;
+      if (dim['delayMin'] case final num m) _dimDelayMin = _capDelay(m.round());
+      if (dim['level'] case final num l) _dimLevel = _capLevel(l.toDouble());
+    }
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;
