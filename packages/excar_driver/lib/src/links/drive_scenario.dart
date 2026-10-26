@@ -218,10 +218,12 @@ class ScenarioDriver {
     target.setI16(a('ThroOpening'), f.throttlePct.round());
     target.setU16(a('FwdDI'), 1);
     target.setU16(a('RevDI'), 0);
-    // The brake input (the dump read 1, parked) is on while stopped
-    // without throttle and off while driving.
-    if (table.contains('BrakeDI')) {
-      target.setU16(a('BrakeDI'), kmh < 0.1 && f.throttlePct == 0 ? 1 : 0);
+    // DISignal as on the owner's cart: bits 0, 2, 5 steady, bit 3 = forward,
+    // bit 14 = parking brake released (active-low). The park brake is set
+    // while stopped without throttle and released to drive.
+    if (table.contains('DISignal')) {
+      final parked = kmh < 0.1 && f.throttlePct == 0;
+      target.setU16(a('DISignal'), 0x002D | (parked ? 0 : 0x4000));
     }
     final heat = (t / 60).clamp(0, 30);
     target.setI16(

@@ -78,7 +78,8 @@ abstract final class Keys {
   static const throttlePct = 'drive.throttle_pct';
   static const gear = 'drive.gear';
   static const powerKw = 'drive.power_kw';
-  static const brakeInput = 'drive.brake_input';
+  static const parkBrake = 'drive.park_brake';
+  static const brakePedal = 'drive.brake_pedal';
 
   // pack.*
   static const packVoltage = 'pack.voltage';
@@ -98,6 +99,8 @@ abstract final class Keys {
   static const ctrlActiveFaultCode = 'ctrl.active_fault_code';
   static const ctrlUvDeratePct = 'ctrl.uv_derate_pct';
   static const ctrlLimitReason = 'ctrl.limit_reason';
+  static const ctrlInputMap = 'ctrl.input_map';
+  static const ctrlInputsVerified = 'ctrl.inputs_verified';
 
   // fault.*
   static const faultCodes = 'fault.codes';
@@ -155,11 +158,16 @@ abstract final class Keys {
         unit: 'kW',
         maxAge: _fast,
         description: 'Pack power; positive = draw, negative = regen'),
-    KeySpec(brakeInput, ValueKind.boolean,
+    KeySpec(parkBrake, ValueKind.boolean,
         maxAge: _slow,
-        description: 'Brake input (BrakeDI) is on. Only where the table '
-            'shows BrakeDI (BrakeType 1_DI). Pedal switch or park lock: '
-            'not verified which'),
+        description: 'Parking brake set, per the active input map '
+            '(ctrl.input_map). Absent where the map has no source for it; '
+            'trust it only when ctrl.inputs_verified lists park_brake'),
+    KeySpec(brakePedal, ValueKind.boolean,
+        maxAge: _slow,
+        description: 'Foot brake pressed, per the active input map. Absent '
+            'where the cart does not sense the pedal; trust it only when '
+            'ctrl.inputs_verified lists brake_pedal'),
     KeySpec(packVoltage, ValueKind.number,
         unit: 'V', maxAge: _fast, description: 'Pack voltage (DCVoltage)'),
     KeySpec(packCurrent, ValueKind.number,
@@ -195,6 +203,12 @@ abstract final class Keys {
     KeySpec(ctrlLimitReason, ValueKind.text,
         maxAge: _fast,
         description: 'Active limit label, or null when nothing limits'),
+    KeySpec(ctrlInputMap, ValueKind.text,
+        description: 'Id of the active controller input map (by identity '
+            'or the owner\'s pick); null when none fits'),
+    KeySpec(ctrlInputsVerified, ValueKind.list,
+        description: 'Inputs of the active map checked on a real cart '
+            '(e.g. [park_brake, gear_forward]); the rest are vendor logic'),
     KeySpec(faultCodes, ValueKind.list,
         maxAge: _slow, description: 'Active fault codes'),
     KeySpec(faultNames, ValueKind.list,

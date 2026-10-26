@@ -113,6 +113,14 @@ class FakeBackend implements DashBackend {
 
   int chargerRetries = 0;
 
+  /// Controller › Info: the input map in use, and the owner's pick.
+  @override
+  InputMapView? inputMap;
+  String? inputMapOverride;
+
+  @override
+  void setInputMapOverride(String? id) => inputMapOverride = id;
+
   ControllerReadout? settingsReadout;
   ControllerReadout? liveReadout;
   int settingsReads = 0;

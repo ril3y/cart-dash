@@ -66,6 +66,7 @@ flutter:
     - assets/excar/excar_tables/
     - assets/excar/excar_tables/tables/
     - assets/excar/excar_tables/faults/
+    - assets/excar/excar_tables/input_maps/
     - assets/excar/excar_driver/sim/
 
 dependency_overrides:

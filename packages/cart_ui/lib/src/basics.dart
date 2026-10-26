@@ -387,3 +387,58 @@ class _BrakePainter extends CustomPainter {
   @override
   bool shouldRepaint(_BrakePainter o) => o.color != color;
 }
+
+/// The standard parking-brake telltale: a "P" in a circle with an arc
+/// either side.
+class ParkingBrakeIcon extends StatelessWidget {
+  const ParkingBrakeIcon({super.key, this.size = 32, this.color, this.label});
+  final double size;
+  final Color? color;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: CustomPaint(
+          size: Size(size * 1.3, size),
+          painter: _ParkingBrakePainter(color ?? context.palette.text),
+        ),
+      );
+}
+
+class _ParkingBrakePainter extends CustomPainter {
+  _ParkingBrakePainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height, w = size.width;
+    final c = Offset(w / 2, h / 2);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = h * .085
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawCircle(c, h * .3, pen);
+    final outer = Rect.fromCircle(center: c, radius: h * .45);
+    const sweep = 1.75;
+    canvas.drawArc(outer, math.pi - sweep / 2, sweep, false, pen);
+    canvas.drawArc(outer, -sweep / 2, sweep, false, pen);
+    // The "P": a stem and a bowl on its upper half.
+    final left = c.dx - h * .09, top = h * .34, bottom = h * .66;
+    final mid = h * .51, bowl = h * .085;
+    canvas.drawPath(
+        Path()
+          ..moveTo(left, bottom)
+          ..lineTo(left, top)
+          ..lineTo(c.dx + h * .02, top)
+          ..arcToPoint(Offset(c.dx + h * .02, mid),
+              radius: Radius.circular(bowl))
+          ..lineTo(left, mid),
+        pen..strokeWidth = h * .07);
+  }
+
+  @override
+  bool shouldRepaint(_ParkingBrakePainter o) => o.color != color;
+}

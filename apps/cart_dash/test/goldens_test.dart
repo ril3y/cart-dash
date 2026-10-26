@@ -62,9 +62,15 @@ void main() {
         Shot('builtin.settings', (l) => parked(lights: l), page: 'display'),
     'settings_topbar':
         Shot('builtin.settings', (l) => parked(lights: l), page: 'topbar'),
-    // The brake telltale beside the gear (BrakeDI on, as in the dump).
-    'home_brake': Shot('builtin.home',
-        (l) => {...parked(lights: l), Keys.brakeInput: true}),
+    // The parking-brake telltale beside the gear (the owner's verified
+    // input map: DISignal bit 14 clear, as in the dump).
+    'home_brake': Shot(
+        'builtin.home',
+        (l) => {
+              ...parked(lights: l),
+              Keys.ctrlInputsVerified: ['park_brake'],
+              Keys.parkBrake: true,
+            }),
     // Charging seen from Home (the stage turns green).
     'home_charging': Shot('builtin.home', (l) => equalizing(lights: l)),
     // Moving: apps look the same as parked; only the stage differs (blue

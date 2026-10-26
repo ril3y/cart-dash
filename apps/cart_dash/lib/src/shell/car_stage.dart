@@ -16,10 +16,11 @@ import '../format.dart';
 /// - speed + MPH inside the arch, and the limit reason as one quiet line
 ///   under MPH only while something limits;
 /// - the circled gear letter top right, a headlight icon beside it only
-///   while the lights are on, and a brake telltale only while the
-///   controller's brake input is on (fresh; unknown or stale shows
-///   nothing). Not called a parking brake: on these carts the park lock
-///   holds the pedal switch, and which one the input reads is unverified;
+///   while the lights are on, the parking-brake telltale while
+///   `drive.park_brake` is on and a brake telltale while `drive.brake_pedal`
+///   is on: each only while fresh and only when the active input map has
+///   checked that input on a real cart (`ctrl.inputs_verified`); unknown,
+///   stale, unverified or not sensed shows nothing;
 /// - kW (left) with a thin centre-zero power line inside the arch (draw up,
 ///   regen down in green), and ODO (right) while parked.
 ///
@@ -52,8 +53,11 @@ class CarStage extends StatelessWidget {
     final lights = bus.flag(Keys.bodyLights) ?? false;
     // The Lighting pane's switch shows the state while it is open.
     final lamp = lights && dash.currentApp != 'builtin.lighting';
-    final brake =
-        (bus.flag(Keys.brakeInput) ?? false) && !bus.stale(Keys.brakeInput);
+    final verified = bus.list(Keys.ctrlInputsVerified);
+    bool telltale(String key, String input) =>
+        verified.contains(input) && (bus.flag(key) ?? false) && !bus.stale(key);
+    final park = telltale(Keys.parkBrake, 'park_brake');
+    final pedal = telltale(Keys.brakePedal, 'brake_pedal');
     final archColor = chargeMode ? p.charge : p.accent;
     final range =
         chargeMode || soc.stale ? null : dash.trip.meter.rangeMiles(soc.value);
@@ -142,9 +146,16 @@ class CarStage extends StatelessWidget {
                   label: 'Headlights on'),
               const SizedBox(width: 18),
             ],
-            if (brake) ...[
+            if (pedal) ...[
               const BrakeIcon(
                   key: Key('stage.brake'), size: 30, label: 'Brake on'),
+              const SizedBox(width: 18),
+            ],
+            if (park) ...[
+              const ParkingBrakeIcon(
+                  key: Key('stage.park_brake'),
+                  size: 30,
+                  label: 'Parking brake'),
               const SizedBox(width: 18),
             ],
             GearCircle(

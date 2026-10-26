@@ -64,6 +64,18 @@ void main() {
     expect(find.text('SIM'), findsOneWidget);
     expect(find.byKey(const Key('status.bluetooth')), findsOneWidget);
 
+    // The sim is the owner's controller (TFW-P0301, firmware 3.1,
+    // configuration 149, software 4): the bundled verified input map wins.
+    expect(backend.bus.latest(Keys.ctrlInputMap)?.value,
+        'bintelli-beyond-tfw-p0301');
+    final map = backend.inputMap!;
+    expect(map.verified, isTrue);
+    expect(map.manual, isFalse);
+    expect(map.options.map((o) => o.id), [
+      'bintelli-beyond-tfw-p0301',
+      'excar-vendor-default-tfw-p030x',
+    ]);
+
     // The controller holds the one charger command port; nothing else that
     // reaches the backend can claim it.
     expect(backend.claimChargerCommands, throwsStateError);

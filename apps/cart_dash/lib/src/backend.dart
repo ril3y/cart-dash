@@ -29,6 +29,11 @@ abstract class DashBackend {
   Future<ControllerReadout> readControllerLive({Set<String>? groups});
   ControllerInfoView? get controllerInfo;
 
+  /// The controller input map in use (null before the controller is
+  /// identified), and the owner's pick: a map id, or null = by identity.
+  InputMapView? get inputMap;
+  void setInputMapOverride(String? id);
+
   bool get chargerReleased;
   Future<void> setChargerReleased(bool released);
 
@@ -155,6 +160,10 @@ class CoreBackend implements DashBackend {
       _core.readControllerLive(groups: groups);
   @override
   ControllerInfoView? get controllerInfo => _core.controllerInfo;
+  @override
+  InputMapView? get inputMap => _core.inputMap;
+  @override
+  void setInputMapOverride(String? id) => _core.setInputMapOverride(id);
 
   @override
   Future<void> setChargerReleased(bool released) async {

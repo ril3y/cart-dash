@@ -241,24 +241,51 @@ void main() {
     });
   });
 
-  group('brake telltale', () {
-    testWidgets('only while the brake input is on and fresh', (tester) async {
+  group('brake telltales', () {
+    testWidgets('parking brake: only while on, fresh and verified',
+        (tester) async {
       final b = FakeBackend(values: parked());
       final c = await pumpDash(tester, controllerFor(b));
-      expect(find.byKey(const Key('stage.brake')), findsNothing,
-          reason: 'unknown (no BrakeDI on this controller)');
-      b.put({Keys.brakeInput: true});
+      final park = find.byKey(const Key('stage.park_brake'));
+      expect(park, findsNothing, reason: 'unknown');
+      b.put({Keys.parkBrake: true});
       await tick(tester);
-      expect(find.byKey(const Key('stage.brake')), findsOneWidget);
-      expect(find.bySemanticsLabel('Brake on'), findsOneWidget);
-      expect(find.textContaining('Parking', findRichText: true), findsNothing);
-      b.put({Keys.brakeInput: true}, stale: {Keys.brakeInput});
+      expect(park, findsNothing, reason: 'not verified by the input map');
+      b.put({
+        Keys.ctrlInputsVerified: ['park_brake']
+      });
       await tick(tester);
-      expect(find.byKey(const Key('stage.brake')), findsNothing,
-          reason: 'stale');
-      b.put({Keys.brakeInput: false});
-      await tick(tester);
+      expect(park, findsOneWidget);
+      expect(find.bySemanticsLabel('Parking brake'), findsOneWidget);
       expect(find.byKey(const Key('stage.brake')), findsNothing);
+      b.put({Keys.parkBrake: true}, stale: {Keys.parkBrake});
+      await tick(tester);
+      expect(park, findsNothing, reason: 'stale');
+      b.put({Keys.parkBrake: false});
+      await tick(tester);
+      expect(park, findsNothing);
+      b.put({Keys.parkBrake: null});
+      await tick(tester);
+      expect(park, findsNothing, reason: 'cleared');
+      c.dispose();
+    });
+
+    testWidgets('brake pedal: only where the map has verified it',
+        (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.ctrlInputsVerified: ['park_brake'],
+        Keys.brakePedal: true,
+      });
+      final c = await pumpDash(tester, controllerFor(b));
+      final pedal = find.byKey(const Key('stage.brake'));
+      expect(pedal, findsNothing, reason: 'vendor logic only');
+      b.put({
+        Keys.ctrlInputsVerified: ['park_brake', 'brake_pedal']
+      });
+      await tick(tester);
+      expect(pedal, findsOneWidget);
+      expect(find.bySemanticsLabel('Brake on'), findsOneWidget);
       c.dispose();
     });
   });

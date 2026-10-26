@@ -13,8 +13,11 @@ const double _kmhPerMph = 1.609344;
 /// Runs the read-only EXCAR controller (any [SerialLink]: simulated, replay,
 /// TCP bridge, or later the real cable) and mirrors it onto the bus:
 /// drive.*, pack.*, ctrl.*, fault.*, plus the derived `ctrl.limit_reason`.
-/// `drive.brake_input` (BrakeDI) is published only where the table shows
-/// BrakeDI for this controller's configuration ([brakeInputShown]).
+/// `drive.park_brake` / `drive.brake_pedal` come from the active input map
+/// ([inputMap]: chosen by the controller's identity, or the owner's manual
+/// pick), and only for inputs the map says this cart senses; `ctrl.input_map`
+/// names the map and `ctrl.inputs_verified` lists the inputs it has checked
+/// on a real cart (the UI shows only those).
 ///
 /// Poll plan: the driver's fast lane (~10 Hz) and slow lane (round-robin),
 /// plus the active fault/alarm masks (8 bytes each, read twice) every
@@ -32,8 +35,12 @@ class ExcarBusSource {
     this.maskEveryCycles = 10,
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     this.pollerConfig = const PollerConfig(),
+    List<InputMap> inputMaps = const [],
+    String? inputMapOverride,
     DateTime Function()? clock,
   })  : _writer = writer,
+        _inputMaps = inputMaps,
+        _override = inputMapOverride,
         _now = clock ?? DateTime.now,
         _controller = ExcarController(link, tables, config: controllerConfig);
 
@@ -52,7 +59,9 @@ class ExcarBusSource {
 
   /// Sticky: once [stop] is called, [run] never (re)starts polling.
   bool _stopRequested = false;
-  bool? _brakeShown;
+  final List<InputMap> _inputMaps;
+  String? _override;
+  InputMapSelection? _selection;
   List<ActiveFault> _faults = const [];
   List<ActiveFault> _alarms = const [];
 
@@ -77,11 +86,72 @@ class ExcarBusSource {
           {bool verified = false}) =>
       _controller.readMany(vars, verified: verified);
 
-  /// Whether the table shows BrakeDI for this controller's configuration
-  /// (TFW-P0301..P0304: only with BrakeType 8, `1_DI`; TFW-P0300: by
-  /// MotorControllerNo alone). Null until the variables it depends on have
-  /// been read; an unreadable or unparsable condition counts as hidden.
-  bool? get brakeInputShown => _brakeShown;
+  /// The active input map and how it was chosen (null before [connect]).
+  InputMapSelection? get inputMap => _selection;
+
+  /// Every input map this source can choose from.
+  List<InputMap> get inputMaps => _inputMaps;
+
+  /// The owner's pick (a map id), or null = by the controller's identity.
+  String? get inputMapOverride => _override;
+
+  /// Re-selects the input map; when it changes while connected, the poll
+  /// plan is rebuilt for the new map's variables (between two cycles).
+  void setInputMapOverride(String? id) {
+    _override = id;
+    if (_poller == null) return;
+    final before = _selection?.map;
+    _select();
+    if (!identical(before, _selection?.map)) {
+      _poller = _newPoller();
+      // Inputs the new map does not sense are no longer known.
+      for (final e in _semantic.entries) {
+        if (_activeSource(e.key) == null) _put(e.value, null, _now());
+      }
+    }
+  }
+
+  /// Semantic input -> bus key, for the inputs this source publishes.
+  static const Map<String, String> _semantic = {
+    'park_brake': Keys.parkBrake,
+    'brake_pedal': Keys.brakePedal,
+  };
+
+  InputSource? _activeSource(String input) => _selection?.map?.inputs[input];
+
+  ControllerIdentityFacts? get _identity {
+    final i = info;
+    if (i == null) return null;
+    final id = i.identity;
+    return ControllerIdentityFacts(
+        table: i.table,
+        fwId: id.fwId,
+        fwVer: id.fwVer,
+        configId: id.configId,
+        swId: id.swId,
+        swVer: id.swVer,
+        motId: id.motId);
+  }
+
+  void _select() {
+    final id = _identity, t = _controller.table;
+    if (id == null || t == null) return;
+    _selection = selectInputMap(_inputMaps, id, t, overrideId: _override);
+    final m = _selection!.map;
+    final at = _now();
+    _put(Keys.ctrlInputMap, m?.id, at);
+    _put(
+        Keys.ctrlInputsVerified,
+        [
+          for (final e in m?.sensed ?? const <MapEntry<String, InputSource>>[])
+            if (e.value.isVerified) e.key
+        ],
+        at);
+  }
+
+  ExcarPoller _newPoller() => ExcarPoller(_controller,
+      config: pollerConfig.withSlowVars(_selection?.map?.varNames ?? const {}),
+      clock: _now);
 
   /// Fault and alarm history + counters (bulk lane, read twice).
   Future<ExcarFaults> readFaults() => _controller.readFaults();
@@ -107,10 +177,9 @@ class ExcarBusSource {
       _linkState('lost');
       return false;
     }
-    _poller = ExcarPoller(_controller, config: pollerConfig, clock: _now);
+    _select();
+    _poller = _newPoller();
     _cycle = 0;
-    _brakeShown = null;
-    await _readBrakeShown();
     _linkState('connected');
     return true;
   }
@@ -122,7 +191,6 @@ class ExcarBusSource {
     final snap = await p.pollOnce();
     if (maskEveryCycles > 0 && _cycle % maskEveryCycles == 0) {
       await _readMasks();
-      if (_brakeShown == null) await _readBrakeShown();
     }
     _cycle++;
     _publish(snap);
@@ -204,42 +272,6 @@ class ExcarBusSource {
     }
   }
 
-  /// Evaluates BrakeDI's display condition from the table (read twice);
-  /// leaves [_brakeShown] null when the read fails, to retry with the masks.
-  Future<void> _readBrakeShown() async {
-    final t = _controller.table;
-    if (t == null || !t.contains('BrakeDI')) {
-      _brakeShown = false;
-      return;
-    }
-    final text = t['BrakeDI'].showIf;
-    if (text == null) {
-      _brakeShown = true;
-      return;
-    }
-    final ShowCondition cond;
-    try {
-      cond = ShowCondition.parse(text);
-    } on FormatException {
-      _brakeShown = false;
-      return;
-    }
-    final needs = [
-      for (final n in cond.variables)
-        if (t.contains(n)) t[n]
-    ];
-    try {
-      _brakeShown =
-          cond.eval(await _controller.readMany(needs, verified: true));
-    } on ExcarTransactionException {
-      return;
-    } on ExcarVerifyException {
-      return;
-    } on ExcarProtocolException {
-      return;
-    }
-  }
-
   void _put(String key, Object? value, DateTime at, {bool fresh = true}) =>
       _writer.put(key, value,
           quality: fresh ? mode.quality : SignalQuality.stale,
@@ -296,10 +328,15 @@ class ExcarBusSource {
       _put(Keys.gear, gear, s.time, fresh: fwd.isFresh && rev!.isFresh);
     }
 
-    // Brake input, only where the table shows it.
-    final brake = s['BrakeDI'];
-    if (_brakeShown == true && brake?.value != null) {
-      _put(Keys.brakeInput, brake!.value == 1, s.time, fresh: brake.isFresh);
+    // Park brake / brake pedal, from the active input map: only inputs it
+    // says this cart senses, decoded from the raw value.
+    for (final e in _semantic.entries) {
+      final src = _activeSource(e.key);
+      final r = src == null ? null : s[src.varName];
+      if (r?.raw != null) {
+        _put(e.value, src!.decode(r!.raw!), r.updatedAt ?? s.time,
+            fresh: r.isFresh);
+      }
     }
 
     // Pack power (draw positive, regen negative).

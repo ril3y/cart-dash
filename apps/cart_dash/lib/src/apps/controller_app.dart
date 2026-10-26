@@ -705,6 +705,7 @@ class _InfoTab extends StatelessWidget {
         ('Motor', '${i.motId} (type ${i.motType})'),
       ],
     ];
+    final map = context.dash.backend.inputMap;
     return ListView(children: [
       for (var k = 0; k < rows.length; k++)
         if (rows[k].$2 != null)
@@ -712,8 +713,142 @@ class _InfoTab extends StatelessWidget {
               key: Key('controller.info.$k'),
               label: rows[k].$1,
               value: rows[k].$2,
-              last: k == rows.length - 1),
+              last: map == null && k == rows.length - 1),
+      if (map != null) _InputMapSection(map: map),
     ]);
+  }
+}
+
+/// Controller › Info › Inputs: which input map is in use (chosen by the
+/// controller's identity or picked by the owner), whether it was checked on
+/// a real cart, and what each input reads. Tap to pick another map.
+class _InputMapSection extends StatelessWidget {
+  const _InputMapSection({required this.map});
+  final InputMapView map;
+
+  Future<void> _pick(BuildContext context) async {
+    final dash = context.dashRead;
+    const auto = '';
+    final current = dash.settings.inputMap ?? auto;
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Controller inputs'),
+        children: [
+          _option(context, auto, 'Automatic', 'By the controller\'s identity',
+              current == auto),
+          for (final o in map.options)
+            _option(
+                context,
+                o.id,
+                o.name,
+                [
+                  o.verified ? 'Verified on a cart' : 'Unverified',
+                  if (o.matches) 'fits this controller',
+                ].join(' · '),
+                current == o.id),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    dash.setInputMap(picked == auto ? null : picked);
+  }
+
+  Widget _option(BuildContext context, String id, String title, String sub,
+          bool selected) =>
+      SimpleDialogOption(
+        key: Key('controller.inputs.option.${id.isEmpty ? 'auto' : id}'),
+        onPressed: () => Navigator.pop(context, id),
+        child: Row(children: [
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: context.type.body),
+              Text(sub, style: context.type.caption),
+            ]),
+          ),
+          if (selected)
+            Icon(Icons.check_rounded, color: context.palette.accent),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final status = [
+      if (map.id == null)
+        'No map fits this controller: brake inputs are not shown'
+      else
+        map.verified ? 'Verified on a cart' : 'Unverified (vendor logic)',
+      map.manual ? 'picked by you' : 'chosen by the controller\'s identity',
+    ].join(' · ');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 24, bottom: 12),
+        child: Text('Inputs', style: context.type.label),
+      ),
+      CartTile(
+        key: const Key('controller.inputs.map'),
+        padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+        onTap: () => _pick(context),
+        child: Row(children: [
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(map.name ?? 'None',
+                  key: const Key('controller.inputs.name'),
+                  style:
+                      context.type.body.copyWith(fontWeight: FontWeight.w600)),
+              Text(status,
+                  key: const Key('controller.inputs.status'),
+                  style: context.type.caption),
+              if (map.overrideProblem != null)
+                Text('Your pick is not usable: ${map.overrideProblem}',
+                    key: const Key('controller.inputs.problem'),
+                    style: context.type.caption
+                        .copyWith(color: context.palette.warn)),
+            ]),
+          ),
+          Icon(Icons.chevron_right_rounded, color: context.palette.textDim),
+        ]),
+      ),
+      for (final (k, i) in map.inputs.indexed)
+        _InputRow(input: i, last: k == map.inputs.length - 1),
+    ]);
+  }
+}
+
+class _InputRow extends StatelessWidget {
+  const _InputRow({required this.input, required this.last});
+  final InputMapInputView input;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final src = input.source;
+    final value = src == null
+        ? 'Not sensed'
+        : '$src · ${input.verified == null ? 'unverified' : 'verified ${input.verified}'}';
+    return Container(
+      key: Key('controller.inputs.${input.id}'),
+      constraints: const BoxConstraints(minHeight: 52),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        border: last ? null : Border(bottom: BorderSide(color: p.line)),
+      ),
+      child: Row(children: [
+        SizedBox(
+            width: 200, child: Text(input.label, style: context.type.small)),
+        Expanded(
+          child: Text(value,
+              textAlign: TextAlign.right,
+              style: context.type.small.copyWith(
+                  color: src != null && input.verified != null
+                      ? p.text
+                      : p.textDim)),
+        ),
+      ]),
+    );
   }
 }
 

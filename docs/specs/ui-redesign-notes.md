@@ -24,7 +24,7 @@ lining figures, speed at 132 px.
 | Gear | The circled letter, top right of the stage |
 | Pack volts and current | Battery pane, or the status bar when pinned there (Settings › Display › Top bar; pack volts by default). A pinned figure steps aside while a pane or Home widget showing it is open |
 | Pinned figures | Up to 3 beside the battery glyph: pack V, pack A, MCU and motor °C, 12 V supply, key voltage, this drive's miles. Not speed, SOC, range or kW (the stage's). 24 px; faint while stale or unknown; figures that do not fit beside a long cart name drop whole, from the end |
-| Brake input | Brake telltale beside the gear, only while `drive.brake_input` (BrakeDI) is on and fresh. Not called a parking brake: unverified whether it reads the pedal switch or the park lock |
+| Brake inputs | Parking-brake telltale (P in a circle with arcs, "Parking brake") beside the gear while `drive.park_brake` is on and fresh; a pedal-brake telltale only while `drive.brake_pedal` is on and fresh. Each only when the active input map has verified that input (`ctrl.inputs_verified`); see docs/controller/input-maps.md |
 | Limit reason | One line under MPH, only while limiting ("Limited to 25 mph", "Low battery: less power", "Running hot: less power", "At full power") |
 | Fault state | The status-bar alert slot. It steps aside while Settings is open, because the Faults row and page show the faults there |
 | Headlights | Headlamp glyph on the stage. It steps aside while the Lighting pane is open, because that pane's switch shows the state |

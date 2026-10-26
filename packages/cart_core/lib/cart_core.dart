@@ -27,7 +27,14 @@ export 'src/charging_script.dart' show ChargeStage, ChargeFrame;
 export 'src/clock_sync.dart';
 export 'src/confirmed_intent.dart';
 export 'src/controller_views.dart'
-    show ControllerInfoView, ControllerReadout, ControllerValue, ReadoutKind;
+    show
+        ControllerInfoView,
+        ControllerReadout,
+        ControllerValue,
+        InputMapInputView,
+        InputMapOption,
+        InputMapView,
+        ReadoutKind;
 export 'src/fault_views.dart'
     show
         FaultCatalog,

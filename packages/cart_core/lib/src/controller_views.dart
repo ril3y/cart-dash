@@ -296,3 +296,120 @@ class ControllerInfoView {
   final int fwId;
   final int fwVer;
 }
+
+/// One shipped input map, for the owner's manual pick.
+class InputMapOption {
+  const InputMapOption(
+      {required this.id,
+      required this.name,
+      required this.verified,
+      required this.matches});
+  final String id;
+  final String name;
+
+  /// Every sensed input in it was checked on a real cart.
+  final bool verified;
+
+  /// Its `match` fits the connected controller's identity.
+  final bool matches;
+}
+
+/// One semantic input of the active map.
+class InputMapInputView {
+  const InputMapInputView(
+      {required this.id,
+      required this.label,
+      this.source,
+      this.verified,
+      this.note});
+
+  /// `park_brake`, `brake_pedal`, ...
+  final String id;
+
+  /// "Parking brake".
+  final String label;
+
+  /// `DISignal bit 14 active-low`; null = not sensed on this cart.
+  final String? source;
+
+  /// Date checked on a real cart, or null (vendor logic / not sensed).
+  final String? verified;
+  final String? note;
+}
+
+/// The controller input map in use (Controller › Info).
+class InputMapView {
+  const InputMapView({
+    required this.id,
+    required this.name,
+    required this.verified,
+    required this.manual,
+    required this.match,
+    required this.inputs,
+    required this.options,
+    this.source,
+    this.overrideProblem,
+  });
+
+  /// Null when no map fits the connected controller.
+  final String? id;
+  final String? name;
+  final bool verified;
+
+  /// Picked by the owner (true) or by the controller's identity.
+  final bool manual;
+
+  /// The identity the map applies to, e.g. `table TFW-P0301 · firmware 3.1`.
+  final String? match;
+  final String? source;
+  final List<InputMapInputView> inputs;
+  final List<InputMapOption> options;
+
+  /// Why the owner's pick is not in use.
+  final String? overrideProblem;
+}
+
+/// [InputMapView] for [src] (null before it has identified the controller).
+InputMapView? inputMapView(ExcarBusSource src) {
+  final sel = src.inputMap;
+  if (sel == null) return null;
+  final m = sel.map;
+  final info = src.info!;
+  final id = ControllerIdentityFacts(
+      table: info.table,
+      fwId: info.identity.fwId,
+      fwVer: info.identity.fwVer,
+      configId: info.identity.configId,
+      swId: info.identity.swId,
+      swVer: info.identity.swVer,
+      motId: info.identity.motId);
+  return InputMapView(
+    id: m?.id,
+    name: m?.name,
+    verified: m?.verified ?? false,
+    manual: sel.choice == InputMapChoice.manual,
+    match: m?.match.describe(),
+    source: m?.source,
+    overrideProblem: sel.overrideProblem,
+    inputs: [
+      if (m != null)
+        for (final k in kInputIds)
+          if (m.inputs.containsKey(k))
+            InputMapInputView(
+                id: k,
+                label: kInputLabels[k]!,
+                source: m.inputs[k]?.describe(),
+                verified: m.inputs[k]?.verified,
+                note: m.inputs[k]?.note),
+    ],
+    options: [
+      for (final o in src.inputMaps)
+        InputMapOption(
+            id: o.id,
+            name: o.name,
+            verified: o.verified,
+            matches:
+                o.match.matches(id) && o.problemsOn(src.varTable!).isEmpty),
+    ],
+  );
+}

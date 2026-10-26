@@ -68,7 +68,9 @@ void main() {
   late MuteLink lastLink;
 
   Future<(ExcarBusSource, VehicleBus, FakeClock)> rig(
-      {bool drive = true, Map<String, int> poke = const {}}) async {
+      {bool drive = true,
+      Map<String, int> poke = const {},
+      String? inputMap}) async {
     final clock = FakeClock();
     final table = await tables.varTable('TFW-P0301');
     final link = MuteLink(SimulatedExcarLink.fromSeed(assets.simSeedJson!,
@@ -85,6 +87,8 @@ void main() {
         writer: bus.claimWriter(),
         mode: SourceMode.sim,
         controllerConfig: fastController,
+        inputMaps: await tables.inputMaps(),
+        inputMapOverride: inputMap,
         clock: clock.now);
     expect(await src.connect(), isTrue);
     return (src, bus, clock);
@@ -164,24 +168,45 @@ void main() {
     await src.close();
   });
 
-  group('brake input (BrakeDI)', () {
-    test('the dump (BrakeType 8 = 1_DI, BrakeDI 1): on', () async {
-      final (src, bus, clock) = await rig(drive: false);
-      expect(src.brakeInputShown, isTrue);
+  group('input map: park brake / brake pedal', () {
+    const owner = 'bintelli-beyond-tfw-p0301';
+    const vendor = 'excar-vendor-default-tfw-p030x';
+
+    Future<void> tick(ExcarBusSource src, FakeClock clock) async {
       clock.advance(const Duration(milliseconds: 100));
       await src.step();
-      expect(bus.latest(Keys.brakeInput)?.asBool, isTrue);
-      expect(bus.latest(Keys.brakeInput)!.isFresh, isTrue);
+    }
+
+    test('the owner\'s controller: verified map, DISignal polled', () async {
+      final (src, bus, clock) = await rig(drive: false);
+      expect(src.inputMap!.map!.id, owner);
+      expect(src.inputMap!.choice, InputMapChoice.auto);
+      await tick(src, clock);
+      expect(bus.text(Keys.ctrlInputMap), owner);
+      expect(bus.latest(Keys.ctrlInputsVerified)!.asList,
+          ['park_brake', 'gear_forward', 'gear_reverse', 'throttle_switch']);
+      // The dump: DISignal 0x0025, bit 14 clear = parking brake set.
+      expect(bus.latest(Keys.parkBrake)?.asBool, isTrue);
+      expect(bus.latest(Keys.parkBrake)!.isFresh, isTrue);
+      // The pedal is not sensed on this cart: never published.
+      expect(bus.latest(Keys.brakePedal), isNull);
       await src.close();
     });
 
-    test('scripted drive: on while parked, off while driving', () async {
+    test('bit 14 set (0x4025) = released', () async {
+      final (src, bus, clock) =
+          await rig(drive: false, poke: {'DISignal': 0x4025});
+      await tick(src, clock);
+      expect(bus.latest(Keys.parkBrake)?.asBool, isFalse);
+      await src.close();
+    });
+
+    test('scripted drive: set while parked, released while driving', () async {
       final (src, bus, clock) = await rig();
       final seen = <double, bool?>{};
       for (var i = 1; i <= 600; i++) {
-        clock.advance(const Duration(milliseconds: 100));
-        await src.step();
-        seen[i / 10] = bus.latest(Keys.brakeInput)?.asBool;
+        await tick(src, clock);
+        seen[i / 10] = bus.latest(Keys.parkBrake)?.asBool;
       }
       expect(seen[1.5], isTrue, reason: 'parked');
       expect(seen[25.0], isFalse, reason: 'cruising');
@@ -189,22 +214,40 @@ void main() {
       await src.close();
     });
 
-    test('hidden by the table (BrakeType not 1_DI): never published', () async {
-      final (src, bus, clock) = await rig(drive: false, poke: {'BrakeType': 1});
-      expect(src.brakeInputShown, isFalse);
-      clock.advance(const Duration(milliseconds: 100));
-      await src.step();
-      expect(bus.latest(Keys.brakeInput), isNull);
+    test('another configuration: vendor default, unverified', () async {
+      final (src, bus, clock) =
+          await rig(drive: false, poke: {'ConfigurationID': 150});
+      expect(src.inputMap!.map!.id, vendor);
+      await tick(src, clock);
+      expect(bus.text(Keys.ctrlInputMap), vendor);
+      expect(bus.latest(Keys.ctrlInputsVerified)!.asList, isEmpty);
+      // The dump: HandBrakeState 1, BrakeState 0.
+      expect(bus.latest(Keys.parkBrake)?.asBool, isTrue);
+      expect(bus.latest(Keys.brakePedal)?.asBool, isFalse);
+      await src.close();
+    });
+
+    test('manual pick, then back to automatic, while connected', () async {
+      final (src, bus, clock) = await rig(drive: false, inputMap: vendor);
+      expect(src.inputMap!.choice, InputMapChoice.manual);
+      await tick(src, clock);
+      expect(bus.latest(Keys.brakePedal)?.asBool, isFalse);
+      src.setInputMapOverride(null);
+      expect(src.inputMap!.map!.id, owner);
+      // The pedal is not sensed under the owner's map: cleared at once.
+      expect(bus.latest(Keys.brakePedal)?.value, isNull);
+      await tick(src, clock);
+      expect(bus.latest(Keys.parkBrake)?.asBool, isTrue);
+      expect(bus.latest(Keys.brakePedal)?.value, isNull);
       await src.close();
     });
 
     test('goes stale with the link', () async {
       final (src, bus, clock) = await rig(drive: false);
-      clock.advance(const Duration(milliseconds: 100));
-      await src.step();
+      await tick(src, clock);
       lastLink.mute = true;
       await src.run();
-      expect(bus.latest(Keys.brakeInput)!.isStale, isTrue);
+      expect(bus.latest(Keys.parkBrake)!.isStale, isTrue);
     });
   });
 
