@@ -173,6 +173,9 @@ step and exports a report to the unit. On the owner's cart: park brake = `DISign
 - Put Cart Dash on the vendor's **sleep whitelist** so it isn't killed when the cart sleeps
   (`/great/sleep/sleep_whitelist`, one package per line, or Car Settings → Factory → Sleep White List),
   and handle the ACC on/off broadcasts.
+- Staying on while charging (needed to record charge curves): check whether **G2 B+** is constant
+  (meter, key off); then feed B+/ACC from a supply that's live while charging and hold **G3 ACC** on
+  while the charger has AC (e.g. a relay-box channel). Pinout in `k706.md` / `k706-harness.json`.
 - Headlights: wire the head unit's ILL input (`sys.qf.vehicle.headlight_state`), or use the relay box.
 - Custom boot animation at `/great/bootanimation.zip`.
 - Lock down adb (see Security).
