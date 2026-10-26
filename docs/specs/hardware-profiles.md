@@ -345,8 +345,11 @@ current file unchanged.
 Notes:
 
 - **`controller` + `inputs` are the input-map agent's shape** (spec: `docs/controller/input-maps.md`
-  in its worktree; parser `InputMap` in `packages/excar_tables/lib/src/input_map.dart`, built into
-  `CartProfile.inputs` and passed to `CartCore.create(cartInputs:)`). A source is
+  in its worktree; parser, decoding and selection: `InputMap` in
+  `packages/excar_tables/lib/src/input_map.dart`. cart_core wraps it in the opaque `CartInputs`
+  (`packages/cart_core/lib/src/cart_inputs.dart`, built with
+  `CartInputs.fromProfile(name:, controller:, inputs:)`), held as `CartProfile.inputs` and passed
+  to `CartCore.create(cartInputs:)`, so no excar_tables type leaves cart_core). A source is
   `{var, bit? (0..31) | equals? (raw int), activeLow?, verified: "YYYY-MM-DD" | false, source?, note?}`.
   Decoding is on the raw value: `bit` → that bit is 1; `equals` → raw equals it; neither → raw ≠ 0;
   `activeLow` inverts (not allowed with `equals`). `null` = not sensed on this cart (never
@@ -472,7 +475,7 @@ confirmations arrive.
 
 ## 7. Open questions
 
-1. **Input map shape:** §3.2 follows the input-map agent's shape (not yet committed; worktree
+1. **Input map shape:** §3.2 follows the input-map agent's shape (committed as `66a3326` in worktree, not yet merged here;
    `agent-ad2e03224a5ff7c63`, `docs/controller/input-maps.md`). Re-check this doc when it merges.
 2. **Developer mode gate:** none exists today. Which gesture (taps on the About version line?)
    and should it reset on reboot?
