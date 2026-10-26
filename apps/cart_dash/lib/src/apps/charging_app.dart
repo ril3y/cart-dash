@@ -9,6 +9,7 @@ import '../format.dart';
 import '../shell/pane.dart';
 import '../widgets/glance.dart';
 import 'charger_connection.dart';
+import 'charger_notice.dart';
 import '../widgets/widget_spec.dart';
 
 const _phases = ['Bulk', 'Absorb', 'Finish', 'Equalize'];
@@ -45,8 +46,9 @@ String chargeStateLine({
 
 /// Charging, parked: what the charger is doing, the phase track, charger
 /// volts/amps, AC line and amp-hours put in, and hold-to-confirm Start /
-/// Stop / Equalize (ConfirmedIntent through the scoped command port; M0:
-/// sim only, logged). SOC and time to full are on the stage.
+/// Stop (ConfirmedIntent through the scoped command port: logged in sim,
+/// sent and checked with the live charger). SOC and time to full are on the
+/// stage.
 class ChargingPane extends StatefulWidget {
   const ChargingPane({super.key});
 
@@ -71,6 +73,10 @@ class _ChargingPaneState extends State<ChargingPane> {
     final hold = _hold;
     _hold = null;
     if (port == null || hold == null || hold.command != c) return;
+    setState(() {
+      _note = '${_label(c)}: sending…';
+      _noteIsError = false;
+    });
     try {
       final note = await port.release(hold);
       if (!mounted) return;
@@ -81,7 +87,9 @@ class _ChargingPaneState extends State<ChargingPane> {
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
-        _note = '${_label(c)} refused: ${e is IntentRejected ? e.reason : e}';
+        _note = e is IntentRejected
+            ? '${_label(c)} refused: ${e.reason}'
+            : '${_label(c)}: $e';
         _noteIsError = true;
       });
     }
@@ -90,7 +98,6 @@ class _ChargingPaneState extends State<ChargingPane> {
   static String _label(ChargerCommand c) => switch (c) {
         ChargerCommand.start => 'Start',
         ChargerCommand.stop => 'Stop',
-        ChargerCommand.equalize => 'Equalize',
       };
 
   @override
@@ -109,7 +116,6 @@ class _ChargingPaneState extends State<ChargingPane> {
     final released = bus.flag(Keys.chargerReleased) ?? false;
     final soc = bus.displaySoc.value;
     final idx = phaseIndex(stage);
-    final pulse = stage == 'equalize' || stage == 'balance';
     final complete = !charging && ac && (soc ?? 0) >= 99.5;
     final line = chargeStateLine(
         released: released,
@@ -124,7 +130,6 @@ class _ChargingPaneState extends State<ChargingPane> {
       if (r != null) return r;
       if (c == ChargerCommand.start && charging) return 'already charging';
       if (c == ChargerCommand.stop && !charging) return 'not charging';
-      if (c == ChargerCommand.equalize && pulse) return 'already equalizing';
       if (c != ChargerCommand.stop && !ac) return 'not plugged in';
       return null;
     }
@@ -140,6 +145,10 @@ class _ChargingPaneState extends State<ChargingPane> {
           disabledReason: reason(c),
           onHoldStart: () => _begin(port, c),
           onHoldCancel: () => _hold = null,
+          onDisabledTap: reason(c) == ChargerCommandGate.noticeReason
+              ? () => showChargerNotice(context, context.dash.settings)
+                  .then((_) => mounted ? setState(() {}) : null)
+              : null,
           onConfirmed: (_) => _confirm(port, c),
         );
 
@@ -195,9 +204,6 @@ class _ChargingPaneState extends State<ChargingPane> {
       const SizedBox(height: 12),
       holdButton(ChargerCommand.stop, 'charging.stop', Icons.stop_rounded,
           ChipTone.warn),
-      const SizedBox(height: 12),
-      holdButton(ChargerCommand.equalize, 'charging.equalize',
-          Icons.waves_rounded, ChipTone.accent),
       SizedBox(
         height: 30,
         child: Align(

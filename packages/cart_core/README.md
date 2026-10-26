@@ -45,18 +45,26 @@ a second (simulators only).
 
 ## Charger safety
 
-- `ChargerBusSource` is read-only. The session runs with
+- `ChargerBusSource` reads, and writes only from `send` (Start /
+  Stop, called by `ChargerCommandGate` alone). The session runs with
   `syncClockOnConnect: false`; `ClockSyncPolicy` (default once per day) is
   the decision function for when clock sync gets wired.
-- Commands exist only as `ChargerCommand.start / stop / equalize` behind a
+- Commands exist only as `ChargerCommand.start / stop` behind a
   `ConfirmedIntent`: `IntentIssuer.beginHold` stamps finger-down with the
   issuer's own clock and `release` mints the intent only if at least 1.5 s
   passed (the caller never reports a duration); single-use, valid 10 s,
   bound to one gate. Refused while `|drive.speed_mph| > 0` (either
   direction, last known value, even stale) or while the charger is
-  released. **M0: sim mode logs the command and sends nothing; every
-  other mode throws.** `test/no_command_surface_test.dart` checks that
-  `lib/` calls no charger write or profile read at all.
+  released. **Sim mode logs the command and sends nothing.** Live mode
+  also needs the app's notice accepted, a ready link and Charger Link's
+  state rules (Start: idle, AC present, no fault but `short`, battery
+  >= 12 V; Stop: charging), then sends through the session's
+  `ChargerClient` (`startCharge` / `stopCharge`, behind the library's
+  allowlist) and waits up to 30 s for `charger.charging` to flip on the
+  bus, logging `sent`, then `confirmed` / `notConfirmed` (or `failed`).
+  `test/no_command_surface_test.dart` checks that `lib/` calls no other
+  charger write or profile read, and those two only from
+  `ChargerBusSource.send`.
 - "Release charger": `CartCore.releaseCharger()` drops the BLE link (values
   stay as stale last-known, `charger.link` = `released`);
   `reclaimCharger()` takes it back. Releasing before `start()` keeps the new

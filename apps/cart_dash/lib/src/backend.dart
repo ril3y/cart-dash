@@ -65,7 +65,9 @@ abstract class ChargerCommandPort {
 
   /// Mints a [ConfirmedIntent] from [hold] (rejected when it was held under
   /// [IntentIssuer.minHold] by the issuer's clock) and executes it. Returns
-  /// a short note for the user. Throws [IntentRejected].
+  /// a short note for the user once done (live: once the charger confirmed
+  /// the effect). Throws [IntentRejected] (refused, nothing sent) or
+  /// [ChargerCommandFailed] (live: not sent, or sent but not confirmed).
   Future<String> release(ChargerHold hold);
 }
 
@@ -114,7 +116,8 @@ class CoreBackend implements DashBackend {
           ChargerConnector? chargerConnector,
           SerialConnector? serialConnector,
           LocationSource Function()? location,
-          CartInputs? cartInputs}) =>
+          CartInputs? cartInputs,
+          bool Function()? chargerNoticeAccepted}) =>
       CoreBackend(CartCore.create(
           config: config,
           assets: assets,
@@ -122,7 +125,8 @@ class CoreBackend implements DashBackend {
           chargerConnector: chargerConnector,
           serialConnector: serialConnector,
           location: location,
-          cartInputs: cartInputs));
+          cartInputs: cartInputs,
+          chargerNoticeAccepted: chargerNoticeAccepted));
 
   @override
   SourceConfig get config => _core.config;

@@ -1,6 +1,7 @@
-// M0 guarantees, checked on the source: cart_core never calls a charger
-// write or a profile read, and its public library does not hand out driver
-// objects that could.
+// Guarantees checked on the source: cart_core's only charger writes are
+// Start and Stop, in one place (`ChargerBusSource.send`, called only by
+// `ChargerCommandGate` after a confirmed intent); it never reads a profile;
+// and its public library does not hand out driver objects.
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -8,10 +9,12 @@ import 'package:test/test.dart';
 import 'api_surface.dart';
 
 /// ChargerClient / ChargerSession members that write to the charger or read
-/// a profile (fn 36). None may be called from cart_core in M0.
+/// a profile (fn 36). None may be called from cart_core, except
+/// [_commandPath].
 const _forbiddenCalls = [
   'startCharge',
   'stopCharge',
+  'equalize',
   'resetCharger',
   'setClock',
   'setField',
@@ -34,19 +37,37 @@ Iterable<File> _dartFiles(String dir) => Directory(dir)
     .whereType<File>()
     .where((f) => f.path.endsWith('.dart'));
 
+/// The one command path: these calls, each exactly once, in this file.
+const _commandFile = 'lib/src/charger_source.dart';
+const _commandPath = ['withClient', 'startCharge', 'stopCharge'];
+
 void main() {
-  test('no charger write or profile call anywhere in cart_core/lib', () {
+  test(
+      'the only charger writes are Start and Stop, once each, in '
+      'ChargerBusSource.send', () {
     final call = RegExp(r'\.(' + _forbiddenCalls.join('|') + r')\s*\(');
     final hits = <String>[];
+    final allowed = <String>[];
     for (final f in _dartFiles('lib')) {
       final lines = f.readAsLinesSync();
+      final inCommandFile = f.path.replaceAll('\\', '/').endsWith(_commandFile);
       for (var i = 0; i < lines.length; i++) {
         final l = lines[i];
         if (l.trimLeft().startsWith('//')) continue;
-        if (call.hasMatch(l)) hits.add('${f.path}:${i + 1}: ${l.trim()}');
+        for (final m in call.allMatches(l)) {
+          if (inCommandFile && _commandPath.contains(m[1])) {
+            allowed.add(m[1]!);
+          } else {
+            hits.add('${f.path}:${i + 1}: ${l.trim()}');
+          }
+        }
       }
     }
     expect(hits, isEmpty, reason: hits.join('\n'));
+    expect(allowed..sort(), [..._commandPath]..sort());
+    final src = File(_commandFile).readAsStringSync();
+    expect(src, isNot(contains('equalize()')),
+        reason: 'Equalize is not a dash command');
   });
 
   test('the session is created without clock sync on connect', () {

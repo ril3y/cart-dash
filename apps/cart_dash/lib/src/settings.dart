@@ -48,6 +48,8 @@ class DashSettings extends ChangeNotifier {
   List<String> _topBar = kTopBarDefault;
   String? _timeZone;
   bool _use24h = false;
+  DateTime? _chargerNoticeAcceptedAt;
+  bool _chargerNoticeThisRun = false;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -58,7 +60,8 @@ class DashSettings extends ChangeNotifier {
       List<WateringLog> watering = const [],
       List<String> topBar = kTopBarDefault,
       String? timeZone,
-      bool use24h = false}) {
+      bool use24h = false,
+      DateTime? chargerNoticeAcceptedAt}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
       .._cartColor = cartColor
@@ -66,7 +69,8 @@ class DashSettings extends ChangeNotifier {
       .._watering = watering
       .._topBar = _capTopBar(topBar)
       .._timeZone = timeZone
-      .._use24h = use24h;
+      .._use24h = use24h
+      .._chargerNoticeAcceptedAt = chargerNoticeAcceptedAt;
   }
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
@@ -120,6 +124,31 @@ class DashSettings extends ChangeNotifier {
   bool get use24h => _use24h;
   set use24h(bool on) {
     _use24h = on;
+    _changed();
+  }
+
+  /// The charger command notice (live Start / Stop): accepted for good
+  /// ("Don't show this again", saved with the date) or for this run only.
+  /// Live charger commands stay blocked until one of them is true.
+  bool get chargerNoticeAccepted =>
+      _chargerNoticeAcceptedAt != null || _chargerNoticeThisRun;
+
+  /// When the notice was accepted with "Don't show this again"; null when
+  /// it was not (or was reset).
+  DateTime? get chargerNoticeAcceptedAt => _chargerNoticeAcceptedAt;
+
+  /// Accept the notice; [remember] saves it (with [at], default now) so it
+  /// is not shown again.
+  void acceptChargerNotice({required bool remember, DateTime? at}) {
+    _chargerNoticeThisRun = true;
+    if (remember) _chargerNoticeAcceptedAt = at ?? DateTime.now();
+    _changed();
+  }
+
+  /// Settings › Charger › "Show the charger command notice again".
+  void resetChargerNotice() {
+    _chargerNoticeThisRun = false;
+    _chargerNoticeAcceptedAt = null;
     _changed();
   }
 
@@ -178,6 +207,10 @@ class DashSettings extends ChangeNotifier {
         if (_use24h) 'use24h': true,
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
+        if (_chargerNoticeAcceptedAt != null)
+          'chargerNotice': {
+            'acceptedAt': _chargerNoticeAcceptedAt!.toIso8601String()
+          },
         'watering': [
           for (final w in _watering)
             {'at': w.at.toIso8601String(), 'chargeCount': w.chargeCount}
@@ -204,6 +237,9 @@ class DashSettings extends ChangeNotifier {
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;
+    final notice = j['chargerNotice'] as Map<String, dynamic>?;
+    _chargerNoticeAcceptedAt =
+        DateTime.tryParse(notice?['acceptedAt'] as String? ?? '');
     _watering = [
       for (final w in (j['watering'] as List?) ?? const [])
         WateringLog(DateTime.parse((w as Map)['at'] as String),

@@ -54,5 +54,7 @@ first scan). Pick the charger under Charging › Connection.
 
 The controller is read-only: the protocol encoder, the driver and the TCP
 bridge all refuse anything but the READ opcodes C0, 01 and 04. Charger
-commands (start, stop, equalize) need a 1.5 s hold and are refused while
-the cart is moving; in sim mode they are only logged.
+commands (Start and Stop only; the charger decides Equalize itself) need a
+1.5 s hold and are refused while the cart is moving; in sim mode they are
+only logged, with the live charger they are sent (after a one-time notice)
+and checked on the bus.

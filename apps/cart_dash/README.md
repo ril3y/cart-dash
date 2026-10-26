@@ -82,12 +82,14 @@ charging or plugged in, the controller's pack SOC otherwise.
   `SimMediaSource`); not vehicle data, so not on the bus. Moving: title and
   three 96 px buttons.
 - **Charging:** what the charger is doing, the phase track, charger
-  output V/A, AC line, Ah put in, and hold-to-confirm Start/Stop/Equalize
+  output V/A, AC line, Ah put in, and hold-to-confirm Start/Stop
   (1.5 s, `IntentIssuer.minHold`, timed by cart_core's issuer from
   finger-down to release, never by the caller) that mint a
   `ConfirmedIntent`. Only the Charging pane gets the command port
-  (`ChargerCommandScope`); its glance has no controls. M0: sim mode only,
-  and `cart_core` logs the command without sending anything. SOC and time
+  (`ChargerCommandScope`); its glance has no controls. Sim: `cart_core`
+  logs the command without sending anything. Live: the first command
+  waits for the charger command notice (tap the greyed button; Settings ›
+  Charger can show it again), then it is sent and checked. SOC and time
   to full are on the stage.
 - **Battery:** grade from `charger_health` findings, pack volts and
   current, charge-time sparkline (equalize charges marked), watering and

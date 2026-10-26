@@ -65,7 +65,7 @@ void main() {
       expect(() => a.issuer.release(old), throwsA(isA<IntentRejected>()));
     });
 
-    test('sim mode: start / stop / equalize are logged only', () async {
+    test('sim mode: start / stop are logged only', () async {
       final g = gate();
       for (final c in ChargerCommand.values) {
         expect(g.blockedReason(c), isNull);
@@ -73,11 +73,13 @@ void main() {
         expect(e.command, c);
         expect(e.mode, SourceMode.sim);
         expect(e.note, contains('logged only'));
+        expect(e.outcome, CommandOutcome.logged);
       }
       expect(g.log.map((e) => e.command), ChargerCommand.values);
       expect(ChargerCommand.values.map((c) => c.name),
-          ['start', 'stop', 'equalize'],
-          reason: 'no other charger command exists');
+          ['start', 'stop'],
+          reason: 'no other charger command exists (no Equalize: the '
+              'charger decides that from its profile)');
     });
 
     test('an intent is single-use', () async {
@@ -130,20 +132,32 @@ void main() {
     test('refused while the charger is released to the phone', () async {
       final g = gate();
       released = true;
-      expect(g.blockedReason(ChargerCommand.equalize),
+      expect(g.blockedReason(ChargerCommand.stop),
           'charger released to the phone');
-      expect(() => g.execute(held(g, ChargerCommand.equalize)),
+      expect(() => g.execute(held(g, ChargerCommand.stop)),
           throwsA(isA<IntentRejected>()));
     });
 
-    test('non-sim modes are not enabled in M0', () async {
-      for (final m in [SourceMode.live, SourceMode.bridge, SourceMode.replay]) {
+    test('bridge / replay never send; live without a link is not ready',
+        () async {
+      for (final m in [SourceMode.bridge, SourceMode.replay]) {
         final g = gate(m);
-        expect(g.blockedReason(ChargerCommand.start), isNotNull);
-        expect(() => g.execute(held(g, ChargerCommand.start)),
-            throwsUnsupportedError);
+        expect(g.blockedReason(ChargerCommand.start),
+            'charger commands need the live charger');
+        await expectLater(g.execute(held(g, ChargerCommand.start)),
+            throwsA(isA<IntentRejected>()));
         expect(g.log, isEmpty);
       }
+      final live = ChargerCommandGate(
+          mode: SourceMode.live,
+          bus: bus,
+          chargerReleased: () => released,
+          noticeAccepted: () => true,
+          clock: clock.now);
+      expect(live.blockedReason(ChargerCommand.start), 'charger link not ready');
+      // Without noticeAccepted the default is "not accepted".
+      expect(gate(SourceMode.live).blockedReason(ChargerCommand.start),
+          ChargerCommandGate.noticeReason);
     });
   });
 

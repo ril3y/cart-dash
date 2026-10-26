@@ -641,6 +641,85 @@ void main() {
     });
 
     testWidgets(
+        'live: no Equalize; the notice blocks commands until accepted, a tap '
+        'on the greyed button opens it, Settings can show it again',
+        (tester) async {
+      final settings = DashSettings.memory();
+      final b = FakeBackend(
+          chargerMode: SourceMode.live,
+          noticeAccepted: () => settings.chargerNoticeAccepted,
+          values: {...parked(), Keys.chargerAcPresent: true});
+      final c = await pumpDash(tester,
+          controllerFor(b, app: 'builtin.charging', settings: settings));
+      expect(find.byKey(const Key('charging.equalize')), findsNothing);
+      // Start and Stop only; "Equalize" stays as a stage on the track.
+      expect(find.byType(HoldToConfirmButton), findsNWidgets(2));
+      expect(find.widgetWithText(HoldToConfirmButton, 'Equalize'),
+          findsNothing);
+      expect(find.text('Equalize'), findsOneWidget, reason: 'phase track');
+      expect(find.text(ChargerCommandGate.noticeReason), findsNWidgets(2));
+      // Cancel: still blocked, nothing saved.
+      await tester.tap(find.byKey(const Key('charging.stop')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chargerNotice')), findsOneWidget);
+      expect(find.textContaining('high-current'), findsOneWidget);
+      expect(find.textContaining('unplug the charger'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('chargerNotice')),
+              matching: find.textContaining('qualize')),
+          findsNothing);
+      await tester.tap(find.byKey(const Key('chargerNotice.cancel')));
+      await tester.pumpAndSettle();
+      expect(settings.chargerNoticeAccepted, isFalse);
+      expect(find.text(ChargerCommandGate.noticeReason), findsNWidgets(2));
+      // Accept with "Don't show this again": saved with the date.
+      await tester.tap(find.byKey(const Key('charging.start')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chargerNotice.remember')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('chargerNotice.accept')));
+      await tester.pumpAndSettle();
+      expect(settings.chargerNoticeAcceptedAt, isNotNull);
+      expect(find.text(ChargerCommandGate.noticeReason), findsNothing);
+      expect(find.text('charger link not ready'), findsNWidgets(2));
+      expect(b.commands, isEmpty);
+      // Settings › Charger: show it again.
+      c.openSettings('charger');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings.chargerNotice.status')),
+          findsOneWidget);
+      await tester.tap(find.byKey(const Key('settings.chargerNotice.reset')));
+      await tester.pump();
+      expect(settings.chargerNoticeAccepted, isFalse);
+      expect(settings.chargerNoticeAcceptedAt, isNull);
+      c.dispose();
+    });
+
+    test('notice acceptance persists in settings.v1 with its date', () async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final prefs = SharedPreferencesAsync();
+      Future<DashSettings> load() =>
+          DashSettings.load(prefs, defaultColor: const Color(0xFFFFFFFF));
+      final s = await load();
+      expect(s.chargerNoticeAccepted, isFalse);
+      s.acceptChargerNotice(remember: false);
+      expect(s.chargerNoticeAccepted, isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect((await load()).chargerNoticeAccepted, isFalse,
+          reason: 'without "Don\'t show this again": this run only');
+      s.acceptChargerNotice(remember: true, at: DateTime.utc(2026, 10, 26, 9));
+      await Future<void>.delayed(Duration.zero);
+      final again = await load();
+      expect(again.chargerNoticeAccepted, isTrue);
+      expect(again.chargerNoticeAcceptedAt, DateTime.utc(2026, 10, 26, 9));
+      again.resetChargerNotice();
+      await Future<void>.delayed(Duration.zero);
+      expect((await load()).chargerNoticeAccepted, isFalse);
+    });
+
+    testWidgets(
         'the command port reaches only the Charging pane; the hold is timed '
         'by the issuer, not the caller', (tester) async {
       final b = FakeBackend(values: {...parked(), Keys.chargerAcPresent: true});
@@ -685,19 +764,19 @@ void main() {
       });
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
-      expect(find.text('cart is moving'), findsNWidgets(3));
+      expect(find.text('cart is moving'), findsNWidgets(2));
       await hold(tester, find.byKey(const Key('charging.start')),
           const Duration(milliseconds: 1800));
       expect(b.commands, isEmpty);
       // Reversing counts as moving too.
       b.put({Keys.speedMph: -0.4});
       await tick(tester);
-      expect(find.text('cart is moving'), findsNWidgets(3));
+      expect(find.text('cart is moving'), findsNWidgets(2));
       // Driving: the same pane, controls still shown and still refused.
       b.put({Keys.speedMph: 12.0});
       await tick(tester);
       expect(find.byKey(const Key('charging.start')), findsOneWidget);
-      expect(find.text('cart is moving'), findsNWidgets(3));
+      expect(find.text('cart is moving'), findsNWidgets(2));
       await hold(tester, find.byKey(const Key('charging.start')),
           const Duration(milliseconds: 1800));
       expect(b.commands, isEmpty);

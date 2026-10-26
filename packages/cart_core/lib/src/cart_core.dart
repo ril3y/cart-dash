@@ -161,6 +161,9 @@ class CartCore {
   ///   controller identity + which variable carries each input). Used when
   ///   the connected controller matches it; otherwise the vendor default
   ///   from `excar_tables` (unverified) and [inputMap] says why.
+  /// - [chargerNoticeAccepted]: whether the owner accepted the app's
+  ///   charger command notice; live charger commands stay blocked until it
+  ///   returns true (default: never).
   /// - [simElapsed]: scenario clock for both simulators (default: real time
   ///   since creation).
   static CartCore create({
@@ -181,6 +184,7 @@ class CartCore {
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     LimitSettings limits = const LimitSettings(),
     CartInputs? cartInputs,
+    bool Function()? chargerNoticeAccepted,
   }) {
     final now = clock ?? DateTime.now;
     final sw = Stopwatch()..start();
@@ -257,6 +261,8 @@ class CartCore {
         mode: config.charger,
         bus: bus,
         chargerReleased: () => charger.released,
+        noticeAccepted: chargerNoticeAccepted,
+        link: charger,
         clock: now);
     // Simulated lights and GPS only go with the simulated cart: on real
     // controller data a missing input stays missing (no made-up values).
@@ -326,7 +332,8 @@ class CartCore {
   /// Hand ONLY to the built-in Charging screen's hold-to-confirm dialog.
   IntentIssuer get intentIssuer => _gate.issuer;
 
-  /// Executes [ConfirmedIntent]s (M0: sim mode logs only).
+  /// Executes [ConfirmedIntent]s: sim mode logs only; live mode sends to
+  /// the charger and checks the effect.
   ChargerCommandGate get chargerCommands => _gate;
 
   bool get chargerReleased => _charger.released;

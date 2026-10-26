@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../bus_model.dart';
 import '../cart_profile.dart';
 import '../dash_controller.dart';
+import '../format.dart';
 import '../settings.dart';
 import '../shell/pane.dart';
 import '../shell/top_bar_stats.dart';
@@ -385,19 +386,54 @@ class _ChargerSectionState extends State<_ChargerSection> {
       }
     }
 
-    return CartTile(
-      padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
-      onTap: _busy ? null : () => set(!released),
-      child: _SwitchRow(
-        label: 'Release charger',
-        sub: 'Drops the charger link so the phone app can connect',
-        toggle: Switch(
-          key: const Key('settings.release'),
-          value: released,
-          onChanged: _busy ? null : set,
+    final settings = dash.settings;
+    final acceptedAt = settings.chargerNoticeAcceptedAt;
+    final accepted = settings.chargerNoticeAccepted;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      CartTile(
+        padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+        onTap: _busy ? null : () => set(!released),
+        child: _SwitchRow(
+          label: 'Release charger',
+          sub: 'Drops the charger link so the phone app can connect',
+          toggle: Switch(
+            key: const Key('settings.release'),
+            value: released,
+            onChanged: _busy ? null : set,
+          ),
         ),
       ),
-    );
+      const SizedBox(height: 12),
+      CartTile(
+        padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+        child: Row(children: [
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Charger command notice',
+                      style: context.type.body
+                          .copyWith(fontWeight: FontWeight.w600)),
+                  Text(
+                      key: const Key('settings.chargerNotice.status'),
+                      acceptedAt != null
+                          ? 'Accepted ${shortDateText(acceptedAt, dash.now())}'
+                              ' · not shown again'
+                          : accepted
+                              ? 'Accepted until the dash restarts'
+                              : 'Shown before the first Start or Stop',
+                      style: context.type.caption),
+                ]),
+          ),
+          const SizedBox(width: 12),
+          TextButton(
+            key: const Key('settings.chargerNotice.reset'),
+            onPressed: accepted ? settings.resetChargerNotice : null,
+            child: const Text('Show the charger command notice again'),
+          ),
+        ]),
+      ),
+    ]);
   }
 }
 
@@ -507,9 +543,9 @@ class _AboutSection extends StatelessWidget {
       const SizedBox(height: 14),
       Text(
           'Read-only: the dash never writes to the motor controller. Charger '
-          'commands are start, stop and equalize only, each confirmed by a '
-          'hold on the Charging page; in this build they are logged, not '
-          'sent.',
+          'commands are Start and Stop only, each confirmed by a hold on the '
+          'Charging page: with the live charger they are sent and checked, '
+          'with the simulator they are only logged.',
           style: t.small),
       const SizedBox(height: 10),
       Text(

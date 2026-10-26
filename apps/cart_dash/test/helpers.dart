@@ -34,6 +34,8 @@ class FakeBackend implements DashBackend {
     Set<String> stale = const {},
     this.health,
     this.history,
+    this.chargerMode = SourceMode.sim,
+    this.noticeAccepted,
   }) {
     put(values, stale: stale);
   }
@@ -46,12 +48,20 @@ class FakeBackend implements DashBackend {
   final BatteryHealthView? health;
   final FaultHistoryView? history;
 
+  /// The gate's mode: sim (logged only) by default; live has no charger
+  /// link here, so it never gets past "charger link not ready".
+  final SourceMode chargerMode;
+
+  /// The app's notice acceptance (live gate only).
+  final bool Function()? noticeAccepted;
+
   /// Charger commands go through a real gate (sim: logged only) whose
   /// issuer times the hold on the test's fake clock.
   late final ChargerCommandGate gate = ChargerCommandGate(
-      mode: SourceMode.sim,
+      mode: chargerMode,
       bus: bus,
       chargerReleased: () => _released,
+      noticeAccepted: noticeAccepted,
       clock: clock.now);
   bool _claimed = false;
   bool started = false;

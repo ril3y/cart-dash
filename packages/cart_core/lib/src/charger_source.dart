@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:lester_protocol/lester_protocol.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'charger_command_link.dart';
+import 'confirmed_intent.dart';
 import 'source_mode.dart';
 
 /// Dash label for a charger status: `idle`, `bulk`, `absorb`, `finish`,
@@ -21,11 +23,12 @@ String chargerStage(ChargerStatus s) {
   };
 }
 
-/// Holds the one [ChargerSession] and mirrors it onto the bus. Read-only:
-/// it never sends a charger command and never sets the clock (the session
-/// runs with `syncClockOnConnect: false`; see `ClockSyncPolicy`). Confirmed
-/// commands live in `ChargerCommandGate`.
-class ChargerBusSource {
+/// Holds the one [ChargerSession] and mirrors it onto the bus. It never sets
+/// the clock (the session runs with `syncClockOnConnect: false`; see
+/// `ClockSyncPolicy`) and sends a charger command only from [send], which
+/// only `ChargerCommandGate` calls (live mode, after a confirmed intent and
+/// every gate check). This is cart_core's one charger write path.
+class ChargerBusSource implements ChargerCommandLink {
   ChargerBusSource({
     required ChargerTransport transport,
     required BusWriter writer,
@@ -93,6 +96,24 @@ class ChargerBusSource {
     _put(Keys.chargerLink, 'released');
     _put(Keys.chargerReleased, true);
   }
+
+  @override
+  bool get ready => !_released && _session.state.isReady;
+
+  /// The one charger write path: Start → `startCharge`, Stop →
+  /// `stopCharge`, through the session (throws when not connected) and the
+  /// library's write allowlist.
+  @override
+  Future<void> send(ChargerCommand command) {
+    if (_released) return Future.error(StateError('charger released'));
+    return _session.withClient((c) => switch (command) {
+          ChargerCommand.start => c.startCharge(),
+          ChargerCommand.stop => c.stopCharge(),
+        });
+  }
+
+  @override
+  Future<void> poll() => refresh();
 
   /// Skip the reconnect backoff and try now (the Charging screen's Retry).
   void retryNow() {

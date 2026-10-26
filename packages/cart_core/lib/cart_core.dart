@@ -2,8 +2,9 @@
 ///
 /// - [CartCore]: builds the [VehicleBus], picks a source per bus
 ///   ([SourceMode]: sim | replay | bridge | live) and runs it.
-/// - Charger commands exist only behind [ConfirmedIntent] (M0: logged in
-///   sim mode, never sent).
+/// - Charger commands (Start / Stop) exist only behind [ConfirmedIntent]:
+///   logged in sim mode; sent to the live charger and checked on the bus in
+///   live mode ([ChargerCommandGate]).
 /// - "Release charger" via [CartCore.releaseCharger].
 /// - `body.lights` from a [LightsInput] (sim toggle now; the head unit's
 ///   ILL broadcast later).

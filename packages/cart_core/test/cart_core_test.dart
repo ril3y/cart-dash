@@ -80,7 +80,7 @@ void main() {
       now = now.add(IntentIssuer.minHold);
       await core.chargerCommands.execute(core.intentIssuer.release(hold));
     }
-    expect(core.chargerCommands.log, hasLength(3));
+    expect(core.chargerCommands.log, hasLength(2));
     expect(sim.totalChargeCycles, cyclesBefore, reason: 'stop never sent');
     expect(sim.clock, isNull, reason: 'clock never set');
     expect(sim.chargePhase, 1, reason: 'still in absorb');
