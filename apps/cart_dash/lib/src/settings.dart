@@ -48,6 +48,7 @@ class DashSettings extends ChangeNotifier {
   List<String> _topBar = kTopBarDefault;
   String? _timeZone;
   bool _use24h = false;
+  bool _albumArtOnline = false;
   DateTime? _chargerNoticeAcceptedAt;
   bool _chargerNoticeThisRun = false;
 
@@ -61,6 +62,7 @@ class DashSettings extends ChangeNotifier {
       List<String> topBar = kTopBarDefault,
       String? timeZone,
       bool use24h = false,
+      bool albumArtOnline = false,
       DateTime? chargerNoticeAcceptedAt}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
@@ -70,6 +72,7 @@ class DashSettings extends ChangeNotifier {
       .._topBar = _capTopBar(topBar)
       .._timeZone = timeZone
       .._use24h = use24h
+      .._albumArtOnline = albumArtOnline
       .._chargerNoticeAcceptedAt = chargerNoticeAcceptedAt;
   }
 
@@ -124,6 +127,14 @@ class DashSettings extends ChangeNotifier {
   bool get use24h => _use24h;
   set use24h(bool on) {
     _use24h = on;
+    _changed();
+  }
+
+  /// Settings › Media › "Look up album art online" (default off): sends
+  /// the song's title and artist to the lookup service (iTunes Search).
+  bool get albumArtOnline => _albumArtOnline;
+  set albumArtOnline(bool on) {
+    _albumArtOnline = on;
     _changed();
   }
 
@@ -205,6 +216,7 @@ class DashSettings extends ChangeNotifier {
         'topBar': _topBar,
         if (_timeZone != null) 'timeZone': _timeZone,
         if (_use24h) 'use24h': true,
+        if (_albumArtOnline) 'albumArtOnline': true,
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
         if (_chargerNoticeAcceptedAt != null)
@@ -234,6 +246,7 @@ class DashSettings extends ChangeNotifier {
     if (top != null) _topBar = _capTopBar(top.cast<String>());
     _timeZone = j['timeZone'] as String?;
     _use24h = j['use24h'] == true;
+    _albumArtOnline = j['albumArtOnline'] == true;
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;

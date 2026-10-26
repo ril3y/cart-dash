@@ -14,6 +14,7 @@ import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
 import 'wifi/wifi_source.dart';
 import 'map/location_trail.dart';
+import 'media/album_art.dart';
 import 'map/offline/offline_maps.dart';
 import 'map/map_tiles.dart';
 import 'registry.dart';
@@ -45,6 +46,7 @@ class DashController extends ChangeNotifier {
     required this.profile,
     MediaSource? media,
     MediaSource? simMedia,
+    AlbumArtService? albumArt,
     TripTracker? trip,
     TripTracker? simTrip,
     FaultLog? faultLog,
@@ -64,6 +66,7 @@ class DashController extends ChangeNotifier {
         _bus = BusModel(backend.bus),
         _media = media ?? SimMediaSource(),
         _simMedia = simMedia,
+        _albumArt = albumArt,
         _wifi = wifi,
         offlineMaps = offlineMaps ?? OfflineMaps.none(),
         _simWifi = simWifi,
@@ -129,6 +132,7 @@ class DashController extends ChangeNotifier {
 
   final MediaSource _media;
   final MediaSource? _simMedia;
+  final AlbumArtService? _albumArt;
   final TripTracker _trip;
   final WifiSource? _wifi;
   final WifiSource? _simWifi;
@@ -161,6 +165,10 @@ class DashController extends ChangeNotifier {
   /// Now playing, transport, phones and the head-unit volume (not vehicle
   /// data: never on the bus). The simulator only with simulated cart data.
   MediaSource get media => simulated ? (_simMedia ?? _media) : _media;
+
+  /// Covers for the phone's music (opt-in online lookup); null with the
+  /// simulator (made-up songs) and where there is none.
+  AlbumArtService? get albumArt => simulated ? null : _albumArt;
 
   /// Trip accounting (This drive / Since charge, range), fed from [bus].
   /// Real data goes to the persisted trip; simulated data to a separate
@@ -314,6 +322,7 @@ class DashController extends ChangeNotifier {
     offlineMaps.dispose();
     _simWifi?.dispose();
     _simMedia?.dispose();
+    _albumArt?.dispose();
     unawaited(_backend.dispose());
     super.dispose();
   }

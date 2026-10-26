@@ -21,7 +21,8 @@ class _Media extends StatelessWidget {
   }
 }
 
-/// Cover art: placeholder gradient from the track (real artwork later).
+/// Cover art: the album cover when the opt-in online lookup has one
+/// (Settings › Media), else a gradient placeholder from the track.
 class AlbumArt extends StatelessWidget {
   const AlbumArt({super.key, required this.track, required this.size});
   final MediaTrack? track;
@@ -29,6 +30,28 @@ class AlbumArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final art = context.dash.albumArt;
+    if (art == null) return _placeholder(context);
+    return ListenableBuilder(
+      listenable: art,
+      builder: (context, _) {
+        final bytes = art.artFor(track);
+        if (bytes == null) return _placeholder(context);
+        return ClipRRect(
+          key: const Key('media.art.cover'),
+          borderRadius: BorderRadius.circular(size * .1),
+          child: Image.memory(bytes,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (context, _, __) => _placeholder(context)),
+        );
+      },
+    );
+  }
+
+  Widget _placeholder(BuildContext context) {
     final p = context.palette;
     final (a, b) =
         track?.artColors ?? (p.surfaceHigh.toARGB32(), p.line.toARGB32());
