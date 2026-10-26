@@ -453,7 +453,9 @@ class _ChargeReadout extends StatelessWidget {
         snapDelta: kSnapSoc,
         builder: (context, v) => SizedBox(
           width: CarStage.archWidth - 56,
-          height: 150,
+          // Sized so the "Full in" line below stays clear of the cart's
+          // roof (the render's top edge sits about 90 px under this box).
+          height: 128,
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: ValueText(fixed(v),
@@ -461,12 +463,12 @@ class _ChargeReadout extends StatelessWidget {
                 unit: '%',
                 gap: '',
                 stale: soc.stale,
-                style: t.speed.copyWith(fontSize: 150),
-                unitStyle: t.speed.copyWith(fontSize: 58, color: p.text)),
+                style: t.speed.copyWith(fontSize: 128),
+                unitStyle: t.speed.copyWith(fontSize: 50, color: p.text)),
           ),
         ),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: 4),
       SizedBox(
         height: 30,
         child: line == null

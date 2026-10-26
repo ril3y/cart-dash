@@ -231,6 +231,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~07:25 (unit clock) | Cart Dash build: charge chart window picker (All / 2 h / 1 h / 30 m), no clipped stage labels | adb install -r | reinstall older build |
 | ~07:35 (unit clock) | Cart Dash build: over-voltage cutback alarm while charging shown as expected (no status-bar alert) | adb install -r | reinstall older build |
 | ~07:45 (unit clock) | Cart Dash build: resizable Home widgets and owner-arranged pages (layout migrated, home.v1 kept); over-voltage cutback also expected while stopped | adb install -r | reinstall older build |
+| ~07:50 (unit clock) | Cart Dash build: charge readout on the stage made smaller so "Full in" clears the cart's roof | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
