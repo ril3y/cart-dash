@@ -1,4 +1,3 @@
-
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/bus_model.dart';
 import 'package:cart_dash/src/display/idle_dim.dart';
@@ -173,8 +172,21 @@ void main() {
       final c = await pumpDash(tester, controllerFor(b));
       await tester.pump(const Duration(minutes: 25));
       expect(idleOf(tester).state, DimState.saver);
-      // Charging: the saver shows the charge bar in the charge colour.
+      // Charging: hero SOC, time to full and the charge bar, all inside
+      // the screen as the block drifts.
       expect(find.byKey(const Key('dim.chargeBar')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('dim.left'))).data,
+          'Full in 52 m');
+      expect(tester.widget<Text>(find.byKey(const Key('dim.soc'))).data, '98');
+      for (var i = 0; i < 6; i++) {
+        for (final k in ['dim.soc', 'dim.left', 'dim.chargeBar', 'dim.clock']) {
+          final r = tester.getRect(find.byKey(Key(k)));
+          expect(const Rect.fromLTWH(0, 0, 1280, 720).intersect(r), r,
+              reason: '$k at step $i');
+        }
+        await tester.pump(kShiftEvery);
+      }
+      expect(idleOf(tester).state, DimState.saver);
       b.put({Keys.chargerCharging: false, Keys.chargerSocPct: 100});
       await tick(tester);
       expect(idleOf(tester).lastWake, 'charge ended');
@@ -245,13 +257,30 @@ void main() {
       expect(pixelShift(1), isNot(pixelShift(0)));
     });
 
-    test('the saver drifts within its free area', () {
-      const area = Size(900, 470);
-      for (var i = 0; i < 2000; i++) {
-        final d = saverDrift(i, area);
-        expect(d.dx.abs(), lessThanOrEqualTo(area.width / 2));
-        expect(d.dy.abs(), lessThanOrEqualTo(area.height / 2));
+    test('the saver block stays whole on the 1280x720 screen', () {
+      const screen = Size(1280, 720);
+      final xs = <double>{}, ys = <double>{};
+      for (var i = 0; i < 5000; i++) {
+        final r = saverRect(i, screen);
+        expect(r.width, closeTo(kSaverBlock.width, 1e-6));
+        expect(r.height, closeTo(kSaverBlock.height, 1e-6));
+        expect(r.left, greaterThanOrEqualTo(kSaverMargin - 1e-9));
+        expect(r.top, greaterThanOrEqualTo(kSaverMargin - 1e-9));
+        expect(r.right, lessThanOrEqualTo(screen.width - kSaverMargin + 1e-9));
+        expect(
+            r.bottom, lessThanOrEqualTo(screen.height - kSaverMargin + 1e-9));
+        xs.add(r.left.roundToDouble());
+        ys.add(r.top.roundToDouble());
       }
+      // It really wanders (most of the free room), not a fixed spot.
+      expect(
+          xs.reduce((a, b) => a > b ? a : b) -
+              xs.reduce((a, b) => a < b ? a : b),
+          greaterThan(500));
+      expect(
+          ys.reduce((a, b) => a > b ? a : b) -
+              ys.reduce((a, b) => a < b ? a : b),
+          greaterThan(250));
     });
 
     testWidgets('the shell shifts while dimmed, not while awake',

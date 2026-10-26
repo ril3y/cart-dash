@@ -8,6 +8,7 @@ import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../display/idle_dim.dart';
 import '../display/screen_brightness.dart';
+import '../format.dart';
 import '../time/wall_clock.dart';
 
 /// Burn-in protection over the whole shell (Settings › Display › Dim when
@@ -132,27 +133,20 @@ class DimLayerState extends State<DimLayer> with WidgetsBindingObserver {
   }
 }
 
-/// The saver: SOC and a small clock, dim grey on black, drifting.
+/// The saver: SOC as a hero number (time to full and a charge sheen while
+/// charging) and a small clock, dim on black, drifting about the screen.
 class _Saver extends StatelessWidget {
   const _Saver({required this.step});
   final int step;
-
-  static const Size block = Size(300, 170);
-  static const double margin = 40;
 
   @override
   Widget build(BuildContext context) {
     final dash = context.dash;
     return LayoutBuilder(builder: (context, box) {
-      final free = Size(box.maxWidth - block.width - 2 * margin,
-          box.maxHeight - block.height - 2 * margin);
-      final d = saverDrift(step, free);
+      final r = saverRect(step, box.biggest);
       return Stack(children: [
-        Positioned(
-          left: (box.maxWidth - block.width) / 2 + d.dx,
-          top: (box.maxHeight - block.height) / 2 + d.dy,
-          width: block.width,
-          height: block.height,
+        Positioned.fromRect(
+          rect: r,
           child: TweenAnimationBuilder<double>(
             key: const Key('dim.saver'),
             tween: Tween(begin: 0, end: 1),
@@ -186,42 +180,58 @@ class _SaverBlock extends StatelessWidget {
     final soc = bus.displaySoc;
     final charging = bus.flag(Keys.chargerCharging) ?? false;
     final charge = p.charge.withValues(alpha: .75);
-    TextStyle t(double size, FontWeight w, Color c) => TextStyle(
-        fontFamily: CartType.family,
-        package: CartType.package,
-        fontSize: size,
-        fontWeight: w,
-        color: c,
-        height: 1,
-        fontFeatures: CartType.tabular);
+    TextStyle t(double size, FontWeight w, Color c, {double spacing = 0}) =>
+        TextStyle(
+            fontFamily: CartType.family,
+            package: CartType.package,
+            fontSize: size,
+            fontWeight: w,
+            color: c,
+            height: 1,
+            letterSpacing: spacing,
+            fontFeatures: CartType.tabular);
     final pct = soc.value == null ? '--' : '${soc.value!.round()}';
+    final left =
+        charging ? durationText(bus.number(Keys.chargerMinutesLeft)) : null;
     return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        if (charging) ...[
-          Icon(Icons.bolt_rounded, size: 40, color: charge),
-          const SizedBox(width: 4),
-        ],
-        Text(pct,
-            key: const Key('dim.soc'),
-            style: t(76, FontWeight.w700, charging ? charge : _ink)),
-        Text('%', style: t(34, FontWeight.w600, _faint)),
-      ]),
-      const SizedBox(height: 14),
-      if (charging)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: _ChargeBar(
-              key: const Key('dim.chargeBar'),
-              level: (soc.value ?? 0) / 100,
-              color: charge),
+      // Scale-down only: "100%" with the bolt still fits the block.
+      SizedBox(
+        height: 160,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            if (charging) ...[
+              Icon(Icons.bolt_rounded, size: 76, color: charge),
+              const SizedBox(width: 6),
+            ],
+            Text(pct,
+                key: const Key('dim.soc'),
+                style: t(156, FontWeight.w800, charging ? charge : _ink,
+                    spacing: -3)),
+            Text('%', style: t(60, FontWeight.w700, _faint)),
+          ]),
         ),
+      ),
+      if (left != null) ...[
+        const SizedBox(height: 14),
+        Text('Full in $left',
+            key: const Key('dim.left'), style: t(30, FontWeight.w600, _ink)),
+      ],
+      if (charging) ...[
+        const SizedBox(height: 22),
+        _ChargeBar(
+            key: const Key('dim.chargeBar'),
+            level: (soc.value ?? 0) / 100,
+            color: charge),
+      ],
+      const SizedBox(height: 22),
       Text(time,
-          key: const Key('dim.clock'), style: t(22, FontWeight.w600, _faint)),
+          key: const Key('dim.clock'), style: t(26, FontWeight.w600, _faint)),
     ]);
   }
 }
 
-/// A thin bar filled to the SOC with a slow sheen running through the fill
+/// A bar filled to the SOC with a slow sheen running through the fill
 /// (one pass every 4 s): the "still charging" cue. Small and isolated, so
 /// the animation repaints only its own few pixels.
 class _ChargeBar extends StatefulWidget {
@@ -248,8 +258,8 @@ class _ChargeBarState extends State<_ChargeBar>
   @override
   Widget build(BuildContext context) => RepaintBoundary(
         child: SizedBox(
-          width: 180,
-          height: 4,
+          width: 440,
+          height: 12,
           child: CustomPaint(
               painter: _BarPainter(_c, widget.level.clamp(0, 1), widget.color)),
         ),
@@ -273,7 +283,8 @@ class _BarPainter extends CustomPainter {
         Paint()..color = color.withValues(alpha: color.a * .55));
     // The sheen: a short brighter stretch moving left to right in the fill.
     final x = fill.width * t.value;
-    final sheen = Rect.fromLTWH(x - 18, 0, 36, size.height).intersect(fill);
+    final w = size.width * .18;
+    final sheen = Rect.fromLTWH(x - w / 2, 0, w, size.height).intersect(fill);
     if (sheen.width > 0) {
       canvas.drawRRect(
           RRect.fromRectAndRadius(sheen, r), Paint()..color = color);

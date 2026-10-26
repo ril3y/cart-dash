@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show Offset, Size;
+import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:cart_core/cart_core.dart' show Keys;
 import 'package:flutter/foundation.dart';
@@ -38,6 +38,25 @@ Offset pixelShift(int step, {double max = kPixelShiftMax}) => Offset(
       (max * math.sin(step * 1.3)).roundToDouble(),
       (max * math.cos(step * 0.7)).roundToDouble(),
     );
+
+/// The screen saver's block (hero SOC, time to full, charge bar, clock) ...
+const Size kSaverBlock = Size(600, 360);
+
+/// ... kept at least this far from every screen edge while it drifts.
+const double kSaverMargin = 24;
+
+/// The saver block's rect on a [screen] for [step]: always whole on screen.
+Rect saverRect(int step, Size screen) {
+  final free = Size(
+      math.max(0, screen.width - kSaverBlock.width - 2 * kSaverMargin),
+      math.max(0, screen.height - kSaverBlock.height - 2 * kSaverMargin));
+  final d = saverDrift(step, free);
+  return Rect.fromLTWH(
+      (screen.width - kSaverBlock.width) / 2 + d.dx,
+      (screen.height - kSaverBlock.height) / 2 + d.dy,
+      kSaverBlock.width,
+      kSaverBlock.height);
+}
 
 /// Where the screen saver's block sits for [step]: drifts over the free
 /// [area] (the screen less the block), centred at Offset.zero.
