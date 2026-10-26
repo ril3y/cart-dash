@@ -1,8 +1,10 @@
 # Head unit audio: Cart Dash's own EQ, balance/fader, loudness and bass
 
-**Status:** DESIGN, 2026-10-27. This is reverse engineering plus a design note; there is no
-app code yet. Everything on the unit was read-only: pulled APKs, prefs, getprop, dumpsys and
-logcat. No sound setting was changed.
+**Status:** FIRST SLICE BUILT (branch `eq-build`, 2026-10-27), **not yet run on the unit**.
+EQ, balance/fader and loudness are in, on the QF generic path only. See section 8 for what was
+built and how it differs from the sketch below. The reverse engineering was read-only: pulled
+APKs, prefs, getprop, dumpsys and logcat. No frame has been sent to a head unit; the first
+send is the owner's live test (section 6).
 
 The facts and frame layouts are in `docs/head-units/k706.md` (audio section, "Sound settings
 on the generic path", and the corrected "EQ from a third-party app"). Tags as there:
@@ -335,3 +337,120 @@ None of these have been run. Each one names the evidence that settles it. Watch 
   ("User") with its own curve.
 - Cart Dash presets: its own named curves (Flat, Bass+, Voice, …), not copies of the vendor
   presets.
+
+## 8. First slice as built (2026-10-27)
+
+Branch `eq-build`. Nothing was installed on the unit and no frame was sent.
+
+**Model** (`lib/src/head_unit/audio/sound_profile.dart`, pure Dart). `SoundProfile` holds:
+
+- the curve: dB at the 10 ISO octave centres 31.5 Hz … 16 kHz, clamped to ±12;
+- the preset name;
+- balance and fader, −1..+1, right and front positive;
+- loudness.
+
+It is saved in `DashSettings` (`settings.v1` → `sound: {control, curveDb, preset, balance,
+fader, loudness}`) next to the off-by-default `soundControl` switch. Between reference points
+the curve is linear in log frequency, and beyond either end it holds the end value.
+
+Cart Dash presets (curves of the same kind):
+
+- **Flat**: all 0.
+- **Bass+**: +6/+6/+4/+2 dB up to 250 Hz.
+- **Treble+**: +1/+3/+5/+6 dB from 2 kHz up.
+- **Voice**: lows trimmed, 1–4 kHz lifted.
+- **Outdoor**: a loudness-style smile for low volume in an open cart. This is a curve, not the
+  unit's loudness switch.
+
+Moving a handle by hand makes the curve "Custom", unless it lands back on a preset's curve.
+
+**Capability** (`head_unit_audio.dart`). `HeadUnit.audio()` returns a `HeadUnitAudio?` with
+these members:
+
+- `scope`;
+- `branch`;
+- `eq`, an `EqBands` descriptor: the unit's band centres and labels, its range and step, an
+  "approximate centres" flag, and a `fit` function that previews what the unit will play;
+- `balance`, a `BalanceFader` descriptor;
+- `hasLoudness`;
+- `apply(profile, {force})`.
+
+The sketch's per-feature setters (`setGains`, `set`, `setOn`) were folded into one `apply`.
+The QF unit sends whole frames anyway. `writesConfirmed` became the owner's
+`soundControl` switch, which is off by default.
+
+**QF `mcuGeneric`** (`qf_audio.dart`). `QfHeadUnit.audio()` chooses from the identity
+HeadUnitChannel already reads:
+
+- `mcu_service`, not the M18 client, and DSP type 0 or 1 → `QfHeadUnitAudio`.
+- AKM types, the M18 client, a missing MCU version, or no `mcu_service` → null.
+
+How a profile becomes frames:
+
+- **The 16 bands.** Each nibble's nominal centre is the middle label of the three vendor
+  bars it covers: 23.5, 37, 60, 95, 150, 235, 375, 600, 950, 1.5k, 2.35k, 3.75k, 6k, 9.5k, 14k
+  and 18.5k Hz. They are marked approximate.
+- **Quantising.** nibble = clamp(round(6 + dB/2), 0, 12).
+- **0x80.** The 16 nibbles, then Q bits 0 and preset byte 0 ("User").
+- **0x81.** `[81, 12 + round(balance·12), 12 + round(fader·12), loudness]`. On DSP type 1 the
+  loudness bit is always 0, and the switch is hidden.
+- **Repeats.** A frame identical to the last one sent is skipped, unless the send is forced.
+
+Encoding examples (all in `test/sound_test.dart`):
+
+- Flat → `80 66 66 66 66 66 66 66 66 00 00 00`, centre → `81 0c 0c 00`.
+- Bass+ → nibbles 9 9 9 8 8 7 6 6 6 6 6 6 6 6 6 6 → `80 99 89 78 66 66 66 66 66 00 00 00`.
+- The encoder reproduces the frames logged on the K706:
+  - Standard: `80 66 … 00 00 01`.
+  - Rock: the vendor's first 32 bars through the vendor nibble rule → `80 98 56 76 89 56 98
+    89 76 00 00 02`.
+  - Balance: `81 18 0b 00` and `81 00 09 00`.
+
+**Native** (`QfAudioChannel.kt`, `cartdash/qfaudio`). The only method is
+`sendFrame{frame}`:
+
+- It accepts exactly two frames:
+  - `0x80`: 12 bytes, nibbles ≤ 12, Q bytes 0, preset byte 0.
+  - `0x81`: 4 bytes, 0..24, 0..24, 0/1.
+- It refuses everything else before touching the MCU service. The Dart side
+  (`qfAudioFrameProblem`) applies the same rule first.
+- It calls `getSystemService("mcu_service").RPC_SetEQData(byte[])` by reflection, through
+  the firmware's `android.qf.mcu.McuManager`.
+- The `Landroid/qf/` hidden-API exemption moved to `QfHiddenApi.kt`, which the volume channel
+  now shares.
+
+**Sync** (`sound_sync.dart`, created in main.dart from `unit.audio()`):
+
+- Nothing is sent while the switch is off.
+- Turning it on sends the whole profile.
+- Edits go out at most once per 150 ms, and the last edit always goes out.
+- At start the profile is sent once now, and again at 20 s and 60 s, to land after the vendor
+  Sound app's boot replay. Live test 2 should confirm or adjust those times.
+- Re-apply forces a send.
+
+**UI** (`sound_page.dart`, Settings › Sound). The entry shows only when the unit has
+`audio()`. The page has, in order:
+
+- the switch, with the "out-of-date values" note;
+- a status line (off, sent at, or the error) with Re-apply;
+- a scope line;
+- the preset chips;
+- the EQ editor: the 10 neutral handles, drawn over the unit's own bands as bars showing what
+  it will play;
+- a line stating the unit's band count and step;
+- the balance/fader pad, with Centre;
+- the loudness switch.
+
+The EQ editor and the pad take a drag from the first touch, so the page scrolls on its text,
+chips and margins rather than on those two controls. Day and night use the palette, and
+nothing animates (reduced motion is moot).
+
+**Not done in this slice:**
+
+- **Generic Android.** `audio()` is null. An audiofx session-0 EQ only reaches
+  Android-played audio and some ROMs refuse it; worth it only when a non-QF unit needs it.
+- **Mac dev host.** `SimHeadUnitAudio`: QF-shaped, sends nothing.
+- **Vendor-owned settings.** Bass, surround, subwoofer, delay and filters stay the vendor
+  app's.
+- **ACC wake.** No re-apply on wake until live test 3 says it is needed.
+

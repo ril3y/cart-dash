@@ -8,6 +8,8 @@ import '../../media/qf_media.dart';
 import '../../media/qf_volume.dart';
 import '../../wifi/android_wifi.dart';
 import '../../wifi/wifi_source.dart';
+import '../audio/head_unit_audio.dart';
+import '../audio/qf_audio.dart';
 import '../head_unit.dart';
 
 /// One head-unit model on the QF platform: only what differs between
@@ -108,4 +110,17 @@ class QfHeadUnit extends HeadUnit {
   /// constraint, not something the unit can switch).
   @override
   WifiSource? wifi() => AndroidWifiSource();
+
+  /// Which way the vendor Sound app shapes sound on this unit.
+  QfAudioBranch get audioBranch => qfAudioBranch(identity);
+
+  /// Sound settings on the generic MCU path (DSP type 0/1, the K706); the
+  /// AKM DSP types and the M18 client are not driven yet
+  /// (docs/specs/head-unit-audio-eq.md, section 3.3).
+  @override
+  HeadUnitAudio? audio() => switch (audioBranch) {
+        QfAudioBranch.mcuGeneric =>
+          QfHeadUnitAudio(dspType: qfDspType(identity)!),
+        _ => null,
+      };
 }

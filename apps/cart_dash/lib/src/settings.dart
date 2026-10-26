@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'cart_profile.dart';
+import 'head_unit/audio/sound_profile.dart';
 
 /// Day/night: auto is night while the headlights are on (`body.lights`, as
 /// in a car) or, with them off, by a fixed schedule ([kNightFrom] to
@@ -64,6 +65,8 @@ class DashSettings extends ChangeNotifier {
   bool _dimWhenIdle = true;
   int _dimDelayMin = kDimDelayDefault;
   double _dimLevel = kDimLevelDefault;
+  bool _soundControl = false;
+  SoundProfile _sound = SoundProfile.flat;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -79,7 +82,9 @@ class DashSettings extends ChangeNotifier {
       DateTime? chargerNoticeAcceptedAt,
       bool dimWhenIdle = true,
       int dimDelayMinutes = kDimDelayDefault,
-      double dimLevel = kDimLevelDefault}) {
+      double dimLevel = kDimLevelDefault,
+      bool soundControl = false,
+      SoundProfile? sound}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
       .._cartColor = cartColor
@@ -92,7 +97,9 @@ class DashSettings extends ChangeNotifier {
       .._chargerNoticeAcceptedAt = chargerNoticeAcceptedAt
       .._dimWhenIdle = dimWhenIdle
       .._dimDelayMin = _capDelay(dimDelayMinutes)
-      .._dimLevel = _capLevel(dimLevel);
+      .._dimLevel = _capLevel(dimLevel)
+      .._soundControl = soundControl
+      .._sound = sound ?? SoundProfile.flat;
   }
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
@@ -204,6 +211,22 @@ class DashSettings extends ChangeNotifier {
     _changed();
   }
 
+  /// Settings › Sound › "Cart Dash controls sound" (default off): only
+  /// then is [soundProfile] sent to the head unit (SoundSync).
+  bool get soundControl => _soundControl;
+  set soundControl(bool on) {
+    _soundControl = on;
+    _changed();
+  }
+
+  /// The owner's sound, hardware-neutral (docs/specs/head-unit-audio-eq.md).
+  SoundProfile get soundProfile => _sound;
+  set soundProfile(SoundProfile p) {
+    if (p == _sound) return;
+    _sound = p;
+    _changed();
+  }
+
   static int _capDelay(int m) => m.clamp(1, 60);
   static double _capLevel(double l) =>
       l.isFinite ? l.clamp(.05, .5) : kDimLevelDefault;
@@ -267,6 +290,7 @@ class DashSettings extends ChangeNotifier {
           'level': _dimLevel,
         },
         if (_albumArtOnline) 'albumArtOnline': true,
+        'sound': {'control': _soundControl, ..._sound.toJson()},
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
         if (_chargerNoticeAcceptedAt != null)
@@ -303,6 +327,11 @@ class DashSettings extends ChangeNotifier {
       if (dim['level'] case final num l) _dimLevel = _capLevel(l.toDouble());
     }
     _albumArtOnline = j['albumArtOnline'] == true;
+    final sound = j['sound'];
+    if (sound is Map) {
+      _soundControl = sound['control'] == true;
+      _sound = SoundProfile.fromJson(sound);
+    }
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;

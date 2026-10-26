@@ -12,6 +12,7 @@ import 'cart_profile.dart';
 import 'controller/controller_store.dart';
 import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
+import 'head_unit/audio/sound_sync.dart';
 import 'head_unit/head_unit.dart';
 import 'log/session_log.dart';
 import 'wifi/wifi_source.dart';
@@ -47,6 +48,7 @@ class DashController extends ChangeNotifier {
     required this.registry,
     required this.profile,
     this.headUnit,
+    this.sound,
     MediaSource? media,
     MediaSource? simMedia,
     AlbumArtService? albumArt,
@@ -139,6 +141,10 @@ class DashController extends ChangeNotifier {
   /// The head unit Cart Dash detected at start-up (null in tests that don't
   /// set one). Read-only: shown in Settings › About.
   final HeadUnit? headUnit;
+
+  /// The head unit's sound settings kept in line with the owner's profile
+  /// (Settings › Sound); null = the unit has none.
+  final SoundSync? sound;
   final DateTime Function() now;
 
   final MediaSource _media;
@@ -325,6 +331,7 @@ class DashController extends ChangeNotifier {
     registry.removeListener(_registryChanged);
     settings.removeListener(_syncClock);
     settings.removeListener(notifyListeners);
+    sound?.dispose();
     homeLayout.dispose();
     faultLog.dispose();
     // Flushes samples and saves the open charge's last-seen time.

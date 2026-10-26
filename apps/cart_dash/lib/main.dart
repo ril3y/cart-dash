@@ -24,6 +24,7 @@ import 'src/head_unit/resolver.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
 import 'src/media/album_art.dart';
+import 'src/head_unit/audio/sound_sync.dart';
 import 'src/registry.dart';
 import 'src/wifi/wifi_source.dart';
 import 'src/settings.dart';
@@ -142,6 +143,11 @@ Future<void> main() async {
       // Simulated data gets its own throwaway trip and the media simulator.
       simTrip: TripTracker.memory(tripConfigFor(profile)),
       headUnit: unit,
+      // Sends nothing until the owner turns on Settings › Sound.
+      sound: switch (unit.audio()) {
+        final a? => SoundSync(a, settings)..start(),
+        null => null,
+      },
       media: media ?? NoMediaSource(),
       simMedia: SimMediaSource(),
       albumArt: albumArt,

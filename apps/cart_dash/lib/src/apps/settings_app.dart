@@ -7,6 +7,7 @@ import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../faults/expected_alarms.dart';
 import '../format.dart';
+import '../head_unit/audio/sound_page.dart';
 import '../head_unit/head_unit.dart';
 import '../settings.dart';
 import '../shell/pane.dart';
@@ -56,6 +57,7 @@ class SettingsPane extends StatelessWidget {
       'home' => _Page(title: 'Home', onBack: back, child: const _HomeSection()),
       'media' =>
         _Page(title: 'Media', onBack: back, child: const _MediaSection()),
+      'sound' when dash.sound != null => SoundPage(onBack: back),
       'charger' =>
         _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
       'sources' => _Page(
@@ -126,6 +128,11 @@ class _Root extends StatelessWidget {
             value: dash.settings.albumArtOnline
                 ? 'Album art online'
                 : 'Album art off'),
+        if (dash.sound != null)
+          _Entry('sound', Icons.graphic_eq_rounded, 'Sound',
+              value: dash.settings.soundControl
+                  ? dash.settings.soundProfile.preset
+                  : 'Head unit\'s own'),
         _Entry('charger', Icons.ev_station_rounded, 'Charger',
             value: released ? 'Released' : null),
         _Entry('sources', Icons.sensors_rounded, 'Data sources',
