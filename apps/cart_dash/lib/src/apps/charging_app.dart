@@ -40,7 +40,7 @@ String chargeStateLine({
       _ when charging => 'Charging',
       _ when complete => 'Charge complete',
       _ when plugged => 'Plugged in',
-      _ => 'Not plugged in',
+      _ => 'AC unplugged',
     };
 
 /// Charging, parked: what the charger is doing, the phase track, charger
@@ -236,7 +236,7 @@ String? chargingSubtitle(BuildContext context) {
         complete: false);
     return s == 'Charging' ? null : s;
   }
-  if (!ac) return 'Not plugged in';
+  if (!ac) return 'AC unplugged';
   return (bus.displaySoc.value ?? 0) >= 99.5 ? 'Charge complete' : 'Plugged in';
 }
 

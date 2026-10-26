@@ -116,7 +116,7 @@ void main() {
       final c = await pumpSpec(
           tester, 'builtin.charging.status', WidgetSize.small,
           trip: sampleTrip());
-      expect(text(tester, 'widget.charging.state'), 'Not plugged in');
+      expect(text(tester, 'widget.charging.state'), 'AC unplugged');
       expect(text(tester, 'widget.charging.last'), 'Last charge Oct 16');
       c.dispose();
     });

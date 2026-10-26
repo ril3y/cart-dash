@@ -16,7 +16,9 @@ import '../shell/pane.dart';
   required String? chargerName,
   String? note,
 }) {
-  final name = chargerName ?? 'the charger';
+  // A stored name can be blank (an older build saved ""): treat it as none.
+  final known = chargerName != null && chargerName.trim().isNotEmpty;
+  final name = known ? chargerName : 'the charger';
   if (simulated) return (text: 'Simulated charger', problem: false);
   if (released) {
     return (text: 'Released so the phone can connect', problem: false);
@@ -42,7 +44,7 @@ import '../shell/pane.dart';
   return switch (link) {
     'ready' => (text: 'Connected to $name', problem: false),
     'connecting' => (
-        text: chargerName == null
+        text: !known
             ? 'Looking for the charger…'
             : 'Connecting to $name…',
         problem: false

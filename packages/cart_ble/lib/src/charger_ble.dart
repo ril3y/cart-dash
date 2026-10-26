@@ -70,7 +70,8 @@ class ChargerBle extends ChangeNotifier {
     this.autoScanTimeout = const Duration(seconds: 12),
   })  : _scanner = ReactiveBleScanner(ble),
         _chosenId = (chosenId == null || chosenId.isEmpty) ? null : chosenId,
-        _chosenName = chosenName;
+        _chosenName =
+            (chosenName == null || chosenName.trim().isEmpty) ? null : chosenName;
 
   final ReactiveBleScanner _scanner;
   final Duration autoScanTimeout;
