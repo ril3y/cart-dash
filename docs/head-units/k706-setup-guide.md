@@ -215,6 +215,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~05:31 | Cart Dash build with **AdbKeeper** (keep adb on) installed | adb install -r | reinstall older build |
 | ~05:31 | Cart Dash granted `WRITE_SECURE_SETTINGS` | `pm grant com.ril3y.cartdash.cart_dash android.permission.WRITE_SECURE_SETTINGS` | `pm revoke …` |
 | ~05:32 | Tested: adb switched off on purpose, Cart Dash switched it back on | `settings put global adb_enabled 0` | — |
+| ~05:45 | Cart Dash build with charger label fixes installed (grant kept) | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
