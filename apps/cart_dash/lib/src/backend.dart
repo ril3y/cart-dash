@@ -24,7 +24,9 @@ abstract class DashBackend {
 
   /// Controller app: stored settings, live values, identity (read-only).
   Future<ControllerReadout> readControllerSettings();
-  Future<ControllerReadout> readControllerLive();
+
+  /// Live readings (READMEM only); with [groups], only those vendor groups.
+  Future<ControllerReadout> readControllerLive({Set<String>? groups});
   ControllerInfoView? get controllerInfo;
 
   bool get chargerReleased;
@@ -149,7 +151,8 @@ class CoreBackend implements DashBackend {
   Future<ControllerReadout> readControllerSettings() =>
       _core.readControllerSettings();
   @override
-  Future<ControllerReadout> readControllerLive() => _core.readControllerLive();
+  Future<ControllerReadout> readControllerLive({Set<String>? groups}) =>
+      _core.readControllerLive(groups: groups);
   @override
   ControllerInfoView? get controllerInfo => _core.controllerInfo;
 

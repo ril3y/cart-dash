@@ -14,8 +14,11 @@ import '../widgets/widget_spec.dart';
 import '../controller/input_mapping.dart';
 import 'faults_page.dart';
 import 'input_mapping_page.dart';
+import 'recorder_page.dart';
 
 enum ControllerTab { live, changes, power, settings, faults, info }
+
+enum _Tool { mapping, recorder }
 
 /// The motor controller, read-only: live readings, pack power and
 /// resistance, the stored settings (vendor menus), faults and identity.
@@ -30,20 +33,29 @@ class ControllerPane extends StatefulWidget {
 class _ControllerPaneState extends State<ControllerPane> {
   late ControllerTab _tab = widget.initialTab;
 
-  /// The input mapping wizard replaces the tabs while it is open.
-  bool _mapping = false;
+  /// A full-pane tool (input mapping wizard, recorder) replacing the tabs
+  /// while it is open; null shows the tabs.
+  _Tool? _tool;
+
+  void _close() => setState(() => _tool = null);
 
   @override
   Widget build(BuildContext context) {
-    if (_mapping) {
+    final tool = _tool;
+    if (tool != null) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         PaneHeader(
-            title: 'Input mapping',
+            title: switch (tool) {
+              _Tool.mapping => 'Input mapping',
+              _Tool.recorder => 'Recorder',
+            },
             back: true,
-            onBack: () => setState(() => _mapping = false)),
+            onBack: _close),
         Expanded(
-          child:
-              InputMappingPage(onClose: () => setState(() => _mapping = false)),
+          child: switch (tool) {
+            _Tool.mapping => InputMappingPage(onClose: _close),
+            _Tool.recorder => RecorderPage(onClose: _close),
+          },
         ),
       ]);
     }
@@ -69,8 +81,9 @@ class _ControllerPaneState extends State<ControllerPane> {
       Expanded(
         child: switch (_tab) {
           ControllerTab.live => const _LiveTab(),
-          ControllerTab.changes =>
-            _ChangesTab(onInputMapping: () => setState(() => _mapping = true)),
+          ControllerTab.changes => _ChangesTab(
+              onInputMapping: () => setState(() => _tool = _Tool.mapping),
+              onRecorder: () => setState(() => _tool = _Tool.recorder)),
           ControllerTab.power => const _PowerTab(),
           ControllerTab.settings => const _SettingsTab(),
           ControllerTab.faults => const FaultsPage(),
@@ -296,8 +309,9 @@ const String _kRawGroup = kRawSignalGroup;
 /// mode (`watchLive(fast: true)`: back-to-back reads while it is open), not
 /// a second poll loop. "Input mapping" opens the guided wizard.
 class _ChangesTab extends StatefulWidget {
-  const _ChangesTab({required this.onInputMapping});
+  const _ChangesTab({required this.onInputMapping, required this.onRecorder});
   final VoidCallback onInputMapping;
+  final VoidCallback onRecorder;
 
   @override
   State<_ChangesTab> createState() => _ChangesTabState();
@@ -362,44 +376,55 @@ class _ChangesTabState extends State<_ChangesTab> {
         (_order[a.name] ?? 1 << 30).compareTo(_order[b.name] ?? 1 << 30));
     final link = bus.text(Keys.ctrlLink);
     final connected = link == 'connected';
-    final ms = _store?.lastLiveReadTime?.inMilliseconds;
+    final full = _store?.lastLiveReadTime?.inMilliseconds;
+    final part = _store?.lastPartialReadTime?.inMilliseconds;
+    final rate = _store?.pollRate;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        Expanded(
-          child: Text(
-              connected
-                  ? 'Readings that moved since opened'
-                      '${ms == null ? '' : ' · full read $ms ms'}'
-                  : 'Controller link: ${link ?? 'off'} — showing last seen',
-              key: const Key('controller.changes.status'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.caption
-                  .copyWith(color: connected ? null : context.palette.warn)),
-        ),
-        const SizedBox(width: 8),
         FilterChip(
           key: const Key('controller.changes.raw'),
           label: const Text('Raw'),
           selected: _showRaw,
           onSelected: (v) => setState(() => _showRaw = v),
         ),
-        const SizedBox(width: 8),
-        OutlinedButton(
+        IconButton(
           key: const Key('controller.changes.reset'),
+          tooltip: 'Reset (forget what moved)',
           onPressed: _reset,
-          child: const Text('Reset'),
+          icon: const Icon(Icons.restart_alt),
         ),
-        const SizedBox(width: 8),
-        FilledButton.icon(
-          key: const Key('controller.changes.mapping'),
-          onPressed: widget.onInputMapping,
-          icon: const Icon(Icons.route_outlined),
-          label: const Text('Input mapping'),
+        const Spacer(),
+        Flexible(
+          flex: 0,
+          child: Wrap(spacing: 8, runSpacing: 4, children: [
+            OutlinedButton(
+              key: const Key('controller.changes.recorder'),
+              onPressed: widget.onRecorder,
+              child: const Text('Record'),
+            ),
+            FilledButton(
+              key: const Key('controller.changes.mapping'),
+              onPressed: widget.onInputMapping,
+              child: const Text('Input mapping'),
+            ),
+          ]),
         ),
       ]),
-      const SizedBox(height: 8),
+      const SizedBox(height: 4),
+      Text(
+          connected
+              ? 'Moved since opened'
+                  '${rate == null ? '' : ' · ${rate.toStringAsFixed(1)} polls/s'}'
+                  '${full == null ? '' : ' · full read $full ms'}'
+                  '${part == null ? '' : ' · partial $part ms'}'
+              : 'Controller link: ${link ?? 'off'} — showing last seen',
+          key: const Key('controller.changes.status'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: t.caption
+              .copyWith(color: connected ? null : context.palette.warn)),
+      const SizedBox(height: 4),
       Expanded(
         child: changes.isEmpty
             ? Center(

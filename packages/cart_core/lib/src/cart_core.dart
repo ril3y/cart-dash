@@ -402,9 +402,10 @@ class CartCore {
   Future<ControllerReadout> readControllerSettings() =>
       readReadout(_connectedExcar(), ReadoutKind.settings, _now());
 
-  /// Every live reading and state the vendor tool shows (READMEM only).
-  Future<ControllerReadout> readControllerLive() =>
-      readReadout(_connectedExcar(), ReadoutKind.live, _now());
+  /// Every live reading and state the vendor tool shows (READMEM only), or
+  /// only those in [groups] (a faster partial read).
+  Future<ControllerReadout> readControllerLive({Set<String>? groups}) =>
+      readReadout(_connectedExcar(), ReadoutKind.live, _now(), groups: groups);
 
   /// Firmware and hardware identity, null before the controller connects.
   ControllerInfoView? get controllerInfo {

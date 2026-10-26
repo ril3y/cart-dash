@@ -23,6 +23,13 @@ import '../bus_model.dart';
 /// back-to-back fills idle link time and never starves the telemetry poll
 /// (it waits at most one bulk transaction).
 ///
+/// A full live readout takes about 0.9 s over the USB link (measured
+/// 2026-10-26), mostly the sparse groups far from the dense monitor block.
+/// So fast mode reads only [fastGroups] (one dense address range) on most
+/// polls and everything every [fullEvery]th poll, merging the partial read
+/// into the last full one: [live] always carries every reading, and
+/// [lastRead] is exactly what the newest poll read.
+///
 /// READMEM only, through cart_core.
 class ControllerStore extends ChangeNotifier {
   ControllerStore._(this._prefs);
@@ -35,11 +42,30 @@ class ControllerStore extends ChangeNotifier {
   /// Floor between the starts of two fast-mode live reads.
   static const fastPeriod = Duration(milliseconds: 250);
 
+  /// Vendor groups read on every fast poll: the dense monitor block
+  /// (0x1da–0x42e on TFW-P0301), where the inputs, states and raw signals
+  /// live.
+  static const fastGroups = {
+    'Monitor',
+    'State Monitor',
+    kRawSignalGroupName,
+    'BMS Monitor',
+    'VCU Monitor',
+    'Pump Monitor',
+  };
+  static const kRawSignalGroupName = 'Raw Signal';
+
+  /// In fast mode, one poll in this many reads every group.
+  static const fullEvery = 5;
+
   final SharedPreferencesAsync? _prefs;
 
   Map<String, Object?>? _savedSettings; // real controller
   ControllerReadout? _settings;
   ControllerReadout? _live;
+  ControllerReadout? _lastRead;
+  bool _lastReadFull = true;
+  int _fastCount = 0;
   Object? _settingsError, _liveError;
   bool _readingSettings = false, _readingLive = false;
   DashBackend? _backend;
@@ -49,9 +75,13 @@ class ControllerStore extends ChangeNotifier {
   int _watchers = 0;
   int _fastWatchers = 0;
   Timer? _liveTimer;
-  Duration? _lastLiveReadTime;
+  Duration? _lastLiveReadTime, _lastPartialReadTime;
   Duration _liveReadTotal = Duration.zero;
   int _liveReads = 0;
+  Duration _partialReadTotal = Duration.zero;
+  int _partialReads = 0;
+  int _polls = 0;
+  DateTime? _rateFrom;
   bool _disposed = false;
 
   static Future<ControllerStore> load(SharedPreferencesAsync prefs) async {
@@ -67,6 +97,11 @@ class ControllerStore extends ChangeNotifier {
 
   ControllerReadout? get settings => _settings;
   ControllerReadout? get live => _live;
+
+  /// What the newest poll actually read (a partial readout in fast mode;
+  /// see [lastReadFull]).
+  ControllerReadout? get lastRead => _lastRead;
+  bool get lastReadFull => _lastReadFull;
   Object? get settingsError => _settingsError;
   Object? get liveError => _liveError;
   bool get readingSettings => _readingSettings;
@@ -79,6 +114,20 @@ class ControllerStore extends ChangeNotifier {
   Duration? get meanLiveReadTime =>
       _liveReads == 0 ? null : _liveReadTotal ~/ _liveReads;
 
+  /// How long the newest fast partial read ([fastGroups]) took.
+  Duration? get lastPartialReadTime => _lastPartialReadTime;
+  Duration? get meanPartialReadTime =>
+      _partialReads == 0 ? null : _partialReadTotal ~/ _partialReads;
+
+  /// Live polls per second since fast mode was last switched on (null
+  /// before two polls).
+  double? get pollRate {
+    final from = _rateFrom;
+    if (from == null || _polls < 2) return null;
+    final s = DateTime.now().difference(from).inMilliseconds / 1000;
+    return s <= 0 ? null : (_polls - 1) / s;
+  }
+
   /// True while a fast watcher keeps the live poll back-to-back.
   bool get fastLive => _fastWatchers > 0;
 
@@ -89,9 +138,13 @@ class ControllerStore extends ChangeNotifier {
     _simulated = backend.config.excar == SourceMode.sim;
     _lastLink = null;
     _live = null;
-    _liveReadTotal = Duration.zero;
-    _liveReads = 0;
-    _lastLiveReadTime = null;
+    _lastRead = null;
+    _lastReadFull = true;
+    _fastCount = 0;
+    _liveReadTotal = _partialReadTotal = Duration.zero;
+    _liveReads = _partialReads = _polls = 0;
+    _lastLiveReadTime = _lastPartialReadTime = null;
+    _rateFrom = null;
     _settingsError = _liveError = null;
     _settings = null;
     final saved = _savedSettings;
@@ -143,7 +196,10 @@ class ControllerStore extends ChangeNotifier {
   /// (at most every [fastPeriod]) while any watcher asked for [fast].
   void watchLive({bool fast = false}) {
     _watchers++;
-    if (fast) _fastWatchers++;
+    if (fast && _fastWatchers++ == 0) {
+      _polls = 0;
+      _rateFrom = null;
+    }
     if (_watchers == 1) unawaited(_pollLive());
     _reschedule();
   }
@@ -190,12 +246,21 @@ class ControllerStore extends ChangeNotifier {
     }
     _readingLive = true;
     final sw = Stopwatch()..start();
+    // Fast mode: the dense groups only, except every [fullEvery]th poll
+    // (and whenever there is no full readout to merge into yet).
+    final fast = _fastWatchers > 0;
+    final n = fast ? _fastCount++ : 0;
+    final partial = fast && _live != null && n % fullEvery != 0;
     try {
-      final l = await b.readControllerLive();
+      final l = await b.readControllerLive(groups: partial ? fastGroups : null);
       if (!identical(b, _backend)) return;
-      _live = l;
+      _lastRead = l;
+      _lastReadFull = !partial;
+      _live = partial ? _merge(_live!, l) : l;
       _liveError = null;
-      _recordReadTime(sw.elapsed, l.values.length);
+      _polls++;
+      _rateFrom ??= DateTime.now();
+      _recordReadTime(sw.elapsed, l.values.length, partial: partial);
     } on Object catch (e) {
       if (identical(b, _backend)) _liveError = e;
     } finally {
@@ -207,16 +272,37 @@ class ControllerStore extends ChangeNotifier {
     }
   }
 
-  void _recordReadTime(Duration took, int values) {
-    _lastLiveReadTime = took;
-    _liveReadTotal += took;
-    _liveReads++;
-    // First read, then every 25th: enough to measure the link in logcat.
-    if (_liveReads == 1 || _liveReads % 25 == 0) {
-      debugPrint('controller: live readout of $values values took '
-          '${took.inMilliseconds} ms (mean '
-          '${meanLiveReadTime!.inMilliseconds} ms over $_liveReads reads'
-          '${_fastWatchers > 0 ? ', fast mode' : ''})');
+  /// [full] with every value [part] re-read replaced (same order); values
+  /// only in [part] are appended.
+  static ControllerReadout _merge(
+      ControllerReadout full, ControllerReadout part) {
+    final fresh = {for (final v in part.values) v.name: v};
+    final out = [for (final v in full.values) fresh.remove(v.name) ?? v];
+    out.addAll(fresh.values);
+    return ControllerReadout(
+        readAt: part.readAt, table: part.table ?? full.table, values: out);
+  }
+
+  void _recordReadTime(Duration took, int values, {required bool partial}) {
+    if (partial) {
+      _lastPartialReadTime = took;
+      _partialReadTotal += took;
+      _partialReads++;
+    } else {
+      _lastLiveReadTime = took;
+      _liveReadTotal += took;
+      _liveReads++;
+    }
+    final n = partial ? _partialReads : _liveReads;
+    // First read of each kind, then every 25th: the link timing in logcat.
+    if (n == 1 || n % 25 == 0) {
+      final mean = partial ? meanPartialReadTime! : meanLiveReadTime!;
+      final rate = pollRate;
+      debugPrint('controller: ${partial ? 'partial' : 'full'} live readout of '
+          '$values values took ${took.inMilliseconds} ms (mean '
+          '${mean.inMilliseconds} ms over $n reads'
+          '${_fastWatchers > 0 ? ', fast mode' : ''}'
+          '${rate == null ? '' : ', ${rate.toStringAsFixed(2)} polls/s'})');
     }
   }
 

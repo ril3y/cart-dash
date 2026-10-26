@@ -125,9 +125,14 @@ class FakeBackend implements DashBackend {
   }
 
   @override
-  Future<ControllerReadout> readControllerLive() async {
+  Future<ControllerReadout> readControllerLive({Set<String>? groups}) async {
     liveReads++;
-    return liveReadout ?? (throw StateError('controller not connected'));
+    final l = liveReadout ?? (throw StateError('controller not connected'));
+    if (groups == null) return l;
+    return ControllerReadout(readAt: l.readAt, table: l.table, values: [
+      for (final v in l.values)
+        if (groups.contains(v.group)) v
+    ]);
   }
 
   @override

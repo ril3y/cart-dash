@@ -25,7 +25,7 @@ ControllerReadout _readout({int brake = 0, int ai = 50}) {
         ControllerValue(
             name: 'BrakeDI',
             label: 'Brake DI',
-            group: 'Digital Input',
+            group: 'Monitor',
             text: brake == 1 ? 'On' : 'Off',
             raw: brake),
         ControllerValue(
@@ -38,7 +38,9 @@ ControllerReadout _readout({int brake = 0, int ai = 50}) {
       ]);
 }
 
-Future<void> _mount(WidgetTester tester, DashController c, Widget child) async {
+/// Mounts [child] at the head unit's Controller pane width (~512 px).
+Future<void> _mount(WidgetTester tester, DashController c, Widget child,
+    {double width = 512}) async {
   tester.view.physicalSize = const Size(1280, 720);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -49,7 +51,11 @@ Future<void> _mount(WidgetTester tester, DashController c, Widget child) async {
       child: CartTheme(
         palette: CartPalette.day,
         child: MaterialApp(
-            debugShowCheckedModeBanner: false, home: Scaffold(body: child)),
+            debugShowCheckedModeBanner: false,
+            home: Scaffold(
+                body: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(width: width, child: child)))),
       ),
     ),
   ));

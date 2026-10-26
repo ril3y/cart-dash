@@ -138,12 +138,17 @@ List<VarDef> readoutVars(VarTable table, ReadoutKind kind) => [
 
 /// Reads [kind] from the controller (READMEM only, bulk lane; settings are
 /// read twice) and keeps what the vendor UI would show for this
-/// controller's configuration.
+/// controller's configuration. With [groups], only the variables of those
+/// vendor groups (a faster partial read; display conditions still apply).
 Future<ControllerReadout> readReadout(
-    ExcarBusSource src, ReadoutKind kind, DateTime at) async {
+    ExcarBusSource src, ReadoutKind kind, DateTime at,
+    {Set<String>? groups}) async {
   final table = src.varTable;
   if (table == null) throw StateError('controller not connected');
-  final vars = readoutVars(table, kind);
+  final vars = [
+    for (final v in readoutVars(table, kind))
+      if (groups == null || groups.contains(v.group)) v
+  ];
   final conds = <String, ShowCondition>{};
   final needed = <String>{};
   for (final v in vars) {

@@ -66,7 +66,8 @@ class ReadingLine extends StatelessWidget {
     final m = RegExp(r'\.(\d+)$').firstMatch(v.text.trim());
     final d = m == null ? 0 : m.group(1)!.length;
     final lo = min.toStringAsFixed(d), hi = max.toStringAsFixed(d);
-    return lo == hi ? '[$lo]' : '[$lo–$hi]';
+    if (lo == hi) return '[$lo]';
+    return min < 0 ? '[$lo … $hi]' : '[$lo–$hi]';
   }
 
   @override
@@ -76,41 +77,53 @@ class ReadingLine extends StatelessWidget {
     final base = t.caption.copyWith(height: 1.1);
     return SizedBox(
       height: height,
-      child: Row(children: [
-        SizedBox(
-          width: 230,
-          child: Text(name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: base.copyWith(color: p.text, fontWeight: FontWeight.w600)),
-        ),
-        Expanded(
-          child: Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: base.copyWith(color: p.textFaint)),
-        ),
-        SizedBox(
-          width: 170,
-          child: Text(value,
-              key: valueKey,
-              maxLines: 1,
-              textAlign: TextAlign.right,
-              overflow: TextOverflow.ellipsis,
-              style: base.copyWith(color: p.text, fontWeight: FontWeight.w700)),
-        ),
-        const SizedBox(width: 16),
-        SizedBox(
-          width: 220,
-          child: Text(range,
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: base),
-        ),
-        SizedBox(
-          width: 16,
-          child: Text(marked ? '●' : '',
-              style: base.copyWith(color: p.accent, fontSize: 12)),
-        ),
-      ]),
+      child: LayoutBuilder(builder: (context, c) {
+        // The Controller pane is ~510 px wide on the head unit: name, value,
+        // range and dot there; the label joins in when there is room.
+        final wide = c.maxWidth >= 760;
+        final valueW = wide ? 170.0 : 104.0;
+        final rangeW = wide ? 220.0 : 140.0;
+        final nameW = wide ? 230.0 : c.maxWidth - valueW - rangeW - 28;
+        return Row(children: [
+          SizedBox(
+            width: nameW < 40 ? 40 : nameW,
+            child: Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    base.copyWith(color: p.text, fontWeight: FontWeight.w600)),
+          ),
+          if (wide)
+            Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: base.copyWith(color: p.textFaint)),
+            ),
+          SizedBox(
+            width: valueW,
+            child: Text(value,
+                key: valueKey,
+                maxLines: 1,
+                textAlign: TextAlign.right,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    base.copyWith(color: p.text, fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: rangeW,
+            child: Text(range,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: base),
+          ),
+          SizedBox(
+            width: 16,
+            child: Text(marked ? '●' : '',
+                textAlign: TextAlign.right,
+                style: base.copyWith(color: p.accent, fontSize: 12)),
+          ),
+        ]);
+      }),
     );
   }
 }
@@ -342,10 +355,12 @@ class _InputMappingPageState extends State<InputMappingPage> {
         Expanded(
           child: Text(
             connected
-                ? 'Find which controller reading responds to each input. '
-                    'Read-only.${ms == null ? '' : ' Full read $ms ms.'}'
+                ? 'Which reading responds to each input · read-only'
+                    '${ms == null ? '' : ' · full read $ms ms'}'
                 : 'Controller link: ${link ?? 'off'} — waiting for it',
             key: const Key('mapping.status'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: t.caption.copyWith(color: connected ? null : p.warn),
           ),
         ),
@@ -365,24 +380,90 @@ class _InputMappingPageState extends State<InputMappingPage> {
             child: const Text('Steps'),
           ),
         const SizedBox(width: 8),
-        OutlinedButton(
+        IconButton(
           key: const Key('mapping.close'),
+          tooltip: 'Close',
           onPressed: widget.onClose,
-          child: const Text('Close'),
+          icon: const Icon(Icons.close),
         ),
       ]),
       const SizedBox(height: 8),
       Expanded(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(width: 280, child: _stepList(context)),
-          const SizedBox(width: 16),
-          Expanded(
-            child: _view == _View.report
-                ? _reportView(context)
-                : _stepPanel(context),
-          ),
-        ]),
+        child: LayoutBuilder(builder: (context, c) {
+          final body = _view == _View.report
+              ? _reportView(context)
+              : _stepPanel(context);
+          if (c.maxWidth >= 800) {
+            return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: 280, child: _stepList(context)),
+                  const SizedBox(width: 16),
+                  Expanded(child: body),
+                ]);
+          }
+          // Narrow pane: the steps as a strip of numbered chips on top.
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(height: 40, child: _stepStrip(context)),
+                const SizedBox(height: 8),
+                Expanded(child: body),
+              ]);
+        }),
       ),
+    ]);
+  }
+
+  (IconData, Color) _statusIcon(BuildContext context, int i) {
+    final p = context.palette;
+    if (i < 0) {
+      return _baseline == null
+          ? (Icons.radio_button_unchecked, p.textFaint)
+          : (Icons.check_circle, p.charge);
+    }
+    final r = _results[i];
+    return switch (r.status) {
+      StepStatus.pending => (Icons.radio_button_unchecked, p.textFaint),
+      StepStatus.done => (
+          Icons.check_circle,
+          r.responders.isEmpty ? p.warn : p.charge
+        ),
+      StepStatus.skipped => (Icons.redo, p.textFaint),
+    };
+  }
+
+  /// Narrow layout: "Rest" then 1..n, each with its status icon.
+  Widget _stepStrip(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    return ListView(scrollDirection: Axis.horizontal, children: [
+      for (var i = -1; i < _results.length; i++)
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: InkWell(
+            key: Key('mapping.list.$i'),
+            onTap: () => _select(i),
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: i == _current && _view == _View.steps
+                    ? p.accent.withValues(alpha: 0.18)
+                    : null,
+                border: Border.all(color: p.line),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(_statusIcon(context, i).$1,
+                    size: 16, color: _statusIcon(context, i).$2),
+                const SizedBox(width: 4),
+                Text(i < 0 ? 'Rest' : '${i + 1}',
+                    style: t.caption.copyWith(color: p.text)),
+              ]),
+            ),
+          ),
+        ),
     ]);
   }
 
@@ -611,9 +692,13 @@ class _InputMappingPageState extends State<InputMappingPage> {
                 FindingKind.carried => 'held from earlier · ${f.label}',
               },
               value: f.step.describe(),
-              range: f.kind == FindingKind.returned
-                  ? 'was ${f.previous?.describe() ?? '—'}'
-                  : 'rest ${f.baseline?.describe() ?? '—'}',
+              range: switch (f.kind) {
+                FindingKind.changed => 'rest ${f.baseline?.describe() ?? '—'}',
+                FindingKind.returned =>
+                  'back · was ${f.previous?.describe() ?? '—'}',
+                FindingKind.carried =>
+                  'held · rest ${f.baseline?.describe() ?? '—'}',
+              },
               marked: f.kind == FindingKind.changed,
             ),
         ]);
@@ -709,7 +794,7 @@ class _InputMappingPageState extends State<InputMappingPage> {
               name: f.name,
               label: 'back to rest · ${f.label}',
               value: f.step.describe(),
-              range: 'was ${f.previous?.describe() ?? '—'}',
+              range: 'back · was ${f.previous?.describe() ?? '—'}',
             ),
         ];
     }
