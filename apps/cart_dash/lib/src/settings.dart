@@ -75,15 +75,11 @@ class DashSettings extends ChangeNotifier {
       List<String> topBar = kTopBarDefault,
       String? timeZone,
       bool use24h = false,
-<<<<<<< HEAD
+      bool albumArtOnline = false,
       DateTime? chargerNoticeAcceptedAt,
       bool dimWhenIdle = true,
       int dimDelayMinutes = kDimDelayDefault,
       double dimLevel = kDimLevelDefault}) {
-=======
-      bool albumArtOnline = false,
-      DateTime? chargerNoticeAcceptedAt}) {
->>>>>>> worktree-agent-af7110d3eb9b1a306
     return DashSettings._(null, defaultColor)
       .._theme = theme
       .._cartColor = cartColor
@@ -92,15 +88,11 @@ class DashSettings extends ChangeNotifier {
       .._topBar = _capTopBar(topBar)
       .._timeZone = timeZone
       .._use24h = use24h
-<<<<<<< HEAD
+      .._albumArtOnline = albumArtOnline
       .._chargerNoticeAcceptedAt = chargerNoticeAcceptedAt
       .._dimWhenIdle = dimWhenIdle
       .._dimDelayMin = _capDelay(dimDelayMinutes)
       .._dimLevel = _capLevel(dimLevel);
-=======
-      .._albumArtOnline = albumArtOnline
-      .._chargerNoticeAcceptedAt = chargerNoticeAcceptedAt;
->>>>>>> worktree-agent-af7110d3eb9b1a306
   }
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
@@ -269,15 +261,12 @@ class DashSettings extends ChangeNotifier {
         'topBar': _topBar,
         if (_timeZone != null) 'timeZone': _timeZone,
         if (_use24h) 'use24h': true,
-<<<<<<< HEAD
         'dim': {
           'on': _dimWhenIdle,
           'delayMin': _dimDelayMin,
           'level': _dimLevel,
         },
-=======
         if (_albumArtOnline) 'albumArtOnline': true,
->>>>>>> worktree-agent-af7110d3eb9b1a306
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
         if (_chargerNoticeAcceptedAt != null)
@@ -307,16 +296,13 @@ class DashSettings extends ChangeNotifier {
     if (top != null) _topBar = _capTopBar(top.cast<String>());
     _timeZone = j['timeZone'] as String?;
     _use24h = j['use24h'] == true;
-<<<<<<< HEAD
     final dim = j['dim'] as Map<String, dynamic>?;
     if (dim != null) {
       _dimWhenIdle = dim['on'] != false;
       if (dim['delayMin'] case final num m) _dimDelayMin = _capDelay(m.round());
       if (dim['level'] case final num l) _dimLevel = _capLevel(l.toDouble());
     }
-=======
     _albumArtOnline = j['albumArtOnline'] == true;
->>>>>>> worktree-agent-af7110d3eb9b1a306
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;
