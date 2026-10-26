@@ -226,3 +226,16 @@ READ-ONLY toward controller/charger: unchanged. controllerTransport() only selec
 - getprop on the actual unit: `ro.product.manufacturer=mid`, `ro.product.brand=ROCO`, `ro.product.model=K706`, `ro.board.platform=ums512`, `ro.boot.hardware.revision=QF001`, `persist.sys.qf.product.name=jitu2`, `ro.qf.platform=7862`, `ro.build.display.id=QF001.20260720.114610`. So match on ro.qf.* / QF001 / platform, not manufacturer.
 - `service check mcu_service` → found.
 - Root: the adb shell is already root (`u:r:su:s0`).
+
+## Owner decisions (2026-10-26)
+
+- **The head unit is auto-detected and NOT user-settable.** Drop the Settings override from the
+  design above; show the detected unit read-only (an "About this unit" panel). A developer-only
+  override (e.g. a `--dart-define`) is fine for bench testing, never in the UI.
+- **Three layers:** head unit profile (auto-detected; ILL, radio/tuner, amp/EQ, USB-host serial
+  support, BT/media, launcher, boot art, reverse cam, sleep whitelist, display) · controller model
+  data (`excar_tables`, chosen by the controller's GETINFO identity) · **cart profile**
+  (`assets/cart/cart_profile.json`, extended with expected controller identity, input map, light
+  sources, relay channels, charger). The wizard writes the cart profile's input map.
+- Hardware choices like Data sources become developer-only; normal operation derives from the
+  detected hardware and the cart profile.
