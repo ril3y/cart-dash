@@ -224,6 +224,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~06:45 | Cart Dash build: ODO block under the cart, live charger Start/Stop with the command notice, charger selection lock | adb install -r | reinstall older build |
 | before 06:34 (unit clock) | Cart Dash build: app-wide auto-dim and screen saver (burn-in protection), bigger saver while charging | adb install -r | reinstall older build |
 | ~06:43 (unit clock) | Cart Dash build: own GPS channel (`LocationChannel`, re-requests when the firmware drops it); Maps shows the cart | adb install -r | reinstall older build |
+| ~06:49 (unit clock) | Cart Dash combined build: charge sessions + live V/A chart (`cart_log.db` in app storage), head-unit volume on the rail, opt-in album art (off). Volume test: 22 → 20, mute on/off, back to 22 | adb install -r | reinstall older build; volume is back at 22 |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
