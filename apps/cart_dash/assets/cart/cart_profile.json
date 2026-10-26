@@ -36,7 +36,7 @@
     "invertPackCurrent": false
   },
   "battery": {
-    "_doc": "Trip app range estimate. 8 x 6 V flooded lead-acid, 48 V nominal; ratedAh is an assumption (T-105-class 6 V, 20 h rate) until the owner confirms the battery label; usableFraction 0.5 = the depth of discharge counted as usable from 100 % to 0 % on the dash SOC. defaultWhPerMile is the range basis until the dash has learned 1 mile.",
+    "_doc": "Trip app range estimate. 8 x 6 V flooded lead-acid, 48 V nominal; ratedAh 220 confirmed by the owner 2026-10-26 (flooded lead-acid, 20 h rate); usableFraction 0.5 = the depth of discharge counted as usable from 100 % to 0 % on the dash SOC. defaultWhPerMile is the range basis until the dash has learned 1 mile.",
     "nominalV": 48,
     "ratedAh": 220,
     "usableFraction": 0.5,
