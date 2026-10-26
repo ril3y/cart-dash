@@ -222,8 +222,8 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~06:05 | Cart Dash build: auto-open Charging on plug-in, plug icon, red (P) | adb install -r | reinstall older build |
 | ~06:30 | Cart Dash build: charging animation, ODO under the cart, bigger stage (stage agent) | adb install -r | reinstall older build |
 | ~06:45 | Cart Dash build: ODO block under the cart, live charger Start/Stop with the command notice, charger selection lock | adb install -r | reinstall older build |
-| ~06:55 | Cart Dash build: app-wide auto-dim and screen saver (burn-in protection), bigger saver while charging | adb install -r | reinstall older build |
-| ~07:40 | Cart Dash build: own GPS channel (`LocationChannel`, re-requests when the firmware drops it); Maps shows the cart | adb install -r | reinstall older build |
+| before 06:34 (unit clock) | Cart Dash build: app-wide auto-dim and screen saver (burn-in protection), bigger saver while charging | adb install -r | reinstall older build |
+| ~06:43 (unit clock) | Cart Dash build: own GPS channel (`LocationChannel`, re-requests when the firmware drops it); Maps shows the cart | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
