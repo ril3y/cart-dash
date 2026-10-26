@@ -83,6 +83,7 @@ class DashController extends ChangeNotifier {
     powerMonitor.attach(_bus, profile);
     backend.start();
     trail.attach(_bus);
+    _bus.addListener(_watchPlug);
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
     _settingsPage = initialSettingsPage;
@@ -91,6 +92,29 @@ class DashController extends ChangeNotifier {
     _syncClock();
     settings.addListener(_syncClock);
     settings.addListener(notifyListeners);
+  }
+
+  /// The charger's AC state last seen fresh (stale readings are skipped, so a
+  /// link blip during a charge doesn't count as plugging in again).
+  bool? _pluggedSeen;
+
+  /// Like a Tesla: plugging the live charger in while the head unit is on
+  /// brings up Charging. Only on the change to plugged (and at start-up if
+  /// already charging), never again until it is unplugged and replugged.
+  void _watchPlug() {
+    final b = _bus;
+    if (b.stale(Keys.chargerAcPresent)) return;
+    final now = b.flag(Keys.chargerAcPresent);
+    if (now == null) return;
+    final was = _pluggedSeen;
+    _pluggedSeen = now;
+    if (now &&
+        was != true &&
+        _backend.config.charger == SourceMode.live &&
+        registry.isEnabled(kChargingAppId) &&
+        _current != kChargingAppId) {
+      open(kChargingAppId);
+    }
   }
 
   /// Points every wall-clock label at the owner's zone and 12/24 h choice.
@@ -261,6 +285,7 @@ class DashController extends ChangeNotifier {
       controllerStore.attach(next, _bus);
       powerMonitor.attach(_bus, profile);
       trail.attach(_bus);
+      _bus.addListener(_watchPlug);
       _sourceError = null;
       settings.sources = config;
       notifyListeners();

@@ -59,4 +59,40 @@ void main() {
     expect(find.byKey(const Key('charging.start')), findsOneWidget);
     c.dispose();
   });
+
+  testWidgets('plugging the live charger in opens Charging once',
+      (tester) async {
+    final b = FakeBackend(
+        config: const SourceConfig(
+            excar: SourceMode.bridge, charger: SourceMode.live),
+        values: {...parked(), Keys.chargerAcPresent: false});
+    final c = controllerFor(b);
+    expect(c.currentApp, isNot('builtin.charging'));
+    b.put({Keys.chargerAcPresent: true});
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(c.currentApp, 'builtin.charging');
+    c.goHome();
+    b.put({Keys.chargerAcPresent: true});
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(c.currentApp, isNot('builtin.charging'),
+        reason: 'still plugged in: no second jump');
+    b.put({Keys.chargerAcPresent: false});
+    await tester.pump(const Duration(milliseconds: 600));
+    b.put({Keys.chargerAcPresent: true});
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(c.currentApp, 'builtin.charging', reason: 'replugged');
+    c.dispose();
+  });
+
+  testWidgets('a simulated charger never jumps to Charging',
+      (tester) async {
+    final b = FakeBackend(
+        config: const SourceConfig(),
+        values: {...parked(), Keys.chargerAcPresent: false});
+    final c = controllerFor(b);
+    b.put({Keys.chargerAcPresent: true});
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(c.currentApp, isNot('builtin.charging'));
+    c.dispose();
+  });
 }

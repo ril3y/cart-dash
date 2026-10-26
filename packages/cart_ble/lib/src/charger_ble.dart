@@ -70,8 +70,9 @@ class ChargerBle extends ChangeNotifier {
     this.autoScanTimeout = const Duration(seconds: 12),
   })  : _scanner = ReactiveBleScanner(ble),
         _chosenId = (chosenId == null || chosenId.isEmpty) ? null : chosenId,
-        _chosenName =
-            (chosenName == null || chosenName.trim().isEmpty) ? null : chosenName;
+        _chosenName = (chosenName == null || cleanBleName(chosenName).isEmpty)
+            ? null
+            : cleanBleName(chosenName);
 
   final ReactiveBleScanner _scanner;
   final Duration autoScanTimeout;
@@ -131,7 +132,7 @@ class ChargerBle extends ChangeNotifier {
                 if (!a.isOta)
                   NearbyDevice(
                       id: a.deviceId,
-                      name: a.name,
+                      name: cleanBleName(a.name),
                       rssi: a.rssi,
                       isCharger: a.isCharger),
             ];
@@ -305,7 +306,7 @@ class _DashTransport implements ChargerTransport {
     }
     final a = chargers.first; // strongest first
     _owner._found(NearbyDevice(
-        id: a.deviceId, name: a.name, rssi: a.rssi, isCharger: true));
+        id: a.deviceId, name: cleanBleName(a.name), rssi: a.rssi, isCharger: true));
     return a.deviceId;
   }
 
@@ -348,3 +349,8 @@ class _DashTransport implements ChargerTransport {
     return inner.write(packet);
   }
 }
+
+/// An advertised BLE name without NUL padding or other control characters
+/// (the Lester module pads its name), trimmed. Empty means "no name".
+String cleanBleName(String name) =>
+    name.replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '').trim();

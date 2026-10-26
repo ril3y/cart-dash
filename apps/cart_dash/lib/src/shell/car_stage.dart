@@ -152,9 +152,10 @@ class CarStage extends StatelessWidget {
               const SizedBox(width: 18),
             ],
             if (park) ...[
-              const ParkingBrakeIcon(
-                  key: Key('stage.park_brake'),
+              ParkingBrakeIcon(
+                  key: const Key('stage.park_brake'),
                   size: 30,
+                  color: context.palette.fault,
                   label: 'Parking brake'),
               const SizedBox(width: 18),
             ],

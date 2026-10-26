@@ -95,17 +95,27 @@ class ChargerLinkRow extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(children: [
-          Icon(ok ? Icons.bluetooth_connected_rounded : Icons.bluetooth_rounded,
-              size: 24,
-              color: s.problem ? p.warn : (ok ? p.charge : p.textDim)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(s.text,
-                key: const Key('charging.link.status'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.small.copyWith(color: s.problem ? p.warn : p.text)),
-          ),
+          // Connected and fine: just the green plug; words only when there is
+          // something to say (connecting, retrying, a problem, simulated).
+          if (ok && !s.problem) ...[
+            Icon(Icons.power_rounded,
+                key: const Key('charging.link.ok'),
+                size: 26,
+                color: p.charge,
+                semanticLabel: s.text),
+            const Spacer(),
+          ] else ...[
+            Icon(Icons.bluetooth_rounded,
+                size: 24, color: s.problem ? p.warn : p.textDim),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(s.text,
+                  key: const Key('charging.link.status'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.small.copyWith(color: s.problem ? p.warn : p.text)),
+            ),
+          ],
           Text('Connection', style: t.caption),
           Icon(Icons.chevron_right_rounded, color: p.textFaint, size: 26),
         ]),
