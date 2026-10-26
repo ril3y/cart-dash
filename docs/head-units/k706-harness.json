@@ -618,52 +618,214 @@
       "vendorCaption": null,
       "pinsShownByVendor": false,
       "notes": "The vendor view shows this plug only as a photo (2x8 pins with an inline blade fuse: 15 A on this platform, 10 A on the 8581 platform variant) and a line drawing of the mating plug. It does NOT label any pin. The signals below are the ones that must be on this plug because they appear on no other connector A-F; pin numbers and wire colours are unknown and must be traced on the actual harness (often printed on its label sleeve).",
-      "uncertain": true,
-      "expectedSignals": [
+      "uncertain": [
+        "wire colours not given",
+        "whether the owner's cart feeds B+ from a constant supply or ties it to the key-switched 12 V"
+      ],
+      "pins": [
         {
-          "label": "B+",
-          "function": "Constant +12 V battery",
-          "direction": "power"
-        },
-        {
-          "label": "ACC",
-          "function": "Switched ignition/accessory +12 V sense",
-          "direction": "in"
-        },
-        {
+          "pin": 1,
           "label": "GND",
-          "function": "Chassis ground",
+          "function": "ground",
+          "wireColor": null,
           "direction": "ground"
         },
         {
-          "label": "ILL",
-          "function": "Illumination / headlight sense",
+          "pin": 2,
+          "label": "B+",
+          "function": "to battery + (constant supply; keeps the unit alive with the key off)",
+          "wireColor": null,
+          "direction": "power"
+        },
+        {
+          "pin": 3,
+          "label": "ACC",
+          "function": "to car ACC (key-switched wake signal)",
+          "wireColor": null,
           "direction": "in"
         },
         {
+          "pin": 4,
+          "label": "ILL",
+          "function": "to car headlight + (illumination; sys.qf.vehicle.headlight_state)",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 5,
           "label": "REVERSE",
-          "function": "Reverse-gear sense (triggers rear camera)",
-          "direction": "in",
-          "notes": "May be on this plug or on the camera/RCA tail; not shown by vendor."
+          "function": "reverse detection, from the rear camera's reverse control (sys.qf.backcar_state)",
+          "wireColor": null,
+          "direction": "in"
         },
         {
-          "label": "AMP/ANT remote",
-          "function": "Remote-turn-on +12 V for external amp / powered antenna",
-          "direction": "out",
-          "notes": "Car Settings calls it the 'amplifier control line' and lets it act as AMP control or Fan control (persist.sys.amp_ctrl_line_func)."
+          "pin": 6,
+          "label": "SWC1",
+          "function": "steering wheel control 1 (resistor keys)",
+          "wireColor": null,
+          "direction": "in"
         },
         {
-          "label": "KEY1 / KEY2",
-          "function": "Resistive steering-wheel-control inputs",
-          "direction": "in",
-          "notes": "Learned via the SWC key-study screens."
+          "pin": 7,
+          "label": "SWC2",
+          "function": "steering wheel control 2 (resistor keys)",
+          "wireColor": null,
+          "direction": "in"
         },
         {
-          "label": "FL+/FL-, FR+/FR-, RL+/RL-, RR+/RR-",
-          "function": "Amplified speaker outputs (8 wires)",
+          "pin": 8,
+          "label": "ANT",
+          "function": "+12 V out to active antenna or amplifier remote",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 9,
+          "label": "FR-",
+          "function": "front right speaker -",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 10,
+          "label": "RL-",
+          "function": "rear left speaker -",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 11,
+          "label": "FR+",
+          "function": "front right speaker +",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 12,
+          "label": "RL+",
+          "function": "rear left speaker +",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 13,
+          "label": "FL-",
+          "function": "front left speaker -",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 14,
+          "label": "RR+",
+          "function": "rear right speaker +",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 15,
+          "label": "FL+",
+          "function": "front left speaker +",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 16,
+          "label": "RR-",
+          "function": "rear right speaker -",
+          "wireColor": null,
           "direction": "out"
         }
-      ]
+      ],
+      "pinSource": "paper installation manual shipped with the unit (photographed 2026-10-26), 'Power Socket' G1-G16"
     }
-  ]
+  ],
+  "paperManual": {
+    "source": "paper installation manual shipped with the unit, photographed by the owner 2026-10-26",
+    "note": "The paper manual letters and numbers the rear sockets differently from the vendor 'Interface Definition' screen (the 'connectors' above). They may describe different hardware revisions; verify with a meter before relying on either.",
+    "sockets": {
+      "A": {
+        "pins": 12,
+        "note": "reserved for expansion sockets, not connected"
+      },
+      "B": {
+        "pins": 20,
+        "map": {
+          "1": "AMP_POW (M+)",
+          "2": "GND (RCA FL/FR) (M-)",
+          "3": "AUXIN_R",
+          "4": "AUX OUT_FL",
+          "5": "AUXIN_L",
+          "6": "AUX OUT_FR",
+          "7": "SIM0_DA",
+          "8": "GND (AUXIN)",
+          "9": "SIM0_DET",
+          "10": "GND",
+          "11": "SIM0_CKL",
+          "12": "GND",
+          "13": "SIM0_RST",
+          "14": "NC",
+          "15": "VDD_SIM0",
+          "16": "NC",
+          "17": "CVBS2_IN2",
+          "18": "CVBS1_IN1",
+          "19": "MIC-",
+          "20": "MIC+"
+        }
+      },
+      "C": {
+        "pins": 10,
+        "map": {
+          "1": "TX2",
+          "2": "BT ANT",
+          "3": "RX2",
+          "4": "GND",
+          "5": "IR for CMMB",
+          "6": "Reverse video signal +",
+          "7": "CAM12 OUT",
+          "8": "GND",
+          "9": "BRAKE",
+          "10": "Bluetooth & WiFi antenna"
+        }
+      },
+      "D": {
+        "pins": 6,
+        "map": {
+          "1": "USB2 5V",
+          "2": "USB2_DP",
+          "3": "GND USB2",
+          "4": "USB2_DN",
+          "5": "NC",
+          "6": "NC"
+        }
+      },
+      "E": {
+        "pins": 4,
+        "map": {
+          "1": "USB1 5V",
+          "2": "USB1_DP1",
+          "3": "GND USB1",
+          "4": "USB1_DN1"
+        }
+      },
+      "F": {
+        "pins": 8,
+        "map": {
+          "1": "GND",
+          "2": "NC",
+          "3": "AUX2 L",
+          "4": "AUX2 R",
+          "5": "UART1_RX",
+          "6": "UART1_TX",
+          "7": "CAN_RXD",
+          "8": "CAN_TXD"
+        },
+        "note": "connect a CAN decoder box's 8-pin jack here"
+      },
+      "G": {
+        "pins": 16,
+        "note": "power socket, see MAIN16 above"
+      }
+    },
+    "reverseCamera": "camera reverse-control red wire goes to G5 (or to the CAN decoder if fitted); camera +12 V from the reverse light +"
+  }
 }
