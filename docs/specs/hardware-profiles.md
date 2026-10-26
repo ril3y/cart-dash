@@ -85,13 +85,13 @@ in the UI.
 | 20 | `packages/excar_tables/lib/src/var_table.dart:7-17` | `tableName(fwId, fwVer)`; `kShippedTables` P0300–P0304 | CM | Already identity-driven. Good. |
 | 21 | `packages/cart_core/lib/src/cart_core.dart:58-64` | `CartAssets.kKnownTables` duplicates #20 | CM | One list: read `manifest.json` |
 | 22 | `cart_core.dart:189` | Sim drive scenario always uses `TFW-P0301` | DEV + CP | Sim should use the cart profile's expected table (falls back to P0301) |
-| 23 | `cart_core.dart:380-382` | Fault catalog falls back to `TFW-P0301` before identify | CP | Fallback = cart profile `controller.expected.table` |
+| 23 | `cart_core.dart:380-382` | Fault catalog falls back to `TFW-P0301` before identify | CP | Fallback = cart profile `controller.table` |
 | 24 | `apps/cart_dash/assets/excar/excar_tables/dash_map.json` | Semantic keys → var names, "identical in P0300..P0304" | CM | Right place. It is per family but one file; make it per table (or per family with overrides) when a table differs. **Not** used by `ExcarBusSource._publish`, which hardcodes the same names (#25) — two sources of truth. |
 | 25 | `packages/cart_core/lib/src/excar_source.dart:266-303` | `_publish` names `VehSpeedKmh`, `DCVoltage`, `FwdDI`, `RevDI`, `BrakeDI` … directly | CM | Should resolve through dash_map.json so a table that renames a variable needs data only |
 | 26 | `packages/excar_driver/lib/src/telemetry.dart:12-36` | `kFastVars`, `kSlowVars` (incl. `BrakeDI`, `FwdDI`, `RevDI`) | CM + CP | Base lists are CM. The cart's input map adds vars to poll (e.g. `DISignal` for the park brake) — the poll set must be CM ∪ (vars referenced by the CP input map). |
 | 27 | `excar_source.dart:80-84,207-241,299-303` | Brake = `BrakeDI`, published only where the table's show-condition is true (BrakeType 1_DI) | CM (vendor default meaning) | This is exactly the "vendor-default input meaning". On the owner's cart it is wrong: the park brake is `DISignal` bit 14, active-low (owner-cart.md). CP input map must override it. **In flight: the input-map agent.** |
 | 28 | `excar_source.dart:288-297` | Gear = `FwdDI`/`RevDI` | CM default, CP override | Verified correct on this cart; still route through the input map so another cart can differ |
-| 29 | `packages/vehicle_bus/lib/src/keys.dart:81,158-162` | `drive.brake_input` described as "BrakeDI … Pedal switch or park lock" | APP (key) + CP (meaning) | Bus key assumes one controller's input. Split into `drive.park_brake` and `drive.foot_brake` (each optional) whose source is the CP input map. |
+| 29 | `packages/vehicle_bus/lib/src/keys.dart:81,158-162` | `drive.brake_input` described as "BrakeDI … Pedal switch or park lock" | APP (key) + CP (meaning) | Bus key assumes one controller's input. Split by the CP input map's `park_brake` / `brake_pedal` entries (each optional). |
 | 30 | `packages/vehicle_bus/lib/src/limit_reason.dart:36-80` | `LimitSettings`: fwd speed cap 5341 rpm, gear 14.2, tyre 0.58 m, current/UV-derate breakpoints, 250 A, 9.6 kW, warn temps — "owner's TFW-P0301 dump 2026-10-17" | **Controller-read**, CP fallback | These are retained controller settings. Read them from the controller at connect (READMEM, verified) via the CM variable names; keep the dump only as the CP fallback until read. |
 | 31 | `limit_reason.dart:59-65` | Thermal / UV alarm codes `{22,28,52,74}`, `{23}` from the P0301 fault table | CM | Per fault table; move into `faults/<table>.json` (a `class: thermal|undervoltage` field) |
 | 32 | `apps/cart_dash/lib/src/controller/controller_store.dart:45-55` | Fast-poll vendor groups ("Monitor", "Raw Signal" …) "0x1da–0x42e on TFW-P0301" | CM | Group names come from the table; fine. Comment is P0301-specific only. |
@@ -140,7 +140,7 @@ in the UI.
 | 55 | `cart_profile.dart:136-147` | Map default tile URL / attribution / zoom | CP | Already data; fine |
 | 56 | `assets/cart/cart_profile.json` `stage`/`side` | Art paths, headlight points, pack slab | CP | Fine |
 | 57 | `apps/cart_dash/lib/src/settings.dart:10-23`, `app.dart:30-37` | Auto night = `body.lights` OR 19:00–07:00 | APP | Rule stays; *which* light source feeds `body.lights` is CP (`lights`) |
-| 58 | `apps/cart_dash/lib/src/shell/car_stage.dart:19-22,55-56,145-147` | Brake telltale reads `drive.brake_input` (= BrakeDI); comment says "which one the input reads is unverified" | APP (drawing) + CP (source) | Repoint to `drive.park_brake` from the CP input map. **In flight: input-map agent.** |
+| 58 | `apps/cart_dash/lib/src/shell/car_stage.dart:19-22,55-56,145-147` | Brake telltale reads `drive.brake_input` (= BrakeDI); comment says "which one the input reads is unverified" | APP (drawing) + CP (source) | Repoint to the CP input map's `park_brake`. **In flight: input-map agent.** |
 | 59 | `apps/cart_dash/lib/src/apps/settings_app.dart:280-340` (cart colour), `settings.dart:87-94` (cart name) | Owner cosmetic choices | APP (owner settings) | Stay in DashSettings — they are preferences, not hardware |
 
 ### 2.9 Planned hardware not in code yet
@@ -287,31 +287,28 @@ current file unchanged.
   "battery": { ..., "chemistry": "flooded", "cells": 8, "cellNominalV": 6 },  // new keys optional
   "map": { ... },                        // unchanged
 
-  "controller": {
-    "kind": "excar",
-    "link": {                            // how this cart's controller is reached
-      "transport": "usb_serial",
-      "usb": { "vid": "0x0403", "pid": "0x6001", "product": "CC-CBL-EXCSE" },
-      "serial": { "baud": 38400, "dataBits": 8, "parity": "none", "stopBits": 1,
-                  "dtr": true, "rts": true }
-    },
-    "expected": {                        // what we last saw; a mismatch warns, never blocks reads
-      "table": "TFW-P0301", "fwId": 3, "fwVer": 1, "swId": 4, "configId": 149,
-      "motorControllerNo": 0,
-      "verified": "2026-10-26"
-    }
+  // ---- owned by the input-map work (InputMap, packages/excar_tables/lib/src/input_map.dart) ----
+  "controller": {                        // expected identity; inputs apply only when the connected controller matches
+    "table": "TFW-P0301",                // string or list
+    "firmware": "3.1",                   // FWVarsID.FWVarsVer
+    "configId": 149,
+    "swId": 4                            // optional extras: swVer, motId
+  },
+  "inputs": {
+    "park_brake": { "var": "DISignal", "bit": 14, "activeLow": true, "verified": "2026-10-26",
+                    "source": "docs/controller/input-mapping-2026-10-26.md" },
+    "brake_pedal": null,                 // not sensed on this cart
+    "gear_forward": { "var": "FwdDI", "verified": "2026-10-26" },
+    "gear_reverse": { "var": "RevDI", "verified": "2026-10-26" },
+    "throttle_switch": { "var": "ThrottleDI", "verified": "2026-10-26" }
   },
 
-  "inputs": {                            // the wizard writes this block; shape owned by the input-map work
-    "_source": "input-mapping wizard 2026-10-26 (docs/controller/input-mapping-2026-10-26.md)",
-    "table": "TFW-P0301",                // the map is only applied when the identified table matches
-    "parkBrake":  { "var": "DISignal", "bit": 14, "activeLow": true, "verified": "2026-10-26" },
-    "footBrake":  null,                  // explicitly: not sensed on this cart
-    "forward":    { "var": "FwdDI", "verified": "2026-10-26" },
-    "reverse":    { "var": "RevDI", "verified": "2026-10-26" },
-    "throttleSwitch": { "var": "ThrottleDI", "verified": "2026-10-26" },
-    "throttle":   { "var": "ThroOpening", "verified": "2026-10-26" },
-    "keyOn":      { "status": "untested" }
+  // ---- proposed here ----
+  "controllerLink": {                    // how this cart's controller is reached (sibling of `controller`,
+    "transport": "usb_serial",           //  so InputMap's strict `controller` parser is untouched)
+    "usb": { "vid": "0x0403", "pid": "0x6001", "product": "CC-CBL-EXCSE" },
+    "serial": { "baud": 38400, "dataBits": 8, "parity": "none", "stopBits": 1,
+                "dtr": true, "rts": true }
   },
 
   "lights": {
@@ -347,23 +344,24 @@ current file unchanged.
 
 Notes:
 
-- **Input entries** name a variable (and optionally a bit and polarity) **in the identified
-  table's names**. The ExcarBusSource adds every referenced var to the slow poll lane and publishes
-  `drive.park_brake` / `drive.foot_brake` / `drive.gear` from the map. An input that is `null`
-  means "this cart has no such sensor": the key is never published (no telltale, no guess). An
-  input that is **missing** means "not mapped yet": fall back to the controller model's vendor
-  default (BrakeDI under its show-condition), so a cart without a wizard run behaves as today.
-- **`inputs.table`**: the map is only valid for the table it was recorded on. On a different
-  identified table the app ignores the map, falls back to vendor defaults and shows "Controller
-  changed — re-run input mapping".
-- **`controller.expected`** is informational. The controller's identity always picks the CM
-  tables; `expected` only drives the pre-connect fallback (fault catalog, sim table) and the
-  mismatch notice.
+- **`controller` + `inputs` are the input-map agent's shape** (spec: `docs/controller/input-maps.md`
+  in its worktree; parser `InputMap` in `packages/excar_tables/lib/src/input_map.dart`, built into
+  `CartProfile.inputs` and passed to `CartCore.create(cartInputs:)`). A source is
+  `{var, bit? (0..31) | equals? (raw int), activeLow?, verified: "YYYY-MM-DD" | false, source?, note?}`.
+  Decoding is on the raw value: `bit` → that bit is 1; `equals` → raw equals it; neither → raw ≠ 0;
+  `activeLow` inverts (not allowed with `equals`). `null` = not sensed on this cart (never
+  published, no telltale). Keys starting with `_` are comments; any other unknown key is an error.
+- **Selection:** the cart's `inputs` apply only when the connected controller matches
+  `controller`; otherwise the vendor default
+  `packages/excar_tables/assets/input_maps/excar-vendor-default-tfw-p030x.json` applies
+  (park_brake = `HandBrakeState` equals 1, brake_pedal = `BrakeState` equals 1, all unverified),
+  and Controller › Info shows the mismatch read-only. No Settings override.
+- **`controller`** also serves as the pre-connect fallback (fault catalog, sim table: first entry
+  of `controller.table`).
+- **`controllerLink`** is a separate top-level key because InputMap's parser is strict; adding
+  link fields under `controller` would break it.
 - **`charger.ble.id`** replaces `DashSettings.chargerId` (§5 slice 4 migrates the old value).
 - Hex ids are strings so the file stays readable; the parser accepts numbers too.
-- If the input-map agent lands a different shape for `inputs`, that shape wins and this section
-  is updated to match. The constraints above (var + bit + polarity, `null` vs missing, table
-  guard, `verified` date) are what matter.
 
 ### 3.3 Controller model selection from GETINFO identity
 
@@ -379,10 +377,7 @@ generator's output, already the index of tables) with per-table model data inste
     "readMode": "readMemEx",                           // replaces ExcarControllerConfig.knownReadModes
     "dashMap": "dash_map.json",                        // or a per-table override file
     "poll": { "fast": ["DCVoltage", "..."], "slow": ["IGBTTemperature", "..."] },
-    "inputDefaults": {                                 // vendor-default meanings
-      "brake": { "var": "BrakeDI", "showIfFromTable": true },
-      "forward": { "var": "FwdDI" }, "reverse": { "var": "RevDI" }
-    },
+    "inputDefaults": "input_maps/excar-vendor-default-tfw-p030x.json",  // vendor-default meanings (input-map work)
     "alarmClasses": { "thermal": [22, 28, 52, 74], "undervoltage": [23] },
     "limitSettingVars": { "fwdSpeedLimitRpm": "MaxSpeedFwd", "gearRatio": "...", "...": "..." },
     "variants": [                                      // optional, keyed on SWID / ConfigurationID
@@ -395,8 +390,8 @@ generator's output, already the index of tables) with per-table model data inste
 Selection order at connect: (1) GETINFO description → family/read mode; (2) identity block →
 table name; (3) if the table is not shipped → keep polling with no semantic keys and show
 "Unknown controller firmware <name>" (today it throws inside connect); (4) `variants` matched on
-`swId`/`configId` apply overrides (none needed yet); (5) the cart profile's `inputs` overlay the
-`inputDefaults` when `inputs.table` matches. `limitSettingVars` names are left as "to confirm" until
+`swId`/`configId` apply overrides (none needed yet); (5) the cart profile's `inputs` replace the
+vendor-default input map when the connected controller matches the profile's `controller`. `limitSettingVars` names are left as "to confirm" until
 someone maps each `LimitSettings` field to its retained variable.
 
 ## 4. Selection, loading and precedence
@@ -420,7 +415,7 @@ Never persisted, never user-set.
 
 **Sources** (replaces `main.dart:96-113`):
 1. Derived default: controller `live` iff head unit `usbHostSerial` can drive
-   `controller.link.usb` (driver family known) — on Mac/generic tablet without a cable this is
+   `controllerLink.usb` (driver family known) — on Mac/generic tablet without a cable this is
    `sim`; charger `live` iff `charger != null` and the unit has BLE; GPS from `gnss`.
 2. `--dart-define` sources (`EXCAR_SOURCE`, `CHARGER_SOURCE`, `SIM_SCENARIO`, `EXCAR_BRIDGE`,
    `GPS_SOURCE`) override (dev).
@@ -439,10 +434,10 @@ Each slice ships alone, keeps the K706 + owner cart behaving the same, and keeps
 | 0 | **Input map in the cart profile; telltale repointed** (the input-map agent, in flight). Park brake from `DISignal` bit 14. | — | Intended fix: telltale follows the lever |
 | 1 | **HeadUnit first slice** exactly as `head-unit-abstraction.md` §"First slice", minus the `headUnitId` setting (owner decision): `--dart-define=HEAD_UNIT` instead. `K706HeadUnit` returns today's objects. | — | None |
 | 2 | **Head unit JSON**: move `K706Config` literals into `assets/head_units/k706.json` + `index.json`; matcher rules read from JSON; About shows the detected unit read-only. Kotlin `QfBluetoothChannel` still has its constants (they equal the JSON). | 1 | None |
-| 3 | **Cart profile v2 parser**: add optional `controller`, `charger`, `lights`, `relayBox`, `dev` blocks to `CartProfile` with defaults equal to today's constants; bundled JSON gains `controller.link`/`expected` and `charger.kind`. `usbSerialConnector` takes VID/PID/serial from `profile.controller.link`. | 0 (shares the file; land after it to avoid a merge fight) | None (same values) |
+| 3 | **Cart profile v2 parser**: add optional `controller`, `charger`, `lights`, `relayBox`, `dev` blocks to `CartProfile` with defaults equal to today's constants; bundled JSON gains `controllerLink` and `charger.kind` (`controller`/`inputs` already landed in slice 0). `usbSerialConnector` takes VID/PID/serial from `profile.controllerLink`. | 0 (shares the file; land after it to avoid a merge fight) | None (same values) |
 | 4 | **Cart profile store**: `CartProfileStore` loads per-device file → bundled; `save()` writes atomically (temp + rename) and keeps one `.prev` backup. Migrate `DashSettings.chargerId/Name` into `charger.ble` on first load; DashSettings stops writing them but still reads them once. | 3 | None (same charger) |
 | 5 | **Derived sources + developer mode**: sources derived per §4; add a developer-mode gate (e.g. 7 taps on About's version line, persisted in DashSettings as `devMode`); move Data sources into a Developer page; hide Settings › Charger when `charger == null`. Fix the About "M0" line. | 1, 3 | None on the K706 (derives live/live). Mac stays sim. Generic tablet: no longer tries FTDI/QF. |
-| 6 | **Controller model data into manifest**: `kKnownTables` from manifest; `readMode`, `alarmClasses`, `inputDefaults`, poll lists from manifest; `_publish` resolves names through `dash_map.json`. Pre-connect fallback table from `controller.expected.table`. | 0 | None (same names) |
+| 6 | **Controller model data into manifest**: `kKnownTables` from manifest; `readMode`, `alarmClasses`, `inputDefaults`, poll lists from manifest; `_publish` resolves names through `dash_map.json`. Pre-connect fallback table from `controller.table`. | 0 | None (same names) |
 | 7 | **Controller-read limit settings**: read `limitSettingVars` at connect (verified READMEM); `LimitSettings` constants become the CP fallback; sim scenario reads gear/tyre from the same place. | 6, owner confirms the var names | Values should be identical; any difference is a finding to report, not silently apply |
 | 8 | **Lights from the profile**: `HeadUnitIllInput` (polls `illumination.prop`) as a `LightsInput`, enabled only when `lights.headlights.sources` has `head_unit_ill` with `wired: true`. Fix the `lights.dart:7-10` comment. | 1, 3 | None today (`wired: false`); takes effect when ILL is wired and the profile flips |
 | 9 | **Relay box**: accessory map lives in `relayBox.channels`, not in a Settings › Devices map (update `relay-box-and-mesh-integration.md` §accessory map accordingly). | 3, 4, relay box hardware | n/a until installed |
@@ -453,13 +448,14 @@ confirmations arrive.
 
 ## 6. How the wizard writes the cart profile
 
-- **What it writes:** only the `inputs` block (later also `lights`, `relayBox.channels`), into a
+- **What it writes:** the `controller` identity (from GETINFO of the run) and the `inputs` block (later also `lights`, `relayBox.channels`), into a
   copy of the currently loaded profile, then saves the **whole** profile through
   `CartProfileStore.save()`. It never edits the bundled asset.
-- **Per entry:** `var`, optional `bit` and `activeLow`, `verified` (ISO date of the run), and
-  `evidence` (one line: "rest 0x4025 → 0x002D with lever set; only bit 14 follows"). Top-level
-  `inputs.table` = the identified table and `inputs._source` = the report filename, so the
-  Markdown report and the profile point at each other.
+- **Per entry** (InputMap source shape): `var`, optional `bit` or `equals`, `activeLow`,
+  `verified` (ISO date of the run, or `false` when proposed but not confirmed), `source` = the
+  report filename (so the Markdown report and the profile point at each other) and `note` (one
+  line of evidence: "rest 0x4025 → 0x002D with lever set; only bit 14 follows"). `controller` =
+  the identity read during the run, so the map only applies to that controller.
 - **Proposal, not truth:** the analyzer proposes; the owner confirms. After the steps, a
   **Review** screen lists each input: proposed source, evidence, and the current value from the
   profile side by side, with Accept / Skip / Mark "not present" per row. Nothing is written until
@@ -476,8 +472,8 @@ confirmations arrive.
 
 ## 7. Open questions
 
-1. **Input map shape:** the input-map agent is defining it now. Confirm §3.2 `inputs` matches
-   what lands (keys, `null` vs missing, `table` guard), or update this doc to theirs.
+1. **Input map shape:** §3.2 follows the input-map agent's shape (not yet committed; worktree
+   `agent-ad2e03224a5ff7c63`, `docs/controller/input-maps.md`). Re-check this doc when it merges.
 2. **Developer mode gate:** none exists today. Which gesture (taps on the About version line?)
    and should it reset on reboot?
 3. **Generic Android tablet with an FTDI cable:** should `generic_android` list `ftdi` under
@@ -491,7 +487,7 @@ confirmations arrive.
    root, so app support is reachable; recommend app support + an explicit export.
 6. **Cart profile editing beyond the wizard:** pack Ah, chemistry, art — a small editor page, or
    edit-and-bundle only?
-7. **`drive.brake_input` key:** rename/split into `drive.park_brake` and `drive.foot_brake` now
+7. **`drive.brake_input` key:** rename/split into keys per input-map entry (`park_brake`, `brake_pedal`) now
    (mini-apps may read the old key), or keep the old key as an alias for one release?
 8. **Relay box spec conflict:** `relay-box-and-mesh-integration.md` puts the accessory map in
    Settings › Devices. Under the 2026-10-26 decision it belongs in the cart profile. Confirm, and
