@@ -2,6 +2,7 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/controller_app.dart';
 import 'package:cart_dash/src/bus_model.dart';
+import 'package:cart_ui/cart_ui.dart';
 import 'package:cart_dash/src/controller/controller_store.dart';
 import 'package:cart_dash/src/controller/power_monitor.dart';
 import 'package:cart_dash/src/dash_controller.dart';
@@ -124,6 +125,7 @@ void main() {
         await tester.tap(find.descendant(
             of: find.byKey(const Key('controller.tabs')),
             matching: find.text(switch (tab) {
+              ControllerTab.changes => 'Changes',
               ControllerTab.power => 'Power',
               ControllerTab.settings => 'Settings',
               ControllerTab.faults => 'Faults',
@@ -188,6 +190,62 @@ void main() {
       expect(find.text('Key-on hours'), findsOneWidget);
       expect(find.text('85.30'), findsOneWidget);
       expect(find.text('Firmware'), findsNothing);
+      await finish(tester);
+    });
+
+    // Mounts just the Changes tab (not through the Live tab) and drives the
+    // shared store poll in real time, so a changed reading flows end to end.
+    testWidgets('Changes: empty until a reading moves, then it surfaces',
+        (tester) async {
+      final b = FakeBackend(config: _live, values: parked())
+        ..liveReadout =
+            ControllerReadout(readAt: kNow, table: 'TFW-P0301', values: [
+          ctrlValue('DCVoltage', 'Battery Voltage', 'Monitor', '49.30',
+              unit: 'V', retained: false),
+        ]);
+      final c = controllerFor(b, app: 'builtin.controller');
+      opened = c;
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(DashScope(
+        controller: c,
+        child: BusScope(
+          model: c.bus,
+          child: CartTheme(
+            palette: CartPalette.day,
+            child: const MaterialApp(
+              debugShowCheckedModeBanner: false,
+              home: Scaffold(
+                  body: ControllerPane(initialTab: ControllerTab.changes)),
+            ),
+          ),
+        ),
+      ));
+      // Immediate poll takes the baseline; nothing has moved yet.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(
+          find.byKey(const Key('controller.changes.empty')), findsOneWidget);
+      expect(b.liveReads, greaterThan(0));
+
+      // A fresh poll where the pack voltage sags well past the epsilon.
+      b.liveReadout =
+          ControllerReadout(readAt: kNow, table: 'TFW-P0301', values: [
+        ctrlValue('DCVoltage', 'Battery Voltage', 'Monitor', '46.00',
+            unit: 'V', retained: false),
+      ]);
+      // Fire the shared 2 s store poll (a fake-async timer) and rebuild.
+      await tester.pump(ControllerStore.livePeriod);
+      await tester.pump(const Duration(milliseconds: 10));
+
+      expect(find.byKey(const Key('controller.changes.empty')), findsNothing);
+      expect(find.byKey(const Key('controller.changes.row.DCVoltage')),
+          findsOneWidget);
+      expect(
+          find.byKey(const Key('controller.changes.row.DCVoltage.value')),
+          findsOneWidget);
+      expect(find.text('46.00 V'), findsOneWidget);
       await finish(tester);
     });
   });

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../bus_model.dart';
+import '../controller/change_tracker.dart';
 import '../controller/controller_store.dart';
 import '../controller/power_monitor.dart';
 import '../dash_controller.dart';
@@ -12,7 +15,7 @@ import '../widgets/glance.dart';
 import '../widgets/widget_spec.dart';
 import 'faults_page.dart';
 
-enum ControllerTab { live, power, settings, faults, info }
+enum ControllerTab { live, changes, power, settings, faults, info }
 
 /// The motor controller, read-only: live readings, pack power and
 /// resistance, the stored settings (vendor menus), faults and identity.
@@ -38,6 +41,7 @@ class _ControllerPaneState extends State<ControllerPane> {
         showSelectedIcon: false,
         segments: const [
           ButtonSegment(value: ControllerTab.live, label: Text('Live')),
+          ButtonSegment(value: ControllerTab.changes, label: Text('Changes')),
           ButtonSegment(value: ControllerTab.power, label: Text('Power')),
           ButtonSegment(value: ControllerTab.settings, label: Text('Settings')),
           ButtonSegment(value: ControllerTab.faults, label: Text('Faults')),
@@ -50,6 +54,7 @@ class _ControllerPaneState extends State<ControllerPane> {
       Expanded(
         child: switch (_tab) {
           ControllerTab.live => const _LiveTab(),
+          ControllerTab.changes => const _ChangesTab(),
           ControllerTab.power => const _PowerTab(),
           ControllerTab.settings => const _SettingsTab(),
           ControllerTab.faults => const FaultsPage(),
@@ -251,6 +256,214 @@ class _ValueRowState extends State<_ValueRow> {
                   key: Key('controller.value.${v.name}.detail'),
                   style: t.caption),
             ),
+        ]),
+      ),
+    );
+  }
+}
+
+// -------------------------------------------------------------- Changes --
+
+/// How recently a reading must have changed to stay on the list. The default
+/// (~5 s) is a couple of poll cycles; the owner can widen it while hunting a
+/// register that only flips briefly.
+const List<(Duration, String)> _kWindows = [
+  (Duration(seconds: 5), '5s'),
+  (Duration(seconds: 15), '15s'),
+  (Duration(seconds: 60), '60s'),
+];
+
+/// A row is highlighted (flashes) for this long after it changes.
+const Duration _kFlashFor = Duration(milliseconds: 1200);
+
+/// The diagnostic view: only the readings whose value is actively changing,
+/// most-recently-changed first, so a physical input (brake, throttle, key,
+/// gear, pedal) can be mapped to its register during bring-up.
+///
+/// It taps the same live source as the Live tab — the shared
+/// [ControllerStore] poll (`watchLive`), not a second poll loop — and keeps a
+/// [ControllerChangeTracker] of the previous value per reading. A light
+/// ticker re-renders so the "Xs ago" ages, rows fade as they go quiet, and
+/// they drop off once past the window; it polls nothing.
+class _ChangesTab extends StatefulWidget {
+  const _ChangesTab();
+
+  @override
+  State<_ChangesTab> createState() => _ChangesTabState();
+}
+
+class _ChangesTabState extends State<_ChangesTab> {
+  final _tracker = ControllerChangeTracker();
+  ControllerStore? _store;
+  ControllerReadout? _lastIngested;
+  Duration _window = _kWindows.first.$1;
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    // UI-only ticker: fade / "Xs ago" / expiry between the 2 s data polls.
+    _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final s = context.dash.controllerStore;
+    if (!identical(s, _store)) {
+      _store?.unwatchLive();
+      _store?.removeListener(_onStore);
+      _tracker.reset();
+      _lastIngested = null;
+      _store = s
+        ..watchLive()
+        ..addListener(_onStore);
+      _onStore();
+    }
+  }
+
+  void _onStore() {
+    final live = _store?.live;
+    // Each poll makes a new readout; ignore notifications that are not a
+    // fresh snapshot (e.g. a settings read notifying the same store).
+    if (live != null && !identical(live, _lastIngested)) {
+      _lastIngested = live;
+      _tracker.ingest(live);
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _store?.unwatchLive();
+    _store?.removeListener(_onStore);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final bus = context.bus;
+    final dash = context.dash;
+    final now = dash.now();
+    final changes = _tracker.changesWithin(now, _window);
+    final link = bus.text(Keys.ctrlLink);
+    final connected = link == 'connected';
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(
+          child: Text(
+              connected
+                  ? 'Readings that changed in the last ${_fmt(_window)}'
+                  : 'Controller link: ${link ?? 'off'} — showing last seen',
+              key: const Key('controller.changes.status'),
+              style: t.caption.copyWith(
+                  color: connected ? null : context.palette.warn)),
+        ),
+        const SizedBox(width: 12),
+        SegmentedButton<Duration>(
+          key: const Key('controller.changes.window'),
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          segments: [
+            for (final (d, l) in _kWindows)
+              ButtonSegment(value: d, label: Text(l)),
+          ],
+          selected: {_window},
+          onSelectionChanged: (v) => setState(() => _window = v.single),
+        ),
+      ]),
+      const SizedBox(height: 12),
+      Expanded(
+        child: changes.isEmpty
+            ? Center(
+                child: Text(
+                    connected
+                        ? 'Waiting for a value to change…'
+                        : 'Waiting for the controller…',
+                    key: const Key('controller.changes.empty'),
+                    style: t.body.copyWith(color: context.palette.textFaint)),
+              )
+            : ListView.builder(
+                key: const Key('controller.changes.list'),
+                itemCount: changes.length,
+                itemBuilder: (context, i) =>
+                    _ChangeRow(changes[i], now: now, window: _window),
+              ),
+      ),
+    ]);
+  }
+
+  static String _fmt(Duration d) => '${d.inSeconds}s';
+}
+
+/// One changed reading: name, old → new (with unit), a flash while fresh, and
+/// a fade + "Xs ago" as it goes quiet.
+class _ChangeRow extends StatelessWidget {
+  const _ChangeRow(this.change, {required this.now, required this.window});
+  final ReadingChange change;
+  final DateTime now;
+  final Duration window;
+
+  static String _text(ControllerValue v) =>
+      '${v.text}${v.unit == null ? '' : ' ${v.unit}'}';
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final age = now.difference(change.changedAt);
+    final ageMs = age.inMilliseconds;
+    final fresh = ageMs < _kFlashFor.inMilliseconds;
+    // 1.0 at the moment of change, fading to a floor as it nears the window.
+    final frac = (ageMs / window.inMilliseconds).clamp(0.0, 1.0);
+    final opacity = 1.0 - 0.65 * frac;
+    final ageText = ageMs < 1000 ? 'now' : '${(ageMs / 1000).round()}s ago';
+    final cur = change.current;
+
+    return AnimatedContainer(
+      key: Key('controller.changes.row.${change.name}'),
+      duration: const Duration(milliseconds: 250),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: fresh ? p.accent.withValues(alpha: 0.18) : Colors.transparent,
+        border: Border.all(color: fresh ? p.accent : p.line),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Opacity(
+        opacity: opacity,
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(
+              child: Text(cur.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.body.copyWith(color: p.text)),
+            ),
+            const SizedBox(width: 12),
+            Text(ageText, style: t.caption),
+          ]),
+          const SizedBox(height: 2),
+          Row(children: [
+            Expanded(
+              child: Text('${cur.name}  ·  ${_text(change.previous)} → ',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.small),
+            ),
+            Text(_text(cur),
+                key: Key('controller.changes.row.${change.name}.value'),
+                style: t.small
+                    .copyWith(color: p.text, fontWeight: FontWeight.w700)),
+          ]),
         ]),
       ),
     );
