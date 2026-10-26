@@ -7,6 +7,7 @@ import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_log/cart_log.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
@@ -363,6 +364,7 @@ DashController controllerFor(
   MediaSource? media,
   AlbumArtService? albumArt,
   SessionLog? sessionLog,
+  SoundSync? sound,
 }) =>
     DashController(
       backend: backend,
@@ -382,6 +384,7 @@ DashController controllerFor(
       wifi: wifi,
       offlineMaps: offlineMaps,
       sessionLog: sessionLog,
+      sound: sound,
       // Never the network in tests: a drawn grid.
       mapTiles: const MapTiles.grid(),
     );

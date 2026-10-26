@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../head_unit_frame.dart';
+import '../audio/head_unit_audio.dart';
+import '../audio/sim_audio.dart';
 import '../head_unit.dart';
 
 /// The development host (the Mac build, and web, tests and any other
@@ -18,6 +20,10 @@ class MacDevHeadUnit extends HeadUnit {
 
   @override
   String get displayName => 'Development host (simulated hardware)';
+
+  /// Simulated: the Sound page works, nothing is sent anywhere.
+  @override
+  HeadUnitAudio? audio() => SimHeadUnitAudio();
 
   @override
   Future<void> takeScreen() async {

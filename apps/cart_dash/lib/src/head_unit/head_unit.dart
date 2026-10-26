@@ -4,6 +4,7 @@ import 'package:media_source/media_source.dart';
 
 import '../media/head_unit_volume.dart';
 import '../wifi/wifi_source.dart';
+import 'audio/head_unit_audio.dart';
 
 /// What Cart Dash runs on (docs/specs/head-unit-abstraction.md). Resolved
 /// once at start-up by `resolveHeadUnit` (resolver.dart) from the unit's own
@@ -57,6 +58,11 @@ abstract class HeadUnit {
 
   /// Wi-Fi Cart Dash can manage; null = no Wi-Fi page.
   WifiSource? wifi() => null;
+
+  /// Sound shaping (EQ, balance/fader, loudness); null = no Sound page.
+  /// One instance per call, so take it once (main.dart hands it to
+  /// SoundSync).
+  HeadUnitAudio? audio() => null;
 
   @override
   String toString() => 'HeadUnit($id)';

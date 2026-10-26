@@ -10,7 +10,10 @@ import '../head_unit.dart';
 /// is known to be wired), but the standard pieces are there: the GPS
 /// receiver with one plain request, and the FTDI controller cable over USB
 /// host if the owner picks the live controller in Settings › Data sources.
-/// No media or Wi-Fi yet (a MediaSession source would go here).
+/// No media or Wi-Fi yet (a MediaSession source would go here), and no
+/// sound settings: an audiofx EQ on session 0 would shape only what Android
+/// plays and is refused by some ROMs; left for when a non-QF unit needs it
+/// (docs/specs/head-unit-audio-eq.md, section 4).
 class GenericAndroidHeadUnit extends HeadUnit {
   const GenericAndroidHeadUnit(super.identity);
 
