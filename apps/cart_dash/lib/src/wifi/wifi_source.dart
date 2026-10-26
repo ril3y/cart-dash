@@ -140,7 +140,10 @@ List<WifiNetwork> strongestPerName(Iterable<WifiNetwork> all) {
 /// Android capability string ("[WPA2-PSK-CCMP][ESS]") to a security kind.
 WifiSecurity securityOf(String capabilities) {
   final c = capabilities.toUpperCase();
-  if (c.contains('SAE')) return WifiSecurity.sae;
+  // WPA2/WPA3 transition networks (an iPhone hotspot: "[RSN-PSK+SAE-CCMP]")
+  // also take plain WPA2, which every head unit's Wi-Fi supports; only a
+  // WPA3-only network is joined as SAE.
+  if (c.contains('SAE') && !c.contains('PSK')) return WifiSecurity.sae;
   if (c.contains('WPA') || c.contains('PSK') || c.contains('EAP')) {
     return WifiSecurity.wpa;
   }

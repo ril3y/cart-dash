@@ -225,6 +225,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | before 06:34 (unit clock) | Cart Dash build: app-wide auto-dim and screen saver (burn-in protection), bigger saver while charging | adb install -r | reinstall older build |
 | ~06:43 (unit clock) | Cart Dash build: own GPS channel (`LocationChannel`, re-requests when the firmware drops it); Maps shows the cart | adb install -r | reinstall older build |
 | ~06:49 (unit clock) | Cart Dash combined build: charge sessions + live V/A chart (`cart_log.db` in app storage), head-unit volume on the rail, opt-in album art (off). Volume test: 22 → 20, mute on/off, back to 22 | adb install -r | reinstall older build; volume is back at 22 |
+| ~07:02 (unit clock) | Cart Dash build: Wi-Fi joins WPA2/WPA3 transition networks (iPhone hotspot) as WPA2; WPA3-only networks get PMF. Album art lookup switched on in Settings › Media (owner's request) | adb install -r; Settings toggle | reinstall older build; toggle off |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.

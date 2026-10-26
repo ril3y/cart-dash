@@ -135,6 +135,12 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
                     }
                     "sae" -> if (Build.VERSION.SDK_INT >= 29) {
                         allowedKeyManagement.set(WifiConfiguration.KeyMgmt.SAE)
+                        // Android rejects an SAE network without PMF (addNetwork = -1);
+                        // the field is hidden from the SDK on Android 10.
+                        runCatching {
+                            WifiConfiguration::class.java.getField("requirePMF")
+                                .setBoolean(this, true)
+                        }
                         preSharedKey = quoted(password ?: "")
                     } else {
                         preSharedKey = quoted(password ?: "")

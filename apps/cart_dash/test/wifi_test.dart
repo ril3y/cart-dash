@@ -18,6 +18,9 @@ void main() {
     expect(l.last.rssi, -60);
     expect(securityOf('[WPA2-PSK-CCMP][ESS]'), WifiSecurity.wpa);
     expect(securityOf('[RSN-SAE-CCMP][ESS]'), WifiSecurity.sae);
+    // WPA2/WPA3 transition (iPhone hotspot) joins as WPA2.
+    expect(securityOf('[WPA2-PSK+SAE-CCMP][RSN-PSK+SAE-CCMP][ESS]'),
+        WifiSecurity.wpa);
     expect(securityOf('[ESS]'), WifiSecurity.open);
     expect(wifiBars(-50), 4);
     expect(wifiBars(-90), 0);
