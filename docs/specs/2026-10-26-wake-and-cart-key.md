@@ -110,6 +110,35 @@ A small always-on board, e.g. ESP32-C3/S3 or nRF52840. It is the thing that's aw
   controller cable through a hub) or BLE. It holds the PIN hash, enrolled phones and fobs, and an
   access log.
 
+### Owner direction (2026-10-26): nRF boards with BLE as the physical keys, driving a relay
+
+- **In the cart: an nRF52840 board**, e.g. Seeed XIAO nRF52840 or Adafruit Feather nRF52840. Both are
+  USB-flashable (UF2). It runs the key logic and drives the outputs above.
+  - **Power it from the pack through a low-quiescent 60 V-rated buck,** not a LiPo.
+    - Florida cart interiors in sun go past the roughly 60 °C limit for LiPo cells. That's a
+      swelling and fire risk.
+    - The 220 Ah pack can run a few-mA board for years.
+    - For a backup, use a supercap or LiFePO4.
+- **Keys you carry: small nRF52 fobs with a button,** coin cell (CR2032, about a year). A LiPo isn't
+  needed and is a poor fit in a pocket.
+  - **Pressing the fob button is the deliberate act.** The cart wakes and enables only when an
+    enrolled fob both **presses** and reads **near** (RSSI threshold calibrated at enrolment).
+    That gives "feet, not yards" without trusting RSSI alone, like a car remote.
+  - **Security:**
+    - LE Secure Connections bonding at enrolment (in Cart Dash, cart module in pairing mode).
+    - Each press is a challenge-response (AES-CCM on the nRF), so a recorded press can't be
+      replayed and a cloned beacon can't start the cart.
+    - One fob per family member, each revocable from Cart Dash.
+  - The phone key (above) can come later through the same module; fobs need no app.
+- **The relay "turning on the key":** contacts wired **in parallel** with the key switch on the
+  controller's KSI line, so key OR module.
+  - **KSI is at pack voltage (48 V nominal, 62 V charging):**
+    - Use a relay or high-side MOSFET rated ≥ 80 V DC. Common 30 V DC hobby relays aren't safe
+      to break 48–62 V DC.
+    - Fuse it.
+    - Measure KSI current first (expected low; the controller's logic input).
+  - The latch and the never-off-while-moving rules below apply.
+
 ## Safety (why the KSI part is a separate decision)
 
 - **Losing KSI while moving shuts the controller down.**
