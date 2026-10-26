@@ -75,7 +75,8 @@ Future<void> main() async {
     // Charge sessions and curves (cart_log). Without it the dash still
     // runs; charges are then only kept in memory.
     try {
-      sessionLog = SessionLog(SqliteLogStore.open('$support/cart_log.db'));
+      sessionLog = SessionLog(SqliteLogStore.open('$support/cart_log.db'),
+          invertPackCurrent: profile.invertPackCurrent);
     } on Object catch (e) {
       debugPrint('cart_log: no database ($e); recording in memory');
     }

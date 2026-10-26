@@ -17,6 +17,10 @@ abstract interface class LogStore {
   /// Inserts [s] and returns it with its id.
   SessionRecord insertSession(SessionRecord s);
   void updateSession(SessionRecord s);
+
+  /// Removes a session and its metrics (a trip too short to keep). Its
+  /// samples stay: they are a time span of shared signals, not owned rows.
+  void deleteSession(int id);
   SessionRecord? session(int id);
 
   /// The newest session of [type] still open (to resume after a restart).
@@ -68,6 +72,12 @@ class MemoryLogStore implements LogStore {
 
   @override
   void updateSession(SessionRecord s) => _sessions[s.id!] = s;
+
+  @override
+  void deleteSession(int id) {
+    _sessions.remove(id);
+    _metrics.remove(id);
+  }
 
   @override
   SessionRecord? session(int id) => _sessions[id];

@@ -14,25 +14,53 @@ class ChargeEntry {
   double? get endVolts => metrics[ChargeMetrics.endV];
 }
 
+/// A kept trip (or the one running) with its summary, for lists.
+class TripEntry {
+  const TripEntry(this.session, this.metrics);
+  final SessionRecord session;
+  final Map<String, double> metrics;
+
+  double? get miles {
+    final m = metrics[TripMetrics.distanceM];
+    return m == null ? null : m / 1609.344;
+  }
+
+  double? get whPerMile => metrics[TripMetrics.whPerMi];
+  double? get minVolts => metrics[TripMetrics.minVLoad];
+}
+
 /// The dash's view of `cart_log`: one [Recorder] for the app's lifetime
-/// (attached in the DashController, so a charge is recorded whichever
-/// screen is open), the open charge's curve kept in memory for the live
-/// chart, and the stored charges for History.
+/// (attached in the DashController, so charges and trips are recorded
+/// whichever screen is open), the open charge's curve and the open trip's
+/// speed / volts / amps kept in memory for the live charts, and the stored
+/// charges and trips for History.
 ///
 /// Notifies when samples are written (every few seconds while charging)
 /// and when a session opens or closes, never per bus update.
 class SessionLog extends ChangeNotifier {
+  /// [invertPackCurrent]: the cart profile's sign for `pack.current`
+  /// (trip energy is summed with draw positive, regen negative).
   SessionLog(this.store,
-      {DateTime Function()? clock, List<SessionDetector>? detectors})
-      : _now = clock ?? DateTime.now {
+      {DateTime Function()? clock,
+      List<SessionDetector>? detectors,
+      bool invertPackCurrent = false})
+      : _now = clock ?? DateTime.now,
+        tripAnalyzer = TripAnalyzer(invertCurrent: invertPackCurrent) {
     recorder = Recorder(store,
-        detectors: detectors, clock: _now, log: (m) => debugPrint(m));
+        detectors: detectors ?? [ChargeDetector(store), TripDetector(store)],
+        analyzers: [const ChargeAnalyzer(), tripAnalyzer],
+        clock: _now,
+        log: (m) => debugPrint(m));
     _sub = recorder.changes.listen(_onChange);
   }
 
   /// In memory (tests, goldens, and when no database opens).
-  factory SessionLog.memory({DateTime Function()? clock}) =>
-      SessionLog(MemoryLogStore(), clock: clock);
+  factory SessionLog.memory(
+          {DateTime Function()? clock, bool invertPackCurrent = false}) =>
+      SessionLog(MemoryLogStore(),
+          clock: clock, invertPackCurrent: invertPackCurrent);
+
+  final TripAnalyzer tripAnalyzer;
 
   final LogStore store;
   final DateTime Function() _now;
@@ -40,12 +68,19 @@ class SessionLog extends ChangeNotifier {
   late final StreamSubscription<RecorderChange> _sub;
   bool _disposed = false;
 
-  /// The open charge's samples, per key (the chart's keys).
-  final Map<String, List<SamplePoint>> _live = {};
-  int? _liveId;
+  /// The open charge's and the open trip's samples, per key (their
+  /// charts' keys).
+  late final _charge = _LiveSeries(chart.keys);
+  late final _trip = _LiveSeries(tripKeys);
   DateTime? _countsAt;
 
   static const chart = ChartSpec.charge;
+
+  /// What the trip charts plot (speed, volts, amps).
+  static final List<String> tripKeys = {
+    ...ChartSpec.tripSpeed.keys,
+    ...ChartSpec.tripVolts.keys
+  }.toList();
 
   AppLifecycleListener? _lifecycle;
 
@@ -74,24 +109,37 @@ class SessionLog extends ChangeNotifier {
   SessionRecord? get currentCharge => recorder.current(SessionTypes.charge);
 
   /// The open charge's samples of [key] (oldest first; empty when none).
-  List<SamplePoint> live(String key) {
-    _syncLive();
-    return _live[key] ?? const [];
+  List<SamplePoint> live(String key) =>
+      _charge.read(key, currentCharge, store, _now);
+
+  /// The trip being recorded now (kept or not yet), if any.
+  SessionRecord? get currentTrip => recorder.current(SessionTypes.trip);
+
+  TripDetector? get _tripDetector {
+    for (final d in recorder.detectors) {
+      if (d is TripDetector) return d;
+    }
+    return null;
   }
 
-  void _syncLive() {
-    final c = currentCharge;
-    if (c?.id == _liveId) return;
-    _live.clear();
-    _liveId = c?.id;
-    if (c == null) return;
-    try {
-      _live.addAll(store.samples(
-          chart.keys, c.startedAt, _now().add(const Duration(minutes: 1))));
-    } on Object catch (e) {
-      debugPrint('cart_log: live load failed: $e');
-    }
+  /// Metres the open trip has gone so far (null: no distance source).
+  double? get tripDistanceM => _tripDetector?.distanceM;
+
+  /// The open trip has gone far enough to be kept.
+  bool get tripKept => _tripDetector?.kept ?? false;
+
+  /// How far a trip must go to be kept (Settings › Trips).
+  double get tripKeepMeters => _tripDetector?.keepMeters ?? kTripKeepMeters;
+  set tripKeepMeters(double m) {
+    final d = _tripDetector;
+    if (d == null || d.keepMeters == m) return;
+    d.keepMeters = m;
+    notifyListeners();
   }
+
+  /// The open trip's samples of [key] (speed, volts, amps).
+  List<SamplePoint> liveTrip(String key) =>
+      _trip.read(key, currentTrip, store, _now);
 
   /// Bumped on every change (views cache on it).
   int get revision => _revision;
@@ -101,17 +149,12 @@ class SessionLog extends ChangeNotifier {
     if (_disposed) return;
     _revision++;
     if (ch.events.any((e) => e is! SessionUpdated)) {
-      _liveId = -1; // reload on next read
+      _charge.reset();
+      _trip.reset();
       _logCounts(force: true);
     }
-    final c = currentCharge;
-    if (c != null && c.id == _liveId) {
-      for (final r in ch.samples) {
-        if (!chart.keys.contains(r.key)) continue;
-        (_live[r.key] ??= [])
-            .add(SamplePoint(r.at, value: r.value, text: r.text));
-      }
-    }
+    _charge.append(currentCharge, ch.samples);
+    _trip.append(currentTrip, ch.samples);
     if (ch.samples.isNotEmpty) _logCounts();
     notifyListeners();
   }
@@ -130,7 +173,8 @@ class SessionLog extends ChangeNotifier {
     try {
       final n = store.counts();
       debugPrint('cart_log: samples=${n.samples} sessions=${n.sessions} '
-          'signals=${n.signals} open=${currentCharge?.id}');
+          'signals=${n.signals} charge=${currentCharge?.id} '
+          'trip=${currentTrip?.id}');
     } on Object catch (_) {}
   }
 
@@ -149,20 +193,40 @@ class SessionLog extends ChangeNotifier {
     }
   }
 
-  /// A session's samples for [spec] (detail view).
-  Map<String, List<SamplePoint>> samplesFor(SessionRecord s,
-      {ChartSpec spec = chart}) {
+  /// Stored trips, newest first, with their summaries; the running one on
+  /// top once it is kept (a trip too short to keep is not listed). [sim]:
+  /// the simulator's trips (kept apart from real ones).
+  List<TripEntry> trips({required bool sim, int limit = 100}) {
     try {
-      return store.samples(spec.keys, s.startedAt, s.endedAt ?? _now());
+      final open = currentTrip;
+      return [
+        for (final s
+            in store.sessions(SessionTypes.trip, sim: sim, limit: limit))
+          if (!s.isOpen || (s.id == open?.id && tripKept))
+            TripEntry(s, s.isOpen ? summarizeNow(s) : store.metrics(s.id!)),
+      ];
+    } on Object catch (e) {
+      debugPrint('cart_log: trips failed: $e');
+      return const [];
+    }
+  }
+
+  /// A session's samples for [spec] (detail view); [keys] instead of the
+  /// spec's when given.
+  Map<String, List<SamplePoint>> samplesFor(SessionRecord s,
+      {ChartSpec spec = chart, Iterable<String>? keys}) {
+    try {
+      return store.samples(keys ?? spec.keys, s.startedAt, s.endedAt ?? _now());
     } on Object catch (e) {
       debugPrint('cart_log: samples failed: $e');
       return const {};
     }
   }
 
-  /// Summary of an open charge so far (detail view of the running one).
+  /// Summary of an open session so far (detail view of the running one).
   Map<String, double> summarizeNow(SessionRecord s) {
-    const a = ChargeAnalyzer();
+    final a = recorder.analyzers[s.type];
+    if (a == null) return const {};
     try {
       return a.summarize(s.copyWith(lastSeenAt: _now()),
           store.samples(a.inputs, s.startedAt, _now()));
@@ -178,5 +242,45 @@ class SessionLog extends ChangeNotifier {
     unawaited(_sub.cancel());
     recorder.dispose();
     super.dispose();
+  }
+}
+
+/// One open session's samples of a few keys, loaded from the store when the
+/// session changes and appended as the recorder writes.
+class _LiveSeries {
+  _LiveSeries(this.keys);
+  final List<String> keys;
+  final Map<String, List<SamplePoint>> _by = {};
+
+  /// The session the samples belong to; -1 = reload on the next read.
+  int? _id;
+
+  void reset() => _id = -1;
+
+  List<SamplePoint> read(String key, SessionRecord? open, LogStore store,
+      DateTime Function() now) {
+    _sync(open, store, now);
+    return _by[key] ?? const [];
+  }
+
+  void _sync(SessionRecord? open, LogStore store, DateTime Function() now) {
+    if (open?.id == _id) return;
+    _by.clear();
+    _id = open?.id;
+    if (open == null) return;
+    try {
+      _by.addAll(store.samples(
+          keys, open.startedAt, now().add(const Duration(minutes: 1))));
+    } on Object catch (e) {
+      debugPrint('cart_log: live load failed: $e');
+    }
+  }
+
+  void append(SessionRecord? open, List<SampleRow> rows) {
+    if (open == null || open.id != _id) return;
+    for (final r in rows) {
+      if (!keys.contains(r.key)) continue;
+      (_by[r.key] ??= []).add(SamplePoint(r.at, value: r.value, text: r.text));
+    }
   }
 }

@@ -891,11 +891,11 @@ void main() {
               app: 'builtin.trip', trip: sampleTrip()));
       await tap(tester, 'trip.reset');
       await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1)); // the live trip pulses
       expect(text(tester, 'trip.miles.drive'), '3.4 mi');
       await tap(tester, 'trip.reset');
       await tap(tester, 'trip.reset.confirm');
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       expect(text(tester, 'trip.miles.drive'), '0.0 mi');
       expect(text(tester, 'trip.whmi.drive'), '—');
       expect(text(tester, 'trip.miles.charge'), '9.0 mi');

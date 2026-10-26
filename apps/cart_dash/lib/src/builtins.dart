@@ -10,13 +10,14 @@ import 'apps/map_app.dart';
 import 'apps/media_app.dart';
 import 'apps/settings_app.dart';
 import 'apps/trip_app.dart';
+import 'apps/trips_app.dart';
 import 'registry.dart';
 import 'widgets/home_layout.dart';
 import 'widgets/widget_spec.dart';
 
 /// Built-in apps, registered through the same API mini apps will use.
 /// Default order (rail and Apps drawer): Home, Media, Map, Charging, Battery,
-/// Trip, Controller, Lighting, Apps, Settings. Home shows the owner's widgets
+/// Trips, Controller, Lighting, Apps, Settings. Home shows the owner's widgets
 /// ([defaultHomeLayout] on first run); Lighting and Settings have none.
 List<AppEntry> builtInApps() => [
       AppEntry(
@@ -101,9 +102,9 @@ List<AppEntry> builtInApps() => [
       ),
       AppEntry(
         id: 'builtin.trip',
-        label: 'Trip',
+        label: 'Trips',
         icon: Icons.route_rounded,
-        pane: (_) => const TripPane(),
+        pane: (_) => const TripsPane(),
         widgets: [
           WidgetSpec(
             id: 'builtin.trip.summary',

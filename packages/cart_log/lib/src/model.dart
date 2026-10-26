@@ -25,7 +25,8 @@ class SamplePoint {
 abstract final class SessionTypes {
   static const charge = 'charge';
 
-  /// Slice 2 (not built): key on to key off.
+  /// Key on to key off, kept once the cart has gone 500 yd
+  /// (`TripDetector`).
   static const trip = 'trip';
 }
 
@@ -45,9 +46,14 @@ abstract final class EndReasons {
   /// A new charge replaced it (the charger's minutes-charging count
   /// restarted while the head unit was away).
   static const replaced = 'replaced';
+
+  /// A trip: the key was seen off (KSI low, head-unit ACC off, or the
+  /// charger plugged in). A key-powered controller just goes quiet at key
+  /// off, which ends the trip as [lost] once it cannot be a blip.
+  static const keyOff = 'key_off';
 }
 
-/// A time span of one type (a charge, later a trip) with its summary
+/// A time span of one type (a charge, a trip) with its summary
 /// metrics stored separately (`metrics` table).
 class SessionRecord {
   const SessionRecord({

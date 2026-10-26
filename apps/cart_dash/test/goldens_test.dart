@@ -33,6 +33,7 @@ class Shot {
       this.readHistory = false,
       this.trip = false,
       this.charges = false,
+      this.trips = false,
       this.taps = const []});
   final String app;
   final Values values;
@@ -44,6 +45,9 @@ class Shot {
 
   /// Seed recorded charges ([sampleChargeLog]), one still running.
   final bool charges;
+
+  /// Seed recorded trips ([sampleTripLog]), one still running.
+  final bool trips;
 
   /// Keys tapped before the shot.
   final List<String> taps;
@@ -68,7 +72,14 @@ void main() {
         charges: true, taps: ['charging.view.history', 'charging.history.1']),
     'battery': Shot('builtin.battery', (l) => parked(lights: l)),
     'lighting': Shot('builtin.lighting', (l) => parked(lights: l)),
-    'trip': Shot('builtin.trip', (l) => parked(lights: l), trip: true),
+    'trip': Shot('builtin.trip', (l) => parked(lights: l),
+        trip: true, trips: true),
+    'trip_history': Shot('builtin.trip', (l) => parked(lights: l),
+        trips: true, taps: ['trips.view.history']),
+    'trip_detail': Shot('builtin.trip', (l) => parked(lights: l),
+        trips: true, taps: ['trips.view.history', 'trips.history.1']),
+    'trip_trends': Shot('builtin.trip', (l) => parked(lights: l),
+        trips: true, taps: ['trips.view.trends']),
     'apps': Shot('builtin.apps', (l) => parked(lights: l)),
     'settings': Shot('builtin.settings', withFault),
     'settings_faults':
@@ -106,15 +117,20 @@ void main() {
             app: s.app,
             page: s.page,
             trip: s.trip ? sampleTrip() : null,
-            sessionLog: s.charges ? sampleChargeLog() : null,
+            sessionLog: s.charges
+                ? sampleChargeLog()
+                : (s.trips ? sampleTripLog() : null),
             theme: night ? ThemeChoice.auto : ThemeChoice.day);
         // One recorder step: it resumes the running charge.
-        if (s.charges) c.sessionLog.recorder.tick(kNow);
+        if (s.charges || s.trips) c.sessionLog.recorder.tick(kNow);
         await pumpDash(tester, c);
         for (final k in s.taps) {
           await tester.tap(find.byKey(Key(k)));
           await tester.pump();
         }
+        // The route map fits its camera on its first layout; tiles and the
+        // route paint on the next frame.
+        if (s.trips) await tester.pump(const Duration(milliseconds: 50));
         if (s.readHistory) {
           await tester.tap(find.byKey(const Key('faults.readHistory')));
           await settle(tester);

@@ -154,6 +154,13 @@ class SqliteLogStore implements LogStore {
         [..._cols(s), s.id]);
   }
 
+  @override
+  void deleteSession(int id) {
+    if (_closed) return;
+    // Metrics go with it (ON DELETE CASCADE).
+    _db.execute('DELETE FROM sessions WHERE id = ?', [id]);
+  }
+
   static SessionRecord _row(Row r) => SessionRecord(
         id: r['id'] as int,
         type: r['type'] as String,

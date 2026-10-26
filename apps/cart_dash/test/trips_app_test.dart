@@ -1,0 +1,146 @@
+// Trips › Now / History / Trends in the real pane (~512 px at 1280x720),
+// the trip detail, what a controller without some keys gets, and the
+// minimum-length setting.
+import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/apps/trips_app.dart';
+import 'package:cart_ui/cart_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers.dart';
+
+Future<void> tapKey(WidgetTester tester, String key) async {
+  await tester.tap(find.byKey(Key(key)));
+  await tester.pump();
+}
+
+void main() {
+  testWidgets('Now: this drive on top, the recorded trip as a live chart',
+      (tester) async {
+    final c = controllerFor(FakeBackend(values: cruising()),
+        app: 'builtin.trip', trip: sampleTrip(), sessionLog: sampleTripLog());
+    c.sessionLog.recorder.tick(kNow);
+    await pumpDash(tester, c);
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    final pane = tester.getSize(find.byType(TripsPane));
+    expect(pane.width, inInclusiveRange(480, 540));
+    expect(c.sessionLog.currentTrip, isNotNull, reason: 'resumed');
+    expect(find.textContaining('Recording this trip'), findsOneWidget);
+    expect(find.byKey(const Key('trip.miles.drive')), findsOneWidget);
+    final chart =
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('trips.chart')));
+    expect(chart.live, isTrue);
+    expect([for (final l in chart.lines) l.unit], ['mph', 'A']);
+    expect(chart.lines.first.points.length, greaterThan(300));
+    await tapKey(tester, 'trips.chart.volts');
+    final volts =
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('trips.chart')));
+    expect([for (final l in volts.lines) l.unit], ['V', 'A']);
+    c.dispose();
+  });
+
+  testWidgets('history: kept trips newest first, then one with its route',
+      (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: sampleTripLog());
+    c.sessionLog.recorder.tick(kNow);
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.history');
+    expect(tester.takeException(), isNull);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('trips.history.0')),
+            matching: find.textContaining('Driving now')),
+        findsOneWidget);
+    final row = find.byKey(const Key('trips.history.1'));
+    expect(find.descendant(of: row, matching: find.textContaining('Wh/mi')),
+        findsOneWidget);
+    expect(find.descendant(of: row, matching: find.textContaining('34 m')),
+        findsOneWidget);
+    await tester.tap(row);
+    await tester.pump();
+    expect(find.byKey(const Key('trips.detail')), findsOneWidget);
+    expect(find.byType(FlutterMap), findsOneWidget);
+    final polylines = tester.widget<PolylineLayer>(find.byType(PolylineLayer));
+    expect(polylines.polylines.length, greaterThan(1),
+        reason: 'coloured by speed');
+    final chart =
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('trips.chart')));
+    expect(chart.live, isFalse);
+    expect(chart.lines.first.points, isNotEmpty);
+    for (final f in ['Distance', 'Wh/mi', 'Energy used', 'Pack resistance']) {
+      expect(find.byKey(Key('trips.fact.$f')), findsOneWidget, reason: f);
+    }
+    expect(
+        tester.widget<Text>(find.byKey(const Key('trips.fact.Pack resistance')))
+            .data,
+        '≈ 25 mΩ');
+    expect(find.byKey(const Key('trips.gap.current')), findsNothing);
+    await tapKey(tester, 'pane.back');
+    expect(find.byKey(const Key('trips.history')), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('no pack current, no odometer: said, not shown as zero',
+      (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip',
+        sessionLog: sampleTripLog(open: false, current: false, odometer: false));
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.history');
+    final row = find.byKey(const Key('trips.history.0'));
+    expect(find.descendant(of: row, matching: find.text('— Wh/mi')),
+        findsOneWidget);
+    await tester.tap(row);
+    await tester.pump();
+    // Under the summary grid.
+    await tester.dragUntilVisible(find.byKey(const Key('trips.gap.current')),
+        find.byType(ListView).last, const Offset(0, -200));
+    expect(find.byKey(const Key('trips.gap.current')), findsOneWidget);
+    expect(find.byKey(const Key('trips.fact.Energy used')), findsNothing);
+    expect(find.byKey(const Key('trips.fact.Wh/mi')), findsNothing);
+    // Distance from GPS instead of the odometer.
+    expect(find.byKey(const Key('trips.fact.Distance')), findsOneWidget);
+    expect(find.textContaining('(GPS)'), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('Now names what the controller does not publish',
+      (tester) async {
+    final values = {...parked()}..remove(Keys.packCurrent);
+    final c = controllerFor(FakeBackend(values: values), app: 'builtin.trip');
+    await pumpDash(tester, c);
+    expect(find.byKey(const Key('trips.gap.current')), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('trends: Wh/mi and the low voltage per trip', (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: sampleTripLog());
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    expect(tester.takeException(), isNull);
+    final chart =
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('trips.trends')));
+    expect([for (final l in chart.lines) l.points.length], [6, 6]);
+    // Each day sagged lower: the newest trip has the lowest voltage.
+    final v = chart.lines[1].points;
+    expect(v.last.v, lessThan(v.first.v));
+    c.dispose();
+  });
+
+  testWidgets('Settings › Trips: the minimum length reaches the detector',
+      (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.settings');
+    await pumpDash(tester, c);
+    expect(find.text('Kept past 500 yd'), findsOneWidget);
+    await tapKey(tester, 'settings.page.trips');
+    await tester.tap(find.text('1 mi'));
+    await tester.pump();
+    expect(c.settings.tripKeepMeters, closeTo(1609.344, 1e-6));
+    expect(c.sessionLog.tripKeepMeters, closeTo(1609.344, 1e-6));
+    c.dispose();
+  });
+}

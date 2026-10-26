@@ -82,13 +82,17 @@ class DashController extends ChangeNotifier {
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock),
         _simTrip = simTrip,
         faultLog = faultLog ?? FaultLog.memory(clock: clock),
-        sessionLog = sessionLog ?? SessionLog.memory(clock: clock),
+        sessionLog = sessionLog ??
+            SessionLog.memory(
+                clock: clock, invertPackCurrent: profile.invertPackCurrent),
         controllerStore = controllerStore ?? ControllerStore.memory(),
         powerMonitor = PowerMonitor(clock: clock) {
     this.trip.attach(_bus, profile);
     this.faultLog.attach(backend, _bus);
-    // Charge sessions are recorded whichever screen is open.
+    // Charges and trips are recorded whichever screen is open.
     this.sessionLog.attach(backend.bus);
+    _syncTripKeep();
+    settings.addListener(_syncTripKeep);
     this.controllerStore.attach(backend, _bus);
     powerMonitor.attach(_bus, profile);
     backend.start();
@@ -127,6 +131,10 @@ class DashController extends ChangeNotifier {
     }
   }
 
+  /// Settings › Trips: how far a trip must go to be kept.
+  void _syncTripKeep() =>
+      sessionLog.tripKeepMeters = settings.tripKeepMeters;
+
   /// Points every wall-clock label at the owner's zone and 12/24 h choice.
   void _syncClock() => displayClock =
       WallClock(zoneId: settings.timeZone, use24h: settings.use24h);
@@ -156,8 +164,8 @@ class DashController extends ChangeNotifier {
   /// Cached fault history, odometer log and seen-live fault context.
   final FaultLog faultLog;
 
-  /// Charge sessions and their curves (cart_log): recorded from the bus for
-  /// the app's lifetime, shown on Charging.
+  /// Charge and trip sessions and their curves (cart_log): recorded from
+  /// the bus for the app's lifetime, shown on Charging and Trips.
   final SessionLog sessionLog;
 
   /// Map › Offline maps: downloaded areas and their tiles.
@@ -324,6 +332,7 @@ class DashController extends ChangeNotifier {
   void dispose() {
     registry.removeListener(_registryChanged);
     settings.removeListener(_syncClock);
+    settings.removeListener(_syncTripKeep);
     settings.removeListener(notifyListeners);
     homeLayout.dispose();
     faultLog.dispose();

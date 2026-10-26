@@ -6,6 +6,8 @@ import 'charge_summary.dart';
 import 'detector.dart';
 import 'model.dart';
 import 'store.dart';
+import 'trip_detector.dart';
+import 'trip_summary.dart';
 
 /// What one recorder step changed: samples written and session events.
 class RecorderChange {
@@ -23,7 +25,8 @@ class RecorderChange {
 /// [RecordHint] says so (at least every `every`, sooner on a change past the
 /// deadband, never twice for the same measurement). Samples are written in
 /// one transaction every [flushEvery] and whenever a session opens or
-/// closes; at a close the session's analyzer stores its metrics.
+/// closes; at a close the session's analyzer stores its metrics (a
+/// discarded session gets none).
 ///
 /// Sampled on a timer, like the trip meter: the bus only publishes changes,
 /// and the timestamps on the latest values say when they were measured.
@@ -36,9 +39,12 @@ class Recorder {
     this.tickEvery = const Duration(seconds: 1),
     this.flushEvery = const Duration(seconds: 5),
     void Function(String message)? log,
-  })  : detectors = detectors ?? [ChargeDetector(store)],
+  })  : detectors =
+            detectors ?? [ChargeDetector(store), TripDetector(store)],
         analyzers = {
-          for (final a in analyzers ?? const [ChargeAnalyzer()]) a.type: a
+          for (final a
+              in analyzers ?? const [ChargeAnalyzer(), TripAnalyzer()])
+            a.type: a
         },
         _now = clock ?? DateTime.now,
         _log = log ?? ((_) {});
