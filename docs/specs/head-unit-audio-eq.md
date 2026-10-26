@@ -292,6 +292,13 @@ input is **inferred**; live test 1 checks it.
 
 ## 6. Live tests for the owner
 
+**Result, 2026-10-26 (owner):** in the vendor Sound app, switching EQ presets audibly changes
+phone music played over Bluetooth through the external module. **verified** So frame 0x80 reaches
+the amplifier path and shapes all sources, phone included. Still open: which of the other tabs
+(balance was heard earlier, with L/R swapped by the cart's wiring; surround, bass, filters) have an
+audible effect.
+
+
 None of these have been run. Each one names the evidence that settles it. Watch with
 `adb shell logcat -b all | grep -E "RPC_SetEQData|APP2MCU|control: 8"`.
 
