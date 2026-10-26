@@ -176,7 +176,9 @@ class ReadingStats {
     }
     final u = unit == null ? '' : ' $unit';
     final lo = _fmt(min), hi = _fmt(max);
-    return lo == hi ? '$lo$u' : '$lo–$hi$u';
+    if (lo == hi) return '$lo$u';
+    // "-160 … 144": an en dash next to a minus sign reads as a subtraction.
+    return min < 0 ? '$lo … $hi$u' : '$lo–$hi$u';
   }
 
   String _fmt(double x) => x.toStringAsFixed(decimals);
