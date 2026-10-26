@@ -77,7 +77,7 @@ void main() {
     });
 
     test('pattern matching', () {
-      expect(Keys.matching('body.*'), ['body.lights']);
+      expect(Keys.matching('body.*'), ['body.lights', 'body.acc']);
       expect(Keys.matching('drive.speed_mph'), ['drive.speed_mph']);
       expect(Keys.matching('drive.nope'), isEmpty);
       expect(Keys.matches('charger.*', 'charger.volts'), isTrue);

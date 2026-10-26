@@ -93,6 +93,18 @@ const _minutesRec = RecordHint(every: Duration(minutes: 1), deadband: 5);
 const _ahRec = RecordHint(every: Duration(minutes: 1), deadband: 0.5);
 const _acRec = RecordHint(every: Duration(minutes: 1), deadband: 3);
 
+// Trips: about 1 Hz while the value moves past the deadband (the recorder
+// never samples a key twice within a second), a heartbeat when it holds.
+const _speedRec = RecordHint(every: Duration(seconds: 5), deadband: 0.5);
+const _kwRec = RecordHint(every: Duration(seconds: 5), deadband: 0.1);
+const _tempRec = RecordHint(every: Duration(minutes: 1), deadband: 1);
+
+/// Any 0.1 km step of the controller's odometer.
+const _odoRec = RecordHint(every: Duration(minutes: 1), deadband: 0.05);
+
+/// About 2 m of latitude (a little less of longitude): the route.
+const _gpsRec = RecordHint(every: Duration(seconds: 5), deadband: 0.00002);
+
 /// Every key the bus accepts. Publishing anything else throws, so a typo
 /// fails loudly instead of creating a value nobody reads.
 abstract final class Keys {
@@ -155,6 +167,7 @@ abstract final class Keys {
 
   // body.*
   static const bodyLights = 'body.lights';
+  static const bodyAcc = 'body.acc';
 
   // gps.*  (1-2 Hz; the head unit's own receiver)
   static const gpsFix = 'gps.fix';
@@ -166,7 +179,10 @@ abstract final class Keys {
 
   static const List<KeySpec> specs = [
     KeySpec(speedMph, ValueKind.number,
-        unit: 'mph', maxAge: _fast, description: 'Vehicle speed'),
+        unit: 'mph',
+        maxAge: _fast,
+        record: _speedRec,
+        description: 'Vehicle speed'),
     KeySpec(speedKmh, ValueKind.number,
         unit: 'km/h',
         maxAge: _fast,
@@ -184,6 +200,7 @@ abstract final class Keys {
     KeySpec(powerKw, ValueKind.number,
         unit: 'kW',
         maxAge: _fast,
+        record: _kwRec,
         description: 'Pack power; positive = draw, negative = regen'),
     KeySpec(parkBrake, ValueKind.boolean,
         maxAge: _slow,
@@ -215,13 +232,25 @@ abstract final class Keys {
     KeySpec(ctrlSupplyVoltage, ValueKind.number,
         unit: 'V', maxAge: _slow, description: 'Controller 12 V supply'),
     KeySpec(ctrlIgbtTempC, ValueKind.number,
-        unit: '°C', maxAge: _slow, description: 'Controller (MCU) temperature'),
+        unit: '°C',
+        maxAge: _slow,
+        record: _tempRec,
+        description: 'Controller (MCU) temperature'),
     KeySpec(ctrlMotorTempC, ValueKind.number,
-        unit: '°C', maxAge: _slow, description: 'Motor temperature'),
+        unit: '°C',
+        maxAge: _slow,
+        record: _tempRec,
+        description: 'Motor temperature'),
     KeySpec(ctrlBoardTempC, ValueKind.number,
-        unit: '°C', maxAge: _slow, description: 'Control board temperature'),
+        unit: '°C',
+        maxAge: _slow,
+        record: _tempRec,
+        description: 'Control board temperature'),
     KeySpec(ctrlOdometerKm, ValueKind.number,
-        unit: 'km', maxAge: _slow, description: 'Odometer (TotalMeater)'),
+        unit: 'km',
+        maxAge: _slow,
+        record: _odoRec,
+        description: 'Odometer (TotalMeater)'),
     KeySpec(ctrlOperatingHours, ValueKind.number,
         unit: 'h', maxAge: _slow, description: 'Controller operating time'),
     KeySpec(ctrlActiveFaultCode, ValueKind.number,
@@ -299,13 +328,25 @@ abstract final class Keys {
         maxAge: _charger, description: 'Active profile number'),
     KeySpec(bodyLights, ValueKind.boolean,
         description: 'Headlights on (head unit ILL input)'),
+    KeySpec(bodyAcc, ValueKind.boolean,
+        record: _eventRec,
+        description: 'Key on, as the head unit sees its ACC input. The '
+            'trip detector\'s fallback when the controller gives no key '
+            'state; not published yet (the QF ACC_ON/ACC_OFF broadcasts are '
+            'not wired to the bus)'),
     KeySpec(gpsFix, ValueKind.boolean,
         description: 'The receiver has a position fix. Published on each '
             'change, so its timestamp is when the fix came or went'),
     KeySpec(gpsLat, ValueKind.number,
-        unit: '°', maxAge: _gps, description: 'Latitude (WGS84)'),
+        unit: '°',
+        maxAge: _gps,
+        record: _gpsRec,
+        description: 'Latitude (WGS84)'),
     KeySpec(gpsLon, ValueKind.number,
-        unit: '°', maxAge: _gps, description: 'Longitude (WGS84)'),
+        unit: '°',
+        maxAge: _gps,
+        record: _gpsRec,
+        description: 'Longitude (WGS84)'),
     KeySpec(gpsHeadingDeg, ValueKind.number,
         unit: '°',
         maxAge: _gps,

@@ -30,6 +30,12 @@ class SessionClosed extends SessionEvent {
   const SessionClosed(super.session);
 }
 
+/// A session ended without being worth keeping (a trip shorter than
+/// `kTripKeepMeters`); already removed from the store, no summary.
+class SessionDiscarded extends SessionEvent {
+  const SessionDiscarded(super.session);
+}
+
 /// Finds sessions of one type from the bus and keeps their rows in the
 /// store. Pure logic: time comes in with every [update].
 abstract interface class SessionDetector {

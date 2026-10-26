@@ -19,8 +19,8 @@ class PlotSignal {
 
 /// A chart, declared: which session type, which signals on which axis, and
 /// an optional text signal whose changes become bands (the charge stage).
-/// Views bind it to a session and a store (Charging today; Trips, Battery
-/// and Home widgets later).
+/// Views bind it to a session and a store (Charging, Trips; Battery and
+/// Home widgets later).
 class ChartSpec {
   const ChartSpec({
     required this.sessionType,
@@ -51,6 +51,24 @@ class ChartSpec {
       PlotSignal(Keys.chargerAmps, label: 'Amps', axis: ChartAxis.right),
     ],
     bandKey: Keys.chargerStage,
+  );
+
+  /// A trip: speed (left) and pack amps (right).
+  static const tripSpeed = ChartSpec(
+    sessionType: SessionTypes.trip,
+    signals: [
+      PlotSignal(Keys.speedMph, label: 'Speed', axis: ChartAxis.left),
+      PlotSignal(Keys.packCurrent, label: 'Amps', axis: ChartAxis.right),
+    ],
+  );
+
+  /// A trip: pack volts (left, the sag) and amps (right).
+  static const tripVolts = ChartSpec(
+    sessionType: SessionTypes.trip,
+    signals: [
+      PlotSignal(Keys.packVoltage, label: 'Volts', axis: ChartAxis.left),
+      PlotSignal(Keys.packCurrent, label: 'Amps', axis: ChartAxis.right),
+    ],
   );
 }
 
