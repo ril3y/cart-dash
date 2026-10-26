@@ -3,7 +3,11 @@
 import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
-import 'package:cart_dash/main.dart' show kHeadUnitWindow, makeBackend;
+import 'package:cart_dash/main.dart' show makeBackend;
+import 'package:cart_dash/src/controller/usb_serial_link.dart'
+    show usbSerialConnector;
+import 'package:cart_dash/src/head_unit/units/mac_dev.dart'
+    show kHeadUnitWindow;
 import 'package:cart_dash/src/app.dart';
 import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
@@ -103,10 +107,16 @@ void main() {
         () => makeBackend(const SourceConfig(excar: SourceMode.replay), assets),
         throwsUnsupportedError);
     // Controller `live` is wired now: makeBackend builds the backend with the
-    // USB-serial connector (the FTDI link is opened lazily on start, so this
-    // succeeds off-device); it no longer throws.
-    expect(makeBackend(const SourceConfig(excar: SourceMode.live), assets),
+    // head unit's USB-serial connector (the FTDI link is opened lazily on
+    // start, so this succeeds off-device); without one it is a readable
+    // error.
+    expect(
+        makeBackend(const SourceConfig(excar: SourceMode.live), assets,
+            serial: usbSerialConnector),
         isA<DashBackend>());
+    expect(
+        () => makeBackend(const SourceConfig(excar: SourceMode.live), assets),
+        throwsArgumentError);
   });
 
   testWidgets('sim charging scenario: battery health and fault history',

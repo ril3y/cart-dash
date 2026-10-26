@@ -1,6 +1,6 @@
 # Head unit abstraction (HeadUnit master class + selection)
 
-**Status:** DESIGN, 2026-10-26. Produced by a multi-agent design pass (3 competing designs, scored and synthesized). Not built yet. Unit facts it relies on are in `docs/head-units/k706.md`.
+**Status:** SLICE 1 BUILT, 2026-10-26 (see "Slice 1 built" at the end). Originally DESIGN, 2026-10-26. Produced by a multi-agent design pass (3 competing designs, scored and synthesized). Not built yet. Unit facts it relies on are in `docs/head-units/k706.md`.
 
 ## Scores
 
@@ -239,3 +239,46 @@ READ-ONLY toward controller/charger: unchanged. controllerTransport() only selec
   sources, relay channels, charger). The wizard writes the cart profile's input map.
 - Hardware choices like Data sources become developer-only; normal operation derives from the
   detected hardware and the cart profile.
+
+## Slice 1 built (2026-10-26)
+
+Built in `apps/cart_dash/lib/src/head_unit/` (`head_unit.dart`, `resolver.dart`,
+`units/{qf,generic_android,mac_dev}.dart`) and `HeadUnitChannel.kt`. main.dart has no
+`Platform.isAndroid` check left: `final unit = await resolveHeadUnit();` then
+`unit.takeScreen()`, `unit.defaultSources`, `unit.controllerTransport()` (into
+`makeBackend(serial:)`), `unit.locationSourceFactory()`, `unit.mediaSource()`, `unit.wifi()`.
+The unit is held on `DashController.headUnit` and shown read-only in Settings › About.
+
+How it differs from the slice above:
+
+- **Platform family, not one-off units** (owner, 2026-10-26): the QF firmware (com.qf.* apps,
+  `mcu_service`, `ro.qf.*` / `persist.sys.qf.*`, QF00x revisions, usually Unisoc UMS512 /
+  `ro.qf.platform` 7862) ships under many brands. So the unit is `QfHeadUnit` (platform id
+  `qf`), detected by QF signals only (any QF prop, `mcu_service`, `com.qf.framework`, a
+  `QF…` hardware revision; threshold 3), and it owns everything QF-generic: QF media and
+  volume, Wi-Fi, immersive, live source defaults, the FTDI cable, and the GPS re-request quirk
+  of the Unisoc location service. A `QfModel` entry adds only model data (name, screen size,
+  later harness/pinout); `k706` is the one entry today, matched on `ro.product.model` /
+  fingerprint. An unknown QF unit gets the whole platform as model `unknown` with a run-time
+  display. There is no `K706HeadUnit` class; nothing QF-generic is named K706.
+- **No override in Settings / DashSettings** (owner decision): step 7 is skipped. The only
+  override is developer-only, `--dart-define=HEAD_UNIT=qf|generic-android|mac-dev`, honoured
+  on Android.
+- **Identity** also reports which of a fixed list of services (`mcu_service`, via
+  `ServiceManager.checkService`) and packages (`com.qf.framework`) exist. Still read-only.
+- **GPS re-request is a unit setting:** `AndroidLocationSource(rerequestAfter:)` sends
+  `{rerequestAfterMs: n}` as the `cartdash/location` listen argument; LocationChannel.kt runs
+  its watchdog and the on-resume re-request only when it is set. QF: 10 s. Generic Android:
+  none (one plain request).
+- **Volume:** `HeadUnitVolume` / `VolumeReading` moved to `media/head_unit_volume.dart`;
+  `HeadUnit.volume()` is the capability, and `QfMediaSource` no longer creates a `QfVolume`
+  itself (the QF unit passes one in).
+- **Generic Android** defaults to the simulator (spec), keeps immersive and the plain GPS
+  request, and offers the FTDI cable only if the live controller is chosen in Data sources.
+  The Mac dev host has no controller transport, so `excar: live` there is a readable error.
+- **Not done in this slice:** step 9 (`HeadUnitFrame`/Mac window from the unit's display;
+  `QfModel.screenSize` is recorded but not yet consumed), the capability stubs (launcher,
+  audio, boot art, hidden menu), and the other `Platform.isAndroid` checks outside main.dart
+  (`adb_keeper.dart`, `system_time.dart`, `screen_brightness.dart`, `input_mapping_page.dart`,
+  `recorder_page.dart`).
+

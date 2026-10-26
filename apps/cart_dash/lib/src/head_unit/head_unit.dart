@@ -1,0 +1,118 @@
+import 'package:cart_core/cart_core.dart'
+    show LocationSource, SerialConnector, SourceConfig, SourceMode;
+import 'package:media_source/media_source.dart';
+
+import '../media/head_unit_volume.dart';
+import '../wifi/wifi_source.dart';
+
+/// What Cart Dash runs on (docs/specs/head-unit-abstraction.md). Resolved
+/// once at start-up by `resolveHeadUnit` (resolver.dart) from the unit's own
+/// identity, never set by the owner; everything hardware-specific in main()
+/// comes from here instead of a `Platform.isAndroid` check.
+///
+/// Capabilities are nullable and default to absent: a unit overrides only
+/// what it has, and the app falls back (simulator, NoMediaSource, no Wi-Fi
+/// page) on null. The connectors handed to cart_core are the same opaque
+/// ones it always took; the unit only chooses which.
+abstract class HeadUnit {
+  const HeadUnit(this.identity);
+
+  /// What the unit reported about itself (empty off-device).
+  final HeadUnitIdentity identity;
+
+  /// Stable platform id: `qf`, `generic-android` or `mac-dev` (also the
+  /// `--dart-define=HEAD_UNIT=<id>` bench override).
+  String get id;
+
+  /// For Settings › About.
+  String get displayName;
+
+  /// Makes Cart Dash the whole screen before the first frame (Android:
+  /// immersive, the app's own status bar replaces the firmware's; the Mac:
+  /// a fixed 1280x720 window). Default: nothing.
+  Future<void> takeScreen() async {}
+
+  /// Source defaults when neither Settings nor a `--dart-define` chose: live
+  /// where a real cart is wired to this unit, the simulator elsewhere.
+  bool get expectsLiveController => false;
+  bool get expectsLiveCharger => false;
+
+  SourceConfig get defaultSources => SourceConfig(
+      excar: expectsLiveController ? SourceMode.live : SourceMode.sim,
+      charger: expectsLiveCharger ? SourceMode.live : SourceMode.sim);
+
+  /// The controller cable (`excar: live`); null = the unit has none.
+  SerialConnector? controllerTransport() => null;
+
+  /// The unit's GPS receiver; null = none (the demo loop instead). Live by
+  /// default where present (`GPS_SOURCE` overrides).
+  LocationSource Function()? locationSourceFactory() => null;
+
+  /// The phone's music; null = none (NoMediaSource).
+  MediaSource? mediaSource() => null;
+
+  /// The unit's own volume and mute; each call is a new one, owned by
+  /// whoever takes it (the K706's media source takes it).
+  HeadUnitVolume? volume() => null;
+
+  /// Wi-Fi Cart Dash can manage; null = no Wi-Fi page.
+  WifiSource? wifi() => null;
+
+  @override
+  String toString() => 'HeadUnit($id)';
+}
+
+/// Where the app runs.
+enum HostPlatform { android, macOS, web, other }
+
+/// A head unit's identity as read once at start-up (HeadUnitChannel.kt on
+/// Android: SDK level, a fixed list of system properties, and which of a
+/// fixed list of vendor services and packages exist). Pure data, so
+/// detection is testable with made-up snapshots.
+class HeadUnitIdentity {
+  const HeadUnitIdentity(
+      {required this.host,
+      this.sdkInt,
+      this.props = const {},
+      this.services = const {},
+      this.packages = const {}});
+
+  /// From the `identity` channel reply; anything unreadable is dropped.
+  factory HeadUnitIdentity.fromChannel(Object? reply) {
+    if (reply is! Map) {
+      return const HeadUnitIdentity(host: HostPlatform.android);
+    }
+    final props = <String, String>{};
+    final raw = reply['props'];
+    if (raw is Map) {
+      for (final e in raw.entries) {
+        final k = e.key, v = e.value;
+        if (k is String && v is String && v.isNotEmpty) props[k] = v;
+      }
+    }
+    Set<String> names(Object? list) =>
+        list is List ? list.whereType<String>().toSet() : const {};
+    return HeadUnitIdentity(
+        host: HostPlatform.android,
+        sdkInt: (reply['sdkInt'] as num?)?.toInt(),
+        props: props,
+        services: names(reply['services']),
+        packages: names(reply['packages']));
+  }
+
+  final HostPlatform host;
+  final int? sdkInt;
+
+  /// `ro.product.model`, `ro.qf.platform`, … (unset ones are absent).
+  final Map<String, String> props;
+
+  /// System services that exist (`mcu_service`, …).
+  final Set<String> services;
+
+  /// Vendor packages that are installed (`com.qf.framework`, …).
+  final Set<String> packages;
+
+  String? prop(String key) => props[key];
+  String? get model => props['ro.product.model'];
+  String? get fingerprint => props['ro.build.fingerprint'];
+}

@@ -6,6 +6,7 @@ import '../bus_model.dart';
 import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../format.dart';
+import '../head_unit/head_unit.dart';
 import '../settings.dart';
 import '../shell/pane.dart';
 import '../shell/top_bar_stats.dart';
@@ -639,6 +640,11 @@ class _AboutSection extends StatelessWidget {
       Text('Cart Dash 0.1.0 · M0 (simulators, no hardware)',
           style: t.body.copyWith(fontWeight: FontWeight.w600)),
       Text('Cart: ${dash.profile.name}', style: t.small),
+      if (dash.headUnit case final unit?) ...[
+        Text('Head unit: ${unit.displayName}', style: t.small),
+        if (_identityLine(unit.identity) case final line?)
+          Text(line, style: t.small),
+      ],
       const SizedBox(height: 14),
       Text(
           'Read-only: the dash never writes to the motor controller. Charger '
@@ -658,6 +664,18 @@ class _AboutSection extends StatelessWidget {
           style: t.small),
     ]);
   }
+}
+
+/// The detected unit's own identity, for the reversing notes: model,
+/// firmware build and QF platform where the unit reports them.
+String? _identityLine(HeadUnitIdentity id) {
+  final parts = [
+    id.model,
+    id.prop('ro.build.display.id'),
+    if (id.prop('ro.qf.platform') case final p?) 'QF $p',
+    if (id.sdkInt case final sdk?) 'SDK $sdk',
+  ].whereType<String>();
+  return parts.isEmpty ? null : parts.join(' · ');
 }
 
 class _HomeSection extends StatelessWidget {

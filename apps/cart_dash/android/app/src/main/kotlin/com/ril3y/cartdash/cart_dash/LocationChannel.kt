@@ -26,6 +26,10 @@ import io.flutter.plugin.common.EventChannel
  * active for 6 of 62 minutes while the receiver had an 11-satellite fix).
  * Here the request lives in the app process for as long as Dart listens.
  *
+ * The listen argument is the head unit's setting: `{rerequestAfterMs: n}`
+ * turns on the watchdog below (the K706 passes 10000); null or 0 makes one
+ * plain request (any other Android unit).
+ *
  * Events are maps: `{type: fix, lat, lon, speed?, bearing?, accuracy?,
  * altitude?, time}`, `{type: sats, used, visible}`, `{type: lost}`,
  * `{type: error, message}`.
@@ -39,17 +43,18 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
     private var sink: EventChannel.EventSink? = null
     private var lastFixAt = 0L
     private var active = false // permission and receiver checked
+    private var staleMs = 0L // 0 = no watchdog
 
     // The K706 location service has been seen dropping the app's request
     // right after a start (Android then shows it inactive with no
     // removeUpdates from us), so while Dart listens, a request that has
-    // delivered nothing for 10 s is made again. Indoors, with no fix at all,
-    // that is one cheap re-request every 10 s.
+    // delivered nothing for [staleMs] (10 s there) is made again. Indoors,
+    // with no fix at all, that is one cheap re-request every 10 s.
     private val watchdog = object : Runnable {
         override fun run() {
-            if (sink == null) return
-            if (System.currentTimeMillis() - lastFixAt > STALE_MS) request()
-            main.postDelayed(this, STALE_MS)
+            if (sink == null || staleMs <= 0) return
+            if (System.currentTimeMillis() - lastFixAt > staleMs) request()
+            main.postDelayed(this, staleMs)
         }
     }
 
@@ -96,7 +101,6 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
 
     private companion object {
         const val TAG = "CartDashGps"
-        const val STALE_MS = 10_000L
     }
 
     init {
@@ -105,7 +109,9 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
 
     @SuppressLint("MissingPermission") // checked just below
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-        Log.i(TAG, "listen")
+        staleMs = ((arguments as? Map<*, *>)?.get("rerequestAfterMs") as? Number)
+            ?.toLong()?.coerceAtLeast(0L) ?: 0L
+        Log.i(TAG, "listen (re-request after $staleMs ms)")
         sink = events
         if (app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
             PackageManager.PERMISSION_GRANTED
@@ -124,7 +130,12 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
             if (System.currentTimeMillis() - it.time < 10_000L) listener.onLocationChanged(it)
         }
         main.removeCallbacks(watchdog)
-        main.postDelayed(watchdog, STALE_MS)
+        if (staleMs > 0) main.postDelayed(watchdog, staleMs)
+    }
+
+    /** The activity came back to the front: request again if the unit asked for it. */
+    fun resumed() {
+        if (staleMs > 0) request()
     }
 
     /** (Re)registers the GPS request and the satellite callback. */
