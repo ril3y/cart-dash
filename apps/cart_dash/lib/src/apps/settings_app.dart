@@ -7,6 +7,7 @@ import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../settings.dart';
 import '../shell/pane.dart';
+import '../shell/top_bar_stats.dart';
 import '../wifi/wifi_page.dart';
 import '../wifi/wifi_source.dart';
 import 'faults_page.dart';
@@ -24,7 +25,8 @@ const kCartColors = <String, Color>{
 };
 
 /// Settings (parked only): a list of pages (Faults first, with the active
-/// count; Display; Home; Charger; Data sources; About). The status-bar fault
+/// count; Display, with its Top bar page; Home; Charger; Data sources;
+/// About). The status-bar fault
 /// icon opens Faults directly.
 class SettingsPane extends StatelessWidget {
   const SettingsPane({super.key});
@@ -38,6 +40,10 @@ class SettingsPane extends StatelessWidget {
       'wifi' when dash.wifi != null => WifiPage(wifi: dash.wifi!, onBack: back),
       'display' =>
         _Page(title: 'Display', onBack: back, child: const _DisplaySection()),
+      'topbar' => _Page(
+          title: 'Top bar',
+          onBack: () => dash.openSettings('display'),
+          child: const _TopBarSection()),
       'home' => _Page(title: 'Home', onBack: back, child: const _HomeSection()),
       'charger' =>
         _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
@@ -235,6 +241,25 @@ class _DisplaySection extends StatelessWidget {
           maxLength: 24,
           onFieldSubmitted: (v) => s.cartName = v,
           onChanged: (v) => s.cartName = v,
+        ),
+      ),
+      _Row(
+        label: 'Top bar',
+        sub: 'Live figures beside the battery, always in view',
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: const Key('settings.topbar.open'),
+            style: TextButton.styleFrom(minimumSize: const Size(64, 64)),
+            onPressed: () => context.dashRead.openSettings('topbar'),
+            child: Text(switch ([
+              for (final id in s.topBar)
+                if (kTopBarStatsById[id] case final st?) st.label
+            ]) {
+              [] => 'Choose figures',
+              final l => l.join(' · '),
+            }),
+          ),
         ),
       ),
       _Row(
@@ -499,5 +524,89 @@ class _HomeSection extends StatelessWidget {
         child: const Text('Edit widgets'),
       ),
     );
+  }
+}
+
+/// Settings › Top bar: which live figures sit beside the battery glyph, in
+/// order (up to [kTopBarMax]). Pinned ones are listed first, in bar order.
+class _TopBarSection extends StatelessWidget {
+  const _TopBarSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final s = context.dash.settings;
+    final on = [
+      for (final id in s.topBar)
+        if (kTopBarStatsById[id] case final st?) st
+    ];
+    final off = [
+      for (final st in kTopBarStats)
+        if (!on.contains(st)) st
+    ];
+    final full = on.length >= kTopBarMax;
+    void set(List<TopBarStat> l) => s.topBar = [
+          for (final st in l) st.id,
+          // Unknown ids (a figure since removed) keep their place at the end.
+          for (final id in s.topBar)
+            if (!kTopBarStatsById.containsKey(id)) id
+        ];
+
+    Widget row(TopBarStat st, int? i) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: CartTile(
+            key: Key('settings.topbar.${st.id}'),
+            padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+            onTap: i == null && full
+                ? null
+                : () => set(i == null ? [...on, st] : ([...on]..remove(st))),
+            child: SizedBox(
+              height: 64,
+              child: Row(children: [
+                Expanded(
+                  child: Text(st.label,
+                      style: context.type.body
+                          .copyWith(fontWeight: FontWeight.w600)),
+                ),
+                TopBarFigure(st),
+                const SizedBox(width: 8),
+                if (i != null && i > 0)
+                  IconButton(
+                    key: Key('settings.topbar.${st.id}.up'),
+                    tooltip: 'Move left',
+                    constraints:
+                        const BoxConstraints(minWidth: 64, minHeight: 64),
+                    icon: Icon(Icons.arrow_upward_rounded, color: p.text),
+                    onPressed: () => set([...on]
+                      ..removeAt(i)
+                      ..insert(i - 1, st)),
+                  )
+                else
+                  const SizedBox(width: 64),
+                Switch(
+                  key: Key('settings.topbar.${st.id}.switch'),
+                  value: i != null,
+                  onChanged: i == null && full
+                      ? null
+                      : (v) => set(v ? [...on, st] : ([...on]..remove(st))),
+                ),
+              ]),
+            ),
+          ),
+        );
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Text(
+            'Up to $kTopBarMax figures beside the battery, left to right in '
+            'this order. A figure steps aside while its own page or widget '
+            'is open. Speed, charge, range and kW are always on the stage.',
+            key: const Key('settings.topbar.note'),
+            style: context.type.caption),
+      ),
+      for (final (i, st) in on.indexed) row(st, i),
+      for (final st in off) row(st, null),
+    ]);
   }
 }

@@ -15,6 +15,7 @@
     "motor_temp_c": "MotorTemperature",
     "fwd_di": "FwdDI",
     "rev_di": "RevDI",
+    "brake_di": "BrakeDI",
     "active_fault": "ActiveFault",
     "runtime_h": "OperatingTime",
     "odo_km": "TotalMeater"

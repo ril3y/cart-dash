@@ -8,7 +8,7 @@ what changed.
 
 ## The shell now
 
-    StatusBar 56   battery glyph · CART DASH · [alert] [links down] [status] BT clock
+    StatusBar 56   battery glyph [pinned figures] · CART DASH · [alert] [links down] [status] BT clock
     CarStage 640 | ContentPane 544 | Rail 96 (Home, Media, Apps, Settings | volume)
 
 Light first (#ECECEC, near-black ink, Atlas blue #4BB3E6). Night uses the
@@ -22,7 +22,9 @@ lining figures, speed at 132 px.
 | Speed | Inside the arch (hidden while charging, when it is 0 anyway) |
 | SOC | On top of the arch; big inside the arch while charging. The status bar has a battery *glyph* only, with no number |
 | Gear | The circled letter, top right of the stage |
-| Pack volts and current | Battery pane |
+| Pack volts and current | Battery pane, or the status bar when pinned there (Settings › Display › Top bar; pack volts by default). A pinned figure steps aside while a pane or Home widget showing it is open |
+| Pinned figures | Up to 3 beside the battery glyph: pack V, pack A, MCU and motor °C, 12 V supply, key voltage, this drive's miles. Not speed, SOC, range or kW (the stage's). 24 px; faint while stale or unknown; figures that do not fit beside a long cart name drop whole, from the end |
+| Brake input | Brake telltale beside the gear, only while `drive.brake_input` (BrakeDI) is on and fresh. Not called a parking brake: unverified whether it reads the pedal switch or the park lock |
 | Limit reason | One line under MPH, only while limiting ("Limited to 25 mph", "Low battery: less power", "Running hot: less power", "At full power") |
 | Fault state | The status-bar alert slot. It steps aside while Settings is open, because the Faults row and page show the faults there |
 | Headlights | Headlamp glyph on the stage. It steps aside while the Lighting pane is open, because that pane's switch shows the state |

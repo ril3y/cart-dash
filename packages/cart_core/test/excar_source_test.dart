@@ -68,12 +68,16 @@ void main() {
   late MuteLink lastLink;
 
   Future<(ExcarBusSource, VehicleBus, FakeClock)> rig(
-      {bool drive = true}) async {
+      {bool drive = true, Map<String, int> poke = const {}}) async {
     final clock = FakeClock();
     final table = await tables.varTable('TFW-P0301');
     final link = MuteLink(SimulatedExcarLink.fromSeed(assets.simSeedJson!,
         scenarioTable: drive ? table : null, elapsed: () => clock.elapsed));
     lastLink = link;
+    final target = (link.inner as SimulatedExcarLink).target;
+    for (final e in poke.entries) {
+      target.setU16(table[e.key].addr, e.value);
+    }
     final bus = VehicleBus();
     final src = ExcarBusSource(
         link: link,
@@ -158,6 +162,50 @@ void main() {
     // Cross-check speed from rpm agrees with VehSpeedKmh in the sim.
     expect(bus.number(Keys.speedFromRpmMph), closeTo(0, 0.1));
     await src.close();
+  });
+
+  group('brake input (BrakeDI)', () {
+    test('the dump (BrakeType 8 = 1_DI, BrakeDI 1): on', () async {
+      final (src, bus, clock) = await rig(drive: false);
+      expect(src.brakeInputShown, isTrue);
+      clock.advance(const Duration(milliseconds: 100));
+      await src.step();
+      expect(bus.latest(Keys.brakeInput)?.asBool, isTrue);
+      expect(bus.latest(Keys.brakeInput)!.isFresh, isTrue);
+      await src.close();
+    });
+
+    test('scripted drive: on while parked, off while driving', () async {
+      final (src, bus, clock) = await rig();
+      final seen = <double, bool?>{};
+      for (var i = 1; i <= 600; i++) {
+        clock.advance(const Duration(milliseconds: 100));
+        await src.step();
+        seen[i / 10] = bus.latest(Keys.brakeInput)?.asBool;
+      }
+      expect(seen[1.5], isTrue, reason: 'parked');
+      expect(seen[25.0], isFalse, reason: 'cruising');
+      expect(seen[59.0], isTrue, reason: 'parked again');
+      await src.close();
+    });
+
+    test('hidden by the table (BrakeType not 1_DI): never published', () async {
+      final (src, bus, clock) = await rig(drive: false, poke: {'BrakeType': 1});
+      expect(src.brakeInputShown, isFalse);
+      clock.advance(const Duration(milliseconds: 100));
+      await src.step();
+      expect(bus.latest(Keys.brakeInput), isNull);
+      await src.close();
+    });
+
+    test('goes stale with the link', () async {
+      final (src, bus, clock) = await rig(drive: false);
+      clock.advance(const Duration(milliseconds: 100));
+      await src.step();
+      lastLink.mute = true;
+      await src.run();
+      expect(bus.latest(Keys.brakeInput)!.isStale, isTrue);
+    });
   });
 
   test('a silent controller: values go stale, the loop ends, link lost',

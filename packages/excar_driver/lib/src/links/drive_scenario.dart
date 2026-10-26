@@ -218,6 +218,11 @@ class ScenarioDriver {
     target.setI16(a('ThroOpening'), f.throttlePct.round());
     target.setU16(a('FwdDI'), 1);
     target.setU16(a('RevDI'), 0);
+    // The brake input (the dump read 1, parked) is on while stopped
+    // without throttle and off while driving.
+    if (table.contains('BrakeDI')) {
+      target.setU16(a('BrakeDI'), kmh < 0.1 && f.throttlePct == 0 ? 1 : 0);
+    }
     final heat = (t / 60).clamp(0, 30);
     target.setI16(
         a('IGBTTemperature'), _base['IGBTTemperature']! + heat.round());

@@ -449,9 +449,10 @@ void main() {
         expect(texts.where((t) => t == '0'), hasLength(1), reason: '$id speed');
         expect(texts.where((t) => t == '88%'), hasLength(1), reason: '$id SOC');
         expect(texts.where((t) => t == 'R'), hasLength(1), reason: '$id gear');
-        expect(texts.where((t) => t.contains('47.9')).length,
-            {'builtin.battery', 'builtin.controller'}.contains(id) ? 1 : 0,
-            reason: '$id volts (Battery and Controller panes only)');
+        // Pack volts are pinned to the top bar by default; the figure
+        // steps aside on the Battery and Controller panes, which show it.
+        expect(texts.where((t) => t.contains('47.9')), hasLength(1),
+            reason: '$id volts (top bar, or the Battery/Controller pane)');
         expect(texts.where((t) => t.contains('25 mph')), hasLength(1),
             reason: '$id limit');
         for (final badge in ['Driving', 'Parked', 'Key off', 'Speed cap 25']) {

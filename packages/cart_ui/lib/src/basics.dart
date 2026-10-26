@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'tokens.dart';
@@ -330,11 +332,58 @@ class _HeadlampPainter extends CustomPainter {
     canvas.drawPath(lamp, pen);
     // Low beams, angled down.
     for (final y in [.3, .5, .7]) {
-      canvas.drawLine(Offset(w * .06, h * y + h * .06),
-          Offset(w * .36, h * y), pen);
+      canvas.drawLine(
+          Offset(w * .06, h * y + h * .06), Offset(w * .36, h * y), pen);
     }
   }
 
   @override
   bool shouldRepaint(_HeadlampPainter o) => o.color != color;
+}
+
+/// The brake telltale: a "!" in a circle between two arcs, as on a car
+/// cluster (the generic brake symbol, not the "P" parking one). Material
+/// has no brake symbol.
+class BrakeIcon extends StatelessWidget {
+  const BrakeIcon({super.key, this.size = 32, this.color, this.label});
+  final double size;
+  final Color? color;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: CustomPaint(
+          size: Size(size * 1.3, size),
+          painter: _BrakePainter(color ?? context.palette.text),
+        ),
+      );
+}
+
+class _BrakePainter extends CustomPainter {
+  _BrakePainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height, w = size.width;
+    final c = Offset(w / 2, h / 2);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = h * .085
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(c, h * .3, pen);
+    // The arcs either side, about 100 degrees each.
+    final outer = Rect.fromCircle(center: c, radius: h * .45);
+    const sweep = 1.75;
+    canvas.drawArc(outer, math.pi - sweep / 2, sweep, false, pen);
+    canvas.drawArc(outer, -sweep / 2, sweep, false, pen);
+    // The "!".
+    canvas.drawLine(Offset(c.dx, h * .3), Offset(c.dx, h * .54), pen);
+    canvas.drawCircle(Offset(c.dx, h * .67), h * .05, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_BrakePainter o) => o.color != color;
 }

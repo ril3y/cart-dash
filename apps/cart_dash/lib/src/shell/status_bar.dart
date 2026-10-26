@@ -7,12 +7,16 @@ import 'package:media_source/media_source.dart';
 
 import '../bus_model.dart';
 import '../dash_controller.dart';
+import 'top_bar_stats.dart';
 
-/// 56 px status bar: battery glyph (the SOC number lives on the arch), the
-/// wordmark in the middle, then one alert slot (only while a fault or alarm
+/// 56 px status bar: battery glyph (the SOC number lives on the arch) and
+/// the owner's pinned figures (Settings › Top bar, up to [kTopBarMax], each
+/// stepping aside while a pane or widget showing it is open), the wordmark
+/// in the middle, then one alert slot (only while a fault or alarm
 /// is active; tap -> Settings > Faults), link icons only while a link is
 /// down, apps' status widgets, Bluetooth and the clock. The SIM/REPLAY
-/// marker is a faint dev note.
+/// marker is a faint dev note. Figures that do not fit beside the
+/// wordmark (a long cart name) drop whole, from the end.
 ///
 /// On screen while driving: every text is 24 px; the wordmark and the dev
 /// marker are not glance content and fade out while moving.
@@ -29,6 +33,10 @@ class StatusBar extends StatelessWidget {
     final moving = bus.moving;
     final soc = bus.displaySoc;
     final charging = bus.flag(Keys.chargerCharging) ?? false;
+    final stats = [
+      for (final id in dash.settings.topBar)
+        if (kTopBarStatsById[id] case final s? when !s.shownElsewhere(dash)) s
+    ];
     return SizedBox(
       height: height,
       child: Padding(
@@ -42,7 +50,34 @@ class StatusBar extends StatelessWidget {
                   charging: charging,
                   color: soc.stale ? p.textFaint : null),
               const SizedBox(width: 18),
-              _Fade(visible: !moving, child: _DevMarker(dash.backend.config)),
+              // One run, StatusBar.height tall: what wraps is clipped away,
+              // and nothing runs into the wordmark.
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Wrap(
+                    spacing: 18,
+                    runSpacing: height,
+                    clipBehavior: Clip.hardEdge,
+                    children: [
+                      for (final s in stats)
+                        SizedBox(
+                            height: height,
+                            child:
+                                Center(widthFactor: 1, child: TopBarFigure(s))),
+                      SizedBox(
+                        height: height,
+                        child: Center(
+                          widthFactor: 1,
+                          child: _Fade(
+                              visible: !moving,
+                              child: _DevMarker(dash.backend.config)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ]),
           ),
           _Fade(

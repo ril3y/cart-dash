@@ -22,6 +22,13 @@ const int kDayFrom = 7;
 /// Night by the fixed schedule at [t] (local time).
 bool nightBySchedule(DateTime t) => t.hour >= kNightFrom || t.hour < kDayFrom;
 
+/// Status-bar figures the owner can pin (Settings › Top bar): at most this
+/// many fit beside the battery glyph at 1280 px ...
+const int kTopBarMax = 3;
+
+/// ... and pack voltage until the owner chooses (ids from `kTopBarStats`).
+const List<String> kTopBarDefault = ['pack.voltage'];
+
 /// Owner settings, persisted with shared_preferences (`settings.v1`).
 class DashSettings extends ChangeNotifier {
   DashSettings._(this._prefs, this.defaultColor);
@@ -38,6 +45,7 @@ class DashSettings extends ChangeNotifier {
   String? _chargerId;
   String? _chargerName;
   String? _cartName;
+  List<String> _topBar = kTopBarDefault;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -45,12 +53,14 @@ class DashSettings extends ChangeNotifier {
       ThemeChoice theme = ThemeChoice.auto,
       Color? cartColor,
       SourceConfig? sources,
-      List<WateringLog> watering = const []}) {
+      List<WateringLog> watering = const [],
+      List<String> topBar = kTopBarDefault}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
       .._cartColor = cartColor
       .._sources = sources
-      .._watering = watering;
+      .._watering = watering
+      .._topBar = _capTopBar(topBar);
   }
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
@@ -82,6 +92,18 @@ class DashSettings extends ChangeNotifier {
     _cartName = (t == null || t.isEmpty) ? null : t;
     _changed();
   }
+
+  /// The figures in the status bar, in order (ids from `kTopBarStats`;
+  /// unknown ids are kept but not shown). Duplicates drop and the list is
+  /// cut to [kTopBarMax].
+  List<String> get topBar => _topBar;
+  set topBar(List<String> ids) {
+    _topBar = _capTopBar(ids);
+    _changed();
+  }
+
+  static List<String> _capTopBar(List<String> ids) =>
+      List.unmodifiable(ids.toSet().take(kTopBarMax));
 
   /// The charger picked in Charging › Scan (BLE device id and its label);
   /// null = scan for the strongest charger.
@@ -130,6 +152,7 @@ class DashSettings extends ChangeNotifier {
             'scenario': _sources!.scenario.name,
           },
         if (_cartName != null) 'cartName': _cartName,
+        'topBar': _topBar,
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
         'watering': [
@@ -151,6 +174,8 @@ class DashSettings extends ChangeNotifier {
       );
     }
     _cartName = j['cartName'] as String?;
+    final top = j['topBar'] as List?;
+    if (top != null) _topBar = _capTopBar(top.cast<String>());
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;

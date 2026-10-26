@@ -16,7 +16,10 @@ import '../format.dart';
 /// - speed + MPH inside the arch, and the limit reason as one quiet line
 ///   under MPH only while something limits;
 /// - the circled gear letter top right, a headlight icon beside it only
-///   while the lights are on;
+///   while the lights are on, and a brake telltale only while the
+///   controller's brake input is on (fresh; unknown or stale shows
+///   nothing). Not called a parking brake: on these carts the park lock
+///   holds the pedal switch, and which one the input reads is unverified;
 /// - kW (left) with a thin centre-zero power line inside the arch (draw up,
 ///   regen down in green), and ODO (right) while parked.
 ///
@@ -49,6 +52,8 @@ class CarStage extends StatelessWidget {
     final lights = bus.flag(Keys.bodyLights) ?? false;
     // The Lighting pane's switch shows the state while it is open.
     final lamp = lights && dash.currentApp != 'builtin.lighting';
+    final brake =
+        (bus.flag(Keys.brakeInput) ?? false) && !bus.stale(Keys.brakeInput);
     final archColor = chargeMode ? p.charge : p.accent;
     final range =
         chargeMode || soc.stale ? null : dash.trip.meter.rangeMiles(soc.value);
@@ -135,6 +140,11 @@ class CarStage extends StatelessWidget {
                   key: Key('stage.headlights'),
                   size: 30,
                   label: 'Headlights on'),
+              const SizedBox(width: 18),
+            ],
+            if (brake) ...[
+              const BrakeIcon(
+                  key: Key('stage.brake'), size: 30, label: 'Brake on'),
               const SizedBox(width: 18),
             ],
             GearCircle(
@@ -322,10 +332,12 @@ class _SpeedReadout extends StatelessWidget {
         value: bus.number(Keys.speedMph),
         snap: stale,
         snapDelta: kSnapMph,
-        builder: (context, mph) => Text(speedText(mph) ?? '—',
+        // No speed yet: a faint 0 (an em dash at this size is a bar).
+        builder: (context, mph) => Text(speedText(mph) ?? '0',
             key: const Key('stage.speed'),
             maxLines: 1,
-            style: t.speed.copyWith(color: stale ? p.textFaint : p.text)),
+            style: t.speed
+                .copyWith(color: stale || mph == null ? p.textFaint : p.text)),
       ),
       const SizedBox(height: 2),
       Text('MPH', style: t.unit.copyWith(color: p.text)),

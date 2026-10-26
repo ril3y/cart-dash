@@ -78,6 +78,7 @@ abstract final class Keys {
   static const throttlePct = 'drive.throttle_pct';
   static const gear = 'drive.gear';
   static const powerKw = 'drive.power_kw';
+  static const brakeInput = 'drive.brake_input';
 
   // pack.*
   static const packVoltage = 'pack.voltage';
@@ -154,6 +155,11 @@ abstract final class Keys {
         unit: 'kW',
         maxAge: _fast,
         description: 'Pack power; positive = draw, negative = regen'),
+    KeySpec(brakeInput, ValueKind.boolean,
+        maxAge: _slow,
+        description: 'Brake input (BrakeDI) is on. Only where the table '
+            'shows BrakeDI (BrakeType 1_DI). Pedal switch or park lock: '
+            'not verified which'),
     KeySpec(packVoltage, ValueKind.number,
         unit: 'V', maxAge: _fast, description: 'Pack voltage (DCVoltage)'),
     KeySpec(packCurrent, ValueKind.number,

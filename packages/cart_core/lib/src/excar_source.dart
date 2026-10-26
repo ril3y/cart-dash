@@ -13,6 +13,8 @@ const double _kmhPerMph = 1.609344;
 /// Runs the read-only EXCAR controller (any [SerialLink]: simulated, replay,
 /// TCP bridge, or later the real cable) and mirrors it onto the bus:
 /// drive.*, pack.*, ctrl.*, fault.*, plus the derived `ctrl.limit_reason`.
+/// `drive.brake_input` (BrakeDI) is published only where the table shows
+/// BrakeDI for this controller's configuration ([brakeInputShown]).
 ///
 /// Poll plan: the driver's fast lane (~10 Hz) and slow lane (round-robin),
 /// plus the active fault/alarm masks (8 bytes each, read twice) every
@@ -50,6 +52,7 @@ class ExcarBusSource {
 
   /// Sticky: once [stop] is called, [run] never (re)starts polling.
   bool _stopRequested = false;
+  bool? _brakeShown;
   List<ActiveFault> _faults = const [];
   List<ActiveFault> _alarms = const [];
 
@@ -73,6 +76,12 @@ class ExcarBusSource {
   Future<Map<String, int>> readVars(Iterable<VarDef> vars,
           {bool verified = false}) =>
       _controller.readMany(vars, verified: verified);
+
+  /// Whether the table shows BrakeDI for this controller's configuration
+  /// (TFW-P0301..P0304: only with BrakeType 8, `1_DI`; TFW-P0300: by
+  /// MotorControllerNo alone). Null until the variables it depends on have
+  /// been read; an unreadable or unparsable condition counts as hidden.
+  bool? get brakeInputShown => _brakeShown;
 
   /// Fault and alarm history + counters (bulk lane, read twice).
   Future<ExcarFaults> readFaults() => _controller.readFaults();
@@ -100,6 +109,8 @@ class ExcarBusSource {
     }
     _poller = ExcarPoller(_controller, config: pollerConfig, clock: _now);
     _cycle = 0;
+    _brakeShown = null;
+    await _readBrakeShown();
     _linkState('connected');
     return true;
   }
@@ -111,6 +122,7 @@ class ExcarBusSource {
     final snap = await p.pollOnce();
     if (maskEveryCycles > 0 && _cycle % maskEveryCycles == 0) {
       await _readMasks();
+      if (_brakeShown == null) await _readBrakeShown();
     }
     _cycle++;
     _publish(snap);
@@ -192,6 +204,42 @@ class ExcarBusSource {
     }
   }
 
+  /// Evaluates BrakeDI's display condition from the table (read twice);
+  /// leaves [_brakeShown] null when the read fails, to retry with the masks.
+  Future<void> _readBrakeShown() async {
+    final t = _controller.table;
+    if (t == null || !t.contains('BrakeDI')) {
+      _brakeShown = false;
+      return;
+    }
+    final text = t['BrakeDI'].showIf;
+    if (text == null) {
+      _brakeShown = true;
+      return;
+    }
+    final ShowCondition cond;
+    try {
+      cond = ShowCondition.parse(text);
+    } on FormatException {
+      _brakeShown = false;
+      return;
+    }
+    final needs = [
+      for (final n in cond.variables)
+        if (t.contains(n)) t[n]
+    ];
+    try {
+      _brakeShown =
+          cond.eval(await _controller.readMany(needs, verified: true));
+    } on ExcarTransactionException {
+      return;
+    } on ExcarVerifyException {
+      return;
+    } on ExcarProtocolException {
+      return;
+    }
+  }
+
   void _put(String key, Object? value, DateTime at, {bool fresh = true}) =>
       _writer.put(key, value,
           quality: fresh ? mode.quality : SignalQuality.stale,
@@ -246,6 +294,12 @@ class ExcarBusSource {
               ? 'R'
               : 'N';
       _put(Keys.gear, gear, s.time, fresh: fwd.isFresh && rev!.isFresh);
+    }
+
+    // Brake input, only where the table shows it.
+    final brake = s['BrakeDI'];
+    if (_brakeShown == true && brake?.value != null) {
+      _put(Keys.brakeInput, brake!.value == 1, s.time, fresh: brake.isFresh);
     }
 
     // Pack power (draw positive, regen negative).

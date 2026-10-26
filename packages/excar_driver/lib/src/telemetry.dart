@@ -18,8 +18,8 @@ const List<String> kFastVars = [
   'MotorCurrent',
 ];
 
-/// ~1 Hz lane: temperatures, supplies, SOC, direction inputs, fault code,
-/// runtime and odometer.
+/// ~1 Hz lane: temperatures, supplies, SOC, direction and brake inputs,
+/// fault code, runtime and odometer.
 const List<String> kSlowVars = [
   'IGBTTemperature',
   'MotorTemperature',
@@ -29,6 +29,7 @@ const List<String> kSlowVars = [
   'BatBdiPercentage',
   'FwdDI',
   'RevDI',
+  'BrakeDI',
   'ActiveFault',
   'OperatingTime',
   'TotalMeater',
