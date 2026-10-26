@@ -4,14 +4,12 @@ import 'package:cart_ble/cart_ble.dart';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart' show tcpBridgeConnector;
 import 'package:cart_log/sqlite.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_source/media_source.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:window_manager/window_manager.dart';
 
 import 'src/widgets/home_layout.dart';
 import 'src/app.dart';
@@ -19,18 +17,14 @@ import 'src/backend.dart';
 import 'src/builtins.dart';
 import 'src/cart_profile.dart';
 import 'src/controller/controller_store.dart';
-import 'src/controller/usb_serial_link.dart' show usbSerialConnector;
 import 'src/dash_controller.dart';
 import 'src/faults/fault_log.dart';
 import 'src/log/session_log.dart';
-import 'src/head_unit_frame.dart';
-import 'src/map/android_location.dart';
+import 'src/head_unit/resolver.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
 import 'src/media/album_art.dart';
-import 'src/media/qf_media.dart';
 import 'src/registry.dart';
-import 'src/wifi/android_wifi.dart';
 import 'src/wifi/wifi_source.dart';
 import 'src/settings.dart';
 import 'src/trip/trip_tracker.dart';
@@ -44,19 +38,16 @@ const _env = {
   'EXCAR_BRIDGE': String.fromEnvironment('EXCAR_BRIDGE'),
 };
 
-/// GPS: `live` = the head unit's receiver (default on Android), `sim` = the
-/// demo loop at drive.speed_mph (default elsewhere).
+/// GPS: `live` = the head unit's receiver (the default where the unit has
+/// one), `sim` = the demo loop at drive.speed_mph.
 const _gpsSource = String.fromEnvironment('GPS_SOURCE');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (!kIsWeb && Platform.isMacOS) await _fixedWindow();
-  // On the head unit Cart Dash is the whole screen: its own 56 px status
-  // bar replaces the firmware's, which a swipe from the edge brings back
-  // for a moment.
-  if (!kIsWeb && Platform.isAndroid) {
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  }
+  // What we run on, detected from the unit itself (the Mac dev host off
+  // Android). Every hardware choice below comes from it.
+  final unit = await resolveHeadUnit();
+  await unit.takeScreen();
 
   final assets = await CartAssets.fromReader(
       (p) => rootBundle.loadString('assets/excar/$p'));
@@ -93,9 +84,10 @@ Future<void> main() async {
   }
 
   // Album art for the phone's music: opt-in online lookup (Settings ›
-  // Media), covers cached under app support. Head unit only.
+  // Media), covers cached under app support. Only with the unit's own media.
+  final media = unit.mediaSource();
   AlbumArtService? albumArt;
-  if (!kIsWeb && Platform.isAndroid) {
+  if (media != null) {
     try {
       final support = (await getApplicationSupportDirectory()).path;
       albumArt = AlbumArtService(
@@ -107,8 +99,9 @@ Future<void> main() async {
     }
   }
 
+  final gps = unit.locationSourceFactory();
   final liveGps = _gpsSource.isEmpty
-      ? !kIsWeb && Platform.isAndroid
+      ? gps != null
       : SourceMode.parse(_gpsSource) == SourceMode.live;
   // The charger's BLE side: one for the app's lifetime, so a source switch
   // keeps the chosen charger.
@@ -119,19 +112,16 @@ Future<void> main() async {
     ..watchAdapter();
   DashBackend make(SourceConfig c) => makeBackend(c, assets,
       charger: chargerBle.connector,
-      location: liveGps ? AndroidLocationSource.new : null,
+      serial: unit.controllerTransport(),
+      location: liveGps ? gps : null,
       cartInputs: profile.inputs,
       chargerNoticeAccepted: () => settings.chargerNoticeAccepted);
-  // On the head unit the cart is real, so default to live hardware (the
-  // controller over USB, the charger over BLE); the Mac/dev build and tests
-  // keep the simulator. A saved choice in Settings and any --dart-define
-  // source still win over this.
-  const onDeviceDefaults = SourceConfig(
-      excar: SourceMode.live, charger: SourceMode.live);
-  final defaults = !kIsWeb && Platform.isAndroid
-      ? onDeviceDefaults
-      : const SourceConfig();
-  final fromEnv = SourceConfig.fromEnvironment(_env, defaults: defaults);
+  // Where the cart is wired to the unit (QF), default to live
+  // hardware (the controller over USB, the charger over BLE); elsewhere the
+  // simulator. A saved choice in Settings and any --dart-define source
+  // still win over this.
+  final fromEnv =
+      SourceConfig.fromEnvironment(_env, defaults: unit.defaultSources);
   DashBackend backend;
   try {
     backend = make(settings.sources ?? fromEnv);
@@ -151,12 +141,12 @@ Future<void> main() async {
       trip: trip,
       // Simulated data gets its own throwaway trip and the media simulator.
       simTrip: TripTracker.memory(tripConfigFor(profile)),
-      // The head unit's phone is on the firmware's own Bluetooth app.
-      media: !kIsWeb && Platform.isAndroid ? QfMediaSource() : NoMediaSource(),
+      headUnit: unit,
+      media: media ?? NoMediaSource(),
       simMedia: SimMediaSource(),
       albumArt: albumArt,
       chargerBle: chargerBle,
-      wifi: !kIsWeb && Platform.isAndroid ? AndroidWifiSource() : null,
+      wifi: unit.wifi(),
       simWifi: SimWifiSource(),
       faultLog: faultLog,
       sessionLog: sessionLog,
@@ -169,9 +159,11 @@ Future<void> main() async {
 }
 
 /// Builds an unstarted backend (the DashController starts it), turning M0's
-/// unwired modes into readable errors.
+/// unwired modes into readable errors. [serial] is the head unit's
+/// controller cable (`excar: live` needs it).
 DashBackend makeBackend(SourceConfig c, CartAssets assets,
     {ChargerConnector? charger,
+    SerialConnector? serial,
     LocationSource Function()? location,
     CartInputs? cartInputs,
     bool Function()? chargerNoticeAccepted}) {
@@ -185,32 +177,8 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
   return CoreBackend.create(c, assets,
       bridgeConnector: tcpBridgeConnector,
       chargerConnector: charger,
-      serialConnector: usbSerialConnector,
+      serialConnector: serial,
       location: location,
       cartInputs: cartInputs,
       chargerNoticeAccepted: chargerNoticeAccepted);
-}
-
-/// The Mac window: exactly the head unit's 1280x720, no title bar and no
-/// traffic-light buttons (they would sit on the status strip's clock).
-const kHeadUnitWindow = WindowOptions(
-  size: kHeadUnitSize,
-  minimumSize: kHeadUnitSize,
-  maximumSize: kHeadUnitSize,
-  center: true,
-  title: 'Cart Dash',
-  titleBarStyle: TitleBarStyle.hidden,
-  // Hidden title bar keeps the traffic-light buttons by default
-  // (window_manager: fullSizeContentView); they would sit on the clock.
-  windowButtonVisibility: false,
-  backgroundColor: Colors.black,
-);
-
-Future<void> _fixedWindow() async {
-  await windowManager.ensureInitialized();
-  await windowManager.waitUntilReadyToShow(kHeadUnitWindow, () async {
-    await windowManager.setResizable(false);
-    await windowManager.show();
-    await windowManager.focus();
-  });
 }

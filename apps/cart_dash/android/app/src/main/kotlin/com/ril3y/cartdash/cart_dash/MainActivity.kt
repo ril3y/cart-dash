@@ -17,12 +17,14 @@ class MainActivity : FlutterActivity() {
         AdbChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         screen = ScreenChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         location = LocationChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        HeadUnitChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onResume() {
         super.onResume()
-        // Coming back to the front: make sure the GPS request is still there.
-        location?.request()
+        // Coming back to the front: make sure the GPS request is still there
+        // (only on a unit that drops it, see LocationChannel).
+        location?.resumed()
     }
 
     override fun onPause() {

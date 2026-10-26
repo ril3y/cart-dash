@@ -12,6 +12,7 @@ import 'cart_profile.dart';
 import 'controller/controller_store.dart';
 import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
+import 'head_unit/head_unit.dart';
 import 'log/session_log.dart';
 import 'wifi/wifi_source.dart';
 import 'map/location_trail.dart';
@@ -45,6 +46,7 @@ class DashController extends ChangeNotifier {
     required this.settings,
     required this.registry,
     required this.profile,
+    this.headUnit,
     MediaSource? media,
     MediaSource? simMedia,
     AlbumArtService? albumArt,
@@ -133,6 +135,10 @@ class DashController extends ChangeNotifier {
   final AppRegistry registry;
   final CartProfile profile;
   final BackendFactory? backendFactory;
+
+  /// The head unit Cart Dash detected at start-up (null in tests that don't
+  /// set one). Read-only: shown in Settings › About.
+  final HeadUnit? headUnit;
   final DateTime Function() now;
 
   final MediaSource _media;

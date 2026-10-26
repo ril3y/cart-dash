@@ -17,10 +17,16 @@ import 'package:location_source/location_source.dart';
 ///
 /// Fixes go to cart_core only; nothing is logged.
 class AndroidLocationSource implements LocationSource {
-  AndroidLocationSource({EventChannel? channel})
+  AndroidLocationSource({EventChannel? channel, this.rerequestAfter})
       : _channel = channel ?? const EventChannel('cartdash/location');
 
   final EventChannel _channel;
+
+  /// Make the GPS request again when no fix has come for this long, and
+  /// whenever the app comes back to the front; null = one plain request.
+  /// A head-unit setting: the K706's location service drops app requests
+  /// (docs/head-units/k706.md, "GPS"), so its unit sets 10 s.
+  final Duration? rerequestAfter;
   final _fixes = StreamController<LocationFix?>.broadcast(sync: true);
   StreamSubscription<Object?>? _sub;
   LocationFix? _current;
@@ -55,8 +61,11 @@ class AndroidLocationSource implements LocationSource {
 
   void _listen() {
     if (_stopped) return;
-    _sub = _channel.receiveBroadcastStream().listen(_onEvent,
-        onError: (Object e) {
+    final every = rerequestAfter;
+    _sub = _channel
+        .receiveBroadcastStream(
+            every == null ? null : {'rerequestAfterMs': every.inMilliseconds})
+        .listen(_onEvent, onError: (Object e) {
       debugPrint('gps: ${e.runtimeType}');
       _emit(null);
     });

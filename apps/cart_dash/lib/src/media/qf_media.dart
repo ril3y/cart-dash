@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
-import 'qf_volume.dart';
+import 'head_unit_volume.dart';
 
 /// The firmware Bluetooth app's music commands (com.qf.action.BT.MUSIC.CONTROL).
 abstract final class QfCommand {
@@ -27,9 +27,10 @@ abstract final class QfCommand {
 /// it stays optimistic, and a new track counts as playing. The phone's
 /// name never comes through, so it is "Phone".
 ///
-/// Volume and mute are the head unit's own ([HeadUnitVolume], by default
-/// [QfVolume]): the rail shows the real level and follows the hardware
-/// keys; without it (or before the first reading) the controls do nothing.
+/// Volume and mute are the head unit's own ([HeadUnitVolume]; the K706 head
+/// unit passes in its `QfVolume`): the rail shows the real level and follows
+/// the hardware keys; without it (or before the first reading) the controls
+/// do nothing.
 /// The source owns [volume] and disposes it.
 class QfMediaSource extends MediaSource {
   QfMediaSource({
@@ -40,7 +41,7 @@ class QfMediaSource extends MediaSource {
     this.hold = const Duration(milliseconds: 2500),
   })  : _send = send ?? _sendBroadcast,
         _now = now ?? DateTime.now,
-        _volume = volume ?? (events == null ? QfVolume() : null) {
+        _volume = volume {
     _sub = (events ?? _events.receiveBroadcastStream())
         .listen(_onEvent, onError: (Object e) => debugPrint('qfbt: $e'));
     _volume?.state.addListener(_emit);
