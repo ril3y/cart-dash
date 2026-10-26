@@ -8,6 +8,7 @@ import '../dash_controller.dart';
 import '../settings.dart';
 import '../shell/pane.dart';
 import '../shell/top_bar_stats.dart';
+import '../system/adb_keeper.dart';
 import '../time/system_time.dart';
 import '../time/time_page.dart';
 import '../time/wall_clock.dart';
@@ -53,7 +54,11 @@ class SettingsPane extends StatelessWidget {
       'charger' =>
         _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
       'sources' => _Page(
-          title: 'Data sources', onBack: back, child: const _SourcesSection()),
+          title: 'Data sources',
+          onBack: back,
+          child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [_SourcesSection(), SizedBox(height: 24), _AdbSection()])),
       'about' =>
         _Page(title: 'About', onBack: back, child: const _AboutSection()),
       _ => const _Root(),
@@ -621,5 +626,73 @@ class _TopBarSection extends StatelessWidget {
       for (final (i, st) in on.indexed) row(st, i),
       for (final st in off) row(st, null),
     ]);
+  }
+}
+
+/// Developer: keep adb on (AdbKeeper.kt). The K706 firmware turns adb off at
+/// every key-on; with WRITE_SECURE_SETTINGS granted over adb, Cart Dash puts
+/// it back. Hidden where there is no Android.
+class _AdbSection extends StatefulWidget {
+  const _AdbSection();
+
+  @override
+  State<_AdbSection> createState() => _AdbSectionState();
+}
+
+class _AdbSectionState extends State<_AdbSection> {
+  static const _keeper = AdbKeeper();
+  AdbStatus? _status;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final s = await _keeper.status();
+    if (mounted) setState(() => _status = s);
+  }
+
+  Future<void> _set(bool on) async {
+    setState(() => _busy = true);
+    try {
+      final s = await _keeper.setKeepOn(on);
+      if (mounted) setState(() => _status = s);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AdbKeeper.supported) return const SizedBox.shrink();
+    final s = _status;
+    final String sub;
+    if (s == null) {
+      sub = 'Checking…';
+    } else if (!s.granted) {
+      sub = 'Needs a one-time grant over adb: pm grant '
+          'com.ril3y.cartdash.cart_dash '
+          'android.permission.WRITE_SECURE_SETTINGS';
+    } else {
+      final port = s.tcpPort == null ? '' : ' · wireless port ${s.tcpPort}';
+      sub = 'adb is ${s.adbOn ? 'on' : 'off'}$port. Puts adb back on when '
+          'the head unit turns it off at key-on.';
+    }
+    return CartTile(
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+      onTap: (s?.granted ?? false) && !_busy ? () => _set(!s!.keepOn) : null,
+      child: _SwitchRow(
+        label: 'Keep adb on',
+        sub: sub,
+        toggle: Switch(
+          key: const Key('settings.keepAdb'),
+          value: s?.keepOn ?? false,
+          onChanged: (s?.granted ?? false) && !_busy ? _set : null,
+        ),
+      ),
+    );
   }
 }

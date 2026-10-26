@@ -63,10 +63,20 @@ then vanish. Factory code `77889912` does the same thing. If it happens, put the
 `adb shell 'echo host > /sys/devices/platform/soc/soc:aon/5fff0000.usb/musb_mode'` and set the flag
 back to `false`.
 
-🔜 **Planned fix:** grant Cart Dash `WRITE_SECURE_SETTINGS`
-(`adb shell pm grant com.ril3y.cartdash.cart_dash android.permission.WRITE_SECURE_SETTINGS`) and have
-it re-enable adb at start-up and on key-on (a developer-mode setting), keeping
-`persist.sys.qf.usb.debug=false` so the port stays a host.
+**The fix: Cart Dash keeps adb on itself** ✅ (after step 3, once Cart Dash is installed). Keep
+`persist.sys.qf.usb.debug=false` so the port stays a host, and give Cart Dash the one permission it
+needs to write `adb_enabled`:
+
+```sh
+adb shell pm grant com.ril3y.cartdash.cart_dash android.permission.WRITE_SECURE_SETTINGS
+```
+
+Cart Dash's `AdbKeeper` then switches adb back on whenever it sees `adb_enabled` drop to 0, at boot,
+when the app starts, and on key-on (`com.qf.action.ACC_ON`). It's a developer setting:
+Settings → Data sources → **Keep adb on** (on by default once the permission is granted). Verified
+2026-10-26: `settings put global adb_enabled 0` → back on within a second, wireless adb reconnects.
+Undo: turn the setting off, or `pm revoke com.ril3y.cartdash.cart_dash android.permission.WRITE_SECURE_SETTINGS`.
+Re-run the grant after a fresh install (an uninstall drops it; `adb install -r` keeps it).
 
 ## 3. Install Cart Dash ✅
 
@@ -159,7 +169,6 @@ step and exports a report to the unit. On the owner's cart: park brake = `DISign
 
 ## 9. Still to do 🔜
 
-- Keep adb alive without device mode (step 2's planned fix).
 - Verify Home after reboot (step 4).
 - Put Cart Dash on the vendor's **sleep whitelist** so it isn't killed when the cart sleeps
   (`/great/sleep/sleep_whitelist`, one package per line, or Car Settings → Factory → Sleep White List),
@@ -203,6 +212,9 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~05:22 | **All 11 stock launchers disabled**; Home → Cart Dash again | `pm disable-user --user 0 com.android.launcher.*`; launcher props + set-home-activity | `pm enable <pkg>` for each |
 | ~05:30 | USB port back to host (the hub had vanished) | `echo host > …/5fff0000.usb/musb_mode` | — |
 | ~05:31 | `persist.sys.qf.usb.debug` back to **false** (it forces device mode at boot) | `setprop persist.sys.qf.usb.debug false` | — |
+| ~05:31 | Cart Dash build with **AdbKeeper** (keep adb on) installed | adb install -r | reinstall older build |
+| ~05:31 | Cart Dash granted `WRITE_SECURE_SETTINGS` | `pm grant com.ril3y.cartdash.cart_dash android.permission.WRITE_SECURE_SETTINGS` | `pm revoke …` |
+| ~05:32 | Tested: adb switched off on purpose, Cart Dash switched it back on | `settings put global adb_enabled 0` | — |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
