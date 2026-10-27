@@ -60,9 +60,11 @@ Legend:
 - 🧑 **Time zone.** Android is still `Asia/Shanghai`, 12 h off. Cart Dash shows the right time
   (`America/New_York` in its own settings), but Android and the vendor apps don't. Setup guide
   step 9.
-- 🧑 **Home after a reboot:** check Cart Dash comes back as Home (setup guide step 7). Another
-  session is building a "make Cart Dash the home screen" setup (`launcher_setup.dart`, uncommitted in
-  the main checkout as of 2026-10-27 11:30 EDT).
+- 🧑 **Home after a reboot:** check Cart Dash comes back as Home (setup guide step 7). Cart Dash is
+  the resolved Home today. If it ever isn't, Settings › Data sources shows **Use Cart Dash as the home
+  screen**, which opens the firmware's own launcher picker
+  (`com.qf.carsettings/.activity.FactoryLauncherSelectActivity`, present on the K706). That choice
+  persists across reboots; a raw setprop doesn't. (`1f9a6f1`)
 - 🛠 **Sleep whitelist and ACC:**
   - put Cart Dash on the vendor's sleep whitelist (`/great/sleep/sleep_whitelist`);
   - handle the `ACC_ON` / `ACC_OFF` / `READY_GO_SLEEP` broadcasts.
@@ -136,6 +138,7 @@ Each needs a check on the cart:
 
 | When | What | Commit |
 |---|---|---|
+| 2026-10-27 | Settings › Data sources: "Use Cart Dash as the home screen" (from another session) | `1f9a6f1` |
 | 2026-10-27 | Idle dim wakes on any roll (> 0.3 mph), a pedal press, a gear change and key-on; a manual Dim stays dim | `2e431bc` |
 | 2026-10-27 | Controller cable back: the USB port was in device mode after a reboot (`persist.sys.qf.usb.debug` true); flag back to false, port to host | on the unit |
 | 2026-10-27 | Specs: one pack data model; battery sources (estimate / BMS / shunt) | `905029c`, `47699f1` |
