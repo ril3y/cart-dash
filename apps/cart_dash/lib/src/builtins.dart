@@ -9,6 +9,7 @@ import 'apps/lighting_app.dart';
 import 'apps/map_app.dart';
 import 'apps/media_app.dart';
 import 'apps/settings_app.dart';
+import 'apps/sun_widget.dart';
 import 'apps/trip_app.dart';
 import 'apps/trips_app.dart';
 import 'registry.dart';
@@ -68,6 +69,15 @@ List<AppEntry> builtInApps() => [
               GridSpan.full,
             ],
             builder: (_, __) => const MapTile(),
+          ),
+          // The sun and moon here: they come from where the cart is, and
+          // tapping opens the Map.
+          WidgetSpec(
+            id: 'builtin.map.sun',
+            title: 'Sun and moon',
+            spans: const [GridSpan.small, GridSpan.wide, GridSpan.large],
+            defaultSpan: GridSpan.wide,
+            builder: (_, span) => SunWidget(span: span),
           ),
         ],
         status: mapStatus,

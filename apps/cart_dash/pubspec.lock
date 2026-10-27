@@ -796,6 +796,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.4"
+  sky:
+    dependency: "direct main"
+    description:
+      path: "../../packages/sky"
+      relative: true
+    source: path
+    version: "0.1.0"
   sky_engine:
     dependency: transitive
     description: flutter

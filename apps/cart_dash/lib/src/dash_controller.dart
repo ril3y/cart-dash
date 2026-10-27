@@ -22,6 +22,7 @@ import 'map/offline/offline_maps.dart';
 import 'map/map_tiles.dart';
 import 'registry.dart';
 import 'settings.dart';
+import 'sky/sky_context.dart';
 import 'time/wall_clock.dart';
 import 'trip/trip_tracker.dart';
 import 'widgets/home_layout.dart';
@@ -63,6 +64,7 @@ class DashController extends ChangeNotifier {
     this.chargerBle,
     MapTiles? mapTiles,
     HomeLayout? homeLayout,
+    SkyContext? sky,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -80,6 +82,7 @@ class DashController extends ChangeNotifier {
         homeLayout =
             homeLayout ?? HomeLayout.memory(registry, defaultHomeLayout()),
         now = clock ?? DateTime.now,
+        sky = sky ?? SkyContext(clock: clock),
         _trip =
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock),
         _simTrip = simTrip,
@@ -99,6 +102,7 @@ class DashController extends ChangeNotifier {
     powerMonitor.attach(_bus, profile);
     backend.start();
     trail.attach(_bus);
+    this.sky.attach(_bus);
     _bus.addListener(_watchPlug);
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
@@ -213,6 +217,10 @@ class DashController extends ChangeNotifier {
   /// This drive's breadcrumb trail (memory only).
   final LocationTrail trail = LocationTrail();
 
+  /// The sun and moon (from `gps.*`, else the saved fix): the sun arc, real
+  /// day/night and the Island sky read it.
+  final SkyContext sky;
+
   DashBackend _backend;
 
   /// Claimed from the backend; only [AppHost] hands it on, and only to the
@@ -323,6 +331,7 @@ class DashController extends ChangeNotifier {
       controllerStore.attach(next, _bus);
       powerMonitor.attach(_bus, profile);
       trail.attach(_bus);
+      sky.attach(_bus);
       _bus.addListener(_watchPlug);
       _sourceError = null;
       settings.sources = config;
@@ -350,6 +359,7 @@ class DashController extends ChangeNotifier {
     _trip.dispose();
     _simTrip?.dispose();
     trail.dispose();
+    sky.dispose();
     _bus.dispose();
     _media.dispose();
     _wifi?.dispose();

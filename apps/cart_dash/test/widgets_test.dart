@@ -1176,6 +1176,9 @@ void main() {
       RecolorableImage art() =>
           tester.widget(find.byKey(const Key('stage.art')));
       expect(art().tint.toARGB32(), 0xFFFFFFFF);
+      // Below the theme picker: scroll to it first.
+      await tester.ensureVisible(find.byKey(const Key('settings.color.Blue')));
+      await tester.pump();
       await tester.tap(find.byKey(const Key('settings.color.Blue')));
       await tester.pump();
       expect(art().tint.toARGB32(), 0xFF2C5DB8);

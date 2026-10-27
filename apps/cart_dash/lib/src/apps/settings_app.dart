@@ -10,6 +10,7 @@ import '../format.dart';
 import '../head_unit/audio/sound_page.dart';
 import '../head_unit/head_unit.dart';
 import '../settings.dart';
+import '../shell/car_stage.dart' show sceneLightFor;
 import '../shell/pane.dart';
 import '../shell/top_bar_stats.dart';
 import '../system/adb_keeper.dart';
@@ -345,9 +346,15 @@ class _DisplaySection extends StatelessWidget {
           ),
         ),
       ),
-      _Row(
+      const _Row(
         label: 'Theme',
-        sub: 'Auto: night with the headlights on, or 7 PM to 7 AM',
+        sub: 'The look of the dash and what is behind the cart',
+        child: _ThemePicker(),
+      ),
+      _Row(
+        label: 'Day and night',
+        sub: 'Auto: night with the headlights on, or from dusk to dawn '
+            '(7 PM to 7 AM until the dash has a GPS position)',
         child: SegmentedButton<ThemeChoice>(
           key: const Key('settings.theme'),
           showSelectedIcon: false,
@@ -424,6 +431,112 @@ class _DisplaySection extends StatelessWidget {
       ),
       const _DimSection(),
     ]);
+  }
+}
+
+/// Display › Theme: one live swatch per [ThemePack], drawn in the pack's
+/// own palette (day or night as now) with its scene lit by the sun as it
+/// is now. Tap to choose.
+class _ThemePicker extends StatelessWidget {
+  const _ThemePicker();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final dash = context.dash;
+    final s = dash.settings;
+    return ListenableBuilder(
+      listenable: dash.sky,
+      builder: (context, _) {
+        final light = sceneLightFor(dash.sky.sky);
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final (i, pack) in ThemePack.all.indexed) ...[
+            if (i > 0) const SizedBox(width: 16),
+            Expanded(
+              child: Semantics(
+                label: '${pack.name} theme',
+                selected: s.themePack == pack,
+                button: true,
+                child: GestureDetector(
+                  key: Key('settings.themePack.${pack.id}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => s.themePack = pack,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      borderRadius:
+                          BorderRadius.circular(CartMetrics.tileRadius),
+                      border: Border.all(
+                          color: s.themePack == pack
+                              ? p.accent
+                              : Colors.transparent,
+                          width: 3),
+                    ),
+                    child: ClipRRect(
+                      borderRadius:
+                          BorderRadius.circular(CartMetrics.tileRadius - 5),
+                      child: CartTheme(
+                        palette: pack.palette(night: p.isNight),
+                        pack: pack,
+                        child: _Swatch(
+                            pack: pack, light: light, cartColor: s.cartColor),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ]);
+      },
+    );
+  }
+}
+
+/// One theme's preview card, in that theme's palette.
+class _Swatch extends StatelessWidget {
+  const _Swatch(
+      {required this.pack, required this.light, required this.cartColor});
+  final ThemePack pack;
+  final SceneLight? light;
+  final Color cartColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    Widget chip(Color c) => Container(
+        width: 14,
+        height: 14,
+        margin: const EdgeInsets.only(left: 6),
+        decoration: BoxDecoration(
+            color: c, shape: BoxShape.circle, border: Border.all(color: p.line)));
+    return ColoredBox(
+      color: p.surface,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+            height: 118,
+            child: ThemePreview(light: light, cartColor: cartColor)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 12, 12),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(
+                child: Text(pack.name,
+                    style: t.body
+                        .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+              ),
+              chip(p.background),
+              chip(p.accent),
+              chip(p.charge),
+            ]),
+            Text(pack.blurb,
+                maxLines: 2, style: t.caption.copyWith(color: p.textDim)),
+          ]),
+        ),
+      ]),
+    );
   }
 }
 

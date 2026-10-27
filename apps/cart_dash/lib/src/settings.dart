@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_log/cart_log.dart' show kTripKeepMeters;
+import 'package:cart_ui/cart_ui.dart' show ThemePack;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,10 +11,18 @@ import 'cart_profile.dart';
 import 'head_unit/audio/sound_profile.dart';
 
 /// Day/night: auto is night while the headlights are on (`body.lights`, as
-/// in a car) or, with them off, by a fixed schedule ([kNightFrom] to
-/// [kDayFrom] local time; spec 7.1 "by schedule or GPS sunrise", GPS later);
-/// day/night force one.
+/// in a car) or, with them off, from the real civil dusk to civil dawn
+/// where the dash knows the sun (a GPS fix now or a saved one), else by a
+/// fixed schedule ([kNightFrom] to [kDayFrom] local time); see
+/// [autoNight]. Day/night force one.
 enum ThemeChoice { auto, day, night }
+
+/// [ThemeChoice.auto]: night with the headlights on; otherwise the sun
+/// decides when known ([sunNight]: civil night, the sun more than 6° down),
+/// and the fixed schedule only without sun data.
+bool autoNight(
+        {required bool lights, bool? sunNight, required bool scheduleNight}) =>
+    lights || (sunNight ?? scheduleNight);
 
 /// Fixed M0 schedule for [ThemeChoice.auto]: night from 19:00 ...
 const int kNightFrom = 19;
@@ -59,6 +68,7 @@ class DashSettings extends ChangeNotifier {
   final Color defaultColor;
 
   ThemeChoice _theme = ThemeChoice.auto;
+  String _themePack = ThemePack.classic.id;
   Color? _cartColor;
   SourceConfig? _sources;
   List<WateringLog> _watering = const [];
@@ -82,6 +92,7 @@ class DashSettings extends ChangeNotifier {
   factory DashSettings.memory(
       {Color defaultColor = const Color(0xFFFFFFFF),
       ThemeChoice theme = ThemeChoice.auto,
+      String themePack = 'classic',
       Color? cartColor,
       SourceConfig? sources,
       List<WateringLog> watering = const [],
@@ -98,6 +109,7 @@ class DashSettings extends ChangeNotifier {
       SoundProfile? sound}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
+      .._themePack = ThemePack.byId(themePack).id
       .._cartColor = cartColor
       .._sources = sources
       .._watering = watering
@@ -129,6 +141,15 @@ class DashSettings extends ChangeNotifier {
   }
 
   ThemeChoice get theme => _theme;
+
+  /// The look (Settings › Display › Theme): Classic (default) or Island.
+  /// An unknown saved id falls back to Classic.
+  ThemePack get themePack => ThemePack.byId(_themePack);
+  set themePack(ThemePack t) {
+    _themePack = t.id;
+    _changed();
+  }
+
   Color get cartColor => _cartColor ?? defaultColor;
 
   /// Saved source choice, or null = use the --dart-define defaults.
@@ -295,6 +316,7 @@ class DashSettings extends ChangeNotifier {
 
   Map<String, Object?> _toJson() => {
         'theme': _theme.name,
+        if (_themePack != ThemePack.classic.id) 'themePack': _themePack,
         if (_cartColor != null) 'cartColor': hexColor(_cartColor!),
         if (_sources != null)
           'sources': {
@@ -328,6 +350,7 @@ class DashSettings extends ChangeNotifier {
 
   void _fromJson(Map<String, dynamic> j) {
     _theme = ThemeChoice.values.asNameMap()[j['theme']] ?? ThemeChoice.auto;
+    _themePack = ThemePack.byId(j['themePack'] as String?).id;
     final c = j['cartColor'] as String?;
     if (c != null) _cartColor = parseHexColor(c);
     final s = j['sources'] as Map<String, dynamic>?;
