@@ -1,5 +1,5 @@
 import 'package:cart_core/cart_core.dart'
-    show LocationSource, SerialConnector, SourceConfig, SourceMode;
+    show LocationSource, RelayMode, SerialConnector, SourceConfig, SourceMode;
 import 'package:media_source/media_source.dart';
 
 import '../bluetooth/phone_bluetooth.dart';
@@ -65,7 +65,10 @@ abstract class HeadUnit {
 
   SourceConfig get defaultSources => SourceConfig(
       excar: expectsLiveController ? SourceMode.live : SourceMode.sim,
-      charger: expectsLiveCharger ? SourceMode.live : SourceMode.sim);
+      charger: expectsLiveCharger ? SourceMode.live : SourceMode.sim,
+      // The relay box rides the same USB host as the controller cable:
+      // live on a wired cart (never the sim there), off elsewhere.
+      relay: expectsLiveController ? RelayMode.live : RelayMode.off);
 
   /// The controller cable (`excar: live`); null = the unit has none.
   SerialConnector? controllerTransport() => null;
