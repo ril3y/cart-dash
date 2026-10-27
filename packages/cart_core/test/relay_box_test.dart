@@ -601,7 +601,7 @@ void main() {
         expect(r.link(), 'yielded');
         final res = r.run(r.port.set('light.high_beam', on: true));
         expect(res.message, 'Another device has the relay box');
-        expect(r.mesh.sendBlockedReason, 'Relay box offline, not sent');
+        expect(r.mesh.sendBlockedReason, 'Another device has the relay box');
         r.node.remoteWrite('RELAY_2', 1); // the phone switched it
         final from = r.node.commands.length;
         fa.elapse(const Duration(seconds: 12));
@@ -615,56 +615,158 @@ void main() {
     });
   });
 
-  group('messages', () {
+  group('messages (messages spec §8)', () {
+    final dm = dmConversation(peer);
+    List<MeshMessage> inbound(Rig r) => [
+          for (final m in r.messages.rows)
+            if (m.dir == MessageDir.inbound) m
+        ];
+    SendState? state(Rig r, int id) => r.messages.message(id)?.state;
+
     test('drain on READY and on each arrival; cursor moves to highWater', () {
       fakeAsync((fa) {
         final r = Rig(fa);
+        final events = <MeshInbound>[];
+        r.mesh.inbound.listen(events.add);
         r.node.receive(peer, 'Ride at 5?', dm: true);
         fa.elapse(const Duration(seconds: 1));
-        expect(r.messages.inbound.single.text, 'Ride at 5?');
-        expect(r.messages.inboxCursor(r.node.nodeId), 1);
+        expect(inbound(r).single.body, 'Ride at 5?');
+        expect(inbound(r).single.conv, dm);
+        expect(inbound(r).single.atApprox, isFalse, reason: 'a live drain');
+        expect(r.messages.sync(r.node.nodeId)?.cursor, 1);
+        expect((events.single.conv, events.single.dm), (dm, true));
         expect(r.value(Keys.meshUnread), 1);
+        expect(r.value(Keys.meshUnreadBroadcast), 0);
         expect(r.value(Keys.meshLastSender), '89E23971');
         r.node.receive(peer, 'Gate code 1234');
         fa.elapse(const Duration(seconds: 1));
-        expect(r.messages.inbound, hasLength(2));
+        expect(inbound(r), hasLength(2));
+        expect(r.value(Keys.meshUnreadBroadcast), 1);
+        expect(r.value(Keys.meshLastSender), '89E23971',
+            reason: 'broadcasts never set the last sender');
         expect(r.node.commands, contains('inbox since 1'));
+        expect(r.mesh.link, 'ready');
         r.dispose();
       });
     });
 
-    test('after a box restart the cursor resets to 0', () {
+    test(
+        'box restart: new epoch from 0, queued DMs Not sent, re-drain '
+        'dedup', () {
       fakeAsync((fa) {
         final r = Rig(fa);
         r.node.receive(peer, 'one');
         r.node.receive(peer, 'two');
         fa.elapse(const Duration(seconds: 1));
-        expect(r.messages.inboxCursor(r.node.nodeId), 2);
+        r.node.keyExchangeWith.add('AAAABBBBCCCCDDDD');
+        final q = r.run(r.mesh.send(dmConversation('AAAABBBBCCCCDDDD'), 'hi'));
+        expect(state(r, q), SendState.queued);
         r.node.restart();
         r.settle(const Duration(seconds: 10));
+        // The box (FakeNode) does not keep its inbox over a restart; one
+        // new record arrives, numbered 1 again.
         r.node.receive(peer, 'three');
         fa.elapse(const Duration(seconds: 1));
-        expect(r.messages.inbound.map((m) => m.text), ['one', 'two', 'three']);
-        expect(r.messages.inboxCursor(r.node.nodeId), 1);
+        expect(inbound(r).map((m) => m.body), ['one', 'two', 'three']);
+        expect(inbound(r).last.epoch, 1);
+        expect(r.messages.sync(r.node.nodeId)?.cursor, 1);
+        expect(state(r, q), SendState.notSent);
+        expect(r.messages.message(q)?.hint, 'relay box restarted');
         r.dispose();
       });
     });
 
-    test('send: sanitized, state from the ack, receipts move it on', () {
+    test('a detach alone keeps the epoch and the cursor', () {
       fakeAsync((fa) {
         final r = Rig(fa);
-        final m = r.run(r.mesh.send('On my way\r\nreboot', to: peer));
+        r.node.receive(peer, 'one');
+        fa.elapse(const Duration(seconds: 1));
+        r.node.detach();
+        fa.elapse(const Duration(milliseconds: 100));
+        r.node.attach();
+        r.settle(const Duration(seconds: 10));
+        expect(r.messages.sync(r.node.nodeId)?.epoch, 0);
+        expect(inbound(r), hasLength(1), reason: 'not stored twice');
+        r.dispose();
+      });
+    });
+
+    test('gap: records the box evicted while yielded get a marker', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.node.bleClient(connected: true);
+        fa.elapse(const Duration(milliseconds: 10));
+        for (var i = 0; i < 35; i++) {
+          r.node.receive(peer, 'm$i');
+        }
+        r.node.bleClient(connected: false);
+        fa.elapse(const Duration(seconds: 2));
+        final gap = r.messages.rows.where((m) => m.dir == MessageDir.gap);
+        expect(gap.single.body, startsWith('Up to 3 messages'));
+        expect(gap.single.conv, kEveryone);
+        expect(inbound(r), hasLength(32));
+        expect(inbound(r).every((m) => m.atApprox), isTrue,
+            reason: 'a catch-up drain estimates times');
+        r.dispose();
+      });
+    });
+
+    test('send: sanitized; Sending, Sent; receipts upgrade only', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        final id = r.run(r.mesh.send(dm, 'On my way\r\nreboot'));
         expect(r.node.commands, contains('dm send $peer On my wayreboot'));
-        expect(m.state, SendState.sent);
-        r.node.receipt(peer, m.seq!);
+        expect(state(r, id), SendState.sent);
+        final seq = r.messages.message(id)!.seq!;
+        r.node.receipt(peer, seq, read: true);
         fa.elapse(const Duration(milliseconds: 10));
-        expect(m.state, SendState.delivered);
-        r.node.receipt(peer, m.seq!, read: true);
+        expect(state(r, id), SendState.read);
+        r.node.receipt(peer, seq);
         fa.elapse(const Duration(milliseconds: 10));
-        expect(m.state, SendState.read);
-        final b = r.run(r.mesh.send('hello all'));
+        expect(state(r, id), SendState.read, reason: 'never demoted');
+        final b = r.run(r.mesh.send(kEveryone, 'hello all'));
         expect(r.node.commands, contains('send hello all'));
-        expect(b.state, SendState.sent);
+        expect(state(r, b), SendState.sent);
+        expect(r.messages.message(b)!.seq, isNull,
+            reason: 'broadcasts end at Sent');
+        r.dispose();
+      });
+    });
+
+    test('a receipt that beats its ack is held and applied', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.node.replyDelay = const Duration(milliseconds: 300);
+        int? id;
+        unawaited(r.mesh.send(dm, 'quick').then((v) => id = v));
+        fa.elapse(const Duration(milliseconds: 10));
+        // seq 1001 is what FakeNode will give this send.
+        r.node.receipt(peer, 1001);
+        fa.elapse(const Duration(seconds: 1));
+        expect(state(r, id!), SendState.delivered);
+        r.dispose();
+      });
+    });
+
+    test('seq 0 is never tracked; queued flips FIFO; a drop is Not sent', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.node.untrackedSends = true;
+        final u = r.run(r.mesh.send(dm, 'untracked'));
+        expect(r.messages.message(u)!.seq, isNull);
+        r.node.untrackedSends = false;
+        const p2 = 'AAAABBBBCCCCDDDD';
+        r.node.keyExchangeWith.addAll([peer, p2]);
+        final a = r.run(r.mesh.send(dm, 'first'));
+        final b = r.run(r.mesh.send(dmConversation(p2), 'second'));
+        expect(
+            (state(r, a), state(r, b)), (SendState.queued, SendState.queued));
+        r.node.flushPending();
+        fa.elapse(const Duration(milliseconds: 10));
+        expect((state(r, a), state(r, b)), (SendState.sent, SendState.queued));
+        r.node.flushPending(dropped: true);
+        fa.elapse(const Duration(milliseconds: 10));
+        expect(state(r, b), SendState.notSent);
         r.dispose();
       });
     });
@@ -675,8 +777,10 @@ void main() {
         r.node.detach();
         fa.elapse(const Duration(milliseconds: 10));
         expect(r.mesh.sendBlockedReason, 'Relay box offline, not sent');
-        expect(() => r.run(r.mesh.send('hi')), throwsA(isA<MeshSendBlocked>()));
-        expect(r.messages.outgoing, isEmpty);
+        expect(r.mesh.link, 'offline');
+        expect(() => r.run(r.mesh.send(kEveryone, 'hi')),
+            throwsA(isA<MeshSendBlocked>()));
+        expect(r.messages.outbound(), isEmpty);
         r.node.attach();
         r.settle(const Duration(seconds: 10));
         expect(r.node.commands.where((c) => c.startsWith('send')), isEmpty);
@@ -684,16 +788,82 @@ void main() {
       });
     });
 
-    test('a drop mid-send: Unknown, and the torn line never runs', () {
+    test('a drop mid-send: Unknown, never Not sent; resend needs the hold', () {
       fakeAsync((fa) {
         final r = Rig(fa);
         r.node.detachAfterBytes = 12;
-        final m = r.run(r.mesh.send('a long message to the garage'));
-        expect(m.state, SendState.unknown);
+        final id =
+            r.run(r.mesh.send(kEveryone, 'a long message to the garage'));
+        expect(state(r, id), SendState.unknown);
         r.node.attach();
         r.settle(const Duration(seconds: 10));
         expect(r.link(), 'ready');
-        expect(r.node.commands.where((c) => c.startsWith('send')), isEmpty);
+        expect(r.node.commands.where((c) => c.startsWith('send')), isEmpty,
+            reason: 'the torn line never runs');
+        expect(() => r.run(r.mesh.resend(id)), throwsA(isA<MeshSendBlocked>()));
+        final again = r.run(r.mesh.resend(id, confirmed: true));
+        expect(state(r, again), SendState.sent);
+        r.dispose();
+      });
+    });
+
+    test('read: per record, current epoch only, never the bare mark-all', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.node.receive(peer, 'a', dm: true);
+        r.node.receive(peer, 'b', dm: true);
+        fa.elapse(const Duration(seconds: 1));
+        expect(r.value(Keys.meshUnread), 2);
+        r.run(r.mesh.markRead(dm, r.now()));
+        expect(r.node.commands, containsAll(['inbox read 1', 'inbox read 2']));
+        expect(r.node.commands, isNot(contains('inbox read')));
+        expect(r.value(Keys.meshUnread), 0);
+        r.run(r.mesh.markRead(dm, r.now()));
+        expect(r.node.commands.where((c) => c == 'inbox read 1'), hasLength(1));
+        r.dispose();
+      });
+    });
+
+    test('petnames: stored, mirrored with fav; imported from the box', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.run(r.mesh.setPetname(peer, 'Maria', starred: true));
+        expect(r.messages.petname(peer)?.name, 'Maria');
+        expect(r.node.favourites[peer], 'Maria');
+        r.node.receive(peer, 'hi', dm: true);
+        fa.elapse(const Duration(seconds: 1));
+        expect(r.value(Keys.meshLastSender), 'Maria');
+        r.run(r.mesh.setPetname(peer, null));
+        expect(r.node.favourites, isEmpty);
+        r.node.favourites['1122334455667788'] = 'Garage';
+        expect(r.run(r.mesh.importPetnames()), 1);
+        expect(r.messages.petname('1122334455667788')?.name, 'Garage');
+        r.dispose();
+      });
+    });
+
+    test('receipt policy: read from the box, written only on request', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        expect(r.run(r.mesh.receiptPolicy()).read, isFalse);
+        expect(r.node.commands, contains('dm receipts'));
+        expect(r.run(r.mesh.setReadReceipts(true)).read, isTrue);
+        expect(r.node.commands, contains('dm receipts read on'));
+        r.dispose();
+      });
+    });
+
+    test('the bus gets counts and a name, never a body', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.node.receive(peer, 'secret plans', dm: true);
+        fa.elapse(const Duration(seconds: 1));
+        for (final k in Keys.matching('mesh.*')) {
+          expect('${r.value(k)}', isNot(contains('secret')), reason: k);
+        }
+        for (final k in Keys.matching('accessory.*')) {
+          expect('${r.value(k)}', isNot(contains('secret')), reason: k);
+        }
         r.dispose();
       });
     });

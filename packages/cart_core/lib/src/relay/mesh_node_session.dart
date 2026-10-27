@@ -89,6 +89,13 @@ final class ReceiptArrived extends MeshSessionEvent {
   final DmReceipt receipt;
 }
 
+/// `[INF][DM] Pending DM sent|re-queued|dropped`: the box flushed the
+/// oldest DM it had queued for a key exchange (FIFO; no peer on the line).
+final class PendingFlushed extends MeshSessionEvent {
+  const PendingFlushed(this.action);
+  final PendingDmAction action;
+}
+
 /// Another device took (or left) the box's console (spec §6.4).
 final class YieldChanged extends MeshSessionEvent {
   const YieldChanged({required this.yielded});
@@ -144,6 +151,9 @@ class MeshNodeSession {
           clock: clock,
           profile: ProvisionProfile.cartDash,
           openPreamble: ConsoleGuard.lineKill(),
+          // A full `inbox since 0` is one JSON line of up to 32 records
+          // (~10 KiB); BM2's 1 KiB overlong guard would tear it.
+          framer: LineFramer(tailLimit: inboxLineLimit),
         );
 
   final NodeTransport _transport;
@@ -162,6 +172,9 @@ class MeshNodeSession {
   bool _ready = false;
   bool _yielded = false;
   bool _started = false;
+
+  /// The framer's overlong-line limit.
+  static const int inboxLineLimit = 16 * 1024;
 
   /// Lines kept for Settings › Devices › Relay box › Diagnostics.
   static const int logLength = 200;
@@ -308,6 +321,8 @@ class MeshNodeSession {
       case EvtLine(category: 'DM', event: 'RECEIPT'):
         final r = parseDmReceipt(l);
         if (r != null) _emit(ReceiptArrived(r));
+      case PendingDmLine(:final action):
+        _emit(PendingFlushed(action));
       case BootBanner():
         _reboots++;
       case DiagLine(tag: 'BLE'):

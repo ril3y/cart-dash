@@ -2,7 +2,7 @@ import 'accessory_map.dart';
 import 'box_binding.dart';
 import 'console_guard.dart' show SanitizedText;
 import 'mesh_node_session.dart' show BlePosture, ConsoleLogLine;
-import 'message_store.dart';
+import 'message_store.dart' show MessageView;
 
 // The three command surfaces of the relay box (docs/specs/relay-box-and-
 // mesh-integration.md §3, §4.2). Each is claimed once by the dash
@@ -123,8 +123,8 @@ abstract interface class AccessoryCommandPort {
   AccessoryWatch watch();
 }
 
-/// Send state of one outgoing message (spec §6.5). A missing receipt
-/// stays [sent]; a link drop mid-send is [unknown], never failed.
+/// Send refused before anything went to the box ("Relay box offline, not
+/// sent"); the draft stays.
 class MeshSendBlocked implements Exception {
   const MeshSendBlocked(this.reason);
   final String reason;
@@ -132,24 +132,105 @@ class MeshSendBlocked implements Exception {
   String toString() => 'MeshSendBlocked: $reason';
 }
 
-/// The Messages app's port: send, mark read, and the store it reads.
+/// A message landed in the store (messages spec §7.1). No body: the
+/// Messages app's alert policy reads only who, where and what kind.
+class MeshInbound {
+  const MeshInbound({
+    required this.id,
+    required this.conv,
+    required this.from,
+    required this.dm,
+    this.petname,
+    this.starred = false,
+  });
+  final int id;
+  final String conv;
+  final String from;
+  final bool dm;
+  final String? petname;
+  final bool starred;
+}
+
+/// A node the box hears (`peers`).
+class MeshPeer {
+  const MeshPeer(this.node, {this.score, this.rssi, required this.heardAt});
+  final String node;
+  final int? score;
+  final int? rssi;
+  final DateTime heardAt;
+}
+
+/// The box's receipt setting (`dm receipts`). [supported] false on
+/// firmware without receipts: never shown as "off".
+class ReceiptPolicy {
+  const ReceiptPolicy({this.read, this.delivery, this.error});
+  final bool? read;
+  final bool? delivery;
+  final String? error;
+  bool get supported => error == null && read != null;
+}
+
+/// The bound box as the mesh sees it: this cart's identity.
+class MeshSelf {
+  const MeshSelf(this.nodeId, this.fingerprint);
+  final String nodeId;
+  final String fingerprint;
+}
+
+/// The Messages app's port (messages spec §8.5). Every write goes through
+/// `MeshService`, so the store and the bus counts never disagree.
 abstract interface class MeshMessagePort {
-  /// History on the head unit (the box inbox is RAM-only).
-  MessageStore get store;
+  /// `ready`, `offline`, `yielded`, `unbound`, `wrong_box`,
+  /// `misconfigured`, `off`, or `sim` (ready, on the simulated box).
+  String get link;
+
+  /// The bound box's id and key fingerprint; null when none is bound.
+  MeshSelf? get self;
+
+  /// History, read-only.
+  MessageView get view;
+
+  /// Each stored inbound message (no body).
+  Stream<MeshInbound> get inbound;
 
   /// Why Send is disabled now ("Relay box offline, not sent"), or null.
   String? get sendBlockedReason;
 
   /// What [text] will go out as (printable ASCII, 120 bytes), for the
-  /// composer's counter and ASCII warning.
+  /// composer's counter and its "plain letters only" offer.
   SanitizedText preview(String text);
 
-  /// Broadcast ([to] null) or DM. Throws [MeshSendBlocked] when the box is
-  /// offline or yielded (nothing is queued for later: v1 has no outbox).
-  Future<OutgoingMessage> send(String text, {String? to});
+  /// Sanitizes [text], writes `send` ([kEveryone]) or `dm send`, and
+  /// returns the new row's id. Throws [MeshSendBlocked] unless ready.
+  Future<int> send(String conv, String text);
 
-  /// `inbox read <rec>` once the owner has seen it.
-  Future<void> markRead(MeshMessage message);
+  /// Sends a Not sent row again; an Unknown row only with [confirmed]
+  /// (the owner's hold), since it may already have gone out.
+  Future<int> resend(int id, {bool confirmed = false});
+
+  /// The owner has seen [conv] through [through]: the store, the bus, and
+  /// `inbox read <rec>` per record of the current box boot (never the bare
+  /// mark-all).
+  Future<void> markRead(String conv, DateTime through);
+
+  /// Saves (or with a null [name] removes) a petname, then mirrors it to
+  /// the box's favourites (`fav add`/`fav del`) while 16 or fewer.
+  Future<void> setPetname(String node, String? name, {bool starred = false});
+
+  /// Adds the box's own favourites (bare `fav`) the store does not have yet
+  /// (at first bind). Returns how many were added.
+  Future<int> importPetnames();
+
+  /// The last `peers` poll.
+  List<MeshPeer> get peers;
+
+  Future<ReceiptPolicy> receiptPolicy();
+
+  /// Writes `dm receipts read on|off` (the owner's tap only).
+  Future<ReceiptPolicy> setReadReceipts(bool on);
+
+  /// Keeps a draft for [conv] (never sent on its own).
+  void setDraft(String conv, String? draft);
 }
 
 /// One controller on the box's allowlist (`control auth list`).

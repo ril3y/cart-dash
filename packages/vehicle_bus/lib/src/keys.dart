@@ -245,6 +245,7 @@ abstract final class Keys {
   // mesh.*  (a summary; message bodies never go on the bus)
   static const meshLink = 'mesh.link';
   static const meshUnread = 'mesh.unread';
+  static const meshUnreadBroadcast = 'mesh.unread_broadcast';
   static const meshLastSender = 'mesh.last_sender';
   static const meshPeers = 'mesh.peers';
 
@@ -488,10 +489,12 @@ abstract final class Keys {
     const KeySpec(meshLink, ValueKind.text,
         description: 'off | ready | offline: the mesh radio (the relay box)'),
     const KeySpec(meshUnread, ValueKind.number,
-        description: 'Unread messages in the head-unit inbox'),
+        description: 'Unread direct messages in the head-unit history'),
+    const KeySpec(meshUnreadBroadcast, ValueKind.number,
+        description: 'Unread broadcasts (Everyone) in the head-unit history'),
     const KeySpec(meshLastSender, ValueKind.text,
-        description: 'Petname or short id of the latest sender; null when '
-            'none'),
+        description: 'Petname or short id of the newest DM sender '
+            '(broadcasts never set it); null when none'),
     const KeySpec(meshPeers, ValueKind.number,
         maxAge: _meshPeers, description: 'Mesh peers the box can hear'),
   ]);

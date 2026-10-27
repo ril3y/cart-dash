@@ -125,7 +125,12 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
         store: messages,
         quality: quality,
         clock: clock,
-        boxId: () => _facts?.nodeId ?? '');
+        boxId: () => _facts?.nodeId ?? '',
+        relayLink: () => _link,
+        self: () => switch (binding) {
+              final b? => MeshSelf(b.nodeId, b.fingerprint),
+              null => null,
+            });
   }
 
   /// Builds the box for [mode]. `live` needs a [connector] (from
@@ -309,7 +314,7 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
     _setLink(missingRoles.isEmpty ? 'ready' : 'misconfigured');
     if (fresh) {
       await accessories.onReady();
-      await mesh.onReady(restarted: false);
+      await mesh.onReady();
     } else {
       await accessories.onResumed();
       await mesh.drain();

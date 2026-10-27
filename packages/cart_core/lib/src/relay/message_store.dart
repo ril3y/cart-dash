@@ -1,60 +1,35 @@
 import 'dart:async';
 
-/// One message the cart's mesh radio received, as drained from the box
-/// inbox (docs/specs/relay-box-and-mesh-integration.md §6.5).
-class MeshMessage {
-  const MeshMessage({
-    required this.box,
-    required this.rec,
-    required this.from,
-    required this.dm,
-    required this.text,
-    required this.receivedAt,
-    this.read = false,
-  });
+// Message history on the head unit (docs/specs/2026-10-27-messages-app.md
+// §8.1-8.5). MeshService is the only writer; the Messages app reads a
+// read-only MessageView. The app supplies the persistent store
+// (SqliteMessageStore); MemoryMessageStore here is for tests and the sim.
 
-  /// The relay box's node id: [rec] counts per box (and per box boot).
-  final String box;
+/// The Everyone (broadcast) conversation id.
+const String kEveryone = 'all';
 
-  /// The box's inbox record number.
-  final int rec;
+/// A DM conversation's id: `dm:<16 hex>`.
+String dmConversation(String node) => 'dm:${node.toUpperCase()}';
 
-  /// Sender, 16 hex.
-  final String from;
+enum MessageDir {
+  inbound,
+  outbound,
 
-  /// A direct message; false = broadcast.
-  final bool dm;
-
-  /// Printable text as the firmware delivered it (it already replaced
-  /// non-printable bytes). Shown as plain text: no links, nothing acted on.
-  final String text;
-  final DateTime receivedAt;
-  final bool read;
-
-  /// The conversation it belongs to: the DM peer, or `broadcast`.
-  String get thread => dm ? from : kBroadcastThread;
-
-  MeshMessage copyWith({bool? read}) => MeshMessage(
-        box: box,
-        rec: rec,
-        from: from,
-        dm: dm,
-        text: text,
-        receivedAt: receivedAt,
-        read: read ?? this.read,
-      );
+  /// A gap marker: the box evicted records the dash never saw
+  /// ("Some messages may be missing here").
+  gap,
 }
 
-/// The Broadcast channel's thread id.
-const String kBroadcastThread = 'broadcast';
-
-/// Where an outgoing message is (spec §6.5).
+/// Where an outgoing message is (messages spec §4.4). A missing receipt is
+/// never a state change: Sent stays Sent.
 enum SendState {
-  /// Accepted by the box; waiting for key exchange with the peer.
+  /// Written to the box, no ack yet.
+  sending,
+
+  /// The box parked a DM while it exchanges keys with the peer.
   queued,
 
-  /// The box sent it. No receipt yet; a missing receipt stays here and is
-  /// never shown as failed.
+  /// The box sent it (our node transmitted; nothing about the peer).
   sent,
 
   /// The peer's node decrypted it.
@@ -63,173 +38,383 @@ enum SendState {
   /// The recipient opened it.
   read,
 
-  /// The link dropped mid-send: it may or may not have gone out. "Unknown,
-  /// check before resending".
+  /// The link dropped after the write and before the ack: it may have
+  /// gone out. "Unknown, check before resending".
   unknown,
 
-  /// The box refused it (encrypt or radio failure).
-  failed,
+  /// The box refused it, dropped a queued DM, or restarted while it was
+  /// queued (its queue is RAM-only).
+  notSent;
+
+  /// Receipts only ever move a message forward.
+  int get rank => switch (this) {
+        sending || queued || unknown || notSent => 0,
+        sent => 1,
+        delivered => 2,
+        read => 3,
+      };
 }
 
-class OutgoingMessage {
-  OutgoingMessage({
-    required this.id,
-    required this.to,
-    required this.text,
+/// One row of the `messages` table (messages spec §8.2).
+class MeshMessage {
+  const MeshMessage({
+    this.id = 0,
+    required this.conv,
+    required this.dir,
+    required this.body,
     required this.at,
-    this.state = SendState.queued,
+    this.peer,
+    this.atApprox = false,
+    this.state,
+    this.hint,
     this.seq,
+    this.box,
+    this.epoch = 0,
+    this.rec,
   });
 
-  /// Local id.
-  final String id;
+  /// Row id (0 before the store assigns one).
+  final int id;
 
-  /// DM peer (16 hex), or null for a broadcast.
-  final String? to;
-  final String text;
+  /// [kEveryone] or `dm:<16hex>`.
+  final String conv;
+  final MessageDir dir;
+
+  /// The other node: the sender (inbound) or the DM peer (outbound); null
+  /// for our own broadcasts and gap rows.
+  final String? peer;
+
+  /// Printable text as the firmware delivered it (inbound) or as sanitized
+  /// for the wire (outbound). Shown as plain text, nothing acted on.
+  final String body;
+
+  /// Head-unit time: of the drain for inbound (spaced by the box's `rxMs`
+  /// in a catch-up drain), of the write for outbound.
   final DateTime at;
-  SendState state;
 
-  /// The box's message seq, the key receipts come back under.
-  int? seq;
+  /// [at] was estimated (a catch-up drain): shown as `~9:12`.
+  final bool atApprox;
 
-  String get thread => to ?? kBroadcastThread;
+  /// Outbound only.
+  final SendState? state;
+
+  /// Why a message is Not sent (or other detail), for the long form.
+  final String? hint;
+
+  /// The box's seq from the `dm send` ack: receipts come back under it.
+  final int? seq;
+
+  /// The bound box's node id (inbound and gap rows).
+  final String? box;
+
+  /// The box boot this record belongs to (record numbers restart with it).
+  final int epoch;
+
+  /// The box's inbox record number (inbound).
+  final int? rec;
+
+  bool get isDm => conv.startsWith('dm:');
+
+  MeshMessage copyWith({int? id, SendState? state, int? seq, String? hint}) =>
+      MeshMessage(
+        id: id ?? this.id,
+        conv: conv,
+        dir: dir,
+        body: body,
+        at: at,
+        peer: peer,
+        atApprox: atApprox,
+        state: state ?? this.state,
+        hint: hint ?? this.hint,
+        seq: seq ?? this.seq,
+        box: box,
+        epoch: epoch,
+        rec: rec,
+      );
+
+  @override
+  String toString() => 'MeshMessage(#$id $conv ${dir.name}'
+      '${state == null ? '' : ' ${state!.name}'}'
+      '${rec == null ? '' : ' rec=$rec/$epoch'})';
 }
 
-/// Message history on the head unit. cart_core's `MeshService` writes it
-/// (inbox drain, sends, receipts); the Messages app reads it. The app
-/// supplies a persistent implementation; [MemoryMessageStore] is the
-/// in-memory one for tests and the simulator.
-///
-/// UI-agnostic on purpose: it knows threads, records and send states, not
-/// screens.
-abstract interface class MessageStore {
+/// One row of `conversations`, with its unread count.
+class Conversation {
+  const Conversation({
+    required this.conv,
+    required this.lastAt,
+    this.lastReadAt,
+    this.draft,
+    this.muted = false,
+    this.unread = 0,
+  });
+  final String conv;
+  final DateTime lastAt;
+  final DateTime? lastReadAt;
+  final String? draft;
+  final bool muted;
+
+  /// Inbound rows newer than [lastReadAt].
+  final int unread;
+}
+
+/// The owner's name for a node (1-19 printable ASCII), and whether its
+/// broadcasts may banner.
+class Petname {
+  const Petname(this.node, this.name, {this.starred = false});
+  final String node;
+  final String name;
+  final bool starred;
+}
+
+/// The drain position for one bound box (`sync` table).
+class InboxSync {
+  const InboxSync(
+      {required this.box,
+      required this.epoch,
+      required this.cursor,
+      required this.highWater});
+  final String box;
+  final int epoch;
+  final int cursor;
+  final int highWater;
+}
+
+/// What the Messages app may read (messages spec §8.1): nothing here
+/// writes.
+abstract interface class MessageView {
   /// Fires after every change.
   Stream<void> get changes;
 
-  /// The drain cursor for [box] ("synced through"), 0 when never drained.
-  int inboxCursor(String box);
-  void setInboxCursor(String box, int highWater);
+  /// Every conversation, newest activity first (Everyone included once it
+  /// has a row).
+  List<Conversation> conversations();
 
-  /// Adds a drained record. Returns false (and keeps nothing) when the
-  /// store already has `(box, rec)` for the same boot of the box.
-  bool addInbound(MeshMessage m);
+  /// [conv]'s rows, oldest first: the [limit] newest, or those before
+  /// [beforeId] (paging back).
+  List<MeshMessage> thread(String conv, {int? beforeId, int limit = 50});
 
-  void addOutgoing(OutgoingMessage m);
-  void updateOutgoing(String id, SendState state, {int? seq});
+  MeshMessage? message(int id);
 
-  /// The outgoing message the box gave [seq] to [peer], if any.
-  OutgoingMessage? outgoingBySeq(String peer, int seq);
+  /// Unread inbound DMs (`mesh.unread`) ...
+  int get unreadDms;
 
-  /// Marks a received message read on the head unit.
-  void markRead(MeshMessage m);
+  /// ... and unread broadcasts (`mesh.unread_broadcast`).
+  int get unreadBroadcast;
 
-  /// Unread received messages (`mesh.unread`).
-  int get unread;
+  Petname? petname(String node);
+  List<Petname> get petnames;
+}
 
-  /// The newest received message, for `mesh.last_sender`.
-  MeshMessage? get latest;
+/// Message history, written only by `MeshService` (messages spec §8.1).
+/// The app persists it (SQLite); [MemoryMessageStore] keeps it in memory.
+abstract interface class MessageStore implements MessageView {
+  InboxSync? sync(String box);
+  void setSync(InboxSync sync);
 
-  /// A petname for [nodeId] (`fav`), or null.
-  String? nameOf(String nodeId);
+  /// Stores [m] and returns its new id; returns 0 (and keeps nothing)
+  /// when an inbound row with the same `(box, epoch, rec)` exists.
+  int add(MeshMessage m);
 
-  /// Every message of [thread], oldest first.
-  List<Object> thread(String thread);
+  void update(int id, {SendState? state, int? seq, String? hint});
+
+  /// An inbound row in [conv] from [peer] with [body] within [within] of
+  /// [around] (the re-drain dedup after a guessed restart, §8.3).
+  bool hasSimilar(
+      {required String conv,
+      required String? peer,
+      required String body,
+      required DateTime around,
+      Duration within = const Duration(minutes: 2)});
+
+  /// Outbound rows, optionally only those in [state], oldest first.
+  List<MeshMessage> outbound({SendState? state});
+
+  /// The outbound DM to [peer] the box gave [seq].
+  MeshMessage? outboundBySeq(String peer, int seq);
+
+  void setLastRead(String conv, DateTime through);
+  void setPetname(Petname p);
+  void removePetname(String node);
+  void setDraft(String conv, String? draft);
 }
 
 /// In-memory [MessageStore].
 class MemoryMessageStore implements MessageStore {
-  MemoryMessageStore({Map<String, String> names = const {}})
-      : _names = Map.of(names);
+  MemoryMessageStore({Iterable<Petname> petnames = const []}) {
+    for (final p in petnames) {
+      _names[p.node.toUpperCase()] = p;
+    }
+  }
 
-  final Map<String, String> _names;
   final _changes = StreamController<void>.broadcast(sync: true);
-  final Map<String, int> _cursors = {};
-  final List<MeshMessage> inbound = [];
-  final List<OutgoingMessage> outgoing = [];
+  final List<MeshMessage> _rows = [];
+  final Map<String, InboxSync> _sync = {};
+  final Map<String, Petname> _names = {};
+  final Map<String, DateTime> _lastRead = {};
+  final Map<String, String> _drafts = {};
+  int _next = 0;
 
-  @override
-  Stream<void> get changes => _changes.stream;
+  /// Every row, in insertion order (tests).
+  List<MeshMessage> get rows => List.unmodifiable(_rows);
 
   void _changed() {
     if (!_changes.isClosed) _changes.add(null);
   }
 
   @override
-  int inboxCursor(String box) => _cursors[box] ?? 0;
+  Stream<void> get changes => _changes.stream;
 
   @override
-  void setInboxCursor(String box, int highWater) {
-    _cursors[box] = highWater;
-  }
+  InboxSync? sync(String box) => _sync[box];
 
   @override
-  bool addInbound(MeshMessage m) {
-    // A record pulled twice (the drain and the live line) never doubles.
-    // After a box reboot the cursor resets and rec numbers start again, so
-    // only a near-simultaneous same-text record counts as the same one.
-    final dup = inbound.any((x) =>
-        x.box == m.box &&
-        x.rec == m.rec &&
-        x.from == m.from &&
-        x.text == m.text);
-    if (dup) return false;
-    inbound.add(m);
-    _changed();
-    return true;
-  }
+  void setSync(InboxSync sync) => _sync[sync.box] = sync;
 
   @override
-  void addOutgoing(OutgoingMessage m) {
-    outgoing.add(m);
-    _changed();
-  }
-
-  @override
-  void updateOutgoing(String id, SendState state, {int? seq}) {
-    for (final m in outgoing) {
-      if (m.id != id) continue;
-      m.state = state;
-      if (seq != null) m.seq = seq;
-      _changed();
+  int add(MeshMessage m) {
+    if (m.dir == MessageDir.inbound && m.rec != null) {
+      final dup = _rows.any((x) =>
+          x.dir == MessageDir.inbound &&
+          x.box == m.box &&
+          x.epoch == m.epoch &&
+          x.rec == m.rec);
+      if (dup) return 0;
     }
+    final row = m.copyWith(id: ++_next);
+    _rows.add(row);
+    _changed();
+    return row.id;
   }
 
   @override
-  OutgoingMessage? outgoingBySeq(String peer, int seq) {
-    for (final m in outgoing.reversed) {
-      if (m.seq == seq && m.to == peer) return m;
+  void update(int id, {SendState? state, int? seq, String? hint}) {
+    final i = _rows.indexWhere((r) => r.id == id);
+    if (i < 0) return;
+    _rows[i] = _rows[i].copyWith(state: state, seq: seq, hint: hint);
+    _changed();
+  }
+
+  @override
+  bool hasSimilar(
+          {required String conv,
+          required String? peer,
+          required String body,
+          required DateTime around,
+          Duration within = const Duration(minutes: 2)}) =>
+      _rows.any((r) =>
+          r.dir == MessageDir.inbound &&
+          r.conv == conv &&
+          r.peer == peer &&
+          r.body == body &&
+          r.at.difference(around).abs() <= within);
+
+  @override
+  List<MeshMessage> outbound({SendState? state}) => [
+        for (final r in _rows)
+          if (r.dir == MessageDir.outbound &&
+              (state == null || r.state == state))
+            r
+      ];
+
+  @override
+  MeshMessage? outboundBySeq(String peer, int seq) {
+    for (final r in _rows.reversed) {
+      if (r.dir == MessageDir.outbound && r.seq == seq && r.peer == peer) {
+        return r;
+      }
     }
     return null;
   }
 
   @override
-  void markRead(MeshMessage m) {
-    final i = inbound.indexWhere((x) => x.box == m.box && x.rec == m.rec);
-    if (i < 0 || inbound[i].read) return;
-    inbound[i] = inbound[i].copyWith(read: true);
+  void setLastRead(String conv, DateTime through) {
+    final was = _lastRead[conv];
+    if (was != null && !through.isAfter(was)) return;
+    _lastRead[conv] = through;
     _changed();
   }
 
   @override
-  int get unread => inbound.where((m) => !m.read).length;
-
-  @override
-  MeshMessage? get latest => inbound.isEmpty ? null : inbound.last;
-
-  @override
-  String? nameOf(String nodeId) => _names[nodeId];
-
-  @override
-  List<Object> thread(String thread) {
-    final all = <(DateTime, Object)>[
-      for (final m in inbound)
-        if (m.thread == thread) (m.receivedAt, m),
-      for (final m in outgoing)
-        if (m.thread == thread) (m.at, m),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
-    return [for (final e in all) e.$2];
+  void setPetname(Petname p) {
+    _names[p.node.toUpperCase()] = p;
+    _changed();
   }
+
+  @override
+  void removePetname(String node) {
+    if (_names.remove(node) != null) _changed();
+  }
+
+  @override
+  void setDraft(String conv, String? draft) {
+    if (draft == null || draft.isEmpty) {
+      _drafts.remove(conv);
+    } else {
+      _drafts[conv] = draft;
+    }
+    _changed();
+  }
+
+  int _unread(String conv) {
+    final read = _lastRead[conv];
+    return _rows
+        .where((r) =>
+            r.conv == conv &&
+            r.dir == MessageDir.inbound &&
+            (read == null || r.at.isAfter(read)))
+        .length;
+  }
+
+  @override
+  List<Conversation> conversations() {
+    final last = <String, DateTime>{};
+    for (final r in _rows) {
+      final t = last[r.conv];
+      if (t == null || r.at.isAfter(t)) last[r.conv] = r.at;
+    }
+    return [
+      for (final e in last.entries)
+        Conversation(
+            conv: e.key,
+            lastAt: e.value,
+            lastReadAt: _lastRead[e.key],
+            draft: _drafts[e.key],
+            unread: _unread(e.key)),
+    ]..sort((a, b) => b.lastAt.compareTo(a.lastAt));
+  }
+
+  @override
+  List<MeshMessage> thread(String conv, {int? beforeId, int limit = 50}) {
+    final all = [
+      for (final r in _rows)
+        if (r.conv == conv && (beforeId == null || r.id < beforeId)) r
+    ]..sort((a, b) => a.at.compareTo(b.at));
+    return all.length <= limit ? all : all.sublist(all.length - limit);
+  }
+
+  @override
+  MeshMessage? message(int id) {
+    for (final r in _rows) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
+  @override
+  int get unreadDms => {
+        for (final r in _rows)
+          if (r.isDm) r.conv
+      }.fold(0, (n, c) => n + _unread(c));
+
+  @override
+  int get unreadBroadcast => _unread(kEveryone);
+
+  @override
+  Petname? petname(String node) => _names[node.toUpperCase()];
+
+  @override
+  List<Petname> get petnames => List.unmodifiable(_names.values);
 
   Future<void> dispose() => _changes.close();
 }

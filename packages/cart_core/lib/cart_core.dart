@@ -64,7 +64,12 @@ export 'src/lights.dart';
 export 'src/relay/accessory_map.dart';
 export 'src/relay/box_binding.dart';
 export 'src/relay/console_guard.dart'
-    show ConsoleRefused, SanitizedText, kMaxMessageBytes, sanitizeMessage;
+    show
+        ConsoleRefused,
+        SanitizedText,
+        kMaxMessageBytes,
+        kMaxPetnameLength,
+        sanitizeMessage;
 export 'src/relay/mesh_node_session.dart'
     show BlePosture, ConsoleLogLine, OpenErrorReporter;
 export 'src/relay/message_store.dart';

@@ -41,6 +41,12 @@ class LineFramer {
   /// Maximum held tail before the overlong flush (plan §5.1: 1 KiB).
   static const int maxTailBytes = 1024;
 
+  /// Cart Dash addition: this framer's own overlong limit (default
+  /// [maxTailBytes], BM2's). A full `inbox since 0` reply is one JSON line
+  /// of up to 32 records (~10 KiB), which the 1 KiB guard would tear.
+  LineFramer({int? tailLimit}) : tailLimit = tailLimit ?? maxTailBytes;
+  final int tailLimit;
+
   static const int _lf = 0x0A; // \n
   static const int _cr = 0x0D; // \r
   static const int _gt = 0x3E; // >
@@ -71,7 +77,7 @@ class LineFramer {
           // Exact "> " at line start — the CLI prompt (plan §5.1).
           _tail.clear();
           events.add(const PromptSeen());
-        } else if (_tail.length >= maxTailBytes) {
+        } else if (_tail.length >= tailLimit) {
           events.add(OverlongLine(_takeTail()));
         }
       }

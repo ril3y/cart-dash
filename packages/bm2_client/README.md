@@ -48,6 +48,12 @@ Kept as close to BM2 as possible. The deltas:
     BOOT_WAIT's first `\r` probe. Cart Dash passes its line-kill (160 × BS,
     spec §5) so a command torn by a detach is erased instead of executed.
 
+- `LineFramer` takes an optional `tailLimit` (default BM2's 1 KiB). Cart
+  Dash uses 16 KiB: a full `inbox since 0` reply is one JSON line of up to
+  32 records (about 10 KiB), which the 1 KiB guard tears into unparseable
+  pieces. (Worth raising with BM2: its own app drains often enough not to
+  meet it, but a phone away for a while would.)
+
 ## Cart Dash additions
 
 - `ProvisionProfile` (above).

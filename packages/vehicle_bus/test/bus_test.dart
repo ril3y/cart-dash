@@ -150,6 +150,7 @@ void main() {
       expect(mesh.resolve('mesh.*'), [
         Keys.meshLink,
         Keys.meshUnread,
+        Keys.meshUnreadBroadcast,
         Keys.meshLastSender,
         Keys.meshPeers,
       ]);

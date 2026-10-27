@@ -50,7 +50,8 @@ void main() {
     final r = await core.accessoryCommands.set('light.high_beam', on: true);
     expect(r.outcome, AccessoryOutcome.refused);
     expect(r.message, contains('No relay box'));
-    expect(() => core.meshMessages.send('hi'), throwsA(isA<MeshSendBlocked>()));
+    expect(() => core.meshMessages.send(kEveryone, 'hi'),
+        throwsA(isA<MeshSendBlocked>()));
     await core.stop();
   });
 

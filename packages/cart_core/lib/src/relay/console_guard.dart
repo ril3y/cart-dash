@@ -47,6 +47,9 @@ class SanitizedText {
 /// BM2's limit for one message, DM or broadcast (`DM_MAX_USER_PAYLOAD`).
 const int kMaxMessageBytes = 120;
 
+/// BM2's petname limit (`FAVORITE_NAME_CAP` 20, with the NUL).
+const int kMaxPetnameLength = 19;
+
 /// Folds common smart punctuation to ASCII, then keeps printable ASCII
 /// (0x20-0x7E) only and caps the result at [kMaxMessageBytes] bytes
 /// (spec §5, "Outbound text sanitizer"). CR, LF, BS, DEL and every other
@@ -144,6 +147,10 @@ class ConsoleGuard {
       RegExp(r'^dm send [0-9A-F]{16} [\x20-\x7E]{1,120}$'),
       RegExp(r'^inbox (since|read) \d{1,10}$'),
       RegExp(r'^dm status$'),
+      RegExp(r'^dm receipts( read (on|off))?$'),
+      RegExp(r'^fav$'),
+      RegExp(r'^fav add [0-9A-F]{16} [\x21-\x7E][\x20-\x7E]{0,18}$'),
+      RegExp(r'^fav del [0-9A-F]{16}$'),
     ],
     GuardPort.admin: [
       RegExp(r'^control auth list$'),
@@ -235,6 +242,27 @@ class ConsoleGuard {
 
   GuardedLine inboxRead(int rec) =>
       admit(GuardPort.messages, 'inbox read ${_count(rec)}');
+
+  /// `dm receipts` (read-only) or, on the owner's tap,
+  /// `dm receipts read on|off`.
+  GuardedLine dmReceipts({bool? read}) => admit(GuardPort.messages,
+      read == null ? 'dm receipts' : 'dm receipts read ${read ? 'on' : 'off'}');
+
+  /// The box's favourites (read-only).
+  GuardedLine favList() => admit(GuardPort.messages, 'fav');
+
+  /// A petname on the box: 1-19 printable ASCII ([kMaxPetnameLength]).
+  GuardedLine favAdd(String nodeId, String name) {
+    final n = sanitizeMessage(name).text.trim();
+    if (n.isEmpty || n.length > kMaxPetnameLength) {
+      throw const ConsoleRefused(
+          'petname must be 1-$kMaxPetnameLength characters');
+    }
+    return admit(GuardPort.messages, 'fav add ${_nodeId(nodeId)} $n');
+  }
+
+  GuardedLine favDel(String nodeId) =>
+      admit(GuardPort.messages, 'fav del ${_nodeId(nodeId)}');
 
   String _body(String text) {
     final s = sanitizeMessage(text).text;

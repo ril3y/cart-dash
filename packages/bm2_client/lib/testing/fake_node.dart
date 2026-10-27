@@ -188,6 +188,21 @@ class FakeNode implements NodeTransport {
   bool json = false;
   String logLevel = 'info';
 
+  /// DMs to these peers queue on the box for a key exchange
+  /// (`{"sent":false,"queued":true}`) until [flushPending].
+  final Set<String> keyExchangeWith = {};
+
+  /// Sends get seq 0 (receipts off on the box: never tracked).
+  bool untrackedSends = false;
+
+  /// `dm receipts read on|off`.
+  bool readReceipts = false;
+
+  /// The box's favourites (`fav`), id -> name.
+  final Map<String, String> favourites = {};
+
+  int _pendingDms = 0;
+
   final _bytes = StreamController<Uint8List>.broadcast();
   final _link = StreamController<TransportLink>.broadcast();
   TransportLink _state = TransportLink.attached;
@@ -368,16 +383,59 @@ class FakeNode implements NodeTransport {
         return json ? ['{"sent":true,"bytes":${n + 29}}'] : ['Sent: $text'];
       case 'dm':
         if (arg(1) == 'send') {
-          final seq = ++_seq;
+          final dst = arg(2).toUpperCase();
+          final seq = untrackedSends ? 0 : ++_seq;
+          if (keyExchangeWith.contains(dst)) {
+            _pendingDms++;
+            return [
+              jsonEncode({
+                'sent': false,
+                'queued': true,
+                'dst': dst,
+                'seq': seq,
+              }),
+            ];
+          }
           return json
-              ? ['{"sent":true,"dst":"${arg(2).toUpperCase()}","seq":$seq}']
+              ? [
+                  jsonEncode({'sent': true, 'dst': dst, 'seq': seq}),
+                ]
               : ['[DM] Sent ${line.length} bytes encrypted seq=$seq'];
         }
-        return ['{"sessions":${peers.length},"pending":0}'];
+        if (arg(1) == 'receipts') {
+          if (arg(2) == 'read') readReceipts = arg(3) == 'on';
+          return [
+            jsonEncode({
+              'read': readReceipts,
+              'delivery': true,
+              'quiet': false,
+            }),
+          ];
+        }
+        return ['{"sessions":${peers.length},"pending":$_pendingDms}'];
       case 'inbox':
         return _inboxCommand(words);
       case 'fav':
-        return ['OK'];
+        final id = arg(2).toUpperCase();
+        switch (arg(1)) {
+          case 'add':
+            final name = words.skip(3).join(' ');
+            favourites[id] = name;
+            return ['Saved $id as "$name"'];
+          case 'del':
+            favourites.remove(id);
+            return ['Removed $id'];
+        }
+        return [
+          jsonEncode({
+            'count': favourites.length,
+            'capacity': 16,
+            'favorites': [
+              for (final e in favourites.entries)
+                {'nodeId': e.key, 'name': e.value, 'notifyLoud': false},
+            ],
+          }),
+        ];
       case 'reboot':
         restart();
         return null;
@@ -659,6 +717,18 @@ class FakeNode implements NodeTransport {
     );
   }
 
+  /// The box flushes the oldest DM it queued for a key exchange: sent, or
+  /// [dropped].
+  void flushPending({bool dropped = false}) {
+    if (_pendingDms == 0) return;
+    _pendingDms--;
+    injectLine(
+      dropped
+          ? '[WRN][DM] Pending DM dropped: encrypted but TX failed'
+          : '[INF][DM] Pending DM sent after key exchange',
+    );
+  }
+
   /// A delivery or read receipt for a DM this node sent.
   void receipt(String peer, int seq, {bool read = false}) => injectLine(
     '[EVT] DM.RECEIPT peer=${peer.toUpperCase()} seq=$seq '
@@ -690,6 +760,7 @@ class FakeNode implements NodeTransport {
     }
     _inbox.clear();
     _highWater = 0;
+    _pendingDms = 0;
     _line.clear();
     json = false;
     _uptime.reset();

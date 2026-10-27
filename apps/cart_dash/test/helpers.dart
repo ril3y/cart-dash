@@ -890,32 +890,74 @@ class FakeAccessoryPort implements AccessoryCommandPort {
   }
 }
 
+/// [MeshMessagePort] over an in-memory store; records what it sends.
 class FakeMeshPort implements MeshMessagePort {
-  @override
   final MemoryMessageStore store = MemoryMessageStore();
   String? blocked;
   final sent = <String>[];
+  final reads = <String>[];
+  // ignore: close_sinks -- lives with the test.
+  final _inbound = StreamController<MeshInbound>.broadcast();
 
+  @override
+  String link = 'ready';
+  @override
+  MeshSelf? self = const MeshSelf('CA27DA5B0C5E0001', '9F9F9F9F');
+  @override
+  MessageView get view => store;
+  @override
+  Stream<MeshInbound> get inbound => _inbound.stream;
   @override
   String? get sendBlockedReason => blocked;
   @override
   SanitizedText preview(String text) => sanitizeMessage(text);
+
   @override
-  Future<OutgoingMessage> send(String text, {String? to}) async {
+  Future<int> send(String conv, String text) async {
     if (blocked != null) throw MeshSendBlocked(blocked!);
-    sent.add(text);
-    final m = OutgoingMessage(
-        id: 'm${sent.length}',
-        to: to,
-        text: text,
+    sent.add('$conv $text');
+    return store.add(MeshMessage(
+        conv: conv,
+        dir: MessageDir.outbound,
+        body: sanitizeMessage(text).text,
         at: kNow,
-        state: SendState.sent);
-    store.addOutgoing(m);
-    return m;
+        state: SendState.sent));
   }
 
   @override
-  Future<void> markRead(MeshMessage message) async => store.markRead(message);
+  Future<int> resend(int id, {bool confirmed = false}) async {
+    final m = store.message(id)!;
+    return send(m.conv, m.body);
+  }
+
+  @override
+  Future<void> markRead(String conv, DateTime through) async {
+    reads.add(conv);
+    store.setLastRead(conv, through);
+  }
+
+  @override
+  Future<void> setPetname(String node, String? name,
+      {bool starred = false}) async {
+    if (name == null) {
+      store.removePetname(node);
+    } else {
+      store.setPetname(Petname(node, name, starred: starred));
+    }
+  }
+
+  @override
+  Future<int> importPetnames() async => 0;
+  @override
+  List<MeshPeer> peers = const [];
+  @override
+  Future<ReceiptPolicy> receiptPolicy() async =>
+      const ReceiptPolicy(read: false, delivery: true);
+  @override
+  Future<ReceiptPolicy> setReadReceipts(bool on) async =>
+      ReceiptPolicy(read: on, delivery: true);
+  @override
+  void setDraft(String conv, String? draft) => store.setDraft(conv, draft);
 }
 
 class FakeAdminPort implements BoxAdminPort {
