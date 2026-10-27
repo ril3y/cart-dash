@@ -1,6 +1,7 @@
 # Control Center: Cart Dash's own pull-down (quick controls + notifications)
 
-**Status:** DESIGN, 2026-10-26. Not built.
+**Status:** BUILT, 2026-10-26 (slices 1–4; code in `apps/cart_dash/lib/src/control/`). See
+"As built" at the end for what differs from the design below.
 
 **Owner:** "do we have our OWN slide-down menus like normal launchers? I think we should ultrathink what
 this would look like."
@@ -142,3 +143,31 @@ Producers already exist and only need to post:
    driving info".
 
 Build after the info-side and top-bar rework lands, since both touch `status_bar.dart` and the shell.
+
+## As built (2026-10-26)
+
+- **Code:** `lib/src/control/`: `notice_center.dart` (CartNotice, NoticeCenter, a ring of 100
+  saved under `notices.v1`), `notice_producers.dart`, `notice_route.dart` (`app:<id>`,
+  `settings[:<page>]`, `weather:<alert id>`), `control_center.dart` (state, the pull on the top
+  bar, the layer), `control_panel.dart`, `control_tiles.dart`, `notice_dot.dart`,
+  `panel_brightness.dart`, `shade_guard.dart`; Android `ShadeChannel.kt`.
+- **Hooks into shared files:** `shell_scaffold.dart` (ControlCenterHost around the column,
+  ControlCenterPull around the StatusBar), `status_bar.dart` (the NoticeDot before the clock),
+  `dash_controller.dart` (the `notices` field and the producers, attached again after a source
+  switch), `main.dart` (loads the ring), `idle_dim.dart` (`saverNow()` for Dim now),
+  `MainActivity.kt` (onWindowFocusChanged), `ScreenChannel.kt` (`level` / `set`), the manifest
+  (EXPAND_STATUS_BAR).
+- **Info side:** the layer takes `infoWidth` and `infoOnRight`; today the shell passes the stage
+  (544) or the cluster (176) on the left. The driver-info-side setting only needs to pass
+  `infoOnRight`.
+- **Differences from the design:**
+  - A tile marked "—" for tap (Wi-Fi, Phone, Charger, GPS) opens its page on tap as well.
+  - The badge dot takes no width (it sits in the gap before the clock, so nothing in the bar
+    shifts) and is not a tap target; the whole bar opens the panel with a pull.
+  - Faults and alarms are *attention* (sticky while active); weather watches, warnings and
+    advisories are *safety* (sticky while active). Weather statements are not posted.
+  - Brightness is this window's backlight (ScreenChannel `set`), saved in `control.brightness`
+    and applied again at start; the idle dimmer never goes above it and wakes back to it.
+  - Sticky notices are listed first in the panel.
+  - Tides and Sky notices (optional) are not built.
+
