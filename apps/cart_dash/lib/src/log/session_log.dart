@@ -173,7 +173,9 @@ class SessionLog extends ChangeNotifier {
       debugPrint('cart_log: samples=${n.samples} sessions=${n.sessions} '
           'signals=${n.signals} charge=${currentCharge?.id} '
           'trip=${currentTrip?.id}');
-    } on Object catch (_) {}
+    } on Object catch (e) {
+      debugPrint('cart_log: counts failed: $e');
+    }
   }
 
   /// Stored charges, newest first, with their summaries. [sim]: the
@@ -228,7 +230,8 @@ class SessionLog extends ChangeNotifier {
     try {
       return a.summarize(s.copyWith(lastSeenAt: _now()),
           store.samples(a.inputs, s.startedAt, _now()));
-    } on Object catch (_) {
+    } on Object catch (e) {
+      debugPrint('cart_log: summary of session ${s.id} failed: $e');
       return const {};
     }
   }
