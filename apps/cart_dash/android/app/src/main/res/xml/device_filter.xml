@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Controller `live`: the golf-cart controller's FTDI FT232 cable.
-     vendor-id 1027 = 0x0403 (FTDI), product-id 24577 = 0x6001 (FT232). -->
+<!-- USB devices Android offers to open Cart Dash for (and pre-grants USB
+     permission to) when they are attached; see the USB_DEVICE_ATTACHED
+     intent-filter in AndroidManifest.xml. -->
 <resources>
+    <!-- Controller `live`: the golf-cart controller's FTDI FT232 cable.
+         vendor-id 1027 = 0x0403 (FTDI), product-id 24577 = 0x6001 (FT232). -->
     <usb-device vendor-id="1027" product-id="24577"/>
+    <!-- Relay box `live`: the ESP32-S3's native USB running BattleMesh.
+         vendor-id 12346 = 0x303A (Espressif), product-id 4097 = 0x1001
+         (product "Heltec WiFi LoRa 32 (V3)", bench 2026-10-27). Shared with
+         other S3 boards: Cart Dash identifies the box by its BM2 identity.
+         The BM2 phone app filters the same id; do not install it on the
+         head unit (whichever app opens the port first owns it). -->
+    <usb-device vendor-id="12346" product-id="4097"/>
 </resources>

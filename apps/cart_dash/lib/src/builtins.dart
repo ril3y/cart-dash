@@ -26,7 +26,7 @@ import 'widgets/widget_spec.dart';
 /// Default order (rail and Apps drawer): Home, Media, Map, Charging, Battery,
 /// Trips, Controller, Lighting, Tides, Weather, Apps, Settings, Sound. Home
 /// shows the owner's widgets ([defaultHomeLayout] on first run); Lighting
-/// and Settings have none.
+/// offers its toggles (not on Home by default); Settings has none.
 /// The data-rich apps open full width (`focus: true`, the focus layout);
 /// Home, Lighting and Apps keep the car stage beside them.
 List<AppEntry> builtInApps() => [
@@ -164,10 +164,22 @@ List<AppEntry> builtInApps() => [
         ],
       ),
       AppEntry(
-        id: 'builtin.lighting',
+        id: kLightingAppId,
         label: 'Lighting',
         icon: Icons.lightbulb_outline_rounded,
         pane: (_) => const LightingPane(),
+        widgets: [
+          // Comfort toggles only; the host hands it the accessory port
+          // restricted to the Home-widget surface.
+          WidgetSpec(
+            id: 'builtin.lighting.toggles',
+            title: 'Lighting',
+            spans: const [GridSpan.small, GridSpan.wide],
+            defaultSpan: GridSpan.wide,
+            builder: (_, span) =>
+                LightingWidgetHost(child: LightingWidget(span: span)),
+          ),
+        ],
       ),
       AppEntry(
         id: 'builtin.tides',

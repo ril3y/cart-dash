@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
@@ -100,24 +101,40 @@ class FakeBackend implements DashBackend {
     return GateCommandPort(gate);
   }
 
-  @override
-  AccessoryCommandPort claimAccessoryCommands() =>
-      throw UnimplementedError('relay box ports: next step');
+  /// The relay box's three ports (fakes recording what they are asked).
+  late final FakeAccessoryPort accessories = FakeAccessoryPort(put);
+  late final FakeMeshPort mesh = FakeMeshPort();
+  late final FakeAdminPort admin = FakeAdminPort(accessories);
+  bool _accessoriesClaimed = false, _meshClaimed = false, _adminClaimed = false;
 
   @override
-  MeshMessagePort claimMeshMessages() =>
-      throw UnimplementedError('relay box ports: next step');
+  AccessoryCommandPort claimAccessoryCommands() {
+    if (_accessoriesClaimed) {
+      throw StateError('accessory commands already claimed');
+    }
+    _accessoriesClaimed = true;
+    return accessories;
+  }
 
   @override
-  BoxAdminPort claimBoxAdmin() =>
-      throw UnimplementedError('relay box ports: next step');
+  MeshMessagePort claimMeshMessages() {
+    if (_meshClaimed) throw StateError('mesh messages already claimed');
+    _meshClaimed = true;
+    return mesh;
+  }
 
   @override
-  RelayStatus get relayStatus =>
-      const RelayStatus(mode: 'off', link: 'off', transport: 'none');
+  BoxAdminPort claimBoxAdmin() {
+    if (_adminClaimed) throw StateError('box admin already claimed');
+    _adminClaimed = true;
+    return admin;
+  }
 
   @override
-  Stream<RelayStatus> get relayStatusChanges => const Stream.empty();
+  RelayStatus get relayStatus => admin.status;
+
+  @override
+  Stream<RelayStatus> get relayStatusChanges => admin.statusChanges;
 
   @override
   void start() {
@@ -715,3 +732,269 @@ SessionLog sampleTripLog(
   }
   return SessionLog(store, clock: () => kNow);
 }
+
+// ---- relay box fakes ------------------------------------------------------
+
+final class FakeHold implements AccessoryHold {
+  FakeHold(this.id, this.on);
+  @override
+  final String id;
+  @override
+  final bool on;
+}
+
+class _FakeWatch implements AccessoryWatch {
+  _FakeWatch(this.port);
+  final FakeAccessoryPort port;
+  @override
+  void cancel() => port.watchers--;
+}
+
+/// [AccessoryCommandPort] over the fake bus: a command that succeeds puts
+/// the readback on the bus, as the box would. [pending] holds commands in
+/// flight; [outcome] picks how they end.
+class FakeAccessoryPort implements AccessoryCommandPort {
+  FakeAccessoryPort(this._put, {AccessoryMap? map})
+      : map = map ?? AccessoryMap.defaults;
+
+  final void Function(Map<String, Object?> values) _put;
+  AccessoryMap map;
+  final calls = <String>[];
+  final unavailable = <String, String>{};
+  final chips = <String, String>{};
+  List<String> restorableIds = [];
+  bool moving = false;
+  Completer<void>? pending;
+  AccessoryOutcome outcome = AccessoryOutcome.confirmed;
+  int watchers = 0;
+  // ignore: close_sinks -- nothing ever fires it; lives with the test.
+  final _changes = StreamController<void>.broadcast();
+  final _toasts = StreamController<String>.broadcast();
+
+  void toast(String text) => _toasts.add(text);
+
+  @override
+  Stream<void> get changes => _changes.stream;
+  @override
+  Stream<String> get toasts => _toasts.stream;
+  @override
+  List<AccessoryConfig> get accessories => map.accessories;
+
+  @override
+  String? unavailableReason(String id) =>
+      unavailable[id] ?? (map[id] == null ? 'Not set up' : null);
+
+  @override
+  bool needsHold(String id, {required bool on}) {
+    final a = map[id];
+    if (a == null) return false;
+    return (a.tier == AccessoryTier.guarded &&
+            a.kind != AccessoryKind.momentary) ||
+        (a.lockWhileMoving && !on && moving);
+  }
+
+  @override
+  String? blockedReason(String id,
+      {required bool on, AccessorySurface from = AccessorySurface.app}) {
+    final why = unavailableReason(id);
+    if (why != null) return why;
+    if (from == AccessorySurface.homeWidget &&
+        map[id]!.tier == AccessoryTier.guarded) {
+      return 'Open Lighting';
+    }
+    return null;
+  }
+
+  Future<AccessoryResult> _apply(String id, bool on) async {
+    final p = pending;
+    if (p != null) await p.future;
+    if (outcome == AccessoryOutcome.confirmed) {
+      _put({Keys.accessory(id): on, Keys.accessorySource(id): 'self'});
+    }
+    return AccessoryResult(
+        outcome,
+        outcome == AccessoryOutcome.notConfirmed
+            ? "Didn't switch, tap to retry"
+            : null);
+  }
+
+  @override
+  Future<AccessoryResult> set(String id,
+      {required bool on, AccessorySurface from = AccessorySurface.app}) async {
+    calls.add(
+        'set $id $on${from == AccessorySurface.homeWidget ? ' widget' : ''}');
+    final why = blockedReason(id, on: on, from: from);
+    if (why != null) return AccessoryResult(AccessoryOutcome.refused, why);
+    if (needsHold(id, on: on)) {
+      return const AccessoryResult(AccessoryOutcome.refused, 'Hold to confirm');
+    }
+    return _apply(id, on);
+  }
+
+  @override
+  AccessoryHold beginHold(String id, {required bool on}) => FakeHold(id, on);
+
+  @override
+  Future<AccessoryResult> releaseHold(AccessoryHold hold) {
+    calls.add('hold ${hold.id} ${hold.on}');
+    return _apply(hold.id, hold.on);
+  }
+
+  @override
+  Duration get holdTime => const Duration(milliseconds: 800);
+
+  @override
+  Future<AccessoryResult> press(String id,
+      {AccessorySurface from = AccessorySurface.app}) async {
+    calls.add('press $id');
+    final why = blockedReason(id, on: true, from: from);
+    if (why != null) return AccessoryResult(AccessoryOutcome.refused, why);
+    return _apply(id, true);
+  }
+
+  @override
+  Future<void> release(String id) async {
+    calls.add('release $id');
+    _put({Keys.accessory(id): false});
+  }
+
+  @override
+  String? chip(String id) => chips[id];
+
+  @override
+  List<String> get restorable => restorableIds;
+
+  @override
+  Future<List<String>> restore() async {
+    calls.add('restore');
+    for (final id in restorableIds) {
+      _put({Keys.accessory(id): true});
+    }
+    restorableIds = [];
+    return const ['restored'];
+  }
+
+  @override
+  String? get allLightsOffBlocked => moving ? 'Only when parked' : null;
+
+  @override
+  Future<int> allLightsOff() async {
+    calls.add('allOff');
+    return 1;
+  }
+
+  @override
+  AccessoryWatch watch() {
+    watchers++;
+    return _FakeWatch(this);
+  }
+}
+
+class FakeMeshPort implements MeshMessagePort {
+  @override
+  final MemoryMessageStore store = MemoryMessageStore();
+  String? blocked;
+  final sent = <String>[];
+
+  @override
+  String? get sendBlockedReason => blocked;
+  @override
+  SanitizedText preview(String text) => sanitizeMessage(text);
+  @override
+  Future<OutgoingMessage> send(String text, {String? to}) async {
+    if (blocked != null) throw MeshSendBlocked(blocked!);
+    sent.add(text);
+    final m = OutgoingMessage(
+        id: 'm${sent.length}',
+        to: to,
+        text: text,
+        at: kNow,
+        state: SendState.sent);
+    store.addOutgoing(m);
+    return m;
+  }
+
+  @override
+  Future<void> markRead(MeshMessage message) async => store.markRead(message);
+}
+
+class FakeAdminPort implements BoxAdminPort {
+  FakeAdminPort(this._accessories);
+  final FakeAccessoryPort _accessories;
+  final calls = <String>[];
+  final _status = StreamController<RelayStatus>.broadcast();
+  RelayStatus _current =
+      const RelayStatus(mode: 'off', link: 'off', transport: 'none');
+  String? clickBlocked;
+  List<ConsoleLogLine> log = const [];
+
+  void setStatus(RelayStatus s) {
+    _current = s;
+    _status.add(s);
+  }
+
+  @override
+  RelayStatus get status => _current;
+  @override
+  Stream<RelayStatus> get statusChanges => _status.stream;
+  @override
+  AccessoryMap get accessoryMap => _accessories.map;
+  @override
+  Future<void> setAccessoryMap(AccessoryMap map) async {
+    calls.add('map');
+    _accessories.map = map;
+  }
+
+  @override
+  AccessoryHold beginBind() => FakeHold('bind', true);
+  @override
+  Future<BoxBinding> bind(AccessoryHold hold) async {
+    calls.add('bind');
+    return BoxBinding(nodeId: _current.boxNodeId!, publicKey: 'AB' * 32);
+  }
+
+  @override
+  AccessoryHold beginForget() => FakeHold('forget', true);
+  @override
+  Future<void> forget(AccessoryHold hold) async => calls.add('forget');
+
+  @override
+  Future<String> clickTest(String role) async {
+    calls.add('click $role');
+    return '$role (pin 1): 0 -> 1 (pulse 300ms)';
+  }
+
+  @override
+  String? get clickTestBlocked => clickBlocked;
+  @override
+  AccessoryHold beginDisable(String controllerId) =>
+      FakeHold('disable:$controllerId', true);
+  @override
+  Future<void> disableController(AccessoryHold hold) async =>
+      calls.add(hold.id);
+  @override
+  List<ConsoleLogLine> get consoleLog => log;
+  @override
+  Future<void> reprovision() async => calls.add('reprovision');
+}
+
+/// A bound, ready simulated box (sim mode) for the relay screens.
+RelayStatus readyRelay({BlePosture ble = BlePosture.pinSet}) => RelayStatus(
+      mode: 'sim',
+      link: 'ready',
+      transport: 'usb',
+      binding: BoxBinding(nodeId: 'CA27DA5B0C5E0001', publicKey: '9F' * 32),
+      boxNodeId: 'CA27DA5B0C5E0001',
+      boxFingerprint: '9F9F9F9F',
+      ble: ble,
+    );
+
+/// Bus values for a ready relay box with every channel read back off.
+Map<String, Object?> relayReady({Map<String, bool> on = const {}}) => {
+      Keys.relayLink: 'ready',
+      Keys.relayTransport: 'usb',
+      for (final a in AccessoryMap.defaults.accessories) ...{
+        Keys.accessory(a.id): on[a.id] ?? false,
+        Keys.accessorySource(a.id): 'self',
+      },
+    };

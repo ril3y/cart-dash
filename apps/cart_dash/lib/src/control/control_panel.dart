@@ -5,6 +5,7 @@ import 'package:media_source/media_source.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
+import '../relay/relay_ui.dart' show kRelayBoxIcon;
 import '../time/wall_clock.dart';
 import '../weather/weather_alerts.dart';
 import '../weather/weather_art.dart';
@@ -542,6 +543,7 @@ class _NoticeRow extends StatelessWidget {
         'trip' => Icons.route_rounded,
         'phone' => Icons.smartphone_rounded,
         'wifi' => Icons.wifi_rounded,
+        'relay' => kRelayBoxIcon,
         _ => Icons.notifications_rounded,
       };
 

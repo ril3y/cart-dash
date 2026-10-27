@@ -12,6 +12,7 @@ import '../dash_controller.dart';
 import '../faults/expected_alarms.dart';
 import '../format.dart';
 import '../info_side.dart';
+import '../relay/relay_ui.dart';
 import '../time/wall_clock.dart';
 import '../weather/weather_alerts.dart';
 import 'car_stage.dart';
@@ -283,6 +284,43 @@ class StatusBar extends StatelessWidget {
       default:
         add('status.controller', board, Icons.close_rounded, 'No controller',
             p.textFaint);
+    }
+    // The relay box, only once one is bound (spec §8): green when ready
+    // (with its USB or BLE mark), amber while reconnecting or yielded, red
+    // after 10 s away, on a wrong or misconfigured box, or an open console.
+    final relay = dash.relayStatus;
+    final tone = relayGlyphTone(relay, bus[Keys.relayLink], dash.now());
+    if (tone != null) {
+      final (badge, label) = switch (tone) {
+        RelayGlyphTone.ok => (
+            relay.transport == 'ble'
+                ? Icons.bluetooth_rounded
+                : Icons.usb_rounded,
+            'Relay box ready'
+          ),
+        RelayGlyphTone.wait => (Icons.sync_rounded, 'Relay box reconnecting'),
+        RelayGlyphTone.alarm => (
+            Icons.priority_high_rounded,
+            'Relay box needs attention'
+          ),
+      };
+      out.add(StatusTap(
+        key: const Key('status.relay.tap'),
+        label: 'Relay box',
+        onTap: () => dash.openSettings(kRelayBoxPage),
+        child: Semantics(
+          label: label,
+          child: LinkIcon(
+              key: Key('status.relay.${tone.name}'),
+              app: kRelayBoxIcon,
+              badge: badge,
+              color: switch (tone) {
+                RelayGlyphTone.ok => p.charge,
+                RelayGlyphTone.wait => p.warn,
+                RelayGlyphTone.alarm => p.fault,
+              }),
+        ),
+      ));
     }
     return out;
   }

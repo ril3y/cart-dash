@@ -35,6 +35,10 @@ class BusModel extends ChangeNotifier {
     (['pack.*', 'ctrl.*', 'battery.*'], 5.0),
     (['charger.*', 'body.*', 'fault.*'], 2.0),
     (['gps.*'], 5.0),
+    // The relay box and the mesh summary (2 Hz caps; the first change
+    // after a quiet spell goes out at once, so a tap's readback is not
+    // held back).
+    (['accessory.*', 'relay.*', 'mesh.*'], 2.0),
   ];
 
   final VehicleBus bus;

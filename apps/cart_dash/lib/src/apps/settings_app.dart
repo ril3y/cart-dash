@@ -16,6 +16,7 @@ import '../format.dart';
 import '../head_unit/audio/sound_page.dart' show kSoundAppId;
 import '../info_side.dart';
 import '../registry.dart';
+import '../relay/relay_box_page.dart';
 import '../settings.dart';
 import '../shell/car_stage.dart' show sceneLightFor;
 import '../shell/pane.dart';
@@ -67,6 +68,7 @@ class SettingsPane extends StatelessWidget {
             }),
         'chargerlink' =>
           ChargerConnectionView(onBack: () => dash.openSettings('bluetooth')),
+        kRelayBoxPage => RelayBoxPage(onBack: back),
         'display' => _Page(
             title: kDisplayTitle, onBack: back, child: const _DisplaySection()),
         'topbar' => _Page(
@@ -167,6 +169,14 @@ class _Root extends StatelessWidget {
               onOpen: () => context.dashRead.open(kSoundAppId)),
         _Entry('charger', Icons.ev_station_rounded, 'Charger',
             value: released ? 'Released' : null),
+        if (c.relay != RelayMode.off || dash.relayStore.binding != null)
+          _Entry(kRelayBoxPage, Icons.settings_input_component_rounded,
+              'Relay box',
+              value: _relayValue(bus.text(Keys.relayLink), dash.relayStatus),
+              valueColor: dash.relayStatus.bleOpen ||
+                      dash.relayStatus.unknownControllers.isNotEmpty
+                  ? p.fault
+                  : null),
         _Entry('trips', Icons.route_rounded, 'Trips',
             value: 'Kept past ${tripKeepLabel(dash.settings.tripKeepMeters)}'),
         _Entry('sources', Icons.sensors_rounded, 'Data sources',
@@ -176,6 +186,20 @@ class _Root extends StatelessWidget {
         const _Entry('about', Icons.info_outline_rounded, 'About'),
       ])),
     ]);
+  }
+
+  static String _relayValue(String? link, RelayStatus s) {
+    if (s.bleOpen) return 'BLE open';
+    if (s.unknownControllers.isNotEmpty) return 'Unknown controller';
+    return switch (link) {
+      'ready' => 'Ready · ${s.transport.toUpperCase()}',
+      'yielded' => 'Another device has it',
+      'unbound' => 'New box found',
+      'wrong_box' => 'Wrong box',
+      'misconfigured' => 'Channels missing',
+      'offline' => 'Offline',
+      _ => 'Off',
+    };
   }
 
   static String _mode(SourceMode m) => switch (m) {

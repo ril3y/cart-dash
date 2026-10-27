@@ -61,6 +61,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  cart_mesh:
+    dependency: "direct main"
+    description:
+      path: "../../packages/cart_mesh"
+      relative: true
+    source: path
+    version: "0.1.0"
   cart_ui:
     dependency: "direct main"
     description:

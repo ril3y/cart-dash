@@ -23,6 +23,7 @@ import 'map/map_tiles.dart';
 import 'map/offline/offline_maps.dart';
 import 'media/album_art.dart';
 import 'registry.dart';
+import 'relay/relay_store.dart';
 import 'settings.dart';
 import 'sky/sky_context.dart';
 import 'time/wall_clock.dart';
@@ -37,6 +38,17 @@ typedef BackendFactory = DashBackend Function(SourceConfig config);
 
 /// The one built-in app that receives the charger command port.
 const String kChargingAppId = 'builtin.charging';
+
+/// The one built-in app (with its Home widget) that receives the accessory
+/// command port ...
+const String kLightingAppId = 'builtin.lighting';
+
+/// ... the one that receives the mesh message port (the Messages app,
+/// docs/specs/2026-10-27-messages-app.md) ...
+const String kMessagesAppId = 'builtin.messages';
+
+/// ... and the Settings page that receives the relay box admin port.
+const String kRelayBoxPage = 'relaybox';
 
 /// Built-in ids the shell itself navigates to.
 const String kHomeAppId = 'builtin.home';
@@ -72,6 +84,7 @@ class DashController extends ChangeNotifier {
     SkyContext? sky,
     WeatherService? weather,
     NoticeCenter? notices,
+    PrefsRelayStore? relayStore,
     this.homeKey,
     this.backendFactory,
     DateTime Function()? clock,
@@ -79,6 +92,11 @@ class DashController extends ChangeNotifier {
     String? initialSettingsPage,
   })  : _backend = backend,
         _commands = backend.claimChargerCommands(),
+        _accessories = backend.claimAccessoryCommands(),
+        _mesh = backend.claimMeshMessages(),
+        _admin = backend.claimBoxAdmin(),
+        _relayStatus = backend.relayStatus,
+        relayStore = relayStore ?? PrefsRelayStore.memory(),
         _bus = BusModel(backend.bus),
         _media = media ?? SimMediaSource(),
         _simMedia = simMedia,
@@ -103,6 +121,7 @@ class DashController extends ChangeNotifier {
         controllerStore = controllerStore ?? ControllerStore.memory(),
         powerMonitor = PowerMonitor(clock: clock) {
     _attachRecorders(backend);
+    _followRelay(backend);
     _syncTripKeep();
     settings.addListener(_syncTripKeep);
     backend.start();
@@ -276,6 +295,33 @@ class DashController extends ChangeNotifier {
   /// Claimed from the backend; only [AppHost] hands it on, and only to the
   /// built-in Charging pane (through [ChargerCommandScope]).
   ChargerCommandPort _commands;
+
+  /// The relay box ports, claimed once per backend like [_commands]:
+  /// accessories to Lighting and its Home widget, messages to Messages,
+  /// admin to Settings › Relay box (each through its own scope).
+  AccessoryCommandPort _accessories;
+  MeshMessagePort _mesh;
+  BoxAdminPort _admin;
+
+  /// The relay box's binding, map and override (Settings › Relay box).
+  final PrefsRelayStore relayStore;
+
+  RelayStatus _relayStatus;
+  StreamSubscription<RelayStatus>? _relaySub;
+
+  /// The relay box as last reported (read-only: the status bar, notices).
+  RelayStatus get relayStatus => _relayStatus;
+
+  void _followRelay(DashBackend backend) {
+    unawaited(_relaySub?.cancel());
+    _relayStatus = backend.relayStatus;
+    _relaySub = backend.relayStatusChanges.listen((s) {
+      _relayStatus = s;
+      _noticeProducers.onRelayStatus(s);
+      notifyListeners();
+    });
+  }
+
   BusModel _bus;
   bool _switching = false;
   late String _current;
@@ -399,12 +445,19 @@ class DashController extends ChangeNotifier {
       final old = _backend, oldBus = _bus, oldTrip = trip;
       final released = old.chargerReleased;
       final commands = next.claimChargerCommands();
+      final accessories = next.claimAccessoryCommands();
+      final mesh = next.claimMeshMessages();
+      final admin = next.claimBoxAdmin();
       await old.dispose();
       if (released) await next.setChargerReleased(true);
       next.start();
       _backend = next;
       adopted = true;
       _commands = commands;
+      _accessories = accessories;
+      _mesh = mesh;
+      _admin = admin;
+      _followRelay(next);
       _bus = BusModel(next.bus);
       if (!identical(oldTrip, trip)) oldTrip.detach();
       _attachRecorders(next);
@@ -427,6 +480,7 @@ class DashController extends ChangeNotifier {
   @override
   void dispose() {
     homeKey?.removeListener(goHome);
+    unawaited(_relaySub?.cancel());
     registry.removeListener(_registryChanged);
     settings.removeListener(_syncClock);
     settings.removeListener(_syncTripKeep);
@@ -486,8 +540,11 @@ extension DashContext on BuildContext {
 /// Builds the registry entry [appId] for the content pane. Every app is
 /// available whether parked or moving (owner decision 2026-10-17). The
 /// built-in Charging pane (and nothing else) gets the
-/// charger command port through a [ChargerCommandScope]; every other pane,
-/// and later every mini app, sees the bus and read-only views only.
+/// charger command port through a [ChargerCommandScope]; Lighting the
+/// accessory port ([AccessoryCommandScope]), Messages the message port
+/// ([MeshMessageScope]) and Settings the relay box admin port
+/// ([BoxAdminScope]). Every other pane, and later every mini app, sees the
+/// bus and read-only views only.
 class AppHost extends StatelessWidget {
   const AppHost({super.key, required this.appId});
   final String appId;
@@ -497,9 +554,125 @@ class AppHost extends StatelessWidget {
     final dash = context.dash;
     final app = dash.registry[appId]!;
     final child = app.pane(context);
-    if (app.id != kChargingAppId) return child;
-    return ChargerCommandScope._(port: dash._commands, child: child);
+    return switch (app.id) {
+      kChargingAppId =>
+        ChargerCommandScope._(port: dash._commands, child: child),
+      kLightingAppId =>
+        AccessoryCommandScope._(port: dash._accessories, child: child),
+      kMessagesAppId => MeshMessageScope._(port: dash._mesh, child: child),
+      kSettingsAppId => BoxAdminScope._(port: dash._admin, child: child),
+      _ => child,
+    };
   }
+}
+
+/// Wraps Lighting's Home widget: the accessory port, restricted to the
+/// Home-widget surface (guarded accessories refuse it).
+class LightingWidgetHost extends StatelessWidget {
+  const LightingWidgetHost({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AccessoryCommandScope._(
+      port: HomeWidgetAccessoryPort(context.dash._accessories), child: child);
+}
+
+/// The accessory command port, provided only around the built-in Lighting
+/// pane and its Home widget.
+class AccessoryCommandScope extends InheritedWidget {
+  const AccessoryCommandScope._({required this.port, required super.child});
+
+  final AccessoryCommandPort port;
+
+  /// Null outside Lighting and its widget.
+  static AccessoryCommandPort? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AccessoryCommandScope>()?.port;
+
+  @override
+  bool updateShouldNotify(AccessoryCommandScope old) =>
+      !identical(port, old.port);
+}
+
+/// The mesh message port, provided only around the Messages app.
+class MeshMessageScope extends InheritedWidget {
+  const MeshMessageScope._({required this.port, required super.child});
+
+  final MeshMessagePort port;
+
+  static MeshMessagePort? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MeshMessageScope>()?.port;
+
+  @override
+  bool updateShouldNotify(MeshMessageScope old) => !identical(port, old.port);
+}
+
+/// The relay box admin port, provided only around Settings (its Relay box
+/// page uses it).
+class BoxAdminScope extends InheritedWidget {
+  const BoxAdminScope._({required this.port, required super.child});
+
+  final BoxAdminPort port;
+
+  static BoxAdminPort? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BoxAdminScope>()?.port;
+
+  @override
+  bool updateShouldNotify(BoxAdminScope old) => !identical(port, old.port);
+}
+
+/// [AccessoryCommandPort] for the Lighting Home widget: every command is
+/// marked as coming from the widget, so guarded accessories refuse it, and
+/// there is no hold (a widget offers taps only).
+class HomeWidgetAccessoryPort implements AccessoryCommandPort {
+  HomeWidgetAccessoryPort(this._port);
+  final AccessoryCommandPort _port;
+
+  static const _from = AccessorySurface.homeWidget;
+
+  @override
+  Stream<void> get changes => _port.changes;
+  @override
+  Stream<String> get toasts => _port.toasts;
+  @override
+  List<AccessoryConfig> get accessories => _port.accessories;
+  @override
+  String? unavailableReason(String id) => _port.unavailableReason(id);
+  @override
+  bool needsHold(String id, {required bool on}) => _port.needsHold(id, on: on);
+  @override
+  String? blockedReason(String id,
+          {required bool on, AccessorySurface from = _from}) =>
+      _port.blockedReason(id, on: on, from: _from);
+  @override
+  Future<AccessoryResult> set(String id,
+          {required bool on, AccessorySurface from = _from}) =>
+      _port.set(id, on: on, from: _from);
+  @override
+  AccessoryHold beginHold(String id, {required bool on}) =>
+      throw StateError('no holds from a Home widget');
+  @override
+  Future<AccessoryResult> releaseHold(AccessoryHold hold) async =>
+      const AccessoryResult(
+          AccessoryOutcome.refused, 'Open Lighting to confirm');
+  @override
+  Duration get holdTime => _port.holdTime;
+  @override
+  Future<AccessoryResult> press(String id, {AccessorySurface from = _from}) =>
+      _port.press(id, from: _from);
+  @override
+  Future<void> release(String id) => _port.release(id);
+  @override
+  String? chip(String id) => _port.chip(id);
+  @override
+  List<String> get restorable => const [];
+  @override
+  Future<List<String>> restore() async => const [];
+  @override
+  String? get allLightsOffBlocked => 'Open Lighting';
+  @override
+  Future<int> allLightsOff() async => 0;
+  @override
+  AccessoryWatch watch() => _port.watch();
 }
 
 /// The charger command port, provided only around the built-in Charging
