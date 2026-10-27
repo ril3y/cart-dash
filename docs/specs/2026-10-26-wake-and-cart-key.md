@@ -10,12 +10,22 @@ The owner wants three things:
 
 ## The facts this rests on
 
-- The K706 sleeps on its **ACC** wire (MAIN16 G3).
-  - ACC low leads to the QF `READY_GO_SLEEP` path, then deep sleep. ACC high wakes it.
+- The K706 sleeps on its **ACC** wire (MAIN16 G3). The full path is in
+  `docs/head-units/k706.md` → "Sleep and wake" (2026-10-27, read-only research).
+  - ACC low → the screen goes dark at once → `READY_GO_SLEEP` at about 21 s → non-whitelisted
+    apps force-stopped at about 24 s → Wi-Fi, BT (airplane mode), location and the **USB host
+    port** off → the MCU is told "sleep" at about 30 s. Then the kernel suspends (deep), most
+    likely by the MCU pulsing the SoC's power-key GPIO (inferred). ACC high wakes it. **code**
   - Its MCU watches ACC, and needs **constant B+ (G2)** to sleep instead of losing power.
+    It keeps the SoC suspended for the Car Settings "Sleep Time" (7 days on this unit), then
+    (inferred) cuts it, so the next key-on is a cold boot.
   - Whether G2 is constant on this cart is still unmeasured (setup guide to-do).
-- Android cannot wake itself from that sleep: no BLE scanning, no touch while suspended.
+- Android cannot wake itself from that sleep: no BLE or Wi-Fi (airplane mode), no touch
+  (the touch controller is not a wakeup source). Only ACC (via the MCU) and the RTC can wake it.
   - **Anything that wakes the cart must be awake on its own,** or ACC must stay high.
+- **There is no QF "delay sleep" or "stay on with ACC off" setting.** "Do not sleep" in Sleep
+  Time means *shut down* at key-off. An app can't cancel the sequence, and the whitelist only
+  spares the process: radios and USB host go down anyway. **code**
 - The cart is 48 V flooded lead-acid, 220 Ah (owner confirmed), so about 110 Ah is usable
   (`usableFraction` 0.5).
   - The 12 V side comes from a DC-DC converter. Whether it runs with the key off is unmeasured.
@@ -47,17 +57,29 @@ The owner wants three things:
 
 ## 2. Touch-to-wake with a PIN
 
-- **In deep sleep the touch controller is off,** so a touch can't wake it.
+- **In deep sleep a touch can't wake it:** `goodix-ts` is not a wakeup device (only the RTC and the
+  power-key GPIO are), and with ACC off the framework drops all touches while the backlight is off.
+  **verified** / **code**
 - **Option A: "awake-dark".** After key-off, keep Android running with the screen off for N hours
   (setting). Touch then wakes the UI instantly, with no boot wait.
-  - Needs ACC held high, or a QF option that delays sleep on ACC-off. To research.
+  - **Needs ACC held high (hardware).** Researched 2026-10-27: no QF option delays sleep, and
+    ACC-off kills Wi-Fi, BLE and the USB host whatever an app does.
+  - With ACC high, Android, BLE, Wi-Fi, USB and touch all keep running. Cart Dash does the dark
+    part itself: a black UI plus the lowest brightness, which touches pass through.
+  - The vendor also has a backlight-off mode where any touch turns the screen back on
+    (`sys.qf.poweroff.state` = 1). It's entered by the backlight key; an app has no clean path
+    into it (the brightness node is system-only).
+  - The one possible software grace period is the Dual BT wait `persist.sys.qf.bt.sleep`, which
+    delays the whole sequence. The MCU's behaviour with it is untested; see live test S7 in
+    k706.md.
   - Cost is roughly 3–8 W while awake-dark, an *estimate* to measure: about 0.1–0.2 kWh a day,
     or 2–4 % of the usable pack a day.
   - Fine for an evening or a weekend, not for weeks. Deep sleep after N hours, always while
     unplugged and below a pack-voltage floor.
 - **Option B: a wake button or pad** that briefly raises ACC: a small capacitive pad on the dash,
   or the key module below. A real deep-sleep resume is a few seconds; a cold boot is about 30 s.
-  - Whether the K706's own power key wakes it from deep sleep is a test item.
+  - Whether the K706's own power key wakes it from deep sleep is a test item (k706.md live test
+    S2). Panel keys go through the MCU, so it depends on MCU firmware.
 - The **PIN screen** is a Cart Dash lock screen, but **the PIN must not live only on the head unit**:
   - Today the head unit has root adb over Wi-Fi with no authentication.
   - Anyone on the same network could bypass a head-unit-only lock.
@@ -160,20 +182,32 @@ A small always-on board, e.g. ESP32-C3/S3 or nRF52840. It is the thing that's aw
 0. **Measure on the cart (no changes):**
    - Is G2 B+ constant?
    - Is the 12 V converter live with the key off?
-   - Head-unit current in deep sleep and awake with the screen off.
+   - Head-unit current in deep sleep and awake with the screen off (k706.md live test S6).
    - The converter's quiescent draw.
    - Resting full-pack voltage.
-   - Does the K706 power key wake it from deep sleep?
+   - Does the K706 power key wake it from deep sleep? (k706.md live test S2)
    - Charger receptacle pins (interlock?).
-1. **Research the QF sleep path (read-only, software):**
-   - `READY_GO_SLEEP`;
-   - the sleep whitelist;
-   - any ACC-off delay or "screen-off but on" mode;
-   - what the MCU does on ACC low and how long until power-down;
-   - whether touch or keys can wake.
-   - This decides whether "awake-dark" needs hardware.
+1. **Research the QF sleep path (read-only, software): DONE 2026-10-27** (k706.md "Sleep and
+   wake").
+   - **Result: "awake-dark" needs hardware (ACC held high).** There is no QF ACC-off delay or
+     stay-on mode, and the sleep path tears down Wi-Fi, BT, location and USB host regardless of
+     the whitelist.
+   - Cart Dash can observe:
+     - `ACC_OFF` (t = 0) and `READY_GO_SLEEP` (about 21 s);
+     - `sys.qf.is.acc.on`, `Settings.Global sleep_state`, `Settings.System acc_state`;
+     - the 12 V supply (`sys.qf.update_battery_power`, ×0.1 V inferred).
+   - Still open, as live tests in k706.md:
+     - S1: the sleep sequence and the power-key-GPIO inference;
+     - S2: the panel power key from deep sleep;
+     - S3: resume vs cold-boot time;
+     - S5: reverse/CAN as wake sources;
+     - S6: sleep current, and the MCU power cut after Sleep Time;
+     - S7: the optional `persist.sys.qf.bt.sleep` grace-period experiment.
 2. **Wake on charge:** the voltage-sensing relay into ACC. Software: stay awake while charging, plus
    a cool-down, then sleep.
+   - "Stay awake while charging" means ACC stays high until the cool-down ends. The head unit
+     can't hold itself up.
+   - Releasing ACC then runs the normal QF sleep path, about 30 s to suspend.
 3. **Lock screen plus PIN** on Cart Dash, backed by the module, after adb is locked down.
 4. **Cart key module:** wake pad, PIN, NFC fobs; then phone keys in the phone app; then optional
    KSI enable, with the safety rules above.
