@@ -129,15 +129,7 @@ class ChargerBle extends ChangeNotifier {
     _scanSub = _scanner.scanAll(timeout: timeout).listen(
           (all) {
             _lastAll = all;
-            _nearby = [
-              for (final a in all)
-                if (!a.isOta)
-                  NearbyDevice(
-                      id: a.deviceId,
-                      name: cleanBleName(a.name),
-                      rssi: a.rssi,
-                      isCharger: a.isCharger),
-            ];
+            _nearby = _nearbyFrom(all);
             _changed();
           },
           onError: (Object e) => _setNote(_describe(e)),
@@ -194,19 +186,22 @@ class ChargerBle extends ChangeNotifier {
   /// heard (Charging › Connection lists them) and asks the owner to choose.
   void _offer(List<BleAdvert> all) {
     _lastAll = all;
-    _nearby = [
-      for (final a in all)
-        if (!a.isOta)
-          NearbyDevice(
-              id: a.deviceId,
-              name: cleanBleName(a.name),
-              rssi: a.rssi,
-              isCharger: a.isCharger),
-    ];
+    _nearby = _nearbyFrom(all);
     final n = _nearby.where((d) => d.isCharger).length;
     _setNote('Choose your charger in Connection '
         '($n charger${n == 1 ? '' : 's'} nearby)');
   }
+
+  /// What Connection lists from a scan's adverts (OTA bootloaders left out).
+  static List<NearbyDevice> _nearbyFrom(List<BleAdvert> all) => [
+        for (final a in all)
+          if (!a.isOta)
+            NearbyDevice(
+                id: a.deviceId,
+                name: cleanBleName(a.name),
+                rssi: a.rssi,
+                isCharger: a.isCharger),
+      ];
 
   void _setNote(String? n) {
     _note = n;
