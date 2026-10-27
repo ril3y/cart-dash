@@ -64,15 +64,13 @@ Widget? mapStatus(BuildContext context) {
   if (!gps.downAt(dash.now())) return null;
   return Padding(
     padding: const EdgeInsets.only(left: 14),
-    child: Tooltip(
-      message: 'No GPS',
-      child: Semantics(
-        label: 'No GPS',
-        child: Icon(Icons.location_disabled_rounded,
-            key: const Key('status.gps'),
-            size: 26,
-            color: context.palette.textFaint),
-      ),
+    // No visible label (owner): the icon says it, Semantics names it.
+    child: Semantics(
+      label: 'No GPS',
+      child: Icon(Icons.location_disabled_rounded,
+          key: const Key('status.gps'),
+          size: 26,
+          color: context.palette.textFaint),
     ),
   );
 }

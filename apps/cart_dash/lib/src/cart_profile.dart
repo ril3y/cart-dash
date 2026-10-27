@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'package:cart_core/cart_core.dart' show CartInputs;
 
+import 'info_side.dart';
+
 /// Per-cart config (`assets/cart/cart_profile.json`): the car-stage art
 /// (one `stage` entry: swap the render by editing it), where the headlights
 /// and the pack slab sit (fractions of the image), and the power range.
@@ -19,6 +21,7 @@ class CartProfile {
     this.battery = const PackSpec(),
     this.map = const MapConfig(),
     this.inputs,
+    this.infoSide = InfoSide.left,
   });
 
   factory CartProfile.fromJson(Map<String, dynamic> j) {
@@ -61,6 +64,10 @@ class CartProfile {
           ? const MapConfig()
           : MapConfig.fromJson(j['map'] as Map<String, dynamic>),
       inputs: _inputs(j),
+      infoSide: InfoSide.parse(switch (j['layout']) {
+        final Map layout => layout['infoSide'],
+        _ => null,
+      }),
     );
   }
 
@@ -90,6 +97,10 @@ class CartProfile {
   /// they apply to; passed to cart_core, which uses them only while the
   /// connected controller matches.
   final CartInputs? inputs;
+
+  /// `layout.infoSide`: where this cart's driver info sits until the owner
+  /// picks a side in Settings › Display (unknown or missing: left).
+  final InfoSide infoSide;
 
   /// Status-bar wordmark (text; never a vendor logo).
   final String wordmark;

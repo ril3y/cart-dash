@@ -26,7 +26,7 @@ void main() {
     await pumpDash(tester, c);
     expect(tester.takeException(), isNull, reason: 'no overflow');
     expect(tester.getSize(find.byType(TripsPane)).width,
-        inInclusiveRange(940, 1000));
+        inInclusiveRange(920, 1000));
     Finder chartBox() => find.byKey(const Key('trips.chart'));
     expect(
         tester.getTopLeft(chartBox()).dx,

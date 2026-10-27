@@ -15,8 +15,10 @@ import 'apps/trip_app.dart';
 import 'apps/trips_app.dart';
 import 'apps/weather_app.dart';
 import 'apps/weather_widgets.dart';
+import 'dash_controller.dart';
 import 'head_unit/audio/sound_page.dart';
 import 'registry.dart';
+import 'shell/top_bar_stats.dart';
 import 'widgets/home_layout.dart';
 import 'widgets/widget_spec.dart';
 
@@ -63,6 +65,7 @@ List<AppEntry> builtInApps() => [
         label: 'Map',
         focus: true,
         icon: Icons.map_outlined,
+        topBarStats: skyStats,
         pane: (_) => const MapPane(),
         widgets: [
           WidgetSpec(
@@ -96,7 +99,10 @@ List<AppEntry> builtInApps() => [
         label: 'Charging',
         focus: true,
         icon: Icons.ev_station_rounded,
-        pane: (_) => const ChargingPane(),
+        // The status bar's charger-link icon opens Connection.
+        topBarStats: chargingStats,
+        pane: (c) =>
+            ChargingPane(connection: c.dashRead.section == 'connection'),
         widgets: [
           WidgetSpec(
             id: 'builtin.charging.status',
@@ -111,6 +117,7 @@ List<AppEntry> builtInApps() => [
         label: 'Battery',
         focus: true,
         icon: Icons.battery_5_bar_rounded,
+        topBarStats: batteryStats,
         pane: (_) => const BatteryPane(),
         widgets: [
           WidgetSpec(
@@ -126,6 +133,7 @@ List<AppEntry> builtInApps() => [
         label: 'Trips',
         focus: true,
         icon: Icons.route_rounded,
+        topBarStats: tripStats,
         pane: (_) => const TripsPane(),
         widgets: [
           WidgetSpec(
@@ -141,7 +149,11 @@ List<AppEntry> builtInApps() => [
         label: 'Controller',
         focus: true,
         icon: Icons.developer_board_rounded,
-        pane: (_) => const ControllerPane(),
+        // The status bar links to a tab by name (`info`, `power`).
+        topBarStats: controllerStats,
+        pane: (c) => ControllerPane(
+            initialTab: ControllerTab.values.asNameMap()[c.dashRead.section] ??
+                ControllerTab.live),
         widgets: [
           WidgetSpec(
             id: 'builtin.controller.power',
@@ -162,6 +174,7 @@ List<AppEntry> builtInApps() => [
         label: 'Tides',
         focus: true,
         icon: Icons.waves_rounded,
+        topBarStats: tideStats,
         pane: (_) => const TidesPane(),
         widgets: [
           WidgetSpec(
@@ -178,6 +191,7 @@ List<AppEntry> builtInApps() => [
         label: 'Weather',
         focus: true,
         icon: Icons.wb_cloudy_outlined,
+        topBarStats: weatherStats,
         pane: (_) => const WeatherPane(),
         widgets: [
           WidgetSpec(

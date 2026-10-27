@@ -86,7 +86,7 @@ void main() {
       expect(find.byType(CarStage), on ? findsNothing : findsOneWidget,
           reason: a.id);
       final w = tester.getSize(find.byKey(ValueKey('pane.${a.id}'))).width;
-      expect(w, on ? inInclusiveRange(940, 1000) : inInclusiveRange(590, 630),
+      expect(w, on ? inInclusiveRange(920, 1000) : inInclusiveRange(590, 630),
           reason: a.id);
     }
     // Home is never focused, and the stage comes back.
@@ -127,8 +127,9 @@ void main() {
   });
 
   testWidgets(
-      'the cluster: speed, SOC, range; gear and the red parking brake in '
-      'the status bar, in both layouts', (tester) async {
+      'the cluster: speed and MPH, no SOC or range (the battery is in the '
+      'top bar); gear and the red parking brake in the status bar, in both '
+      'layouts', (tester) async {
     final b = FakeBackend(values: {
       ...parked(),
       Keys.ctrlInputsVerified: ['park_brake'],
@@ -137,9 +138,18 @@ void main() {
     final c = await pumpDash(
         tester, controllerFor(b, app: 'builtin.trip', trip: sampleTrip()));
     expect(clusterText(tester, 'cluster.speed'), '0');
-    expect(clusterValue(tester, 'cluster.soc'), '96');
-    expect(find.byKey(const Key('cluster.range')), findsOneWidget);
-    expect(find.byKey(const Key('cluster.charging')), findsNothing);
+    for (final k in ['cluster.soc', 'cluster.range', 'cluster.charging']) {
+      expect(find.byKey(Key(k)), findsNothing, reason: k);
+    }
+    expect(
+        find.descendant(
+            of: find.byType(FocusCluster),
+            matching: find.byWidgetPredicate(
+                (w) => w is ValueText && (w.unit == '%' || w.unit == 'mi'))),
+        findsNothing,
+        reason: 'no SOC or range in the cluster');
+    // The SOC beside the status-bar battery instead, while focused only.
+    expect(clusterValue(tester, 'status.soc'), '96');
     for (final app in ['builtin.trip', kHomeAppId]) {
       c.open(app);
       await tick(tester);
@@ -166,20 +176,104 @@ void main() {
   });
 
   testWidgets(
-      'charging: the bolt and a green SOC (blue post-charge); no range while '
-      'plugged in', (tester) async {
+      'charging, focused: the SOC beside the status-bar battery (the '
+      "charger's, with its bolt); on Home only the arch has it",
+      (tester) async {
     final b = FakeBackend(values: equalizing());
     final c = await pumpDash(tester, controllerFor(b, app: 'builtin.map'));
-    expect(find.byKey(const Key('cluster.charging')), findsOneWidget);
-    expect(clusterValue(tester, 'cluster.soc'), '98');
-    Color? socColor() =>
-        tester.widget<ValueText>(find.byKey(const Key('cluster.soc'))).color;
-    // Post-charge (equalize) is blue, as on the stage.
-    expect(socColor(), CartPalette.day.accent);
-    expect(find.byKey(const Key('cluster.range')), findsNothing);
-    b.put({Keys.chargerStage: 'bulk'});
+    expect(find.byKey(const Key('cluster.soc')), findsNothing);
+    expect(clusterValue(tester, 'status.soc'), '98');
+    expect(
+        tester
+            .widget<BatteryGlyph>(find.byKey(const Key('status.battery')))
+            .charging,
+        isTrue);
+    c.goHome();
     await tick(tester);
-    expect(socColor(), CartPalette.day.charge);
+    expect(find.byKey(const Key('status.soc')), findsNothing);
+    expect(clusterValue(tester, 'stage.soc'), '98');
+    c.dispose();
+  });
+
+  testWidgets(
+      'the cluster speed: one fixed size and place for 0, 25 and 100 '
+      '(tabular, never fitted)', (tester) async {
+    final b = FakeBackend(values: {...parked(), Keys.speedMph: 0.0});
+    final c = await pumpDash(tester, controllerFor(b, app: 'builtin.trip'));
+    final speed = find.byKey(const Key('cluster.speed'));
+    expect(
+        find.descendant(
+            of: find.byType(FocusCluster), matching: find.byType(FittedBox)),
+        findsNothing);
+    final rects = <String, Rect>{};
+    for (final mph in [0.0, 25.0, 100.0]) {
+      b.put({Keys.speedMph: mph});
+      // Let the eased number land.
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final t = tester.widget<Text>(speed);
+      expect(t.data, mph.round().toString());
+      expect(t.style!.fontSize, FocusCluster.speedSize);
+      expect(
+          t.style!.fontFeatures, contains(const FontFeature.tabularFigures()));
+      rects[t.data!] = tester.getRect(speed);
+    }
+    final zero = rects['0']!, moving = rects['25']!, hundred = rects['100']!;
+    for (final r in [moving, hundred]) {
+      expect(r.top, zero.top);
+      expect(r.height, zero.height);
+      expect(r.center.dx, closeTo(zero.center.dx, .5));
+    }
+    // "100" still fits inside the column.
+    final cluster = tester.getRect(find.byType(FocusCluster));
+    final painter = TextPainter(
+        text: TextSpan(text: '100', style: tester.widget<Text>(speed).style),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    expect(painter.width, lessThan(cluster.width - 24));
+    expect(FocusCluster.width, inInclusiveRange(200, 205),
+        reason: 'about 15 % wider than 176');
+    c.dispose();
+  });
+
+  testWidgets('the cluster: a clear R in reverse, a red P on the park brake',
+      (tester) async {
+    final b = FakeBackend(values: {...parked(), Keys.gear: 'F'});
+    final c = await pumpDash(tester, controllerFor(b, app: 'builtin.map'));
+    final reverse = find.byKey(const Key('cluster.reverse'));
+    final park = find.byKey(const Key('cluster.park'));
+    final speedAt = tester.getRect(find.byKey(const Key('cluster.speed')));
+    expect(reverse, findsNothing);
+    expect(park, findsNothing);
+    b.put({Keys.gear: 'R'});
+    await tick(tester);
+    expect(reverse, findsOneWidget);
+    expect(
+        find.descendant(of: reverse, matching: find.text('R')), findsOneWidget);
+    expect(find.bySemanticsLabel('Reverse'), findsOneWidget);
+    expect(tester.getRect(find.byKey(const Key('cluster.speed'))), speedAt,
+        reason: 'the state slot is reserved: the speed does not move');
+    b.put({Keys.gear: 'R'}, stale: {Keys.gear});
+    await tick(tester);
+    expect(reverse, findsNothing, reason: 'stale');
+    // The park brake: only verified, on and fresh (as the telltale).
+    b.put({Keys.gear: 'N', Keys.parkBrake: true});
+    await tick(tester);
+    expect(park, findsNothing, reason: 'not verified');
+    b.put({
+      Keys.ctrlInputsVerified: ['park_brake']
+    });
+    await tick(tester);
+    expect(park, findsOneWidget);
+    final p = tester
+        .widget<Text>(find.descendant(of: park, matching: find.text('P')));
+    expect(p.style!.color, CartPalette.day.fault);
+    // Reverse wins.
+    b.put({Keys.gear: 'R'});
+    await tick(tester);
+    expect(reverse, findsOneWidget);
+    expect(park, findsNothing);
     c.dispose();
   });
 
@@ -196,12 +290,14 @@ void main() {
         final speed =
             tester.widget<Text>(find.byKey(const Key('cluster.speed')));
         expect(speed.data, '25', reason: id);
-        expect(speed.style!.fontSize, greaterThanOrEqualTo(100), reason: id);
+        expect(speed.style!.fontSize, greaterThanOrEqualTo(80), reason: id);
         // Visible: not scaled down, and on screen.
-        expect(tester.getSize(find.byKey(const Key('cluster.speed'))).height,
-            greaterThan(90),
+        final r = tester.getRect(find.byKey(const Key('cluster.speed')));
+        expect(r.height, greaterThanOrEqualTo(80), reason: id);
+        expect(const Rect.fromLTWH(0, 0, 1280, 720).contains(r.center), isTrue,
             reason: id);
-        expect(clusterText(tester, 'cluster.limit'), 'Limited to 25 mph');
+        // "Limited to / 25 mph": the number and its unit stay together.
+        expect(clusterText(tester, 'cluster.limit'), 'Limited to 25\u00A0mph');
         for (final e in find
             .descendant(
                 of: find.byType(FocusCluster), matching: find.byType(RichText))

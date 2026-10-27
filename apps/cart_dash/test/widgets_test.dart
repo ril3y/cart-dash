@@ -109,11 +109,11 @@ void main() {
       expect(find.byKey(const Key('status.controller')), findsNothing);
       b.put({Keys.chargerLink: 'released', Keys.ctrlLink: 'off'});
       await tick(tester);
-      expect(find.byTooltip('Charger released'), findsOneWidget);
-      expect(find.byTooltip('Key off'), findsOneWidget);
+      expect(find.bySemanticsLabel('Charger released'), findsOneWidget);
+      expect(find.bySemanticsLabel('Key off'), findsOneWidget);
       b.put({Keys.ctrlLink: 'lost'});
       await tick(tester);
-      expect(find.byTooltip('Controller lost'), findsOneWidget);
+      expect(find.bySemanticsLabel('Controller lost'), findsOneWidget);
       c.dispose();
     });
 
@@ -478,14 +478,24 @@ void main() {
         c.open(id);
         await tick(tester);
         final texts = screenTexts(tester);
+        final focus = c.registry.wantsFocus(id);
         expect(texts.where((t) => t == '0'), hasLength(1), reason: '$id speed');
-        expect(texts.where((t) => t == '88%'), hasLength(1), reason: '$id SOC');
-        expect(texts.where((t) => t == 'R'), hasLength(1), reason: '$id gear');
+        // The cluster has no SOC (owner, 2026-10-26: the battery is in the
+        // top bar); a pane may still show it.
+        expect(texts.where((t) => t == '88%'),
+            hasLength(focus ? lessThanOrEqualTo(1) : 1),
+            reason: '$id SOC');
+        // Reverse is the one deliberate repeat: the cluster's clear "R"
+        // state (the owner asked for it) beside the status-bar gear.
+        expect(texts.where((t) => t == 'R'), hasLength(focus ? 2 : 1),
+            reason: '$id gear');
         // Pack volts are pinned to the top bar by default; the figure
         // steps aside on the Battery and Controller panes, which show it.
         expect(texts.where((t) => t.contains('47.9')), hasLength(1),
             reason: '$id volts (top bar, or the Battery/Controller pane)');
-        expect(texts.where((t) => t.contains('25 mph')), hasLength(1),
+        expect(
+            texts.where((t) => t.replaceAll('\u00A0', ' ').contains('25 mph')),
+            hasLength(1),
             reason: '$id limit');
         for (final badge in ['Driving', 'Parked', 'Key off', 'Speed cap 25']) {
           expect(texts.where((t) => t == badge), isEmpty,
@@ -762,7 +772,7 @@ void main() {
       final port = ChargerCommandScope.of(charging)!;
       // The shell (status bar, cluster, rail) has no scope and no second
       // claim.
-      for (final k in ['status.clock', 'cluster.soc', 'rail.builtin.home']) {
+      for (final k in ['status.clock', 'cluster.speed', 'rail.builtin.home']) {
         expect(
             ChargerCommandScope.of(tester.element(find.byKey(Key(k)))), isNull,
             reason: k);
@@ -832,23 +842,24 @@ void main() {
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       expect(text(tester, 'charging.headline'), 'Charge complete');
-      // One SOC: the charger's 100, in the cluster (Charging has focus).
-      expect(valueText(tester, 'cluster.soc'), '100');
+      // One SOC: the charger's 100, beside the status-bar battery (Charging
+      // has focus; the cluster has no SOC).
+      expect(valueText(tester, 'status.soc'), '100');
       expect(screenTexts(tester).where((t) => t.contains('96')), isEmpty);
       c.dispose();
     });
 
-    testWidgets('equalize -> bulk: headline and cluster follow',
+    testWidgets('equalize -> bulk: headline and the top-bar SOC follow',
         (tester) async {
       final b = FakeBackend(values: equalizing());
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       expect(text(tester, 'charging.headline'), 'Equalizing');
-      expect(valueText(tester, 'cluster.soc'), '98');
+      expect(valueText(tester, 'status.soc'), '98');
       b.put({Keys.chargerStage: 'bulk', Keys.chargerSocPct: 41});
       await tick(tester);
       expect(text(tester, 'charging.headline'), 'Bulk stage');
-      expect(valueText(tester, 'cluster.soc'), '41');
+      expect(valueText(tester, 'status.soc'), '41');
       c.dispose();
     });
 
@@ -883,9 +894,12 @@ void main() {
               .color,
           CartPalette.day.charge);
       expect(text(tester, 'trip.basis'), contains('148 Wh/mi (last 10 mi)'));
-      // Range once: in the cluster only (Trips has focus).
-      final range = valueText(tester, 'cluster.range');
-      expect(screenTexts(tester).where((t) => t.contains('$range mi')),
+      // Range once: on the basis line (Trips has focus, the stage is away
+      // and the cluster has no range).
+      final range =
+          RegExp(r'^Range (\d+) mi:').firstMatch(text(tester, 'trip.basis'));
+      expect(range, isNotNull);
+      expect(screenTexts(tester).where((t) => t.contains('${range![1]} mi')),
           hasLength(1));
       c.dispose();
     });
@@ -1087,7 +1101,7 @@ void main() {
         c.goHome();
         await tick(tester);
         expect(find.byKey(const Key('status.alert')), findsOneWidget);
-        expect(find.byTooltip('Controller lost'), findsOneWidget);
+        expect(find.bySemanticsLabel('Controller lost'), findsOneWidget);
         c.dispose();
       });
     }
@@ -1207,7 +1221,7 @@ void main() {
       await tick(tester);
       await tester.pump();
       expect(b.chargerReleased, isTrue);
-      expect(find.byTooltip('Charger released'), findsOneWidget);
+      expect(find.bySemanticsLabel('Charger released'), findsOneWidget);
       c.dispose();
     });
 
@@ -1355,15 +1369,29 @@ void main() {
         (tester) async {
       final c =
           await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
-      expect(find.byIcon(Icons.graphic_eq_rounded), findsNothing,
+      expect(
+          find.descendant(
+              of: find.byType(StatusBar),
+              matching: find.byIcon(Icons.music_note_rounded)),
+          findsNothing,
           reason: 'Home shows the tile');
       c.open('builtin.battery');
       await tester.pump();
-      expect(find.byIcon(Icons.graphic_eq_rounded), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.graphic_eq_rounded));
+      expect(
+          find.descendant(
+              of: find.byType(StatusBar),
+              matching: find.byIcon(Icons.music_note_rounded)),
+          findsOneWidget);
+      await tester.tap(find.descendant(
+          of: find.byType(StatusBar),
+          matching: find.byIcon(Icons.music_note_rounded)));
       await tester.pump();
       expect(c.currentApp, kMediaAppId);
-      expect(find.byIcon(Icons.graphic_eq_rounded), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byType(StatusBar),
+              matching: find.byIcon(Icons.music_note_rounded)),
+          findsNothing);
       c.dispose();
     });
   });

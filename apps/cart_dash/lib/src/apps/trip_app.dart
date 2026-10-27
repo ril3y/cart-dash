@@ -219,14 +219,18 @@ class _ResetRow extends StatelessWidget {
   }
 }
 
-/// What the range (on the stage, or the cluster) is based on (not the
-/// range itself).
+/// What the range is based on, and with Trips full width (the stage, whose
+/// arch shows the range, away) the range itself.
 class _RangeBasis extends StatelessWidget {
   const _RangeBasis({required this.meter});
   final TripMeter meter;
 
   @override
   Widget build(BuildContext context) {
+    final dash = context.dash;
+    final soc = context.bus.displaySoc;
+    final range =
+        !dash.focusLayout || soc.stale ? null : meter.rangeMiles(soc.value);
     final usable = energyText(meter.config.usableWh);
     final w = meter.rangeWhPerMile.round();
     final basis = meter.recentWhPerMile == null
@@ -237,7 +241,9 @@ class _RangeBasis extends StatelessWidget {
           size: 20, color: context.palette.textDim),
       const SizedBox(width: 8),
       Expanded(
-        child: Text('Range: SOC × $usable usable ÷ $basis',
+        child: Text(
+            '${range == null ? 'Range' : 'Range ${fixed(range)} mi'}: '
+            'SOC × $usable usable ÷ $basis',
             key: const Key('trip.basis'),
             maxLines: 2,
             style: context.type.caption),

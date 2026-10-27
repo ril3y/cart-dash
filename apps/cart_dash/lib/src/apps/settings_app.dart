@@ -12,9 +12,11 @@ import '../faults/expected_alarms.dart';
 import '../format.dart';
 import '../head_unit/audio/sound_page.dart' show kSoundAppId;
 import '../head_unit/head_unit.dart';
+import '../info_side.dart';
 import '../settings.dart';
 import '../shell/car_stage.dart' show sceneLightFor;
 import '../shell/pane.dart';
+import '../registry.dart';
 import '../shell/top_bar_stats.dart';
 import '../system/adb_keeper.dart';
 import '../time/system_time.dart';
@@ -38,7 +40,8 @@ const kCartColors = <String, Color>{
 };
 
 /// Settings (parked only): a list of pages (Faults first, with the active
-/// count; Display, with its Top bar page; Time & date; Home; Charger;
+/// count; Theme & display ("Island · Auto"), with its Top bar page;
+/// Time & date; Home; Charger;
 /// Trips; Data sources;
 /// About). The status-bar fault
 /// icon opens Faults directly.
@@ -67,8 +70,8 @@ class SettingsPane extends StatelessWidget {
             }),
         'chargerlink' =>
           ChargerConnectionView(onBack: () => dash.openSettings('bluetooth')),
-        'display' =>
-          _Page(title: 'Display', onBack: back, child: const _DisplaySection()),
+        'display' => _Page(
+            title: kDisplayTitle, onBack: back, child: const _DisplaySection()),
         'topbar' => _Page(
             title: 'Top bar',
             onBack: () => dash.openSettings('display'),
@@ -144,12 +147,9 @@ class _Root extends StatelessWidget {
           )
         else
           _Entry('bluetooth', Icons.bluetooth_rounded, 'Bluetooth'),
-        _Entry('display', Icons.contrast_rounded, 'Display',
-            value: switch (dash.settings.theme) {
-              ThemeChoice.auto => 'Auto',
-              ThemeChoice.day => 'Day',
-              ThemeChoice.night => 'Night',
-            }),
+        // The theme leads: owners looked for it under "Display".
+        _Entry('display', Icons.palette_outlined, kDisplayTitle,
+            value: displayEntryValue(dash.settings)),
         _Entry('time', Icons.schedule_rounded, 'Time & date',
             value: '${displayClock.time(dash.now())} · '
                 '${dash.settings.timeZone == null ? 'System zone' : zoneLabel(dash.settings.timeZone!)}'),
@@ -187,6 +187,18 @@ class _Root extends StatelessWidget {
         SourceMode.live => 'Live',
       };
 }
+
+/// The Display page's title and Settings row: the theme is what owners
+/// come for, so it is named first.
+const kDisplayTitle = 'Theme & display';
+
+/// The Settings row's value: the theme, then day / night ("Island · Auto").
+String displayEntryValue(DashSettings s) =>
+    '${s.themePack.name} · ${switch (s.theme) {
+      ThemeChoice.auto => 'Auto',
+      ThemeChoice.day => 'Day',
+      ThemeChoice.night => 'Night',
+    }}';
 
 class _Entry extends StatelessWidget {
   const _Entry(this.page, this.icon, this.label,
@@ -350,6 +362,47 @@ class _DisplaySection extends StatelessWidget {
     final s = context.dash.settings;
     bool sel(Color c) => s.cartColor.toARGB32() == c.toARGB32();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      // Theme first, its day / night control right under the cards: each
+      // theme has both looks.
+      const _Row(
+        label: 'Theme',
+        sub: 'Each theme has a day and a night look',
+        child: _ThemePicker(),
+      ),
+      _Row(
+        label: 'Day and night',
+        sub: 'Auto: night with the headlights on, or from dusk to dawn '
+            '(7 PM to 7 AM until the dash has a GPS position)',
+        child: SegmentedButton<ThemeChoice>(
+          key: const Key('settings.theme'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: ThemeChoice.auto, label: Text('Auto')),
+            ButtonSegment(value: ThemeChoice.day, label: Text('Day')),
+            ButtonSegment(value: ThemeChoice.night, label: Text('Night')),
+          ],
+          selected: {s.theme},
+          onSelectionChanged: (v) => s.theme = v.single,
+        ),
+      ),
+      _Row(
+        label: 'Driver info side',
+        sub: 'The cart, speed and gear on this side of the screen',
+        child: Row(children: [
+          SegmentedButton<InfoSide>(
+            key: const Key('settings.infoSide'),
+            showSelectedIcon: false,
+            segments: [
+              for (final side in InfoSide.values)
+                ButtonSegment(value: side, label: Text(side.label)),
+            ],
+            selected: {s.infoSide},
+            onSelectionChanged: (v) => s.infoSide = v.single,
+          ),
+          const SizedBox(width: 24),
+          InfoSidePreview(side: s.infoSide),
+        ]),
+      ),
       _Row(
         label: 'Cart name',
         sub: 'Shown at the top of the screen',
@@ -373,33 +426,13 @@ class _DisplaySection extends StatelessWidget {
             onPressed: () => context.dashRead.openSettings('topbar'),
             child: Text(switch ([
               for (final id in s.topBar)
-                if (kTopBarStatsById[id] case final st?) st.label
+                if (context.dash.registry.topBarStat(id) case final o?)
+                  o.stat.label
             ]) {
               [] => 'Choose figures',
               final l => l.join(' · '),
             }),
           ),
-        ),
-      ),
-      const _Row(
-        label: 'Theme',
-        sub: 'The look of the dash and what is behind the cart',
-        child: _ThemePicker(),
-      ),
-      _Row(
-        label: 'Day and night',
-        sub: 'Auto: night with the headlights on, or from dusk to dawn '
-            '(7 PM to 7 AM until the dash has a GPS position)',
-        child: SegmentedButton<ThemeChoice>(
-          key: const Key('settings.theme'),
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: ThemeChoice.auto, label: Text('Auto')),
-            ButtonSegment(value: ThemeChoice.day, label: Text('Day')),
-            ButtonSegment(value: ThemeChoice.night, label: Text('Night')),
-          ],
-          selected: {s.theme},
-          onSelectionChanged: (v) => s.theme = v.single,
         ),
       ),
       _Row(
@@ -469,9 +502,9 @@ class _DisplaySection extends StatelessWidget {
   }
 }
 
-/// Display › Theme: one live swatch per [ThemePack], drawn in the pack's
-/// own palette (day or night as now) with its scene lit by the sun as it
-/// is now. Tap to choose.
+/// Display › Theme: one card per [ThemePack] showing both its looks side
+/// by side, day | night, each in that palette and scene (the one showing
+/// now lit by the sun as it is now, and its label bold). Tap to choose.
 class _ThemePicker extends StatelessWidget {
   const _ThemePicker();
 
@@ -484,6 +517,7 @@ class _ThemePicker extends StatelessWidget {
       listenable: dash.sky,
       builder: (context, _) {
         final light = sceneLightFor(dash.sky.sky);
+        final night = p.isNight;
         return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (final (i, pack) in ThemePack.all.indexed) ...[
             if (i > 0) const SizedBox(width: 16),
@@ -511,10 +545,13 @@ class _ThemePicker extends StatelessWidget {
                       borderRadius:
                           BorderRadius.circular(CartMetrics.tileRadius - 5),
                       child: CartTheme(
-                        palette: pack.palette(night: p.isNight),
+                        palette: pack.palette(night: night),
                         pack: pack,
                         child: _Swatch(
-                            pack: pack, light: light, cartColor: s.cartColor),
+                            pack: pack,
+                            night: night,
+                            light: light,
+                            cartColor: s.cartColor),
                       ),
                     ),
                   ),
@@ -528,13 +565,68 @@ class _ThemePicker extends StatelessWidget {
   }
 }
 
-/// One theme's preview card, in that theme's palette.
+/// One theme's preview card: its day and night scenes side by side, then
+/// its name and colours in the look showing now.
 class _Swatch extends StatelessWidget {
   const _Swatch(
-      {required this.pack, required this.light, required this.cartColor});
+      {required this.pack,
+      required this.night,
+      required this.light,
+      required this.cartColor});
   final ThemePack pack;
+
+  /// Which look is showing now.
+  final bool night;
+
+  /// The sun as it is now (null without sun data).
   final SceneLight? light;
   final Color cartColor;
+
+  /// The night half's sky when it is not night now: a waxing gibbous moon
+  /// over the sea, so the preview shows what night looks like.
+  static const _nightLight = SceneLight(
+      sunElevationDeg: -24,
+      sunAzimuthDeg: 250,
+      moonPhase: .38,
+      moonIllumination: .85);
+
+  Widget _half(BuildContext context, {required bool dark}) {
+    final palette = pack.palette(night: dark);
+    final now = dark == night;
+    // The real sky only where it matches the half (night with the lights
+    // on at noon is still a night palette, but not a night sky).
+    final real = light;
+    final lit = dark
+        ? (real != null && real.sunElevationDeg < -6 ? real : _nightLight)
+        : (real != null && real.sunElevationDeg > 0
+            ? real
+            : SceneLight.fallback(night: false));
+    final t = context.type;
+    return CartTheme(
+      palette: palette,
+      pack: pack,
+      child: Stack(children: [
+        Positioned.fill(child: ThemePreview(light: lit, cartColor: cartColor)),
+        Positioned(
+          left: 8,
+          bottom: 6,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+                color: palette.background.withValues(alpha: .82),
+                borderRadius: BorderRadius.circular(8)),
+            child: Text(dark ? 'Night' : 'Day',
+                key: Key('settings.themePack.${pack.id}.'
+                    '${dark ? 'night' : 'day'}'),
+                style: t.caption.copyWith(
+                    fontSize: 13,
+                    color: now ? palette.text : palette.textDim,
+                    fontWeight: now ? FontWeight.w800 : FontWeight.w600)),
+          ),
+        ),
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -552,8 +644,13 @@ class _Swatch extends StatelessWidget {
       color: p.surface,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(
-            height: 118,
-            child: ThemePreview(light: light, cartColor: cartColor)),
+          height: 118,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: _half(context, dark: false)),
+            const SizedBox(width: 2),
+            Expanded(child: _half(context, dark: true)),
+          ]),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 12, 12),
           child:
@@ -573,6 +670,58 @@ class _Swatch extends StatelessWidget {
           ]),
         ),
       ]),
+    );
+  }
+}
+
+/// Display › Driver info side: the screen in miniature, the info (an arch
+/// on the stage) on the chosen side, the pane beside it and the rail at the
+/// far right, as the shell lays them out.
+class InfoSidePreview extends StatelessWidget {
+  const InfoSidePreview({super.key, required this.side});
+  final InfoSide side;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    Widget box(Widget? child, {required int flex, Color? color}) => Expanded(
+          flex: flex,
+          child: Container(
+            margin: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+                color: color ?? p.surfaceHigh,
+                borderRadius: BorderRadius.circular(4)),
+            child: child,
+          ),
+        );
+    final info = box(
+        flex: 544,
+        color: p.surface,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+          child: StageArch(color: p.accent, radius: 8, stroke: 2),
+        ));
+    final pane = box(null, flex: 640);
+    final rail = box(null, flex: 96, color: p.line);
+    return Semantics(
+      label: 'Driver info on the ${side.label.toLowerCase()}',
+      excludeSemantics: true,
+      child: Container(
+        key: const Key('settings.infoSide.preview'),
+        width: 136,
+        height: 56,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+            color: p.background,
+            border: Border.all(color: p.line, width: 1.5),
+            borderRadius: BorderRadius.circular(8)),
+        child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: switch (side) {
+              InfoSide.left => [info, pane, rail],
+              InfoSide.right => [pane, info, rail],
+            }),
+      ),
     );
   }
 }
@@ -921,21 +1070,20 @@ class _TopBarSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final s = context.dash.settings;
+    final dash = context.dash;
+    final s = dash.settings;
+    final offered = dash.registry.topBarStats;
     final on = [
       for (final id in s.topBar)
-        if (kTopBarStatsById[id] case final st?) st
-    ];
-    final off = [
-      for (final st in kTopBarStats)
-        if (!on.contains(st)) st
+        if (dash.registry.topBarStat(id) case final o?) o.stat
     ];
     final full = on.length >= kTopBarMax;
     void set(List<TopBarStat> l) => s.topBar = [
           for (final st in l) st.id,
-          // Unknown ids (a figure since removed) keep their place at the end.
+          // Ids no enabled app offers now (an app switched off, a figure
+          // since removed) keep their place at the end.
           for (final id in s.topBar)
-            if (!kTopBarStatsById.containsKey(id)) id
+            if (dash.registry.topBarStat(id) == null) id
         ];
 
     Widget row(TopBarStat st, int? i) => Padding(
@@ -949,12 +1097,20 @@ class _TopBarSection extends StatelessWidget {
             child: SizedBox(
               height: 64,
               child: Row(children: [
+                Icon(st.icon, size: 26, color: p.textDim),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Text(st.label,
+                      maxLines: 2,
                       style: context.type.body
                           .copyWith(fontWeight: FontWeight.w600)),
                 ),
-                TopBarFigure(st),
+                // The live figure as the bar shows it ("—" while there is
+                // nothing to show).
+                ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown, child: TopBarFigure(st))),
                 const SizedBox(width: 8),
                 if (i != null && i > 0)
                   IconButton(
@@ -981,18 +1137,43 @@ class _TopBarSection extends StatelessWidget {
           ),
         );
 
+    Widget heading(String text, {IconData? icon, Key? key}) => Padding(
+          key: key,
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+          child: Row(children: [
+            if (icon != null) ...[
+              Icon(icon, size: 22, color: p.textDim),
+              const SizedBox(width: 10),
+            ],
+            Text(text,
+                style: context.type.small
+                    .copyWith(color: p.textDim, fontWeight: FontWeight.w700)),
+          ]),
+        );
+
+    // The rest, grouped by the app that offers them, in app order.
+    final groups = <AppEntry, List<TopBarStat>>{};
+    for (final (:app, :stat) in offered) {
+      if (!on.contains(stat)) (groups[app] ??= []).add(stat);
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.only(bottom: 16),
         child: Text(
             'Up to $kTopBarMax figures beside the battery, left to right in '
-            'this order. A figure steps aside while its own page or widget '
-            'is open. Speed, charge, range and kW are always on the stage.',
+            'this order; a tap on one opens its app. A figure steps aside '
+            'while its own page, widget or the stage shows it, and while it '
+            'has nothing to show.',
             key: const Key('settings.topbar.note'),
             style: context.type.caption),
       ),
+      if (on.isNotEmpty) heading('In the top bar'),
       for (final (i, st) in on.indexed) row(st, i),
-      for (final st in off) row(st, null),
+      for (final MapEntry(key: app, value: stats) in groups.entries) ...[
+        heading(app.label,
+            icon: app.icon, key: Key('settings.topbar.app.${app.id}')),
+        for (final st in stats) row(st, null),
+      ],
     ]);
   }
 }

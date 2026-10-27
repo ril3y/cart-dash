@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'shell/top_bar_stats.dart';
 import 'widgets/widget_spec.dart';
 
 /// A built-in app (and later a mini app): what the shell needs to place it.
@@ -11,6 +12,9 @@ import 'widgets/widget_spec.dart';
 /// - [widgets]: the live glances it offers for Home (the owner places them).
 /// - [status]: a small status-bar widget shown while the app itself is not
 ///   on screen (e.g. Media's now-playing glyph); return null to hide it.
+///   The bar makes it a tap target that opens the app.
+/// - [topBarStats]: live figures the owner can pin to the status bar
+///   (Settings › Display › Top bar); a tap on one opens the app.
 /// - [rail]: has an icon on the right rail (Home, Media, Apps, Settings).
 /// - [focus]: opens full width (the focus layout): the car stage gives way
 ///   to the compact cluster while the app is open. The owner can flip it per
@@ -23,6 +27,7 @@ class AppEntry {
     required this.pane,
     this.widgets = const [],
     this.status,
+    this.topBarStats = const [],
     this.rail = false,
     this.focus = false,
     this.locked = false,
@@ -35,6 +40,7 @@ class AppEntry {
   final WidgetBuilder pane;
   final List<WidgetSpec> widgets;
   final Widget? Function(BuildContext context)? status;
+  final List<TopBarStat> topBarStats;
   final bool rail;
   final bool focus;
 

@@ -3,139 +3,157 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../bus_model.dart';
-import '../dash_controller.dart';
 import '../format.dart';
+import '../info_side.dart';
 
-/// The compact cluster: the narrow column left of a focused app (the focus
-/// layout, see ShellScaffold) standing in for the car stage. Only what must
-/// always be in view, each once (the stage is gone), top to bottom (the
-/// gear letter and the red parking brake are in the status bar, for both
-/// layouts):
+/// The compact cluster: the narrow column beside a focused app (the focus
+/// layout, see ShellScaffold) standing in for the car stage, on the
+/// driver-info side. Only the always-on driving facts, each in a slot of
+/// fixed height so nothing moves when a value changes, top to bottom:
 ///
-/// - the speed, big (the stage's size class, so it reads the same parked or
-///   moving and nothing jumps when the cart sets off), MPH under it, and
-///   the limit reason in up to two lines only while something limits;
-/// - SOC at the foot, green with a bolt while the charger reports (fresh)
-///   that it is charging (blue post-charge, equalizing or balancing), and
-///   the range under it on the stage's rule (not while plugged in or
-///   charging, only while the SOC is known and fresh).
+/// - the speed at one fixed size ([speedSize], tabular figures, never
+///   scaled to fit), so "0" parked and "25" moving sit at the same size and
+///   height (owner, 2026-10-26: the 0 must not grow once the cart moves);
+///   MPH under it;
+/// - the drive state, only while it matters: a clear "R" in reverse, or a
+///   red "P" while the parking brake is on (the same verified, fresh input
+///   as the status-bar telltale);
+/// - the limit reason in up to two lines, only while something limits.
 ///
-/// Every text here is >= 24 px: it is on screen while moving.
+/// No SOC or range: the battery is in the status bar. Every text here is
+/// >= 24 px: it is on screen while moving.
 class FocusCluster extends StatelessWidget {
-  const FocusCluster({super.key});
+  const FocusCluster({super.key, this.side = InfoSide.left});
 
-  /// The column's width, its hairline included.
-  static const double width = 176;
+  /// Which screen edge the cluster is on: its hairline faces the pane.
+  final InfoSide side;
+
+  /// The column's width, its hairline included (176 until 2026-10-26; the
+  /// owner asked for about 15 % more).
+  static const double width = 202;
+
+  /// The speed's one size: "100" (were it ever needed) still fits the
+  /// column's 176 px inside, and it stays over the 80 px moving minimum.
+  static const double speedSize = 88;
+
+  /// The drive-state slot (reverse / park), reserved even while empty.
+  static const double stateHeight = 52;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
     final bus = context.bus;
-    final dash = context.dash;
-    final on = bus.flag(Keys.chargerCharging) ?? false;
-    final charging = on && !bus.stale(Keys.chargerCharging);
-    final plugged = bus.flag(Keys.chargerAcPresent) ?? false;
-    final released = bus.flag(Keys.chargerReleased) ?? false;
-    final chargeMode = !bus.moving && !released && (on || plugged);
-    final soc = bus.displaySoc;
-    final range =
-        chargeMode || soc.stale ? null : dash.trip.meter.rangeMiles(soc.value);
     final speedStale = bus.stale(Keys.speedMph);
     final limit = limitLine(bus.text(Keys.ctrlLimitReason));
     final limitStale = bus.stale(Keys.ctrlLimitReason);
-    // Post-charge (equalize / balance) is blue, as on the stage: the pack
-    // is full.
-    final stage = bus.text(Keys.chargerStage);
-    final chargeColor =
-        stage == 'equalize' || stage == 'balance' ? p.accent : p.charge;
-    final socColor = charging ? chargeColor : p.text;
+    final hairline = BorderSide(color: p.line);
     return Container(
       key: const Key('cluster'),
-      decoration:
-          BoxDecoration(border: Border(right: BorderSide(color: p.line))),
-      padding: const EdgeInsets.fromLTRB(14, 20, 14, 20),
-      child: Column(children: [
-        Expanded(
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            SmoothNumber(
-              value: bus.number(Keys.speedMph),
-              snap: speedStale,
-              snapDelta: kSnapMph,
-              builder: (context, mph) => FittedBox(
-                fit: BoxFit.scaleDown,
-                // No speed yet: a faint 0, as on the stage.
-                child: Text(speedText(mph) ?? '0',
-                    key: const Key('cluster.speed'),
-                    maxLines: 1,
-                    style: t.speed.copyWith(
-                        fontSize: 112,
-                        color:
-                            speedStale || mph == null ? p.textFaint : p.text)),
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text('MPH', style: t.unit.copyWith(color: p.text)),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 60,
-              child: limit == null
-                  ? null
-                  : Text(limit.text,
-                      key: const Key('cluster.limit'),
-                      maxLines: 2,
-                      textAlign: TextAlign.center,
-                      overflow: TextOverflow.fade,
-                      style: t.label.copyWith(
-                          height: 1.1,
-                          color: limitStale
-                              ? p.textFaint
-                              : (limit.warning ? p.warn : p.textDim))),
-            ),
-          ]),
-        ),
-        Semantics(
-          label: charging ? 'Charging' : null,
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (charging)
-              Icon(Icons.bolt_rounded,
-                  key: const Key('cluster.charging'),
-                  size: 30,
-                  color: chargeColor),
-            Flexible(
-              child: SmoothNumber(
-                value: soc.value,
-                snap: soc.stale,
-                snapDelta: kSnapSoc,
-                builder: (context, v) => FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: ValueText(fixed(v),
-                      key: const Key('cluster.soc'),
-                      unit: '%',
-                      gap: '',
-                      stale: soc.stale,
-                      color: socColor,
-                      style: t.numberL.copyWith(fontSize: 40),
-                      unitStyle: t.unit.copyWith(color: socColor)),
-                ),
-              ),
-            ),
-          ]),
-        ),
+      decoration: BoxDecoration(
+          border: switch (side) {
+        InfoSide.left => Border(right: hairline),
+        InfoSide.right => Border(left: hairline),
+      }),
+      padding: const EdgeInsets.fromLTRB(12, 20, 12, 20),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         SizedBox(
-          height: 32,
-          child: range == null
+          height: speedSize,
+          width: double.infinity,
+          child: SmoothNumber(
+            value: bus.number(Keys.speedMph),
+            snap: speedStale,
+            snapDelta: kSnapMph,
+            // No speed yet: a faint 0, as on the stage. Centred in a fixed
+            // box, never fitted: the digits keep their size and baseline.
+            builder: (context, mph) => Text(speedText(mph) ?? '0',
+                key: const Key('cluster.speed'),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.visible,
+                textAlign: TextAlign.center,
+                style: t.speed.copyWith(
+                    fontSize: speedSize,
+                    color: speedStale || mph == null ? p.textFaint : p.text)),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text('MPH', style: t.unit.copyWith(color: p.text)),
+        const SizedBox(height: 10),
+        const SizedBox(height: stateHeight, child: _DriveState()),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 60,
+          width: double.infinity,
+          child: limit == null
               ? null
-              : Semantics(
-                  label: 'Range',
-                  child: ValueText(fixed(range),
-                      key: const Key('cluster.range'),
-                      unit: 'mi',
-                      style: t.numberL,
-                      unitStyle: t.label),
-                ),
+              // "Limited to / 25 mph", never "... 25 / mph".
+              : Text(limit.text.replaceAll(' mph', '\u00A0mph'),
+                  key: const Key('cluster.limit'),
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.fade,
+                  style: t.label.copyWith(
+                      height: 1.1,
+                      color: limitStale
+                          ? p.textFaint
+                          : (limit.warning ? p.warn : p.textDim))),
         ),
       ]),
+    );
+  }
+}
+
+/// Reverse ("R", amber, filled so it reads at a glance) or the parking
+/// brake ("P", red); nothing in forward or neutral. Reverse wins: it is
+/// the one that needs eyes behind the cart.
+class _DriveState extends StatelessWidget {
+  const _DriveState();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final bus = context.bus;
+    final reverse = bus.text(Keys.gear) == 'R' && !bus.stale(Keys.gear);
+    final park = bus.list(Keys.ctrlInputsVerified).contains('park_brake') &&
+        (bus.flag(Keys.parkBrake) ?? false) &&
+        !bus.stale(Keys.parkBrake);
+    if (!reverse && !park) return const SizedBox.shrink();
+    final (letter, word, color) =
+        reverse ? ('R', 'Reverse', p.warn) : ('P', 'Park', p.fault);
+    final t = context.type;
+    return Semantics(
+      label: word,
+      excludeSemantics: true,
+      child: Row(
+        key: Key(reverse ? 'cluster.reverse' : 'cluster.park'),
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+                color: reverse ? color : null,
+                shape: BoxShape.circle,
+                border: Border.all(color: color, width: 3)),
+            child: Text(letter,
+                style: t.title.copyWith(
+                    color: reverse ? p.background : color,
+                    fontWeight: FontWeight.w800,
+                    height: 1)),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(word,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.fade,
+                style: t.label
+                    .copyWith(color: color, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
     );
   }
 }

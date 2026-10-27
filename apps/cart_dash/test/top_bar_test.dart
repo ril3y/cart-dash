@@ -85,14 +85,8 @@ void main() {
         for (final id in c.settings.topBar) tester.getRect(stat(id)).left
       ];
       expect(x, orderedEquals([...x]..sort()), reason: 'left to right');
-      for (final id in [
-        Keys.speedMph,
-        Keys.packSocPct,
-        Keys.powerKw,
-        'range'
-      ]) {
-        expect(kTopBarStatsById.containsKey(id), isFalse, reason: id);
-      }
+      // The speed is never offered (it is always on screen, large).
+      expect(c.registry.topBarStat(Keys.speedMph), isNull);
       c.dispose();
     });
 
@@ -198,6 +192,9 @@ void main() {
       final b = FakeBackend(values: parked());
       final c = await pumpDash(
           tester, controllerFor(b, app: 'builtin.settings', page: 'display'));
+      // Below the theme, day / night and side rows.
+      await tester.ensureVisible(find.byKey(const Key('settings.topbar.open')));
+      await tick(tester);
       expect(find.text('Pack voltage'), findsOneWidget);
       await tester.tap(find.byKey(const Key('settings.topbar.open')));
       await tick(tester);
@@ -237,6 +234,159 @@ void main() {
       await tester.tap(find.byKey(const Key('pane.back')));
       await tick(tester);
       expect(c.settingsPage, 'display');
+      c.dispose();
+    });
+  });
+
+  group('figure registry', () {
+    // The ids saved before apps registered their figures (2026-10-26).
+    const legacy = [
+      'pack.voltage',
+      'pack.current',
+      'ctrl.igbt_temp_c',
+      'ctrl.motor_temp_c',
+      'ctrl.supply_voltage',
+      'ctrl.ksi_voltage',
+      'trip.drive',
+    ];
+
+    test(
+        'every saved id from before the registry still resolves, to the '
+        'app that shows it', () {
+      final r = AppRegistry.memory(builtInApps());
+      for (final id in legacy) {
+        final o = r.topBarStat(id);
+        expect(o, isNotNull, reason: id);
+        expect(
+            o!.app.id,
+            switch (id.split('.').first) {
+              'pack' => 'builtin.battery',
+              'ctrl' => 'builtin.controller',
+              _ => 'builtin.trip',
+            },
+            reason: id);
+      }
+      // Ids are unique across apps.
+      final ids = [for (final o in r.topBarStats) o.stat.id];
+      expect(ids.toSet(), hasLength(ids.length));
+      // What the owner asked for is offered.
+      for (final id in [
+        'pack.soc',
+        'drive.power_kw',
+        'ctrl.limit',
+        'trip.range',
+        'charger.status',
+        'weather.now',
+        'weather.alert',
+        'tide.now',
+        'tide.next',
+        'sun.next',
+        'moon.phase',
+      ]) {
+        expect(r.topBarStat(id), isNotNull, reason: id);
+      }
+      // An app switched off takes its figures with it (the saved id stays).
+      r.setEnabled('builtin.tides', false);
+      expect(r.topBarStat('tide.now'), isNull);
+    });
+
+    testWidgets('a saved selection from the old build loads and shows',
+        (tester) async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final prefs = SharedPreferencesAsync();
+      await prefs.setString(DashSettings.key,
+          '{"theme":"day","topBar":["ctrl.motor_temp_c","trip.drive"]}');
+      final settings =
+          await DashSettings.load(prefs, defaultColor: const Color(0xFFFFFFFF));
+      expect(settings.topBar, ['ctrl.motor_temp_c', 'trip.drive']);
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              app: 'builtin.apps', settings: settings));
+      expect(statText(tester, 'ctrl.motor_temp_c'), 'MOT 30°C');
+      expect(stat('trip.drive'), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets(
+        "the stage's facts step aside while the stage shows them; full width "
+        'they fill in (and the SOC replaces the number by the glyph)',
+        (tester) async {
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: cruising()),
+              trip: sampleTrip(),
+              settings: DashSettings.memory(
+                  theme: ThemeChoice.day,
+                  topBar: ['pack.soc', 'drive.power_kw', 'trip.range'])));
+      for (final id in ['pack.soc', 'drive.power_kw', 'trip.range']) {
+        expect(stat(id), findsNothing, reason: '$id: on the stage');
+      }
+      c.open('builtin.map');
+      await tick(tester);
+      expect(statText(tester, 'pack.soc'), '88 %');
+      expect(statText(tester, 'drive.power_kw'), '6.4 kW');
+      expect(stat('trip.range'), findsOneWidget);
+      expect(find.byKey(const Key('status.soc')), findsNothing,
+          reason: 'once: the pinned figure');
+      c.dispose();
+    });
+
+    testWidgets(
+        'compact figures: the limit while limiting, charging while plugged '
+        'in, the moon; nothing to show leaves no gap', (tester) async {
+      final b = FakeBackend(values: cruising());
+      final c = await pumpDash(
+          tester,
+          controllerFor(b,
+              app: 'builtin.battery',
+              settings: DashSettings.memory(
+                  theme: ThemeChoice.day,
+                  topBar: ['ctrl.limit', 'charger.status', 'moon.phase'])));
+      expect(
+          find.descendant(
+              of: stat('ctrl.limit'), matching: find.text('25 mph')),
+          findsOneWidget);
+      expect(stat('charger.status'), findsNothing, reason: 'not plugged in');
+      expect(find.byKey(const Key('status.stat.charger.status.tap')),
+          findsNothing);
+      expect(
+          find.descendant(
+              of: stat('moon.phase'), matching: find.byType(MoonGlyph)),
+          findsOneWidget);
+      b.put({...equalizing()});
+      await tick(tester);
+      expect(stat('ctrl.limit'), findsNothing, reason: 'nothing limits');
+      expect(
+          find.descendant(
+              of: stat('charger.status'), matching: find.text('Equalize')),
+          findsOneWidget);
+      // A tap opens the figure's app.
+      await tester
+          .tap(find.byKey(const Key('status.stat.charger.status.tap')));
+      await tick(tester);
+      expect(c.currentApp, 'builtin.charging');
+      c.dispose();
+    });
+
+    testWidgets('the picker lists every offered figure, grouped by app',
+        (tester) async {
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              app: 'builtin.settings', page: 'topbar'));
+      for (final (:app, :stat) in c.registry.topBarStats) {
+        final row = find.byKey(Key('settings.topbar.${stat.id}'));
+        await tester.scrollUntilVisible(row, 200,
+            scrollable: find.byType(Scrollable).first);
+        expect(row, findsOneWidget, reason: stat.id);
+        if (!c.settings.topBar.contains(stat.id)) {
+          expect(find.byKey(Key('settings.topbar.app.${app.id}')),
+              findsOneWidget,
+              reason: app.id);
+        }
+      }
       c.dispose();
     });
   });
