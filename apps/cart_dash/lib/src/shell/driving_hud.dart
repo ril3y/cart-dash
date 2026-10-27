@@ -5,6 +5,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../bus_model.dart';
+import '../dash_controller.dart';
 import '../format.dart';
 import '../info_side.dart';
 import 'rail.dart';
@@ -21,6 +22,9 @@ import 'rail.dart';
 ///     ┌────────────────────────────┐
 ///     │ [turnL]     25     [turnR] │  speed: [speedSize], tabular, fixed
 ///     │ [lights]   MPH     [gear]  │  gear: an "R" badge in reverse only
+///     │   ━━━━━━━━━━┃━━━━━━━━━━   │  power: green right of the middle while
+///     │                            │  drawing, red left while regen puts
+///     │                            │  energy back ([HudPowerBar])
 ///     ├────────────────────────────┤
 ///     │        Limit 25 mph        │  only while something limits
 ///     └────────────────────────────┘
@@ -43,7 +47,7 @@ class DrivingHud extends StatelessWidget {
   static const double width = 208;
 
   /// The card without the limit row.
-  static const double baseHeight = 112;
+  static const double baseHeight = 126;
 
   /// The limit row, below the base, only while something limits.
   static const double limitHeight = 30;
@@ -52,8 +56,13 @@ class DrivingHud extends StatelessWidget {
   /// of it, so nothing reflows when the limit row comes and goes.
   static const double height = baseHeight + limitHeight;
 
-  /// From the top bar and from the screen edge (or the rail).
-  static const double margin = 12;
+  /// From the focused app's card edge (`ContentPane.focusPadding`: 16 px
+  /// from the rail or the screen edge, 8 px below the top bar), so the card
+  /// sits inside the app's card instead of straddling its corner.
+  static const double margin = 16 + 10;
+
+  /// From the top bar: the app card's 8 px, then the same 10 px.
+  static const double top = 8 + 10;
 
   /// The speed's one size: "0", "25" and "100" share it (tabular figures,
   /// never fitted).
@@ -62,6 +71,7 @@ class DrivingHud extends StatelessWidget {
   static const double _padH = 10;
   static const double _speedRow = 68;
   static const double _unitRow = 30;
+  static const double _powerRow = 14;
   static const double radius = 20;
 
   /// The reserved rect inside the shell's body (below the top bar, the
@@ -71,7 +81,7 @@ class DrivingHud extends StatelessWidget {
         InfoSide.left => margin,
         InfoSide.right => body.width - Rail.width - margin - width,
       },
-      margin,
+      top,
       width,
       height);
 
@@ -84,6 +94,10 @@ class DrivingHud extends StatelessWidget {
     final speedStale = bus.stale(Keys.speedMph);
     final limit = hudLimitLine(bus.text(Keys.ctrlLimitReason));
     final limitStale = bus.stale(Keys.ctrlLimitReason);
+    // The cart's power scale (the profile's; defaults without a dash, as
+    // in a bare HUD).
+    final profile =
+        context.getInheritedWidgetOfExactType<DashScope>()?.notifier?.profile;
     Widget slot(HudSlot s, double w, double h) => SizedBox(
           key: Key('hud.slot.${s.name}'),
           width: w,
@@ -136,6 +150,16 @@ class DrivingHud extends StatelessWidget {
               child:
                   slots[HudSlot.gear]?.call(context) ?? const _ReverseBadge()),
         ]),
+      ),
+      SizedBox(
+        height: _powerRow,
+        child: Center(
+          child: HudPowerBar(
+              kw: (profile?.packSign ?? _same)(bus.number(Keys.powerKw)),
+              stale: bus.stale(Keys.powerKw),
+              maxDrawKw: profile?.maxDrawKw ?? 10,
+              maxRegenKw: profile?.maxRegenKw ?? 5),
+        ),
       ),
       if (limit != null)
         Container(
@@ -431,3 +455,93 @@ class HudClear extends StatelessWidget {
     );
   }
 }
+
+/// Pack power at a glance under the HUD's speed: a thin track with a tick
+/// in the middle; drawing fills green to the right of it (as a share of
+/// the profile's `maxDrawKw`), regen fills red to the left (of
+/// `maxRegenKw`). Regen is power going back into the pack (`drive.power_kw`
+/// below zero after the profile's sign), which on a moving cart only the
+/// motor braking produces. Smoothed like the numbers; grey when stale.
+class HudPowerBar extends StatelessWidget {
+  const HudPowerBar(
+      {super.key,
+      required this.kw,
+      required this.stale,
+      required this.maxDrawKw,
+      required this.maxRegenKw});
+
+  /// Draw positive, regen negative; null before the first reading.
+  final double? kw;
+  final bool stale;
+  final double maxDrawKw, maxRegenKw;
+
+  static const double trackWidth = 160, trackHeight = 6;
+
+  /// The bar's fill for [kw]: -1 (full regen) .. 1 (full draw).
+  static double share(double kw, double maxDrawKw, double maxRegenKw) => kw >= 0
+      ? (maxDrawKw <= 0 ? 0.0 : (kw / maxDrawKw).clamp(0.0, 1.0))
+      : (maxRegenKw <= 0 ? 0.0 : (kw / maxRegenKw).clamp(-1.0, 0.0));
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return SmoothNumber(
+      value: kw,
+      snap: stale,
+      builder: (context, v) => CustomPaint(
+        key: const Key('hud.power'),
+        size: const Size(trackWidth, trackHeight + 4),
+        painter: _PowerBarPainter(
+          share: v == null ? 0 : share(v, maxDrawKw, maxRegenKw),
+          track: p.line,
+          tick: p.textDim,
+          draw: stale ? p.textFaint : p.charge,
+          regen: stale ? p.textFaint : p.fault,
+        ),
+      ),
+    );
+  }
+}
+
+class _PowerBarPainter extends CustomPainter {
+  _PowerBarPainter(
+      {required this.share,
+      required this.track,
+      required this.tick,
+      required this.draw,
+      required this.regen});
+
+  final double share;
+  final Color track, tick, draw, regen;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const h = HudPowerBar.trackHeight;
+    final mid = size.width / 2, cy = size.height / 2;
+    const r = Radius.circular(h / 2);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(0, cy - h / 2, size.width, h), r),
+        Paint()..color = track);
+    if (share.abs() > .005) {
+      final x = mid + share * mid;
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTRB(share > 0 ? mid : x, cy - h / 2,
+                  share > 0 ? x : mid, cy + h / 2),
+              r),
+          Paint()..color = share > 0 ? draw : regen);
+    }
+    canvas.drawRect(
+        Rect.fromLTWH(mid - 1, 0, 2, size.height), Paint()..color = tick);
+  }
+
+  @override
+  bool shouldRepaint(_PowerBarPainter o) =>
+      o.share != share ||
+      o.track != track ||
+      o.tick != tick ||
+      o.draw != draw ||
+      o.regen != regen;
+}
+
+double? _same(double? v) => v;

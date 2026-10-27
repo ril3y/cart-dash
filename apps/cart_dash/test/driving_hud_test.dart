@@ -114,7 +114,11 @@ void main() {
         final pane = tester.getRect(find.byKey(const Key('shell.pane')));
         final rail = tester.getRect(find.byType(Rail));
         expect(hud.size, const Size(DrivingHud.width, DrivingHud.height));
-        expect(hud.top, StatusBar.height + DrivingHud.margin);
+        expect(hud.top, StatusBar.height + DrivingHud.top);
+        // Inside the focused app's card, not straddling its corner.
+        final card = tester.getRect(find.byKey(const Key('shell.paneCard')));
+        expect(card.contains(hud.topLeft) && card.contains(hud.bottomRight),
+            isTrue);
         expect(pane.left, 0, reason: 'no cluster column');
         expect(pane.right, rail.left);
         expect(pane.width, 1280 - Rail.width);
@@ -494,5 +498,14 @@ void main() {
         c.dispose();
       });
     }
+  });
+
+  test('power bar: draw fills right, regen left, as shares of the limits', () {
+    expect(HudPowerBar.share(5, 10, 5), .5);
+    expect(HudPowerBar.share(20, 10, 5), 1, reason: 'clamped');
+    expect(HudPowerBar.share(-2.5, 10, 5), -.5);
+    expect(HudPowerBar.share(-9, 10, 5), -1, reason: 'clamped');
+    expect(HudPowerBar.share(0, 10, 5), 0);
+    expect(HudPowerBar.share(3, 0, 5), 0, reason: 'no scale, no bar');
   });
 }

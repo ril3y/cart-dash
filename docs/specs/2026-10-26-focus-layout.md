@@ -390,3 +390,23 @@ The live chart showed -2..2 mph at a standstill (a flat 0 line centred in its mi
 for regen). `TimeSeriesChart`'s scale also never shows negative ticks when no data is below zero
 (Wh/mi in Trends, a flat volts line near 0). Volts keep hugging their data.
 
+
+
+### HUD placement and power bar (2026-10-27)
+
+- Owner: "the miles per hour lets move that a bit so its not right on the edge of the other artwork …
+  a little line to represent output current, green to the right from the middle, then on regen red
+  going to the left."
+- The card sits inside the focused app's card, 10 px from its top and side edges
+  (`DrivingHud.margin` 26 from the rail or screen edge, `DrivingHud.top` 18 below the top bar).
+  Before, it straddled the app card's corner.
+- `HudPowerBar` sits under MPH: a 160 × 6 px track with a centre tick.
+  - Drawing fills green to the right, as a share of `limits.maxDrawKw` (10 kW).
+  - Regen fills red to the left, as a share of `limits.maxRegenKw` (5 kW).
+  - Source: `drive.power_kw` after the profile's sign, the same as the stage's kW.
+  - Regen = power going back into the pack. While driving only motor braking does that, so no
+    throttle check is needed.
+  - Smoothed like the numbers; grey when stale.
+  - When the common pack model lands (`2026-10-27-pack-data-model.md`), it reads `battery.*` instead.
+- `DrivingHud.baseHeight` 112 → 126; apps keep clear of the taller reserved rect automatically.
+
