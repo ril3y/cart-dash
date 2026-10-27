@@ -22,21 +22,27 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        WifiChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        QfBluetoothChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        QfPhoneChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        AndroidBtChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        QfVolumeChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        QfAudioChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        NetChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        TimeChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        AdbChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
-        screen = ScreenChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        location = LocationChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        HeadUnitChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        // Channels that need no Activity get the application context, so a
+        // poll or receiver they leave running cannot hold a dead Activity.
+        // Screen (window), shade (status bar service), Bluetooth
+        // (discoverable dialog) and time (date settings) need the Activity.
+        val app = applicationContext
+        WifiChannel(app, messenger)
+        QfBluetoothChannel(app, messenger)
+        QfPhoneChannel(app, messenger)
+        AndroidBtChannel(this, messenger)
+        QfVolumeChannel(app, messenger)
+        QfAudioChannel(app, messenger)
+        NetChannel(app, messenger)
+        TimeChannel(this, messenger)
+        AdbChannel(app, messenger)
+        screen = ScreenChannel(this, messenger)
+        location = LocationChannel(app, messenger)
+        HeadUnitChannel(app, messenger)
         // Control Center: Android's shade is collapsed when it opens anyway.
-        shade = ShadeChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        SystemBarsChannel(flutterEngine.dartExecutor.binaryMessenger)
+        shade = ShadeChannel(this, messenger)
+        SystemBarsChannel(messenger)
     }
 
     override fun onResume() {
