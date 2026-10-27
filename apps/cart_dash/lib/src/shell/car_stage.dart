@@ -37,7 +37,9 @@ class CarStage extends StatelessWidget {
   const CarStage({super.key});
 
   static const double width = 544;
-  static const double archLeft = 140, archTop = 52, archWidth = 364;
+  // Owner, 2026-10-26: less empty padding around the cart. The left 116 px
+  // still hold the kW read-out while driving; the right margin is 28 px.
+  static const double archLeft = 116, archTop = 52, archWidth = 400;
   static const double archHeight = 560;
 
   /// The arch's (and the cart's) centre line.
@@ -526,14 +528,20 @@ class _PowerReadout extends StatelessWidget {
               width: CarStage.side,
               top: up - 30,
               height: 60,
-              child: Center(
-                child: ValueText(v,
-                    key: const Key('stage.kw'),
-                    unit: 'kW',
-                    stale: stale,
-                    color: c,
-                    style: context.type.numberL,
-                    unitStyle: context.type.label.copyWith(color: c)),
+              // Shrinks a long reading ("−12.4 kW") to the column instead
+              // of running off the screen edge.
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: ValueText(v,
+                      key: const Key('stage.kw'),
+                      unit: 'kW',
+                      stale: stale,
+                      color: c,
+                      style: context.type.numberL,
+                      unitStyle: context.type.label.copyWith(color: c)),
+                ),
               ),
             ),
             Positioned(
