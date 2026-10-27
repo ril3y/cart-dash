@@ -12,9 +12,10 @@ import '../widgets/glance.dart';
 import 'charge_views.dart';
 import 'charger_connection.dart';
 import 'charger_notice.dart';
+import '../charge_stage.dart';
 import '../widgets/widget_spec.dart';
 
-const _phases = ['Bulk', 'Absorb', 'Finish', 'Equalize'];
+const _phases = ['Bulk', 'Absorb', 'Finish'];
 
 int? phaseIndex(String? stage) => switch (stage) {
       'bulk' => 0,
@@ -38,8 +39,8 @@ String chargeStateLine({
       _ when stage == 'bulk' && charging => 'Bulk stage',
       _ when stage == 'absorb' && charging => 'Absorb stage',
       _ when stage == 'finish' && charging => 'Finish stage',
-      _ when stage == 'equalize' && charging => 'Equalize stage',
-      _ when stage == 'balance' && charging => 'Balance stage',
+      _ when stage == 'equalize' && charging => 'Equalizing',
+      _ when stage == 'balance' && charging => 'Balancing cells',
       _ when charging => 'Charging',
       _ when complete => 'Charge complete',
       _ when plugged => 'Plugged in',
@@ -203,12 +204,15 @@ class _ChargingPaneState extends State<ChargingPane> {
       Text(line,
           key: const Key('charging.headline'),
           style: t.label.copyWith(
-              color: charging || complete ? p.charge : p.text,
+              // Blue for the post-charge stage: full, evening out the cells.
+              color: charging && isPostCharge(stage)
+                  ? p.accent
+                  : (charging || complete ? p.charge : p.text),
               fontWeight: FontWeight.w700)),
       const SizedBox(height: 14),
       StageBar(
           key: const Key('charging.phases'),
-          steps: _phases,
+          steps: [..._phases, postChargeStep(stage)],
           active: charging ? idx : null,
           complete: complete),
       const SizedBox(height: 16),
@@ -246,7 +250,8 @@ class _ChargingPaneState extends State<ChargingPane> {
         Expanded(
           child: _HeroFigure(
               key: const Key('charging.left'),
-              label: 'To full',
+              // Post-charge the pack is already full: it's time remaining.
+              label: isPostCharge(stage) ? 'Time left' : 'To full',
               text: charging
                   ? durationText(bus.number(Keys.chargerMinutesLeft))
                   : null,

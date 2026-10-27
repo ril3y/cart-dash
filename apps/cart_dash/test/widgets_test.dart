@@ -637,12 +637,13 @@ void main() {
       final b = FakeBackend(values: equalizing());
       final c = await pumpDash(tester, controllerFor(b));
       expect(valueText(tester, 'stage.soc'), '98');
-      expect(text(tester, 'stage.charge'), 'Full in 52 m');
+      // Equalizing: post-charge, so no countdown.
+      expect(text(tester, 'stage.charge'), 'Equalizing');
       expect(find.byKey(const Key('stage.chargeGlyph')), findsOneWidget);
       expect(find.byKey(const Key('stage.speed')), findsNothing);
       expect(find.byKey(const Key('stage.kw')), findsNothing);
       expect(find.byKey(const Key('stage.odo')), findsOneWidget);
-      expect(find.text('Equalize stage'), findsOneWidget, reason: 'tile');
+      expect(find.text('Equalizing'), findsWidgets, reason: 'tile');
       c.dispose();
     });
   });
@@ -836,7 +837,7 @@ void main() {
       final b = FakeBackend(values: equalizing());
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
-      expect(text(tester, 'charging.headline'), 'Equalize stage');
+      expect(text(tester, 'charging.headline'), 'Equalizing');
       expect(valueText(tester, 'stage.soc'), '98');
       b.put({Keys.chargerStage: 'bulk', Keys.chargerSocPct: 41});
       await tick(tester);

@@ -176,7 +176,7 @@ void main() {
       // the screen as the block drifts.
       expect(find.byKey(const Key('dim.chargeBar')), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const Key('dim.left'))).data,
-          'Full in 52 m');
+          'Equalizing');
       expect(tester.widget<Text>(find.byKey(const Key('dim.soc'))).data, '98');
       for (var i = 0; i < 6; i++) {
         for (final k in ['dim.soc', 'dim.left', 'dim.chargeBar', 'dim.clock']) {

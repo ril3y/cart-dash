@@ -144,13 +144,14 @@ void main() {
     testWidgets('charging, wide: stage, amps, volts, Ah, temp', (tester) async {
       final c = await pumpSpec(tester, 'builtin.charging.status', GridSpan.wide,
           values: equalizing());
-      expect(text(tester, 'widget.charging.state'), 'Equalize stage');
+      expect(text(tester, 'widget.charging.state'), 'Equalizing');
       expect(text(tester, 'widget.charging.amps'), '2.8 A');
       expect(text(tester, 'widget.charging.volts'), '62.4 V');
       expect(text(tester, 'widget.charging.ah'), '141.6 Ah this charge');
       expect(text(tester, 'widget.charging.temp'), '— °C battery');
-      // Time to full is on the arch, never here.
-      expect(find.textContaining('Full in'), findsOneWidget);
+      // Time to full is on the arch, never here (and while equalizing the
+      // arch says so instead of counting down).
+      expect(find.textContaining('Full in'), findsNothing);
       c.dispose();
     });
   });

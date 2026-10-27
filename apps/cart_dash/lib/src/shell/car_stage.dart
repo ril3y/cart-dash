@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:sky/sky.dart';
 
 import '../bus_model.dart';
+import '../charge_stage.dart';
 import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../format.dart';
@@ -477,8 +478,18 @@ class _ChargeReadout extends StatelessWidget {
     final bus = context.bus;
     // Only while charging: "Plugged in" / "Charge complete" are the
     // Charging pane's (and its tile's) to say.
-    final left = durationText(bus.number(Keys.chargerMinutesLeft));
-    final line = !charging ? null : (left == null ? null : 'Full in $left');
+    final stage = bus.text(Keys.chargerStage);
+    final minutes = bus.number(Keys.chargerMinutesLeft);
+    final left = durationText(minutes);
+    // Post-charge (equalize / balance): the pack is full and "Full in 0 m"
+    // would be wrong, so say what the charger is doing, in blue.
+    final post = postChargeLine(stage);
+    final line = !charging
+        ? null
+        : post ??
+            (minutes != null && minutes <= 0
+                ? 'Topping off'
+                : (left == null ? null : 'Full in $left'));
     return Column(mainAxisSize: MainAxisSize.min, children: [
       SmoothNumber(
         value: soc.value,
@@ -508,8 +519,9 @@ class _ChargeReadout extends StatelessWidget {
             ? null
             : Text(line,
                 key: const Key('stage.charge'),
-                style: t.label
-                    .copyWith(color: p.text, fontWeight: FontWeight.w600)),
+                style: t.label.copyWith(
+                    color: post != null ? p.accent : p.text,
+                    fontWeight: FontWeight.w600)),
       ),
     ]);
   }

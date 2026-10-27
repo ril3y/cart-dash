@@ -5,6 +5,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../bus_model.dart';
+import '../charge_stage.dart';
 import '../dash_controller.dart';
 import '../display/idle_dim.dart';
 import '../display/screen_brightness.dart';
@@ -191,8 +192,15 @@ class _SaverBlock extends StatelessWidget {
             letterSpacing: spacing,
             fontFeatures: CartType.tabular);
     final pct = soc.value == null ? '--' : '${soc.value!.round()}';
-    final left =
-        charging ? durationText(bus.number(Keys.chargerMinutesLeft)) : null;
+    final minutes = bus.number(Keys.chargerMinutesLeft);
+    final left = charging ? durationText(minutes) : null;
+    // Same words as the car stage: post-charge stages and "0 m" left are
+    // not a countdown.
+    final post = charging ? postChargeLine(bus.text(Keys.chargerStage)) : null;
+    final leftLine = post ??
+        (left == null
+            ? null
+            : (minutes != null && minutes <= 0 ? 'Topping off' : 'Full in $left'));
     return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
       // Scale-down only: "100%" with the bolt still fits the block.
       SizedBox(
@@ -212,9 +220,9 @@ class _SaverBlock extends StatelessWidget {
           ]),
         ),
       ),
-      if (left != null) ...[
+      if (leftLine != null) ...[
         const SizedBox(height: 14),
-        Text('Full in $left',
+        Text(leftLine,
             key: const Key('dim.left'), style: t(30, FontWeight.w600, _ink)),
       ],
       if (charging) ...[
