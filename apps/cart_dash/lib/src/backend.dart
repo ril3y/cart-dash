@@ -6,10 +6,13 @@ import 'package:cart_core/cart_core.dart';
 /// tests and goldens use a fake over a plain [VehicleBus].
 ///
 /// There is deliberately no generic command method and no command method at
-/// all on this interface: the three confirmed charger commands live behind a
+/// all on this interface: the confirmed charger commands live behind a
 /// [ChargerCommandPort] that is claimed once (by the `DashController`) and
-/// handed only to the built-in Charging screen. The other actions are
-/// release/reclaim and the lights simulator toggle.
+/// handed only to the built-in Charging screen; the relay box's accessory,
+/// message and admin commands behind three more claim-once ports, handed
+/// only to Lighting, Messages and Settings › Devices
+/// (docs/specs/relay-box-and-mesh-integration.md §4.2). The other actions
+/// are release/reclaim and the lights simulator toggle.
 abstract class DashBackend {
   SourceConfig get config;
   VehicleBus get bus;
@@ -17,6 +20,20 @@ abstract class DashBackend {
   /// The charger command port. Can be claimed once; a second call throws
   /// [StateError], so a pane that reaches the backend cannot get it.
   ChargerCommandPort claimChargerCommands();
+
+  /// Accessory commands (Lighting and its Home widget). Claim-once.
+  AccessoryCommandPort claimAccessoryCommands();
+
+  /// Messages over the cart's mesh radio (Messages). Claim-once.
+  MeshMessagePort claimMeshMessages();
+
+  /// Relay box binding, map and diagnostics (Settings › Devices).
+  /// Claim-once.
+  BoxAdminPort claimBoxAdmin();
+
+  /// The relay box's state (read-only: the status bar and notices).
+  RelayStatus get relayStatus;
+  Stream<RelayStatus> get relayStatusChanges;
 
   Future<BatteryHealthView> batteryHealth({List<WateringLog> watering});
   Future<FaultCatalog> faultCatalog();
@@ -108,6 +125,9 @@ class CoreBackend implements DashBackend {
 
   final CartCore _core;
   bool _claimed = false;
+  bool _accessoriesClaimed = false;
+  bool _meshClaimed = false;
+  bool _adminClaimed = false;
 
   /// Builds a core for [config] (not started: call [start]).
   /// [location] builds the `gps.*` input (default: cart_core's sim loop).
@@ -120,7 +140,10 @@ class CoreBackend implements DashBackend {
           bool Function()? chargerNoticeAccepted,
           PackModel pack = const PackModel(),
           String batteryMonitor = 'none',
-          BatteryEstimateStore? batteryStore}) =>
+          BatteryEstimateStore? batteryStore,
+          MeshConnector? meshConnector,
+          RelayBoxStore? relayStore,
+          MessageStore? messageStore}) =>
       CoreBackend(CartCore.create(
           config: config,
           assets: assets,
@@ -132,7 +155,10 @@ class CoreBackend implements DashBackend {
           chargerNoticeAccepted: chargerNoticeAccepted,
           pack: pack,
           batteryMonitor: batteryMonitor,
-          batteryStore: batteryStore));
+          batteryStore: batteryStore,
+          meshConnector: meshConnector,
+          relayStore: relayStore,
+          messageStore: messageStore));
 
   @override
   SourceConfig get config => _core.config;
@@ -145,6 +171,34 @@ class CoreBackend implements DashBackend {
     _claimed = true;
     return GateCommandPort(_core.chargerCommands);
   }
+
+  @override
+  AccessoryCommandPort claimAccessoryCommands() {
+    if (_accessoriesClaimed) {
+      throw StateError('accessory commands already claimed');
+    }
+    _accessoriesClaimed = true;
+    return _core.accessoryCommands;
+  }
+
+  @override
+  MeshMessagePort claimMeshMessages() {
+    if (_meshClaimed) throw StateError('mesh messages already claimed');
+    _meshClaimed = true;
+    return _core.meshMessages;
+  }
+
+  @override
+  BoxAdminPort claimBoxAdmin() {
+    if (_adminClaimed) throw StateError('box admin already claimed');
+    _adminClaimed = true;
+    return _core.boxAdmin;
+  }
+
+  @override
+  RelayStatus get relayStatus => _core.relayStatus;
+  @override
+  Stream<RelayStatus> get relayStatusChanges => _core.relayStatusChanges;
 
   @override
   Future<BatteryHealthView> batteryHealth(

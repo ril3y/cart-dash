@@ -101,6 +101,25 @@ class FakeBackend implements DashBackend {
   }
 
   @override
+  AccessoryCommandPort claimAccessoryCommands() =>
+      throw UnimplementedError('relay box ports: next step');
+
+  @override
+  MeshMessagePort claimMeshMessages() =>
+      throw UnimplementedError('relay box ports: next step');
+
+  @override
+  BoxAdminPort claimBoxAdmin() =>
+      throw UnimplementedError('relay box ports: next step');
+
+  @override
+  RelayStatus get relayStatus =>
+      const RelayStatus(mode: 'off', link: 'off', transport: 'none');
+
+  @override
+  Stream<RelayStatus> get relayStatusChanges => const Stream.empty();
+
+  @override
   void start() {
     events?.add('start ${config.scenario.name}');
     started = true;

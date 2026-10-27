@@ -17,7 +17,16 @@ enum Scope {
   ctrlRead('vehicle.ctrl.read', ['ctrl.*'], 5),
   chargerRead('charger.status.read', ['charger.*'], 2),
   bodyRead('vehicle.body.read', ['body.*'], 2),
-  locationRead('location.read', ['gps.*'], 5);
+  locationRead('location.read', ['gps.*'], 5),
+
+  /// Accessory state and the relay box link (no message bodies, no
+  /// commands).
+  accessoryRead('vehicle.accessory.read',
+      ['accessory.*', 'relay.link', 'relay.transport'], 2),
+
+  /// The mesh summary: link, unread count, last sender, peers. Never a
+  /// message body.
+  meshSummaryRead('mesh.summary.read', ['mesh.*'], 2);
 
   const Scope(this.id, this.patterns, this.maxHz);
 

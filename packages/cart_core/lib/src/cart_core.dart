@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:bm2_client/testing.dart' show FakeNode;
 import 'package:excar_driver/excar_driver.dart';
 import 'package:excar_protocol/excar_protocol.dart';
 import 'package:excar_tables/excar_tables.dart';
@@ -19,6 +20,9 @@ import 'excar_source.dart';
 import 'fault_views.dart';
 import 'gps.dart';
 import 'lights.dart';
+import 'relay/message_store.dart';
+import 'relay/ports.dart';
+import 'relay/relay_box.dart';
 import 'source_mode.dart';
 
 /// Data files the sources need. Flutter apps load them with `rootBundle`;
@@ -119,6 +123,7 @@ class CartCore {
     required ChargerCommandGate gate,
     required BodyLightsSource lights,
     required GpsBusSource gps,
+    required RelayBox relay,
     required Future<SerialLink> Function() excarLinkFactory,
     required CartAssets assets,
     required DateTime Function() clock,
@@ -139,6 +144,7 @@ class CartCore {
         _gate = gate,
         _lights = lights,
         _gps = gps,
+        _relay = relay,
         _excarLinkFactory = excarLinkFactory,
         _assets = assets,
         _now = clock,
@@ -175,6 +181,12 @@ class CartCore {
   ///   returns true (default: never).
   /// - [simElapsed]: scenario clock for both simulators (default: real time
   ///   since creation).
+  /// - Relay box ([SourceConfig.relay]): `off`, `sim` (a scripted box with
+  ///   six relays; [simRelayNode] to supply one) or `live` (needs
+  ///   [meshConnector] from `cart_mesh`). [relayStore] keeps the binding,
+  ///   the accessory map and the last-on set; [messageStore] the message
+  ///   history (default: in memory). With the relay box on and no
+  ///   [lights] input, `body.lights` follows the headlight relay.
   static CartCore create({
     required SourceConfig config,
     required CartAssets assets,
@@ -197,6 +209,10 @@ class CartCore {
     PackModel pack = const PackModel(),
     String batteryMonitor = 'none',
     BatteryEstimateStore? batteryStore,
+    MeshConnector? meshConnector,
+    RelayBoxStore? relayStore,
+    MessageStore? messageStore,
+    FakeNode? simRelayNode,
   }) {
     final now = clock ?? DateTime.now;
     final sw = Stopwatch()..start();
@@ -276,11 +292,26 @@ class CartCore {
         noticeAccepted: chargerNoticeAccepted,
         link: charger,
         clock: now);
+    final relay = RelayBox.create(
+        mode: config.relay,
+        writer: writer,
+        bus: bus,
+        store: relayStore ?? MemoryRelayBoxStore(),
+        messages: messageStore,
+        connector: meshConnector,
+        simNode: simRelayNode,
+        clock: now);
     // Simulated lights and GPS only go with the simulated cart: on real
     // controller data a missing input stays missing (no made-up values).
+    // With a relay box, `body.lights` follows the headlight relay until
+    // the head unit's ILL input is wired.
     final simCart = config.excar == SourceMode.sim;
-    final input =
-        lights ?? (simCart ? SimLightsToggle() : const NoLightsInput());
+    final input = lights ??
+        (config.relay != RelayMode.off
+            ? relay.headlightsInput
+            : simCart
+                ? SimLightsToggle()
+                : const NoLightsInput());
     final gps = location?.call() ??
         (simCart
             ? SimLocationSource(
@@ -308,6 +339,7 @@ class CartCore {
       gate: gate,
       lights: BodyLightsSource(input, writer, clock: now),
       gps: GpsBusSource(gps, writer, clock: now),
+      relay: relay,
       excarLinkFactory: excarLink,
       assets: assets,
       clock: now,
@@ -337,6 +369,7 @@ class CartCore {
   final ChargerCommandGate _gate;
   final BodyLightsSource _lights;
   final GpsBusSource _gps;
+  final RelayBox _relay;
   final Future<SerialLink> Function() _excarLinkFactory;
   final CartAssets _assets;
   final DateTime Function() _now;
@@ -366,10 +399,24 @@ class CartCore {
 
   bool get chargerReleased => _charger.released;
 
+  /// Hand ONLY to the built-in Lighting app and its Home widget.
+  AccessoryCommandPort get accessoryCommands => _relay.accessories;
+
+  /// Hand ONLY to the built-in Messages app.
+  MeshMessagePort get meshMessages => _relay.mesh;
+
+  /// Hand ONLY to Settings › Devices › Relay box.
+  BoxAdminPort get boxAdmin => _relay;
+
+  /// The relay box's state for the status bar and notices (read-only).
+  RelayStatus get relayStatus => _relay.status;
+  Stream<RelayStatus> get relayStatusChanges => _relay.statusChanges;
+
   /// A core runs once: after [stop] it cannot be started again.
   void start() {
     if (_started || _stopped) return;
     _started = true;
+    _relay.start();
     _lights.start();
     _gps.start();
     _charger.start();
@@ -558,6 +605,7 @@ class CartCore {
     await _excarLoop;
     await _excar?.close();
     await _lights.stop();
+    await _relay.stop();
     await _gps.stop();
     await _battery?.stop();
     await _charger.dispose();

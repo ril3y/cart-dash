@@ -12,6 +12,9 @@ environment:
   sdk: ^3.6.0
 
 dependencies:
+  # The relay box's BM2 console client (a driver package).
+  bm2_client:
+    path: ../bm2_client
   excar_driver:
     path: ../excar_driver
   excar_protocol:
