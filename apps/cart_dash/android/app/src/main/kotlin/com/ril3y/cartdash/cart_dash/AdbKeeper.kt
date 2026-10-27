@@ -142,13 +142,6 @@ class AdbChannel(private val context: Context, messenger: BinaryMessenger) :
         "tcpPort" to tcpPort(),
     )
 
-    private fun tcpPort(): String? = try {
-        val c = Class.forName("android.os.SystemProperties")
-        val get = c.getMethod("get", String::class.java)
-        (get.invoke(null, "persist.adb.tcp.port") as String).ifEmpty {
-            get.invoke(null, "service.adb.tcp.port") as String
-        }.ifEmpty { null }
-    } catch (e: Exception) {
-        null
-    }
+    private fun tcpPort(): String? =
+        SysProps.get("persist.adb.tcp.port") ?: SysProps.get("service.adb.tcp.port")
 }
