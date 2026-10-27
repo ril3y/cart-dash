@@ -388,6 +388,7 @@ class DashController extends ChangeNotifier {
       return;
     }
     _switching = true;
+    var adopted = false;
     try {
       final old = _backend, oldBus = _bus, oldTrip = trip;
       final released = old.chargerReleased;
@@ -396,6 +397,7 @@ class DashController extends ChangeNotifier {
       if (released) await next.setChargerReleased(true);
       next.start();
       _backend = next;
+      adopted = true;
       _commands = commands;
       _bus = BusModel(next.bus);
       if (!identical(oldTrip, trip)) oldTrip.detach();
@@ -406,6 +408,11 @@ class DashController extends ChangeNotifier {
       notifyListeners();
       // Let dependents rebuild onto the new bus before the old one goes.
       WidgetsBinding.instance.addPostFrameCallback((_) => oldBus.dispose());
+    } on Object {
+      // Failed before the new backend took over: nothing else will ever
+      // dispose it (or the commands it claimed).
+      if (!adopted) unawaited(next.dispose());
+      rethrow;
     } finally {
       _switching = false;
     }
