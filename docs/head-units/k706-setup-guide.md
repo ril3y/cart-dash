@@ -246,6 +246,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | next morning (unit clock) | Granted READ_LOGS to Cart Dash, so Add phone can show the module's pairing code from logcat | `pm grant com.ril3y.cartdash.cart_dash android.permission.READ_LOGS` | `pm revoke … READ_LOGS` |
 | next morning (unit clock) | Cart Dash build: moon tracking (tilt, rise/set, supermoon) in the Sun and moon widget and the Tides chip | adb install -r | reinstall older build |
 | next morning (unit clock) | Cart Dash build: Control Center (pull down on the top bar; notifications; EXPAND_STATUS_BAR permission to collapse the system shade, which so far doesn't trigger: the shade opens without focus loss) | adb install -r | reinstall older build |
+| next morning (unit clock) | Cart Dash build: Media names the phone; driver info on the right (cart profile layout.infoSide), compact driving column, every top-bar icon tappable, app-registered top-bar figures, Theme & display first | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
