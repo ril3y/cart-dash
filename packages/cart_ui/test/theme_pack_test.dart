@@ -40,7 +40,7 @@ void main() {
   });
 
   test('stars only at night, the sun only when up', () {
-    final p = ThemePack.islandNight;
+    const p = ThemePack.islandNight;
     expect(IslandLook.of(const SceneLight(sunElevationDeg: -20), p).starAlpha,
         1);
     expect(

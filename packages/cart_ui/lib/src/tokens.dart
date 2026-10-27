@@ -229,7 +229,7 @@ ThemeData cartMaterialTheme(CartPalette p) {
     outlineVariant: p.line,
     error: p.fault,
   );
-  final font = TextStyle(
+  const font = TextStyle(
       fontFamily: CartType.family,
       package: CartType.package,
       fontSize: 17,
