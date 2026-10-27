@@ -138,7 +138,7 @@ Each needs a check on the cart:
 
 | When | What | Commit |
 |---|---|---|
-| 2026-10-27 | Home key = the rail's Home icon (also closes Control Center, wakes the screen); physical key to confirm | (this commit) |
+| 2026-10-27 | Home key = the rail's Home icon (also closes Control Center, wakes the screen); physical key to confirm | `4d90590` |
 | 2026-10-27 | Settings › Data sources: "Use Cart Dash as the home screen" (from another session) | `1f9a6f1` |
 | 2026-10-27 | Idle dim wakes on any roll (> 0.3 mph), a pedal press, a gear change and key-on; a manual Dim stays dim | `2e431bc` |
 | 2026-10-27 | Controller cable back: the USB port was in device mode after a reboot (`persist.sys.qf.usb.debug` true); flag back to false, port to host | on the unit |
