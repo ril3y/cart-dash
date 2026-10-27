@@ -241,7 +241,7 @@ final List<TopBarStat> controllerStats = [
     widgets: const {'builtin.controller.power': _any},
   ),
   // The limit itself, short, only while one holds the cart back (the
-  // cluster and the stage spell it out under MPH).
+  // HUD and the stage spell it out under MPH).
   TopBarStat(
     id: 'ctrl.limit',
     label: 'Speed limit (while limiting)',

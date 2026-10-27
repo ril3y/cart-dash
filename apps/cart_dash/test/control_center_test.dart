@@ -17,7 +17,8 @@ import 'package:cart_dash/src/head_unit/audio/sound_page.dart' show kSoundAppId;
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/settings.dart';
-import 'package:cart_dash/src/shell/focus_cluster.dart';
+import 'package:cart_dash/src/shell/driving_hud.dart';
+import 'package:cart_dash/src/shell/rail.dart';
 import 'package:cart_dash/src/shell/shell_scaffold.dart';
 import 'package:cart_dash/src/weather/weather_service.dart';
 import 'package:cart_dash/src/wifi/wifi_source.dart';
@@ -517,7 +518,7 @@ void main() {
 
     testWidgets(
         'never over the driving info: the stage on Home, the '
-        'cluster when focused', (tester) async {
+        'HUD when focused', (tester) async {
       final c = await pumpDash(tester,
           controllerFor(FakeBackend(values: parked()), media: FakeMedia()));
       await pullOpen(tester);
@@ -534,14 +535,16 @@ void main() {
       await tick(tester);
       await pullOpen(tester);
       r = tester.getRect(byKey('control.panel'));
-      expect(r.left, greaterThanOrEqualTo(FocusCluster.width));
+      final hud = tester.getRect(find.byType(DrivingHud));
+      expect(r.overlaps(hud), isFalse);
+      expect(tester.getRect(byKey('control.scrim')).overlaps(hud), isFalse);
       c.dispose();
     });
 
     test('the region excludes the info side, on either side', () {
       const area = Size(1280, 664);
       for (final right in [false, true]) {
-        for (final info in [ShellScaffold.stageWidth, FocusCluster.width]) {
+        for (final info in [ShellScaffold.stageWidth, Rail.width]) {
           final region =
               controlCenterRegion(area, infoWidth: info, infoOnRight: right);
           final infoRect = right

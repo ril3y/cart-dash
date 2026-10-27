@@ -256,7 +256,8 @@ class TripHistoryList extends StatelessWidget {
             ),
           );
         }
-        return ListView.separated(
+        return HudAvoid(
+            child: ListView.separated(
           key: const Key('trips.history'),
           padding: EdgeInsets.zero,
           itemCount: list.length,
@@ -326,7 +327,7 @@ class TripHistoryList extends StatelessWidget {
               ),
             );
           },
-        );
+        ));
       },
     );
   }
@@ -484,16 +485,20 @@ class _TripDetailViewState extends State<TripDetailView> {
           title: chargeDateText(s.startedAt, now),
           back: true,
           onBack: widget.onBack),
-      Text(
-          open
-              ? 'Driving now'
-              : '${displayClock.time(s.startedAt)} – ${displayClock.time(end)}'
-                  '${dist == null ? '' : ' · ${distanceText(dist)}'}'
-                  '${m[TripMetrics.distanceSource] == 2 ? ' (GPS)' : ''}',
-          style: t.small.copyWith(color: open ? p.accent : p.textDim)),
+      HudAvoid(
+          child: Text(
+              open
+                  ? 'Driving now'
+                  : '${displayClock.time(s.startedAt)} – ${displayClock.time(end)}'
+                      '${dist == null ? '' : ' · ${distanceText(dist)}'}'
+                      '${m[TripMetrics.distanceSource] == 2 ? ' (GPS)' : ''}',
+              style: t.small.copyWith(color: open ? p.accent : p.textDim))),
       const SizedBox(height: 8),
       Expanded(
-        child: ListView(padding: EdgeInsets.zero, children: [
+        // The route, the chart and the figures scroll under the HUD: they
+        // keep beside it.
+        child: HudAvoid(
+            child: ListView(padding: EdgeInsets.zero, children: [
           SizedBox(
             height: 190,
             child: route.length < 2
@@ -567,7 +572,7 @@ class _TripDetailViewState extends State<TripDetailView> {
             TripGapNotes(gaps: gaps),
           ],
           const SizedBox(height: 12),
-        ]),
+        ])),
       ),
     ]);
   }

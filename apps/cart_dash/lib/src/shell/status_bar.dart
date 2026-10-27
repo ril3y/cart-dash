@@ -147,7 +147,7 @@ class StatusBar extends StatelessWidget {
               charging: charging,
               color: soc.stale ? p.textFaint : null),
           // The number too while the stage (which carries it on the arch)
-          // is away: the cluster has none (unless the owner pinned it).
+          // is away: the HUD has none (unless the owner pinned it).
           if (dash.focusLayout && !socPinned) ...[
             const SizedBox(width: 8),
             ValueText(fixed(soc.value),

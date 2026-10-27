@@ -76,6 +76,15 @@ class TimeSeriesChart extends StatefulWidget {
     this.emptyText,
   });
 
+  /// The scale one side's [lines] get: its lowest and highest tick and the
+  /// step between ticks (for tests).
+  @visibleForTesting
+  static ({double lo, double hi, double step}) scaleOf(
+      Iterable<ChartLine> lines) {
+    final s = _Scale.of(lines);
+    return (lo: s.lo, hi: s.hi, step: s.step);
+  }
+
   final List<ChartLine> lines;
   final List<ChartBand> bands;
 
@@ -237,11 +246,18 @@ class _Scale {
       lo = 0;
       hi = span;
     }
+    // No data below zero: the scale never shows negatives (a speed of 0
+    // is the bottom line, not the middle of -2..2).
+    final nonNegative = lo >= 0;
     if (zero) lo = math.min(0, lo);
     if (hi - lo < span) {
       final mid = zero ? lo + span / 2 : (hi + lo) / 2;
       lo = zero ? lo : mid - span / 2;
       hi = mid + span / 2;
+    }
+    if (nonNegative && lo < 0) {
+      hi -= lo;
+      lo = 0;
     }
     final step = _nice((hi - lo) / 4);
     final nlo = (lo / step).floor() * step;

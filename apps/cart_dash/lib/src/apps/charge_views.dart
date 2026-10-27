@@ -94,11 +94,12 @@ class SessionChart extends StatelessWidget {
           side: s.axis == ChartAxis.left ? ChartSide.left : ChartSide.right,
           color: colors?.call(s, p) ??
               (s.axis == ChartAxis.left ? p.accent : p.charge),
-          zeroBased: s.axis == ChartAxis.right,
+          zeroBased: s.zeroBased,
           minSpan: s.axis == ChartAxis.left ? 4 : 10,
           points: [
             for (final pt in samples[s.key] ?? const <SamplePoint>[])
-              if (pt.value != null) ChartPoint(_sec(pt.at), pt.value!)
+              if (pt.value case final v?)
+                ChartPoint(_sec(pt.at), s.magnitude ? v.abs() : v)
           ],
         ),
     ];

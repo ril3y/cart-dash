@@ -1,9 +1,13 @@
-// Trips › Now / History / Trends in the real pane (~960 px full width, ~608 px beside the stage),
+// Trips › Now / History / Trends in the real pane (~1136 px full width, ~608 px beside the stage),
 // the trip detail, what a controller without some keys gets, and the
 // minimum-length setting.
+import 'dart:math' as math;
+
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/apps/charge_views.dart';
 import 'package:cart_dash/src/apps/settings_app.dart' show SettingsPane;
 import 'package:cart_dash/src/apps/trips_app.dart';
+import 'package:cart_log/cart_log.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -26,7 +30,7 @@ void main() {
     await pumpDash(tester, c);
     expect(tester.takeException(), isNull, reason: 'no overflow');
     expect(tester.getSize(find.byType(TripsPane)).width,
-        inInclusiveRange(920, 1000));
+        inInclusiveRange(1100, 1140));
     Finder chartBox() => find.byKey(const Key('trips.chart'));
     expect(
         tester.getTopLeft(chartBox()).dx,
@@ -167,5 +171,58 @@ void main() {
     expect(c.settings.tripKeepMeters, closeTo(1609.344, 1e-6));
     expect(c.sessionLog.tripKeepMeters, closeTo(1609.344, 1e-6));
     c.dispose();
+  });
+
+  testWidgets(
+      'the live chart: the speed axis starts at 0 (never -2..2 at a '
+      'standstill; reverse plots as its size); amps keep regen',
+      (tester) async {
+    final t0 = kNow.subtract(const Duration(minutes: 5));
+    List<SamplePoint> at(List<double> vs) => [
+          for (final (i, v) in vs.indexed)
+            SamplePoint(t0.add(Duration(seconds: 10 * i)), value: v)
+        ];
+    for (final speeds in [
+      [0.0, 0.0, 0.0],
+      [0.0, -3.0, 0.0],
+      [12.0, 18.0, 25.0],
+    ]) {
+      await tester.pumpWidget(CartTheme(
+        palette: CartPalette.day,
+        child: MaterialApp(
+          home: SizedBox(
+            width: 600,
+            height: 400,
+            child: SessionChart(
+              chartKey: const Key('trips.chart'),
+              spec: ChartSpec.tripSpeed,
+              session: SessionRecord(
+                  type: SessionTypes.trip,
+                  sim: false,
+                  startedAt: t0,
+                  lastSeenAt: kNow),
+              samples: {
+                Keys.speedMph: at(speeds),
+                Keys.packCurrent: at([-20, 0, 60]),
+              },
+              end: kNow,
+              live: true,
+            ),
+          ),
+        ),
+      ));
+      final chart =
+          tester.widget<TimeSeriesChart>(find.byKey(const Key('trips.chart')));
+      final speed = chart.lines.first, amps = chart.lines.last;
+      expect(speed.unit, 'mph');
+      expect(speed.zeroBased, isTrue);
+      expect(speed.points.every((p) => p.v >= 0), isTrue, reason: '$speeds');
+      final s = TimeSeriesChart.scaleOf([speed]);
+      expect(s.lo, 0, reason: '$speeds');
+      expect(s.hi, greaterThanOrEqualTo(speeds.reduce(math.max)));
+      expect(amps.zeroBased, isTrue);
+      expect(TimeSeriesChart.scaleOf([amps]).lo, lessThan(0),
+          reason: 'regen stays below the line');
+    }
   });
 }

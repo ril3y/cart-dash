@@ -145,11 +145,14 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
       PaneHeader(
           title: 'Charger connection', back: true, onBack: widget.onBack),
       Expanded(
-        child: ble == null
-            ? _noBle(context, dash)
-            : ListenableBuilder(
-                listenable: ble,
-                builder: (context, _) => _body(context, dash, ble)),
+        // The list scrolls under the HUD: it keeps beside it.
+        child: HudAvoid(
+          child: ble == null
+              ? _noBle(context, dash)
+              : ListenableBuilder(
+                  listenable: ble,
+                  builder: (context, _) => _body(context, dash, ble)),
+        ),
       ),
     ]);
   }

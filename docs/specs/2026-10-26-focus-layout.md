@@ -2,7 +2,9 @@
 
 **Status:** BUILT, 2026-10-26 (branch off `feature/live-data`). Not installed on the unit.
 Reworked the same day (section 6: driver info side, cluster rework, tappable top bar, top-bar
-figure registry, themes).
+figure registry, themes). Later the same day the cluster column was replaced by a floating
+driving HUD over the pane (section 7); sections 1–6 below are kept as history and marked where
+section 7 supersedes them.
 
 Owner's words: *"the trips page looks a bit busy with numbers which is fine but it's such a small
 screen that the full ui for the cart needs to go. If you click on trips it should hide the rest of
@@ -18,10 +20,11 @@ The head unit is 1280×720. The status bar stays at 56 px and now carries the ge
 telltales at its left (section 2a).
 
     Home, Lighting, Apps          [ CarStage 544 | ContentPane 640 | Rail 96 ]
-    an app with focus             [ Cluster 202  | ContentPane 982          | Rail 96 ]
+    an app with focus             [ ContentPane 1184 (HUD over its corner)  | Rail 96 ]
 
-(Driver info on the right mirrors this; see section 6.1. The cluster was 176 px until the
-section 6 rework.)
+(Superseded by section 7: there is no cluster column any more. Before, a focused app was
+`[ Cluster 202 | ContentPane 982 | Rail 96 ]`; the cluster was 176 px until the section 6
+rework.)
 
 - A focused pane is 982 px wide, or about 934 px inside its padding (24 px each side). Beside
   the stage it is 640 px, or about 608 px inside its padding. Before this change it was 544 px
@@ -78,7 +81,7 @@ that width.
 - The charge readout keeps its size. The "Full in …" and post-charge lines ("Equalizing",
   "Balancing" in blue, from d44f44f) clear the roof by about 30 px more than before.
 
-## 2c. Compact cluster (`lib/src/shell/focus_cluster.dart`)
+## 2c. Compact cluster (removed; see section 7)
 
 The cluster is a narrow **column** rather than a top strip, for three reasons:
 
@@ -121,8 +124,8 @@ constants.
 
 ## 4. Driving safety
 
-- While moving, the speed is always on screen, at 88 px in the cluster or 132 px on the stage
-  (at least 80 px either way). The tests check this on every enabled app, day and night, on both
+- While moving, the speed is always on screen: 68 px in the driving HUD (section 7) or 132 px on
+  the stage (at least 64 px either way; it was 88 px in the old cluster). The tests check this on every enabled app, day and night, on both
   info sides.
 - The existing moving rules are unchanged: every app stays available while moving
   (owner decision 2026-10-17), and the status bar's wordmark and dev marker fade while moving.
@@ -195,7 +198,7 @@ profile.
 - **Later:** top and bottom. Every place that arranges by side `switch`es on `InfoSide`
   exhaustively, so a new case is a compile error wherever a decision is needed.
 
-### 6.2 Cluster
+### 6.2 Cluster (removed; see section 7)
 
 | | Before | Now |
 |---|---|---|
@@ -291,3 +294,99 @@ register the same way.
 - **Previews:** the night half uses a moonlit sky (or the real one after dusk), and the day half
   a high sun (or the real one).
 - **Coverage:** Classic and Island both have a full day and night palette and scene.
+
+## 7. Driving HUD (replaces the cluster column)
+
+Owner's words: *"the side menu when apps are full screen is super narrow and useless, also the P
+is there, it's just awful. I think in all full-screen apps there should be a section on the right
+(or left depending on the orientation) that has an overlay; this means apps should avoid this
+area. Something like Teslas have, the overlay for the mph etc. always, blinkers and lights too but
+we don't support this yet, so let's remove this little useless bar and do overlays for the
+absolute data like speed for now."*
+
+### 7.1 Layout
+
+    left:   focus [ ContentPane 1184                          | Rail 96 ]
+                    HUD 208×142 at (12, 12) of the body, over the pane
+    right:  focus [ ContentPane 1184                          | Rail 96 ]
+                    HUD 208×142 at 12 px from the rail and 12 px under the top bar
+
+- The cluster column is gone (`focus_cluster.dart` deleted). A focused pane is 1184 px wide,
+  about 1136 px inside its padding (24 px each side).
+- The stage slot stays in the row at 0 px while focused, so the stage still eases in from its
+  own edge on the way back to Home (280 ms; reduced motion at once).
+- `DrivingHud` (`lib/src/shell/driving_hud.dart`) sits in a `Stack` over the pane row, above the
+  pane and its weather banner, so nothing in the pane can cover the speed. It is the same on
+  every focused app.
+
+### 7.2 The card
+
+    ┌────────────────────────────┐
+    │ [turnL]     25     [turnR] │  speed 68 px, w800, tabular, never fitted
+    │ [lights]   MPH     [gear]  │  gear slot: a filled amber "R" in reverse only
+    ├────────────────────────────┤
+    │        Limit 25 mph        │  only while something limits (24 px)
+    └────────────────────────────┘
+
+| | |
+|---|---|
+| Size | 208 × 112 (card), 208 × 142 with the limit row. The reserved rect is always 208 × 142, so apps never reflow when the limit row comes and goes. |
+| Position | 12 px under the top bar, 12 px from the screen edge (left) or the rail (right) |
+| Speed | 68 px, one fixed size and place for "0", "25" and "100"; a faint 0 when unknown or stale |
+| MPH | 24 px unit style |
+| R | 40 × 28 amber badge, "R" 24 px, only while the gear is a fresh R |
+| Limit | one line, short wording (`hudLimitLine`): "Limit 25 mph", "Low battery", "Running hot", "Full power"; warn colour for battery and heat |
+| Not here | the P (red, in the top bar) and the SOC (beside the top-bar battery) |
+| Look | theme background at 78 % over a 14 px backdrop blur, a hairline border, radius 20, a soft shadow; reads over the Map and in day, night and Island |
+| Motion | none: it is there on the first frame of every focused app, never fades or slides; the speed eases as it does on the stage |
+| Taps | absorbed (nothing under it can be hit through it) |
+
+Reserved slots (`HudSlot`): `turnLeft` and `turnRight` beside the speed (24 × 68), `lights`
+(headlights / high beam) left of MPH (40 × 30), and `gear` right of MPH (the R by default).
+`DrivingHud(slots: {HudSlot.turnLeft: (context) => ...})` fills one; an empty slot keeps its size,
+so adding signals later moves nothing.
+
+### 7.3 The safe area apps avoid
+
+- `ContentPane` hands the HUD's rect to the app as `HudInsets` (an `InheritedWidget`):
+  `HudInsets.of(context)` returns a `HudArea` with `rect` (in the pane's content coordinates),
+  `screenRect`, `side`, `sideInset` (how far it reaches in from the side edge, plus an 8 px gap),
+  `bottom`, `clearance` / `listPadding` (the `EdgeInsets` that keep a row clear). Beside the stage
+  (Home, Display) it is `HudArea.none`.
+- `HudClear(child)`: pads a full-width row clear of the HUD on the info side. `PaneHeader` uses it,
+  so the trailing controls stop before the HUD on the right and the back chevron and title start
+  after it on the left. `PaneMaxWidth` uses it too: Settings and its pages centre in the width
+  beside the HUD's column, so no row passes under it, scrolled or not.
+- `HudAvoid(mode: beside | below, child)`: measures where the child landed and, only if it meets
+  the HUD, pads it beside (rows, lists that scroll under it) or below (a column of figures, a
+  chart, map buttons). It shows the child only once measured, so nothing flashes under the HUD.
+  Both reset `HudInsets` for what is inside, so nothing pads twice.
+- Apps adjusted: Map (offline button and zoom / orientation column start below the HUD; the
+  offline maps view), Charging (link row and headline; History list; Connection view), Trips
+  (the status line; Now: whichever column the HUD is over starts below it; History and Trends
+  lists; the trip detail), Controller (identity and tabs; the Input mapping and Recorder tools),
+  Battery (grade row), Weather (the list; Settings list), Tides (the hero readout; the water runs
+  under the HUD), Sound (status, note and presets), Media and every Settings page (via
+  `PaneMaxWidth`).
+- Guard test (`test/driving_hud_test.dart`): walks every focused app and its views (Trips
+  Now / History / Trends / detail, Charging History / Connection, every Controller tab and both
+  tools, the Map's offline maps, Tides stations, Weather settings, every Settings page) parked and
+  moving, on both sides, day and night: no overflow, no tappable widget and no visible text glyphs
+  inside the HUD's reserved rect (a surface that holds the whole rect, like the map, is not a
+  control under it), and while moving the speed reads 25 at >= 64 px and the HUD is the first
+  thing hit at its centre.
+
+### 7.4 Control Center
+
+`ControlCenterHost(keepOut: rect)` takes the HUD's rect (body coordinates). `controlCenterRegion`
+stops the region short of it on its side, so neither the scrim nor the panel ever covers the
+speed; the panel is still about 780 px wide. On Home the stage strip rule is unchanged.
+
+### 7.5 Trips chart: zero-based speed
+
+The live chart showed -2..2 mph at a standstill (a flat 0 line centred in its minimum span).
+`PlotSignal` gained `zeroBased` and `magnitude`: speed is zero-based and plotted as its size
+(reverse is negative on the bus), charger amps and pack amps are zero-based (they still go below 0
+for regen). `TimeSeriesChart`'s scale also never shows negative ticks when no data is below zero
+(Wh/mi in Trends, a flat volts line near 0). Volts keep hugging their data.
+

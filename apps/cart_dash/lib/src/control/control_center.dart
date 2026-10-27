@@ -23,7 +23,7 @@ import 'system_bars.dart';
 ///   the bar opens it, following the finger;
 /// - [ControlCenterLayer] over the body: the panel slides down over the
 ///   content side only, never over the driving info (the stage or the
-///   focus cluster), whichever side that is ([infoOnRight]).
+///   driving HUD), whichever side that is ([infoOnRight], [keepOut]).
 ///
 /// The panel follows the finger 1:1, like a phone's shade: [anim] holds how
 /// many pixels of it are revealed (0 closed, [panelHeight] open, more is a
@@ -212,17 +212,20 @@ class ControlCenterScope extends InheritedNotifier<ControlCenter> {
 ///
 /// It also lays the [ControlCenterLayer] over [child] from [top] down (the
 /// shell's body, below the top bar), keeping clear of the driving info
-/// ([infoWidth], on the right with [infoOnRight]).
+/// ([infoWidth], on the right with [infoOnRight]) and of the driving HUD
+/// ([keepOut], in the layer's coordinates: the body below [top]).
 class ControlCenterHost extends StatefulWidget {
   const ControlCenterHost(
       {super.key,
       required this.child,
       required this.infoWidth,
       this.infoOnRight = false,
+      this.keepOut,
       this.top = StatusBar.height});
   final Widget child;
   final double infoWidth;
   final bool infoOnRight;
+  final Rect? keepOut;
   final double top;
 
   @override
@@ -312,7 +315,9 @@ class _ControlCenterHostState extends State<ControlCenterHost>
             top: widget.top,
             bottom: 0,
             child: ControlCenterLayer(
-                infoWidth: widget.infoWidth, infoOnRight: widget.infoOnRight),
+                infoWidth: widget.infoWidth,
+                infoOnRight: widget.infoOnRight,
+                keepOut: widget.keepOut),
           ),
         ]),
       );
@@ -389,13 +394,23 @@ class ControlCenterDrag extends StatelessWidget {
 
 /// Where the Control Center may draw in an [area] (the shell below the top
 /// bar): everything but the driving-info strip ([infoWidth] px on the left,
-/// or on the right with [infoOnRight]).
+/// or on the right with [infoOnRight]), and the columns beside a [keepOut]
+/// rect (the driving HUD over a focused app): the region stops short of it
+/// on its side, so neither the scrim nor the panel ever covers it.
 Rect controlCenterRegion(Size area,
-    {required double infoWidth, bool infoOnRight = false}) {
+    {required double infoWidth, bool infoOnRight = false, Rect? keepOut}) {
   final w = (area.width - infoWidth).clamp(0.0, area.width);
-  return infoOnRight
+  var r = infoOnRight
       ? Rect.fromLTWH(0, 0, w, area.height)
       : Rect.fromLTWH(area.width - w, 0, w, area.height);
+  if (keepOut != null && r.overlaps(keepOut)) {
+    // Keep the wider side of the region beside the rect.
+    final leftPart = keepOut.left - r.left, rightPart = r.right - keepOut.right;
+    r = leftPart >= rightPart
+        ? Rect.fromLTRB(r.left, r.top, keepOut.left, r.bottom)
+        : Rect.fromLTRB(keepOut.right, r.top, r.right, r.bottom);
+  }
+  return r;
 }
 
 /// The panel's horizontal extent inside [region]: [kPanelMargin] from its
@@ -414,14 +429,20 @@ const double kPanelMaxWidth = 780;
 /// inside [controlCenterRegion].
 class ControlCenterLayer extends StatelessWidget {
   const ControlCenterLayer(
-      {super.key, required this.infoWidth, this.infoOnRight = false});
+      {super.key,
+      required this.infoWidth,
+      this.infoOnRight = false,
+      this.keepOut});
 
-  /// Width of the always-on driving info (the stage on Home, the focus
-  /// cluster when an app is focused).
+  /// Width of the always-on driving info strip (the stage on Home; 0, or
+  /// the rail on the right, when an app is focused).
   final double infoWidth;
 
   /// The driving info is on the right (the driver-info-side setting).
   final bool infoOnRight;
+
+  /// The driving HUD over a focused app: never covered.
+  final Rect? keepOut;
 
   @override
   Widget build(BuildContext context) {
@@ -430,7 +451,7 @@ class ControlCenterLayer extends StatelessWidget {
     final c = scope.center;
     return LayoutBuilder(builder: (context, box) {
       final region = controlCenterRegion(box.biggest,
-          infoWidth: infoWidth, infoOnRight: infoOnRight);
+          infoWidth: infoWidth, infoOnRight: infoOnRight, keepOut: keepOut);
       final panel = controlCenterPanelRect(region, region.height);
       return AnimatedBuilder(
         animation: c.anim,

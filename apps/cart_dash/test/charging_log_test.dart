@@ -22,7 +22,7 @@ void main() {
     await pumpDash(tester, c);
     expect(tester.takeException(), isNull, reason: 'no overflow');
     var pane = tester.getSize(find.byType(ChargingPane));
-    expect(pane.width, inInclusiveRange(920, 1000));
+    expect(pane.width, inInclusiveRange(1100, 1140));
     final chart = find.byKey(const Key('charging.chart'));
     expect(chart, findsOneWidget);
     expect(tester.getSize(chart).width, greaterThan(pane.width * .6));

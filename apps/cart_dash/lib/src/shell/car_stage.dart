@@ -12,7 +12,7 @@ import '../format.dart';
 import '../info_side.dart';
 
 /// The car stage (544 px on the driver-info side; it gives way to the
-/// compact cluster while an app has focus): the cart inside the arch frame,
+/// driving HUD while an app has focus): the cart inside the arch frame,
 /// in front of the theme's scene (Classic: the wireframe ground grid;
 /// Island: sky, sea and sand lit by the sun). Each fact appears here once:
 ///

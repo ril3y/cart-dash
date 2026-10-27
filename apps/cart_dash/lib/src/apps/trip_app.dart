@@ -73,21 +73,29 @@ class TripNowView extends StatelessWidget {
           return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const TripStatusLine(),
+                const HudAvoid(child: TripStatusLine()),
                 const SizedBox(height: 4),
                 if (wide)
                   Expanded(
                     child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          // Whichever column the HUD is over starts below it.
                           SizedBox(
                             width: 500,
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: table),
+                            child: HudAvoid(
+                              mode: HudAvoidMode.below,
+                              child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: table),
+                            ),
                           ),
                           const SizedBox(width: 28),
-                          const Expanded(child: LiveTripChart()),
+                          const Expanded(
+                              child: HudAvoid(
+                                  mode: HudAvoidMode.below,
+                                  child: LiveTripChart())),
                         ]),
                   )
                 else ...[

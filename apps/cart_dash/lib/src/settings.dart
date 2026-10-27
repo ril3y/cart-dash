@@ -160,7 +160,7 @@ class DashSettings extends ChangeNotifier {
 
   Color get cartColor => _cartColor ?? defaultColor;
 
-  /// Settings › Display › "Driver info side": the stage, the cluster and
+  /// Settings › Display › "Driver info side": the stage, the HUD and
   /// the telltales on this side. The cart profile's side until the owner
   /// picks one; once picked it is saved and a profile change no longer
   /// moves it.

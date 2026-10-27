@@ -112,36 +112,39 @@ class _BatteryBody extends StatelessWidget {
         : v.cycles;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 6),
-      Row(children: [
-        Container(
-          key: const Key('battery.grade'),
-          width: 96,
-          height: 96,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: gradeColor, width: 4),
+      // The grade and its words keep beside the HUD.
+      HudAvoid(
+        child: Row(children: [
+          Container(
+            key: const Key('battery.grade'),
+            width: 96,
+            height: 96,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: gradeColor, width: 4),
+            ),
+            child: Text(v.grade ?? '—',
+                style: t.numberXL.copyWith(color: gradeColor, fontSize: 52)),
           ),
-          child: Text(v.grade ?? '—',
-              style: t.numberXL.copyWith(color: gradeColor, fontSize: 52)),
-        ),
-        const SizedBox(width: 22),
-        Expanded(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(v.gradeLabel,
-                style:
-                    t.body.copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 2),
-            Text('${v.totalCharges} charges logged', style: t.small),
-            Text(
-                v.source.contains('sim')
-                    ? 'Demo history (simulated charger)'
-                    : v.source,
-                style: t.caption.copyWith(color: p.textFaint)),
-          ]),
-        ),
-      ]),
+          const SizedBox(width: 22),
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(v.gradeLabel,
+                  style: t.body
+                      .copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text('${v.totalCharges} charges logged', style: t.small),
+              Text(
+                  v.source.contains('sim')
+                      ? 'Demo history (simulated charger)'
+                      : v.source,
+                  style: t.caption.copyWith(color: p.textFaint)),
+            ]),
+          ),
+        ]),
+      ),
       const SizedBox(height: 18),
       const _PackFacts(),
       const SizedBox(height: 20),

@@ -2,6 +2,11 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../dash_controller.dart';
+import 'driving_hud.dart';
+
+// The HUD's safe area, for every pane.
+export 'driving_hud.dart'
+    show HudArea, HudAvoid, HudAvoidMode, HudClear, HudInsets;
 
 /// A pane at least this wide (an app with focus, about 960 px inside its
 /// padding; 512 px beside the car stage) lays its figures beside its chart.
@@ -9,22 +14,27 @@ const double kWidePane = 800;
 
 /// Keeps a list-like pane (Settings, Media) to a readable width, centred,
 /// when the pane is wider (the focus layout); beside the car stage it is a
-/// no-op.
+/// no-op. Under the driving HUD it centres in the width beside the HUD's
+/// column ([HudClear]), so nothing in it, scrolled or not, passes under it.
 class PaneMaxWidth extends StatelessWidget {
   const PaneMaxWidth({super.key, this.maxWidth = 820, required this.child});
   final double maxWidth;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth), child: child),
+  Widget build(BuildContext context) => HudClear(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth), child: child),
+        ),
       );
 }
 
 /// A pane's title row: an optional back chevron (64 px target; Home by
-/// default), the title, and an optional trailing action.
+/// default), the title, and an optional trailing action. At the top of a
+/// focused pane it stops short of the driving HUD ([HudClear]): the
+/// trailing action on the right, the chevron on the left.
 class PaneHeader extends StatelessWidget {
   const PaneHeader({
     super.key,
@@ -48,7 +58,8 @@ class PaneHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return SizedBox(
+    return HudClear(
+        child: SizedBox(
       height: height,
       child: Row(children: [
         if (back)
@@ -78,7 +89,7 @@ class PaneHeader extends StatelessWidget {
         ),
         if (trailing != null) trailing!,
       ]),
-    );
+    ));
   }
 }
 

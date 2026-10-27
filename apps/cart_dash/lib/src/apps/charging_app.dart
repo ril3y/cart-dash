@@ -140,8 +140,10 @@ class _ChargingPaneState extends State<ChargingPane> {
         header,
         const SizedBox(height: 8),
         Expanded(
-            child:
-                ChargeHistoryList(onOpen: (e) => setState(() => _detail = e))),
+            // The list scrolls under the HUD: it keeps beside it.
+            child: HudAvoid(
+                child: ChargeHistoryList(
+                    onOpen: (e) => setState(() => _detail = e)))),
       ]);
     }
     final p = context.palette;
@@ -239,16 +241,23 @@ class _ChargingPaneState extends State<ChargingPane> {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       header,
-      ChargerLinkRow(onOpen: () => setState(() => _connection = true)),
-      const SizedBox(height: 2),
-      Text(line,
-          key: const Key('charging.headline'),
-          style: t.label.copyWith(
-              // Blue for the post-charge stage: full, evening out the cells.
-              color: charging && isPostCharge(stage)
-                  ? p.accent
-                  : (charging || complete ? p.charge : p.text),
-              fontWeight: FontWeight.w700)),
+      // The link and the headline stay beside the HUD.
+      HudAvoid(
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ChargerLinkRow(onOpen: () => setState(() => _connection = true)),
+          const SizedBox(height: 2),
+          Text(line,
+              key: const Key('charging.headline'),
+              style: t.label.copyWith(
+                  // Blue for the post-charge stage: full, evening out the
+                  // cells.
+                  color: charging && isPostCharge(stage)
+                      ? p.accent
+                      : (charging || complete ? p.charge : p.text),
+                  fontWeight: FontWeight.w700)),
+        ]),
+      ),
       const SizedBox(height: 14),
       StageBar(
           key: const Key('charging.phases'),

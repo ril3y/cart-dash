@@ -1,5 +1,5 @@
 /// Which edge of the screen the driver info sits on (Settings › Display ›
-/// "Driver info side"): the car stage on Home, the compact cluster beside
+/// "Driver info side"): the car stage on Home, the driving HUD over
 /// a focused app, and the gear and telltales in the status bar. The pane
 /// takes the rest; the icon rail stays at the far right either way (see
 /// ShellScaffold).

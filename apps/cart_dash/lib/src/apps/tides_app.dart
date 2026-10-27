@@ -252,7 +252,9 @@ class TideHero extends StatelessWidget {
                   fontSize: 13, fontWeight: FontWeight.w700, color: p.textDim),
             ),
           ),
-          Padding(
+          // The readout keeps beside the HUD; the water runs under it.
+          HudAvoid(
+              child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -327,7 +329,7 @@ class TideHero extends StatelessWidget {
                     fontSize: 22, fontWeight: FontWeight.w700, color: p.text),
               ),
             ]),
-          ),
+          )),
         ]),
       ),
     );

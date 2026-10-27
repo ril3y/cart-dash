@@ -5,7 +5,7 @@ import '../control/control_center.dart';
 import '../dash_controller.dart';
 import '../info_side.dart';
 import 'car_stage.dart';
-import 'focus_cluster.dart';
+import 'driving_hud.dart';
 import 'rail.dart';
 import 'status_bar.dart';
 import 'weather_alert_layer.dart';
@@ -15,17 +15,21 @@ import 'weather_alert_layer.dart';
 ///
 ///     StatusBar 56 (gear and telltales on the info side)
 ///     left:  [ CarStage 544 | ContentPane 640  | Rail 96 ]   Home, and apps
-///            [ Cluster 202  | ContentPane 982  | Rail 96 ]   a focused app
+///            [ ContentPane 1184               | Rail 96 ]   a focused app
+///              HUD top left, over the pane
 ///     right: [ ContentPane 640  | CarStage 544 | Rail 96 ]
-///            [ ContentPane 982  | Cluster 202  | Rail 96 ]
+///            [ ContentPane 1184               | Rail 96 ]
+///                                HUD top right, over the pane
 ///
 /// Home keeps the car stage beside its widgets. An app that wants focus
-/// ([AppRegistry.wantsFocus]: Trips, Charging, Map...) takes the width
-/// instead: the stage and its animation leave (unmounted, so nothing ticks)
-/// and the [FocusCluster] keeps the speed in view (gear and the parking
-/// brake are in the status bar in both layouts). The info slot's new
-/// content eases in from its own screen edge on a switch; reduced motion
-/// (`MediaQuery.disableAnimations`) switches at once. No bottom dock.
+/// ([AppRegistry.wantsFocus]: Trips, Charging, Map...) takes the whole
+/// width instead: the stage and its animation leave (unmounted, so nothing
+/// ticks) and the [DrivingHud] floats in the info side's top corner over
+/// the pane, keeping the speed in view (gear and the parking brake are in
+/// the status bar in both layouts). The pane's apps keep clear of the
+/// HUD's rect ([HudInsets]). The stage eases in from its own screen edge
+/// on the way back to Home; reduced motion (`MediaQuery.disableAnimations`)
+/// switches at once. The HUD never animates. No bottom dock.
 ///
 /// The rail stays at the far right on either side: it is navigation, not
 /// driver info, and Home, Settings and the volume keep one place under the
@@ -36,7 +40,7 @@ class ShellScaffold extends StatelessWidget {
 
   static const double stageWidth = CarStage.width;
 
-  /// Left-slot entrance (the stage or the cluster) on a layout switch.
+  /// The stage's entrance on a layout switch.
   static const Duration switchDuration = Duration(milliseconds: 280);
 
   @override
@@ -45,54 +49,70 @@ class ShellScaffold extends StatelessWidget {
     final dash = context.dash;
     final focus = dash.focusLayout;
     final side = dash.settings.infoSide;
-    final info = SizedBox(
-      key: const Key('shell.info'),
-      width: focus ? FocusCluster.width : stageWidth,
-      child: _InfoSlot(focus: focus, side: side),
-    );
-    // Keyed, so a change of side moves them rather than rebuilding them.
-    final pane = Expanded(
-        key: const Key('shell.pane'),
-        child: ContentPane(focus: focus, side: side));
     return PopScope(
       canPop: false,
       child: ColoredBox(
         color: p.background,
         child: DefaultTextStyle.merge(
           style: TextStyle(color: p.text),
-          // Control Center: its state and panel layer (over the content
-          // side only), and the pull-down on the top bar.
-          // On the right the info sits against the rail, so the panel
-          // keeps clear of both (it never covers the driving info).
-          child: ControlCenterHost(
-              infoWidth: (focus ? FocusCluster.width : stageWidth) +
+          child: LayoutBuilder(builder: (context, box) {
+            final body = Size(box.maxWidth, box.maxHeight - StatusBar.height);
+            final hud = focus ? DrivingHud.rectIn(body, side) : null;
+            final info = SizedBox(
+              key: const Key('shell.info'),
+              width: focus ? 0 : stageWidth,
+              child: _InfoSlot(focus: focus, side: side),
+            );
+            // Keyed, so a change of side moves them rather than rebuilding
+            // them.
+            final pane = Expanded(
+                key: const Key('shell.pane'),
+                child: ContentPane(focus: focus, side: side, hud: hud));
+            // Control Center: its state and panel layer (over the content
+            // side only), and the pull-down on the top bar. It never covers
+            // the driving info: the stage (on the right with the rail), or
+            // the HUD's rect.
+            return ControlCenterHost(
+              infoWidth: (focus ? 0 : stageWidth) +
                   switch (side) {
                     InfoSide.left => 0,
                     InfoSide.right => Rail.width,
                   },
               infoOnRight: side == InfoSide.right,
+              keepOut: hud,
               top: StatusBar.height,
               child: Column(children: [
                 const ControlCenterPull(child: StatusBar()),
                 Expanded(
-                  child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: switch (side) {
-                        InfoSide.left => [info, pane, const Rail()],
-                        InfoSide.right => [pane, info, const Rail()],
-                      }),
+                  child: Stack(children: [
+                    Positioned.fill(
+                      child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: switch (side) {
+                            InfoSide.left => [info, pane, const Rail()],
+                            InfoSide.right => [pane, info, const Rail()],
+                          }),
+                    ),
+                    // Over the pane (and its weather banner): nothing in
+                    // the pane covers the speed.
+                    if (hud != null)
+                      Positioned.fromRect(rect: hud, child: const DrivingHud()),
+                  ]),
                 ),
-              ])),
+              ]),
+            );
+          }),
         ),
       ),
     );
   }
 }
 
-/// The stage, or the cluster while an app has focus. On a switch the new
-/// one fades and slides in from the info side's screen edge (from the left
-/// on the left, from the rail on the right); the first build (app start),
-/// a change of side and reduced motion show it at once.
+/// The stage, or nothing while an app has focus (the slot is then 0 px
+/// wide). On the way back the stage fades and slides in from the info
+/// side's screen edge (from the left on the left, from the rail on the
+/// right); the first build (app start), a change of side and reduced motion
+/// show it at once.
 class _InfoSlot extends StatefulWidget {
   const _InfoSlot({required this.focus, required this.side});
   final bool focus;
@@ -119,19 +139,18 @@ class _InfoSlotState extends State<_InfoSlot> {
 
   @override
   Widget build(BuildContext context) {
+    final focus = widget.focus;
+    if (focus) return const SizedBox.shrink();
     final still =
         !_animate || (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
-    final focus = widget.focus;
     return ClipRect(
       child: TweenAnimationBuilder<double>(
         // A new key restarts the entrance.
-        key: ValueKey(focus ? 'cluster' : 'stage'),
+        key: const ValueKey('stage'),
         tween: Tween(begin: still ? 1 : 0, end: 1),
         duration: still ? Duration.zero : ShellScaffold.switchDuration,
         curve: Curves.easeOutCubic,
-        child: focus
-            ? FocusCluster(side: widget.side)
-            : CarStage(side: widget.side),
+        child: CarStage(side: widget.side),
         // Always the same wrappers, so the child is never remounted (at
         // t == 1 neither adds a layer).
         builder: (context, t, child) => Opacity(
@@ -146,12 +165,19 @@ class _InfoSlotState extends State<_InfoSlot> {
 
 /// The open app's pane: the same whether parked or moving. Beside the
 /// stage its inner edge is narrow (the stage's own margin is the gap);
-/// focused, both edges are wide, clearing the cluster's hairline.
+/// focused, it has the whole width beside the rail, the [DrivingHud] over
+/// its info-side corner ([hud], in the shell body's coordinates, handed to
+/// the app as [HudInsets]).
 class ContentPane extends StatelessWidget {
-  const ContentPane({super.key, this.focus = false, this.side = InfoSide.left});
+  const ContentPane(
+      {super.key, this.focus = false, this.side = InfoSide.left, this.hud});
 
   final bool focus;
   final InfoSide side;
+
+  /// The HUD's reserved rect in the shell body (the pane starts at the
+  /// body's left edge when focused); null without a HUD.
+  final Rect? hud;
 
   /// Beside the stage, the stage on the left ...
   static const EdgeInsets padding = EdgeInsets.fromLTRB(8, 8, 24, 20);
@@ -164,25 +190,41 @@ class ContentPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final dash = context.dash;
     final id = dash.currentApp;
+    final pad = focus
+        ? focusPadding
+        : switch (side) {
+            InfoSide.left => padding,
+            InfoSide.right => paddingStageRight,
+          };
     return Padding(
-      padding: focus
-          ? focusPadding
-          : switch (side) {
-              InfoSide.left => padding,
-              InfoSide.right => paddingStageRight,
-            },
-      child: Stack(children: [
-        Positioned.fill(
-          child: KeyedSubtree(
-            key: ValueKey('pane.$id'),
-            // A link into a section (the status bar's) starts it afresh.
-            child: KeyedSubtree(
-                key: ValueKey(dash.visit), child: AppHost(appId: id)),
-          ),
-        ),
-        // A new weather warning: a banner while moving, a takeover parked.
-        const Positioned.fill(child: WeatherAlertLayer()),
-      ]),
+      padding: pad,
+      child: LayoutBuilder(builder: (context, box) {
+        final area = switch (hud) {
+          final r? when focus => HudArea(
+              rect: r.shift(Offset(-pad.left, -pad.top)),
+              paneSize: box.biggest,
+              side: side,
+              // The shell fills the screen; its body starts under the bar.
+              screenRect: r.shift(const Offset(0, StatusBar.height))),
+          _ => HudArea.none,
+        };
+        return HudInsets(
+          area: area,
+          child: Stack(children: [
+            Positioned.fill(
+              child: KeyedSubtree(
+                key: ValueKey('pane.$id'),
+                // A link into a section (the status bar's) starts it afresh.
+                child: KeyedSubtree(
+                    key: ValueKey(dash.visit), child: AppHost(appId: id)),
+              ),
+            ),
+            // A new weather warning: a banner while moving, a takeover
+            // parked.
+            const Positioned.fill(child: WeatherAlertLayer()),
+          ]),
+        );
+      }),
     );
   }
 }
