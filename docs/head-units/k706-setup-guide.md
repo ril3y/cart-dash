@@ -241,6 +241,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~08:30 (unit clock) | Cart Dash build: post-charge stage blue throughout (arch, fill animation, stage bar, chart band) | adb install -r | reinstall older build |
 | ~08:36 (unit clock) | Cart Dash build: focus layout (apps full width beside a compact cluster), gear and park brake in the status bar, stage narrowed to 544 px | adb install -r | reinstall older build |
 | ~08:45 (unit clock) | Cart Dash build: Tides widget high/low marks, blue saver post-charge, label/About/Battery text fixes, stage with less padding | adb install -r | reinstall older build |
+| next morning (unit clock) | Cart Dash build: Tides 2×2 widget shows the curve only | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
