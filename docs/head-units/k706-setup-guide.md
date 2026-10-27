@@ -244,6 +244,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | next morning (unit clock) | Cart Dash build: Tides 2×2 widget shows the curve only | adb install -r | reinstall older build |
 | next morning (unit clock) | Cart Dash build: Settings › Bluetooth (name CAR1786, PIN 0000, connected phone via btBinderPool), Add-phone guide, status-bar BT icon opens it; Media with big cover and "+" | adb install -r | reinstall older build |
 | next morning (unit clock) | Granted READ_LOGS to Cart Dash, so Add phone can show the module's pairing code from logcat | `pm grant com.ril3y.cartdash.cart_dash android.permission.READ_LOGS` | `pm revoke … READ_LOGS` |
+| next morning (unit clock) | Cart Dash build: moon tracking (tilt, rise/set, supermoon) in the Sun and moon widget and the Tides chip | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
