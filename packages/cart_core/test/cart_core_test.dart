@@ -117,11 +117,16 @@ void main() {
     await core.stop();
   });
 
-  test('modes that are not wired yet fail at create time', () {
+  // EXCAR `live` used to be unwired (UnsupportedError); since the app's
+  // USB-serial link (1c287d4) it is wired and, like bridge, needs the
+  // app's connector. Charger replay is still not wired.
+  test('unwired modes, and modes missing their connector, fail at create', () {
     expect(
         () => CartCore.create(
             config: const SourceConfig(excar: SourceMode.live), assets: assets),
-        throwsUnsupportedError);
+        throwsA(isA<ArgumentError>()
+            .having((e) => e.message, 'message', contains('serialConnector'))),
+        reason: "live controller needs the app's serial connector");
     expect(
         () => CartCore.create(
             config: const SourceConfig(charger: SourceMode.replay),

@@ -225,6 +225,28 @@ void main() {
     expect(store.openSession(SessionTypes.trip, sim: false), isNull);
   });
 
+  test(
+      'restart, then the key is off: a kept trip ends at last seen, '
+      'with its stored distance (not discarded)', () {
+    step(0, on(odo: 1000));
+    store.addSamples([
+      SampleRow(Keys.ctrlOdometerKm, at(0), value: 1000),
+      SampleRow(Keys.ctrlOdometerKm, at(50), value: 1000.6),
+    ]);
+    step(60, on(odo: 1000.6));
+    d.persist();
+    final id = d.current!.id;
+    final d2 = TripDetector(store);
+    expect(d2.start(at(70)), isEmpty, reason: 'recent: may still resume');
+    bus.set(on(odo: 1000.6, ksi: 0.2), at(80));
+    final e = major(d2.update(bus.call, at(80)));
+    final closed = (e.single as SessionClosed).session;
+    expect(closed.id, id);
+    expect(closed.endedAt, at(60));
+    expect(closed.endReason, EndReasons.lost);
+    expect(trips().single.id, id);
+  });
+
   test('restart long after a short trip discards it', () {
     step(0, on(odo: 1000));
     step(60, on(odo: 1000));

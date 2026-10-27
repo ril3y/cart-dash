@@ -17,6 +17,7 @@ import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:cart_ui/cart_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -159,7 +160,9 @@ void main() {
   }
 
   // Controller app: Live with every reading, Power after a hill pull,
-  // Settings with battery protection.
+  // Settings with battery protection. (Regenerated 2026-10-27: the images
+  // dated from before the focus layout, the Changes tab and the status-bar
+  // gear/battery, so they still showed the full stage beside the pane.)
   for (final tab in [
     ControllerTab.live,
     ControllerTab.power,
@@ -254,12 +257,12 @@ void main() {
           offlineMaps: maps,
           theme: night ? ThemeChoice.auto : ThemeChoice.day);
       await pumpDash(tester, c);
-      // Tiles load and rasterize asynchronously (real time, not fake).
-      for (var i = 0; i < 60; i++) {
-        await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)));
-        await tester.pump(const Duration(milliseconds: 50));
-      }
+      // Tiles load and rasterize asynchronously (real time, not fake). A
+      // fixed 3 s wait stopped being enough once the focus layout widened
+      // the map pane (more tiles in view): the corner tiles were still the
+      // grid placeholder and the golden differed run to run. Wait until
+      // the frame stops changing instead.
+      await settleTiles(tester);
       await expectLater(find.byType(MaterialApp),
           matchesGoldenFile('goldens/map_offline_$mode.png'));
       await tester.pumpWidget(const SizedBox());
@@ -472,4 +475,40 @@ void driveTrail(DashController c, {required int upTo}) {
   }
   final (a, b) = loop[upTo];
   c.trail.add(a, b, kNow.add(Duration(seconds: i)));
+}
+
+/// Pumps, in real time, until tiles have started to draw (the frame moved
+/// off the first one, the bare test grid) and the frame has then not
+/// changed for [quiet]: the offline map's vector tiles decode and
+/// rasterize off the fake clock. Fails after [max].
+Future<void> settleTiles(WidgetTester tester,
+    {Duration quiet = const Duration(seconds: 5),
+    Duration max = const Duration(seconds: 60)}) async {
+  final watch = Stopwatch()..start();
+  final quietFor = Stopwatch();
+  Uint8List? first, last;
+  while (watch.elapsed < max) {
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump(const Duration(milliseconds: 500));
+    final frame = await tester.runAsync(() async {
+      final image =
+          await captureImage(find.byType(MaterialApp).evaluate().single);
+      final bytes = await image.toByteData();
+      image.dispose();
+      return bytes!.buffer.asUint8List();
+    });
+    first ??= frame;
+    final drawing = !listEquals(first, frame);
+    if (drawing && last != null && listEquals(last, frame)) {
+      if (!quietFor.isRunning) quietFor.start();
+      if (quietFor.elapsed >= quiet) return;
+    } else {
+      quietFor
+        ..stop()
+        ..reset();
+    }
+    last = frame;
+  }
+  fail('the map tiles did not settle within $max');
 }

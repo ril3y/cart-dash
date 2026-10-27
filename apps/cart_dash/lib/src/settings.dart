@@ -369,11 +369,17 @@ class DashSettings extends ChangeNotifier {
     if (j['infoSide'] case final String side) _infoSide = InfoSide.parse(side);
     final s = j['sources'] as Map<String, dynamic>?;
     if (s != null) {
-      _sources = SourceConfig(
-        charger: SourceMode.parse(s['charger'] as String),
-        excar: SourceMode.parse(s['excar'] as String),
-        scenario: SimScenario.parse(s['scenario'] as String),
-      );
+      // A mode this build does not know (saved by a newer one) drops only
+      // the source choice; the rest of the file still loads.
+      try {
+        _sources = SourceConfig(
+          charger: SourceMode.parse(s['charger'] as String),
+          excar: SourceMode.parse(s['excar'] as String),
+          scenario: SimScenario.parse(s['scenario'] as String),
+        );
+      } on Object catch (e) {
+        debugPrint('settings: ignoring saved sources: $e');
+      }
     }
     _cartName = j['cartName'] as String?;
     final top = j['topBar'] as List?;

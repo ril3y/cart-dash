@@ -343,12 +343,15 @@ class TripDetector implements SessionDetector {
 
     var open = _current;
     if (open != null && _check) {
-      _check = false;
       if (on && now.difference(open.lastSeenAt) <= resumeGap) {
+        _check = false;
         _distance = _stored(open);
         _kept = (_distance.meters ?? 0) >= keepMeters;
         events.add(SessionResumed(open));
       } else {
+        // Still unchecked here, so _close rebuilds the distance from the
+        // stored samples (it clears _check); the in-memory distance is
+        // empty after a restart and would discard a kept trip.
         _close(open.lastSeenAt, EndReasons.lost, events);
         open = null;
       }

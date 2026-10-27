@@ -9,3 +9,6 @@ __pycache__/
 # Chosen renders are committed explicitly with their recipes.
 art/out/**/*_overlay.jpg
 art/out/**/*_rerender.png
+
+# tools/coverage.sh output
+/coverage/
