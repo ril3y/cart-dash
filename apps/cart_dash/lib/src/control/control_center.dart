@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import '../dash_controller.dart';
 import 'control_panel.dart';
 import 'panel_brightness.dart';
+import '../shell/status_bar.dart' show StatusBar;
 import 'shade_guard.dart';
 import 'system_bars.dart';
 
@@ -218,7 +219,7 @@ class ControlCenterHost extends StatefulWidget {
       required this.child,
       required this.infoWidth,
       this.infoOnRight = false,
-      this.top = 56});
+      this.top = StatusBar.height});
   final Widget child;
   final double infoWidth;
   final bool infoOnRight;

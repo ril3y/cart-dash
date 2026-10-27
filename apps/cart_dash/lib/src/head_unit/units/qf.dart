@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
 import '../../bluetooth/phone_bluetooth.dart';
+import '../../head_unit_frame.dart' show kHeadUnitSize;
 import '../../bluetooth/qf_phone_bluetooth.dart';
 import '../../controller/usb_serial_link.dart' show usbSerialConnector;
 import '../../map/android_location.dart';
@@ -44,7 +45,7 @@ final List<QfModel> kQfModels = [
   QfModel(
       id: 'k706',
       name: 'ROCO K706',
-      screenSize: const Size(1280, 720),
+      screenSize: kHeadUnitSize,
       matches: (id) =>
           id.model == 'K706' || (id.fingerprint ?? '').contains('/K706')),
 ];
