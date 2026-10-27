@@ -312,6 +312,13 @@ class DashController extends ChangeNotifier {
   /// The relay box as last reported (read-only: the status bar, notices).
   RelayStatus get relayStatus => _relayStatus;
 
+  /// "All lights off" as one action, for Lighting's header, the Control
+  /// Center tile and, later, a physical button: every light function off
+  /// (never aux, horn or garage), a tap parked and a hold moving.
+  late final LightsOffAction lightsOff = LightsOffAction._(this);
+
+  void _lightsOffChanged() => notifyListeners();
+
   void _followRelay(DashBackend backend) {
     unawaited(_relaySub?.cancel());
     _relayStatus = backend.relayStatus;
@@ -567,6 +574,54 @@ class AppHost extends StatelessWidget {
   }
 }
 
+/// All lights off (relay spec §8): a narrow action over the accessory port
+/// that can only turn light functions off. Its result says
+/// [kDashSwitchHint] (and posts a notice) when the ILL input still reads the
+/// headlights on: they are wired in parallel with the cart's own switch.
+class LightsOffAction {
+  LightsOffAction._(this._dash);
+  final DashController _dash;
+
+  AccessoryCommandPort get _port => _dash._accessories;
+
+  /// Why it cannot run (the box offline, or no box), or null.
+  String? get blockedReason => _port.allLightsOffBlocked;
+
+  /// Moving (or no live speed): a hold instead of a tap.
+  bool get needsHold => _port.allLightsOffNeedsHold;
+
+  /// How long the hold must last.
+  Duration get holdTime => _port.holdTime;
+
+  Future<AccessoryResult> tap() async => _done(await _port.allLightsOff());
+
+  AccessoryHold beginHold() => _port.beginHold(kAllLightsOff, on: false);
+
+  Future<AccessoryResult> releaseHold(AccessoryHold hold) async =>
+      _done(await _port.releaseHold(hold));
+
+  /// The last result in words ("Lights off", the dash-switch hint), for
+  /// the Control Center tile; null before the first.
+  String? get lastMessage => _last;
+  String? _last;
+
+  AccessoryResult _done(AccessoryResult r) {
+    _last = r.message ?? (r.ok ? 'Lights off' : "Lights didn't switch");
+    _dash._lightsOffChanged();
+    if (r.message == kDashSwitchHint) {
+      _dash.notices.post(
+          kind: 'relay',
+          severity: NoticeSeverity.attention,
+          title: kDashSwitchHint,
+          body: 'The headlights are wired in parallel with the dash switch, '
+              'so Cart Dash cannot turn them off while it is on.',
+          route: 'app:$kLightingAppId',
+          dedupeKey: 'relay.dashswitch');
+    }
+    return r;
+  }
+}
+
 /// Wraps Lighting's Home widget: the accessory port, restricted to the
 /// Home-widget surface (guarded accessories refuse it).
 class LightingWidgetHost extends StatelessWidget {
@@ -671,7 +726,10 @@ class HomeWidgetAccessoryPort implements AccessoryCommandPort {
   @override
   String? get allLightsOffBlocked => 'Open Lighting';
   @override
-  Future<int> allLightsOff() async => 0;
+  bool get allLightsOffNeedsHold => false;
+  @override
+  Future<AccessoryResult> allLightsOff() async =>
+      const AccessoryResult(AccessoryOutcome.refused, 'Open Lighting');
   @override
   AccessoryWatch watch() => _port.watch();
 }

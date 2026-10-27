@@ -736,7 +736,8 @@ SessionLog sampleTripLog(
 // ---- relay box fakes ------------------------------------------------------
 
 final class FakeHold implements AccessoryHold {
-  FakeHold(this.id, this.on);
+  FakeHold(this.id, this.on) : startedAt = clock.now();
+  final DateTime startedAt;
   @override
   final String id;
   @override
@@ -835,8 +836,13 @@ class FakeAccessoryPort implements AccessoryCommandPort {
   AccessoryHold beginHold(String id, {required bool on}) => FakeHold(id, on);
 
   @override
-  Future<AccessoryResult> releaseHold(AccessoryHold hold) {
+  Future<AccessoryResult> releaseHold(AccessoryHold hold) async {
+    // Timed like the real port: a hold under [holdTime] does nothing.
+    if (hold is FakeHold && clock.now().difference(hold.startedAt) < holdTime) {
+      return const AccessoryResult(AccessoryOutcome.refused, 'Hold to confirm');
+    }
     calls.add('hold ${hold.id} ${hold.on}');
+    if (hold.id == kAllLightsOff) return _allOff();
     return _apply(hold.id, hold.on);
   }
 
@@ -874,13 +880,32 @@ class FakeAccessoryPort implements AccessoryCommandPort {
     return const ['restored'];
   }
 
-  @override
-  String? get allLightsOffBlocked => moving ? 'Only when parked' : null;
+  /// The ILL input still reads the headlights on after All lights off.
+  bool illStillOn = false;
 
   @override
-  Future<int> allLightsOff() async {
+  String? get allLightsOffBlocked => null;
+
+  @override
+  bool get allLightsOffNeedsHold => moving;
+
+  @override
+  Future<AccessoryResult> allLightsOff() async {
     calls.add('allOff');
-    return 1;
+    if (moving) {
+      return const AccessoryResult(
+          AccessoryOutcome.refused, 'Hold to turn the lights off');
+    }
+    return _allOff();
+  }
+
+  AccessoryResult _allOff() {
+    _put({
+      for (final a in map.accessories)
+        if (a.id.startsWith('light.')) Keys.accessory(a.id): false,
+    });
+    return AccessoryResult(AccessoryOutcome.confirmed,
+        illStillOn ? kDashSwitchHint : 'Lights off');
   }
 
   @override

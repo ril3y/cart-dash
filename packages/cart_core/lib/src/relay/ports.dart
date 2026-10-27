@@ -49,6 +49,14 @@ abstract interface class AccessoryHold {
   bool get on;
 }
 
+/// The hold id for All lights off (`beginHold(kAllLightsOff, on: false)`);
+/// an action a physical button can be mapped to later.
+const String kAllLightsOff = 'lights.all_off';
+
+/// What All lights off says when the headlights are still lit: they are
+/// wired in parallel with the cart's own switch.
+const String kDashSwitchHint = 'Turn the dash headlight switch off too';
+
 /// A screen showing accessory state: while any is open the box is polled
 /// every 2 s instead of 5 s.
 abstract interface class AccessoryWatch {
@@ -115,9 +123,18 @@ abstract interface class AccessoryCommandPort {
   /// Turns the [restorable] channels back on.
   Future<List<String>> restore();
 
-  /// Parked, and some light reads on.
+  /// Why All lights off cannot run now (the box offline), or null. It
+  /// works parked or moving, whatever reads on.
   String? get allLightsOffBlocked;
-  Future<int> allLightsOff();
+
+  /// While moving (or with no live speed) All lights off is a hold:
+  /// `beginHold(kAllLightsOff, on: false)` then [releaseHold].
+  bool get allLightsOffNeedsHold;
+
+  /// A tap (parked): every mapped light function (`light.*`) off. Nothing
+  /// stays locked. The result's message is [kDashSwitchHint] when the
+  /// head unit's ILL input still reads the headlights on afterwards.
+  Future<AccessoryResult> allLightsOff();
 
   /// Polls faster while the returned watch is open.
   AccessoryWatch watch();

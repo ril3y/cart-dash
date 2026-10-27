@@ -91,7 +91,9 @@ class AccessoryService implements AccessoryCommandPort {
     required SignalQuality quality,
     required DateTime Function() clock,
     this.pendingTimeout = const Duration(seconds: 1),
-  })  : _box = box,
+    bool Function()? illStillOn,
+  })  : _illStillOn = illStillOn ?? (() => false),
+        _box = box,
         _guard = guard,
         _writer = writer,
         _map = map,
@@ -108,6 +110,9 @@ class AccessoryService implements AccessoryCommandPort {
   final LastOnStore _store;
   final SignalQuality _quality;
   final DateTime Function() _now;
+
+  /// The head unit's ILL input still reads the headlights on.
+  final bool Function() _illStillOn;
 
   /// "Pending" lasts at most this long before "Didn't switch" (spec §6.2).
   final Duration pendingTimeout;
@@ -468,6 +473,11 @@ class AccessoryService implements AccessoryCommandPort {
     if (held < holdTime) {
       return const AccessoryResult(AccessoryOutcome.refused, 'Hold to confirm');
     }
+    if (hold.id == kAllLightsOff) {
+      final why = allLightsOffBlocked;
+      if (why != null) return AccessoryResult(AccessoryOutcome.refused, why);
+      return _allOff();
+    }
     final why = blockedReason(hold.id, on: hold.on);
     if (why != null) return AccessoryResult(AccessoryOutcome.refused, why);
     if (_map()[hold.id]!.kind == AccessoryKind.momentary) {
@@ -605,25 +615,53 @@ class AccessoryService implements AccessoryCommandPort {
   }
 
   @override
-  String? get allLightsOffBlocked {
-    if (_box.offlineReason case final why?) return why;
-    if (_motion.moving) return 'Only when parked';
-    final any = _map().accessories.any(
-        (a) => a.id.startsWith('light.') && (_channels[a.id]?.on ?? false));
-    return any ? null : 'No lights are on';
-  }
+  String? get allLightsOffBlocked => _box.offlineReason;
 
   @override
-  Future<int> allLightsOff() async {
-    if (allLightsOffBlocked != null) return 0;
-    var n = 0;
+  bool get allLightsOffNeedsHold => _motion.moving;
+
+  @override
+  Future<AccessoryResult> allLightsOff() async {
+    final why = allLightsOffBlocked;
+    if (why != null) return AccessoryResult(AccessoryOutcome.refused, why);
+    if (allLightsOffNeedsHold) {
+      return const AccessoryResult(
+          AccessoryOutcome.refused, 'Hold to turn the lights off');
+    }
+    return _allOff();
+  }
+
+  /// Every mapped light function that reads on, written off (aux, horn and
+  /// garage are not lights). Nothing stays locked: each can be turned on
+  /// again as usual. Then, after [illSettle], the ILL hint.
+  Future<AccessoryResult> _allOff() async {
+    var n = 0, failed = 0;
     for (final a in _map().accessories) {
       if (!a.id.startsWith('light.') || a.role == null) continue;
       if (!(_channels[a.id]?.on ?? false)) continue;
-      if ((await _write(a.id, on: false)).ok) n++;
+      final r = await _write(a.id, on: false);
+      if (r.ok) {
+        n++;
+      } else {
+        failed++;
+      }
     }
-    return n;
+    if (failed > 0) {
+      return AccessoryResult(AccessoryOutcome.notConfirmed,
+          "$failed light${failed == 1 ? '' : 's'} didn't switch off");
+    }
+    // The headlights are wired in parallel with the factory switch: with
+    // that switch on, the lamps stay lit whatever the relay does.
+    await Future<void>.delayed(illSettle);
+    if (_illStillOn()) {
+      return const AccessoryResult(AccessoryOutcome.confirmed, kDashSwitchHint);
+    }
+    return AccessoryResult(AccessoryOutcome.confirmed,
+        n == 0 ? 'Lights already off' : 'Lights off');
   }
+
+  /// How long the ILL input gets to follow the relays before the hint.
+  static const Duration illSettle = Duration(seconds: 1);
 
   /// The readback of [id] (null before the first read), for cart_core's
   /// own users (the headlight fallback for `body.lights`).

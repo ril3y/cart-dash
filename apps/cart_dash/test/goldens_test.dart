@@ -405,6 +405,28 @@ void main() {
     });
   }
 
+  // All lights off with the dash headlight switch still on: the relays
+  // go off, the ILL input still reads the lamps lit, and the header says
+  // to turn the cart's own switch off (they are wired in parallel).
+  testWidgets('lighting_relay_dashswitch (day)', (tester) async {
+    final b =
+        FakeBackend(config: const SourceConfig(relay: RelayMode.sim), values: {
+      ...parked(),
+      ...relayReady(on: {'light.low_beam': true, 'light.rope': true}),
+      Keys.bodyLights: true,
+    });
+    b.admin.setStatus(readyRelay());
+    b.accessories.illStillOn = true;
+    final c = controllerFor(b, app: 'builtin.lighting', theme: ThemeChoice.day);
+    await pumpDash(tester, c);
+    await tester.tap(find.byKey(const Key('lighting.allOff')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/lighting_relay_dashswitch_day.png'));
+    c.dispose();
+  });
+
   // The box offline: every tile Stale (hatched, with its age), the header
   // says the dash switch still works.
   testWidgets('lighting_relay_offline (day)', (tester) async {

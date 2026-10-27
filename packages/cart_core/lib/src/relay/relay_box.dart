@@ -117,7 +117,14 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
         motion: motion,
         store: store,
         quality: quality,
-        clock: clock);
+        clock: clock,
+        illStillOn: () {
+          final s = bus.latest(Keys.bodyLights);
+          return s != null &&
+              s.isFresh &&
+              s.source != 'relay' &&
+              (s.asBool ?? false);
+        });
     mesh = MeshService(
         box: this,
         guard: guard,

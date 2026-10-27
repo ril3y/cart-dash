@@ -156,11 +156,6 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
     super.dispose();
   }
 
-  Future<void> _allOff() async {
-    final n = await widget.port.allLightsOff();
-    _showToast(n == 0 ? "Lights didn't switch" : 'Lights off');
-  }
-
   Future<void> _restore() async {
     final done = await widget.port.restore();
     if (done.isEmpty) _showToast("Didn't restore");
@@ -175,7 +170,6 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
     final headline = relayHeadline(bus.text(Keys.relayLink),
         detail: context.dash.relayStatus.detail);
     final restorable = port.restorable;
-    final allOffBlocked = port.allLightsOffBlocked;
     final tiles = port.accessories.take(6).toList();
     final ill = bus[Keys.bodyLights];
     final illLive = ill != null && ill.isFresh && ill.source != 'relay';
@@ -193,12 +187,8 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
                 label: const Text('Restore'),
               ),
             ),
-          FilledButton.tonalIcon(
-            key: const Key('lighting.allOff'),
-            onPressed: allOffBlocked == null ? _allOff : null,
-            icon: const Icon(Icons.lightbulb_outline_rounded),
-            label: const Text('All lights off'),
-          ),
+          AllLightsOffButton(
+              key: const Key('lighting.allOff'), onResult: _showToast),
         ]),
       ),
       SizedBox(
@@ -206,20 +196,18 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
         child: Align(
           alignment: Alignment.centerLeft,
           child: Text(
-            _toast ??
-                headline ??
-                (allOffBlocked == 'Only when parked'
-                    ? 'All lights off works only when parked'
-                    : ''),
+            _toast ?? headline ?? '',
             key: const Key('lighting.headline'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.small.copyWith(
-                color: _toast != null
-                    ? p.text
-                    : headline != null
-                        ? p.warn
-                        : p.textDim,
+                color: _toast == kDashSwitchHint
+                    ? p.warn
+                    : _toast != null
+                        ? p.text
+                        : headline != null
+                            ? p.warn
+                            : p.textDim,
                 fontWeight: FontWeight.w600),
           ),
         ),
@@ -703,5 +691,127 @@ class _LightingWidgetState extends State<LightingWidget> {
               ]),
       ),
     ]);
+  }
+}
+
+/// "All lights off" (relay spec §8): every light function off, whenever
+/// the box is connected. A tap when parked; a hold when moving or with no
+/// live speed (the same rule as headlights off). Reports the result (or
+/// "Turn the dash headlight switch off too") through [onResult].
+class AllLightsOffButton extends StatefulWidget {
+  const AllLightsOffButton({super.key, required this.onResult});
+  final void Function(String text) onResult;
+
+  @override
+  State<AllLightsOffButton> createState() => _AllLightsOffButtonState();
+}
+
+class _AllLightsOffButtonState extends State<AllLightsOffButton>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker(_tick);
+  AccessoryHold? _hold;
+  Duration _held = Duration.zero;
+  bool _busy = false;
+
+  void _tick(Duration d) => setState(() => _held = d);
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  Future<void> _finish(Future<AccessoryResult> f) async {
+    setState(() => _busy = true);
+    final r = await f;
+    if (!mounted) return;
+    setState(() => _busy = false);
+    widget
+        .onResult(r.message ?? (r.ok ? 'Lights off' : "Lights didn't switch"));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final action = context.dash.lightsOff;
+    final blocked = action.blockedReason;
+    final hold = action.needsHold;
+    final ready = _hold != null && _held >= action.holdTime;
+    final progress = _hold == null
+        ? 0.0
+        : (_held.inMicroseconds / action.holdTime.inMicroseconds)
+            .clamp(0.0, 1.0);
+    final enabled = blocked == null && !_busy;
+    final fg = enabled ? p.text : p.textFaint;
+    Widget body = Container(
+      height: 52,
+      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      decoration: BoxDecoration(
+        color: p.surfaceHigh,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Stack(alignment: Alignment.centerLeft, children: [
+        Positioned.fill(
+          left: -18,
+          right: -18,
+          child: FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: progress,
+            child: ColoredBox(color: p.accent.withValues(alpha: .28)),
+          ),
+        ),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.lightbulb_outline_rounded, color: fg),
+          const SizedBox(width: 8),
+          Text(
+              hold
+                  ? (ready ? 'Release: all lights off' : 'Hold: all lights off')
+                  : 'All lights off',
+              key: const Key('lighting.allOff.label'),
+              style: t.label.copyWith(
+                  color: fg, fontSize: 18, fontWeight: FontWeight.w700)),
+        ]),
+      ]),
+    );
+    if (!enabled) {
+      return Semantics(
+          label: 'All lights off: ${blocked ?? 'working'}', child: body);
+    }
+    if (hold) {
+      body = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) {
+          _hold = action.beginHold();
+          _held = Duration.zero;
+          unawaited(_ticker.start());
+        },
+        onTapUp: (_) {
+          final h = _hold;
+          _hold = null;
+          _ticker.stop();
+          setState(() => _held = Duration.zero);
+          if (h != null) unawaited(_finish(action.releaseHold(h)));
+        },
+        onTapCancel: () {
+          _hold = null;
+          _ticker.stop();
+          setState(() => _held = Duration.zero);
+        },
+        child: body,
+      );
+    } else {
+      body = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => unawaited(_finish(action.tap())),
+        child: body,
+      );
+    }
+    return Semantics(
+        button: true,
+        label: 'All lights off',
+        hint: hold ? 'Hold to confirm' : null,
+        child: body);
   }
 }

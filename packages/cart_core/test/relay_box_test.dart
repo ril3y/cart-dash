@@ -538,7 +538,7 @@ void main() {
         final r = Rig(fa, speed: null, unknownSpeedIsParked: false);
         expect(r.box.motion.moving, isTrue);
         expect(r.port.needsHold('light.low_beam', on: false), isTrue);
-        expect(r.port.allLightsOffBlocked, 'Only when parked');
+        expect(r.port.allLightsOffNeedsHold, isTrue);
         r.store.unknownSpeedIsParked = true;
         expect(r.box.motion.moving, isFalse);
         r.dispose();
@@ -571,7 +571,7 @@ void main() {
       });
     });
 
-    test('All lights off: parked only, lights only', () {
+    test('All lights off: a tap when parked, lights only, nothing locked', () {
       fakeAsync((fa) {
         // A fan on CH6 instead of the overhead LEDs.
         final r = Rig(fa,
@@ -584,9 +584,56 @@ void main() {
         r.run(r.port.set('light.rope', on: true));
         r.run(r.port.set('aux.fan', on: true));
         expect(r.port.allLightsOffBlocked, isNull);
-        expect(r.run(r.port.allLightsOff()), 2);
+        expect(r.port.allLightsOffNeedsHold, isFalse);
+        final res = r.run(r.port.allLightsOff());
+        expect((res.ok, res.message), (true, 'Lights off'));
         expect(r.on('light.high_beam'), isFalse);
+        expect(r.on('light.rope'), isFalse);
         expect(r.on('aux.fan'), isTrue, reason: 'lights only');
+        // Nothing stays locked.
+        expect(r.run(r.port.set('light.rope', on: true)).ok, isTrue);
+        r.dispose();
+      });
+    });
+
+    test('All lights off while moving: a hold, not a tap', () {
+      fakeAsync((fa) {
+        final r = Rig(fa, speed: null, unknownSpeedIsParked: false);
+        r.run(r.port.set('light.low_beam', on: true));
+        expect(r.port.allLightsOffNeedsHold, isTrue);
+        final tap = r.run(r.port.allLightsOff());
+        expect(tap.outcome, AccessoryOutcome.refused);
+        expect(r.on('light.low_beam'), isTrue);
+        final short = r.port.beginHold(kAllLightsOff, on: false);
+        expect(
+            r.run(r.port.releaseHold(short)).outcome, AccessoryOutcome.refused);
+        final hold = r.port.beginHold(kAllLightsOff, on: false);
+        fa.elapse(const Duration(seconds: 1));
+        expect(r.run(r.port.releaseHold(hold)).ok, isTrue);
+        expect(r.on('light.low_beam'), isFalse);
+        r.dispose();
+      });
+    });
+
+    test('the dash switch hint when ILL still reads the headlights on', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.run(r.port.set('light.low_beam', on: true));
+        r.w.put(Keys.bodyLights, true,
+            quality: SignalQuality.live, source: 'platform.ill', at: r.now());
+        final res = r.run(r.port.allLightsOff());
+        expect(res.message, kDashSwitchHint);
+        r.dispose();
+      });
+    });
+
+    test('All lights off needs the box', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.node.detach();
+        fa.elapse(const Duration(milliseconds: 10));
+        expect(r.port.allLightsOffBlocked, 'Relay box offline');
+        expect(r.run(r.port.allLightsOff()).outcome, AccessoryOutcome.refused);
         r.dispose();
       });
     });

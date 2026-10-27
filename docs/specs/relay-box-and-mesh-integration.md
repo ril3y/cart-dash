@@ -481,6 +481,7 @@ The real fix for two consoles at once would be per-channel console contexts in B
 - Turning a `lockWhileMoving` channel **off** locally while moving needs a hold, not a tap. Turning it on is always one tap.
 - If a remote controller turns such a channel off while moving, the head unit turns it back on once, and the chip reads "Kept on while driving (remote off)". It does not fight a second remote off; it shows a warning instead.
 - "Moving" is defined in section 8. If no speed source is live, the head unit treats the cart as **moving**, which fails safe.
+- **Owner decision 2026-10-27:** keep the hold to turn the headlights (low and high beams) off while moving, and with no live speed source the cart counts as moving for this rule, so the hold is required. (Settings › Relay box keeps an override switch, off by default.)
 
 ### 6.5 Messages
 
@@ -603,7 +604,8 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
   - Guarded accessories: hold-to-confirm.
   - `lockWhileMoving` channels (headlights by default) need a hold to turn **off** while moving (section 6.4).
   - Momentary channels are "hold to sound".
-- **"All lights off"** is enabled only when parked.
+- **"All lights off"** (owner, 2026-10-27; replaces the parked-only version and the cancelled "ferry mode"): one action that turns off every mapped light function (`light.*`: running, low and high beams, rope, overhead, underglow; never aux, horn or garage) whenever the box is connected. A tap when parked, a hold when moving or with no live speed (the headlights-off rule). Nothing stays locked: each light can be turned on again as usual, and nothing is dimmed or published beyond the lights' own keys. It sits in Lighting's header and as a Control Center tile (shown while the relay box source is on), and is one action (`DashController.lightsOff`, hold id `lights.all_off`) so a physical button can be mapped to it later.
+  - **The dash switch.** The headlights are wired in parallel with the factory switch (Q3), so Cart Dash cannot turn them off while that switch is on. If the ILL input (`body.lights`, not the relay fallback) still reads on a second after the relays are off, All lights off says "Turn the dash headlight switch off too" (Lighting header, the tile, a notice). A true all-off needs the factory switch off, or the headlights rewired through the relay only.
 - **"Restore"** appears after a restart while any channel that was on is off (section 6.4).
 - **Box offline or yielded:** every tile goes Stale and the header reads "Relay box offline. Dash switch still works for headlights." or "Another device has the relay box".
 - **Headlight load sense:** when `body.lights` is live from the ILL wire, the headlights tile shows "Lamps on" from the real feed, including when the dash switch turned them on.
@@ -742,7 +744,7 @@ Closed in the 2026-10-24 revision: box power (ACC), the ACC source for the resto
 1. **Free USB-A ports: closed (2026-10-24).** A USB hub is acceptable if the QF001 runs out of ports once ZLink, DVR and EXCAR are connected; the box can still use BLE instead.
 2. **Module marking.** BM2's board leg assumes the WROOM-1U-N16 with no PSRAM (`board.cpp:45-47`). If the can says N*R8 (octal PSRAM), GPIO35–37 are used internally and clash with the hat's SPI.
 3. **Headlights: closed (2026-10-24).** Yes in v1, on a relay wired in parallel with the factory switch, with the ILL wire as load sense.
-4. **Driving lockout.** Is "over 2 mph for 2 s" right? Text preview off by default? Is auto-reply wanted? With no live speed source (before EXCAR lands, or with no GPS fix), the design counts the cart as moving and locks the keyboard. Is that acceptable, or should "unknown" count as parked?
+4. **Driving lockout.** Headlights part closed (2026-10-27): the hold to turn them off while moving stays, and unknown speed counts as moving. Still open for Messages: is "over 2 mph for 2 s" right? Text preview off by default? Is auto-reply wanted? With no live speed source (before EXCAR lands, or with no GPS fix), the design counts the cart as moving and locks the keyboard. Is that acceptable, or should "unknown" count as parked?
 5. **Strip type: closed (2026-10-24).** Plain on/off on one relay channel; no controller, no colour.
 6. **Phone path: closed (2026-10-24; revised 2026-10-27).** Relays are driven from Cart Dash over USB only. The box's BLE console is off, so no phone connects to it directly; phone control of relays, if it is ever wanted, goes through the mesh (an enrolled controller, Q9). The mesh is for messaging, not everyday control.
 7. **App-level owner PIN.** BLE access is now settled by the box PIN. Is a separate Cart Dash PIN wanted for bind, enrolment and other admin actions on the head unit, or is physical cart access enough?

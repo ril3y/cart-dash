@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/control/control_tiles.dart';
 import 'package:cart_dash/src/control/notice_center.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/registry.dart';
@@ -134,13 +135,101 @@ void main() {
       await tester.pump();
       expect(b.accessories.calls, ['hold light.low_beam false']);
       expect(b.bus.latest(Keys.accessory('light.low_beam'))?.asBool, isFalse);
-      // All lights off is parked only.
+      // All lights off works moving too, as a hold.
       expect(
           tester
-              .widget<ButtonStyleButton>(
-                  find.byKey(const Key('lighting.allOff')))
-              .onPressed,
-          isNull);
+              .widget<Text>(find.byKey(const Key('lighting.allOff.label')))
+              .data,
+          'Hold: all lights off');
+      c.dispose();
+    });
+
+    testWidgets(
+        'All lights off: a tap parked, lights only, then each light '
+        'is free again', (tester) async {
+      final b = relayBackend(
+          values: relayReady(on: {
+        'light.low_beam': true,
+        'light.rope': true,
+      }));
+      final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
+      expect(
+          tester
+              .widget<Text>(find.byKey(const Key('lighting.allOff.label')))
+              .data,
+          'All lights off');
+      await tester.tap(find.byKey(const Key('lighting.allOff')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(b.accessories.calls, ['allOff']);
+      expect(b.bus.latest(Keys.accessory('light.rope'))?.asBool, isFalse);
+      expect(
+          tester.widget<Text>(find.byKey(const Key('lighting.headline'))).data,
+          'Lights off');
+      await tester.tap(tile('light.rope'));
+      await tester.pump();
+      expect(b.accessories.calls.last, 'set light.rope true',
+          reason: 'nothing stays locked');
+      c.dispose();
+    });
+
+    testWidgets('All lights off while moving: a hold; the dash switch hint',
+        (tester) async {
+      final b = relayBackend(values: {
+        Keys.bodyLights: true,
+        ...relayReady(on: {'light.low_beam': true})
+      });
+      b.accessories
+        ..moving = true
+        ..illStillOn = true;
+      final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
+      await tester.tap(find.byKey(const Key('lighting.allOff')));
+      await tester.pump();
+      expect(b.accessories.calls, isEmpty, reason: 'a tap is not a hold');
+      final g = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('lighting.allOff'))));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await g.up();
+      await tester.pump();
+      await tester.pump();
+      expect(b.accessories.calls, ['hold lights.all_off false']);
+      expect(
+          tester.widget<Text>(find.byKey(const Key('lighting.headline'))).data,
+          kDashSwitchHint);
+      expect(c.notices.notices.first.title, kDashSwitchHint);
+      c.dispose();
+    });
+
+    testWidgets('All lights off in the Control Center', (tester) async {
+      final b = relayBackend(values: relayReady(on: {'light.running': true}));
+      final c = await pumpDash(tester, controllerFor(b));
+      final tiles = controlTiles(dash: c, bus: c.bus);
+      final t = tiles.firstWhere((t) => t.id == 'lightsoff');
+      expect(
+          (t.label, t.state, t.whileMoving), ('All lights off', 'Tap', true));
+      t.onTap!();
+      await tester.pump();
+      expect(b.accessories.calls, ['allOff']);
+      expect(c.lightsOff.lastMessage, 'Lights off');
+      b.accessories.moving = true;
+      final m = controlTiles(dash: c, bus: c.bus)
+          .firstWhere((t) => t.id == 'lightsoff');
+      expect((m.onTap, m.state), (null, 'Lights off'));
+      m.onHoldStart!();
+      await tester.pump(const Duration(seconds: 1));
+      m.onHoldEnd!(cancelled: false);
+      await tester.pump();
+      expect(b.accessories.calls.last, 'hold lights.all_off false');
+      c.dispose();
+    });
+
+    testWidgets('no relay box: no Control Center tile', (tester) async {
+      final c =
+          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      expect(controlTiles(dash: c, bus: c.bus).map((t) => t.id),
+          isNot(contains('lightsoff')));
       c.dispose();
     });
 
