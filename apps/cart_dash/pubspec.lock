@@ -141,7 +141,7 @@ packages:
     source: hosted
     version: "2.1.0"
   excar_driver:
-    dependency: "direct main"
+    dependency: transitive
     description:
       path: "../../packages/excar_driver"
       relative: true

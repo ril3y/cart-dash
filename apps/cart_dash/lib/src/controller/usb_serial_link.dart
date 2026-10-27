@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:cart_core/cart_core.dart' show SerialConnector;
-import 'package:excar_driver/excar_driver.dart'
-    show RxBuffer, SerialLink, assertReadOnlyFrame;
+import 'package:cart_core/serial_link.dart'
+    show RxBuffer, SerialConnector, SerialLink, assertReadOnlyFrame;
 import 'package:usb_serial/usb_serial.dart';
 
 /// FTDI FT232 on the head unit (the cart's controller cable).

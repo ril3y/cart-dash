@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cart_dash/src/controller/usb_serial_link.dart';
-import 'package:excar_driver/excar_driver.dart' show ForbiddenFrameException;
+import 'package:cart_core/serial_link.dart' show ForbiddenFrameException;
 import 'package:flutter_test/flutter_test.dart';
 
 /// A fake FTDI port: feed RX with [rx], collect writes in [written]. No
