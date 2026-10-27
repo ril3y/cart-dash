@@ -10,6 +10,8 @@ import 'bluetooth/phone_bluetooth.dart';
 import 'builtins.dart';
 import 'bus_model.dart';
 import 'cart_profile.dart';
+import 'control/notice_center.dart';
+import 'control/notice_producers.dart';
 import 'controller/controller_store.dart';
 import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
@@ -69,6 +71,7 @@ class DashController extends ChangeNotifier {
     HomeLayout? homeLayout,
     SkyContext? sky,
     WeatherService? weather,
+    NoticeCenter? notices,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -86,6 +89,7 @@ class DashController extends ChangeNotifier {
         homeLayout =
             homeLayout ?? HomeLayout.memory(registry, defaultHomeLayout()),
         weather = weather ?? WeatherService.none(),
+        notices = notices ?? NoticeCenter.memory(clock: clock),
         now = clock ?? DateTime.now,
         sky = sky ?? SkyContext(clock: clock),
         _trip =
@@ -109,6 +113,7 @@ class DashController extends ChangeNotifier {
     trail.attach(_bus);
     this.sky.attach(_bus);
     this.weather.attach(_bus);
+    _attachNotices(); // Control Center: notice producers.
     _bus.addListener(_watchPlug);
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
@@ -234,6 +239,19 @@ class DashController extends ChangeNotifier {
   /// widgets, the status-bar alert and the alert banner).
   final WeatherService weather;
 
+  /// Cart Dash's own notifications (the Control Center's list and the
+  /// top-bar badge), posted by [NoticeProducers] from the sources above.
+  final NoticeCenter notices;
+  late final NoticeProducers _noticeProducers = NoticeProducers(notices);
+
+  void _attachNotices() => _noticeProducers.attach(
+      bus: _bus,
+      weather: weather,
+      faultLog: faultLog,
+      sessionLog: sessionLog,
+      media: media,
+      wifi: wifi);
+
   DashBackend _backend;
 
   /// Claimed from the backend; only [AppHost] hands it on, and only to the
@@ -354,6 +372,7 @@ class DashController extends ChangeNotifier {
       trail.attach(_bus);
       sky.attach(_bus);
       weather.attach(_bus);
+      _attachNotices(); // Control Center: notice producers.
       _bus.addListener(_watchPlug);
       _sourceError = null;
       settings.sources = config;
@@ -383,6 +402,8 @@ class DashController extends ChangeNotifier {
     trail.dispose();
     sky.dispose();
     weather.dispose();
+    _noticeProducers.dispose();
+    notices.dispose();
     _bus.dispose();
     _media.dispose();
     _wifi?.dispose();

@@ -6,6 +6,8 @@ import io.flutter.embedding.engine.FlutterEngine
 class MainActivity : FlutterActivity() {
     private var screen: ScreenChannel? = null
     private var location: LocationChannel? = null
+    private var shade: ShadeChannel? = null
+    private var resumed = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -21,16 +23,27 @@ class MainActivity : FlutterActivity() {
         screen = ScreenChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         location = LocationChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         HeadUnitChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        // Control Center: Android's shade is collapsed when it opens anyway.
+        shade = ShadeChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         // Coming back to the front: make sure the GPS request is still there
         // (only on a unit that drops it, see LocationChannel).
         location?.resumed()
     }
 
+    // Control Center: focus lost while in front = the system shade (or
+    // another system window) came down over Cart Dash.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && resumed) shade?.focusLost()
+    }
+
     override fun onPause() {
+        resumed = false
         // The idle dimmer's backlight override never outlives the foreground.
         screen?.restore()
         super.onPause()

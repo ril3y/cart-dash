@@ -1,6 +1,7 @@
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../control/control_center.dart';
 import '../dash_controller.dart';
 import 'car_stage.dart';
 import 'focus_cluster.dart';
@@ -43,8 +44,13 @@ class ShellScaffold extends StatelessWidget {
         color: p.background,
         child: DefaultTextStyle.merge(
           style: TextStyle(color: p.text),
-          child: Column(children: [
-            const StatusBar(),
+          // Control Center: its state and panel layer (over the content
+          // side only), and the pull-down on the top bar.
+          child: ControlCenterHost(
+            infoWidth: focus ? FocusCluster.width : stageWidth,
+            top: StatusBar.height,
+            child: Column(children: [
+            const ControlCenterPull(child: StatusBar()),
             Expanded(
               child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -57,7 +63,7 @@ class ShellScaffold extends StatelessWidget {
                     const Rail(),
                   ]),
             ),
-          ]),
+          ])),
         ),
       ),
     );

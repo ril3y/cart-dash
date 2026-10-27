@@ -25,6 +25,9 @@
     <uses-permission android:name="android.permission.READ_LOGS"/>
     <!-- AndroidBtChannel.kt (Settings › Bluetooth on other units) needs
          BLUETOOTH, which reactive_ble_mobile already declares. -->
+    <!-- Control Center (ShadeChannel.kt): collapse Android's notification
+         shade when an edge swipe opens it over Cart Dash. Normal-level. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR"/>
     <application
         android:label="Cart Dash"
         android:name="${applicationName}"
