@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 
 import '../dash_controller.dart';
 import '../shell/status_bar.dart' show StatusBar;
+import '../system/home_key.dart';
 import 'control_panel.dart';
 import 'panel_brightness.dart';
 import 'shade_guard.dart';
@@ -248,6 +249,12 @@ class _ControlCenterHostState extends State<ControlCenterHost>
     unawaited(_statusBar?.load());
     unawaited(_brightness?.load());
     _center.onOpened = () => _dash?.notices.markAllSeen();
+    HomeKey.instance.presses.addListener(_homeKey);
+  }
+
+  /// The head unit's Home key closes the panel, like the rail's Home.
+  void _homeKey() {
+    if (_center.isOpen) _center.close();
   }
 
   @override
@@ -284,6 +291,7 @@ class _ControlCenterHostState extends State<ControlCenterHost>
   void dispose() {
     _dash?.removeListener(_dashChanged);
     _dash?.notices.removeListener(_noticesChanged);
+    HomeKey.instance.presses.removeListener(_homeKey);
     _shade?.stop();
     _statusBar?.dispose();
     _brightness?.dispose();

@@ -29,6 +29,7 @@ import 'src/media/album_art.dart';
 import 'src/registry.dart';
 import 'src/settings.dart';
 import 'src/sky/sky_context.dart';
+import 'src/system/home_key.dart';
 import 'src/trip/trip_tracker.dart';
 import 'src/weather/weather_providers.dart';
 import 'src/weather/weather_service.dart';
@@ -161,39 +162,42 @@ Future<void> main() async {
     backend = make(const SourceConfig());
   }
 
+  final controller = DashController(
+    backend: backend,
+    settings: settings,
+    registry: registry,
+    homeLayout: homeLayout,
+    sky: sky,
+    profile: profile,
+    trip: trip,
+    // Simulated data gets its own throwaway trip and the media simulator.
+    simTrip: TripTracker.memory(tripConfigFor(profile)),
+    headUnit: unit,
+    // Sends nothing until the owner turns on Settings › Sound.
+    sound: switch (unit.audio()) {
+      final a? => SoundSync(a, settings)..start(),
+      null => null,
+    },
+    media: media ?? NoMediaSource(),
+    simMedia: SimMediaSource(),
+    albumArt: albumArt,
+    chargerBle: chargerBle,
+    wifi: unit.wifi(),
+    phoneBluetooth: unit.phoneBluetooth(),
+    simWifi: SimWifiSource(),
+    faultLog: faultLog,
+    sessionLog: sessionLog,
+    offlineMaps: offlineMaps,
+    controllerStore: controllerStore,
+    backendFactory: make,
+    mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
+    weather: weather,
+    notices: notices,
+    // The head unit's Home key does what the rail's Home icon does.
+    homeKey: (HomeKey.instance..attach()).presses,
+  );
   runApp(DashApp(
-    controller: DashController(
-      backend: backend,
-      settings: settings,
-      registry: registry,
-      homeLayout: homeLayout,
-      sky: sky,
-      profile: profile,
-      trip: trip,
-      // Simulated data gets its own throwaway trip and the media simulator.
-      simTrip: TripTracker.memory(tripConfigFor(profile)),
-      headUnit: unit,
-      // Sends nothing until the owner turns on Settings › Sound.
-      sound: switch (unit.audio()) {
-        final a? => SoundSync(a, settings)..start(),
-        null => null,
-      },
-      media: media ?? NoMediaSource(),
-      simMedia: SimMediaSource(),
-      albumArt: albumArt,
-      chargerBle: chargerBle,
-      wifi: unit.wifi(),
-      phoneBluetooth: unit.phoneBluetooth(),
-      simWifi: SimWifiSource(),
-      faultLog: faultLog,
-      sessionLog: sessionLog,
-      offlineMaps: offlineMaps,
-      controllerStore: controllerStore,
-      backendFactory: make,
-      mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
-      weather: weather,
-      notices: notices,
-    ),
+    controller: controller,
   ));
 }
 

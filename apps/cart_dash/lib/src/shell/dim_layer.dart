@@ -9,6 +9,7 @@ import '../charge_stage.dart';
 import '../dash_controller.dart';
 import '../display/idle_dim.dart';
 import '../display/screen_brightness.dart';
+import '../system/home_key.dart';
 import '../time/wall_clock.dart';
 
 /// Burn-in protection over the whole shell (Settings › Display › Dim when
@@ -47,6 +48,7 @@ class DimLayerState extends State<DimLayer> with WidgetsBindingObserver {
           dash.headUnit?.screenBrightness() ??
           const NoScreenBrightness(),
     )..addListener(_stateChanged);
+    HomeKey.instance.presses.addListener(_homeKey);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -82,9 +84,12 @@ class DimLayerState extends State<DimLayer> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  void _homeKey() => idle.wake('home key');
+
   @override
   void dispose() {
     _tick?.cancel();
+    HomeKey.instance.presses.removeListener(_homeKey);
     WidgetsBinding.instance.removeObserver(this);
     idle.dispose();
     super.dispose();

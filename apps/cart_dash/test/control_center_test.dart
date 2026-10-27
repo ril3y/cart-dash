@@ -17,6 +17,7 @@ import 'package:cart_dash/src/head_unit/audio/sound_page.dart' show kSoundAppId;
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/system/home_key.dart';
 import 'package:cart_dash/src/weather/weather_service.dart';
 import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:cart_log/cart_log.dart';
@@ -1131,6 +1132,36 @@ void main() {
       await focusLost();
       await tester.pump();
       expect(calls, ['collapse']);
+      c.dispose();
+    });
+  });
+
+  group("the head unit's Home key", () {
+    testWidgets('from an app, goes Home like the rail icon', (tester) async {
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              app: kMediaAppId, homeKey: HomeKey.instance.presses));
+      expect(c.currentApp, kMediaAppId);
+      HomeKey.instance.press();
+      await tick(tester);
+      expect(c.currentApp, kHomeAppId);
+      c.dispose();
+    });
+
+    testWidgets('closes an open Control Center, on Home too', (tester) async {
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              homeKey: HomeKey.instance.presses));
+      await pullOpen(tester);
+      expect(panelOpen(tester), isTrue);
+      HomeKey.instance.press();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(panelOpen(tester), isFalse);
+      expect(c.currentApp, kHomeAppId);
       c.dispose();
     });
   });

@@ -1,14 +1,17 @@
 package com.ril3y.cartdash.cart_dash
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var screen: ScreenChannel? = null
     private var location: LocationChannel? = null
     private var shade: ShadeChannel? = null
+    private var home: MethodChannel? = null
     private var resumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,6 +49,17 @@ class MainActivity : FlutterActivity() {
         // Control Center: Android's shade is collapsed when it opens anyway.
         shade = ShadeChannel(this, messenger)
         SystemBarsChannel(messenger)
+        // The head unit's Home key (see onNewIntent).
+        home = MethodChannel(messenger, "cartdash/home")
+    }
+
+    // Cart Dash is the home screen: the Home key while it is in front comes
+    // here as a new home intent (singleTop). Flutter treats it like the
+    // rail's Home icon. Only CATEGORY_HOME: an `am start` after an install
+    // (MAIN/LAUNCHER) is not a Home press.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) home?.invokeMethod("home", null)
     }
 
     override fun onResume() {

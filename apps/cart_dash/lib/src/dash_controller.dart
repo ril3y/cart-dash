@@ -72,6 +72,7 @@ class DashController extends ChangeNotifier {
     SkyContext? sky,
     WeatherService? weather,
     NoticeCenter? notices,
+    this.homeKey,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -114,7 +115,12 @@ class DashController extends ChangeNotifier {
     _syncClock();
     settings.addListener(_syncClock);
     settings.addListener(notifyListeners);
+    homeKey?.addListener(goHome);
   }
+
+  /// The head unit's Home key (`HomeKey.instance.presses` on the unit):
+  /// each press does what the rail's Home icon does.
+  final Listenable? homeKey;
 
   /// What records from the bus (trip, faults, charge/trip log, controller
   /// store, power): attached to [backend] and [_bus] at start and after
@@ -420,6 +426,7 @@ class DashController extends ChangeNotifier {
 
   @override
   void dispose() {
+    homeKey?.removeListener(goHome);
     registry.removeListener(_registryChanged);
     settings.removeListener(_syncClock);
     settings.removeListener(_syncTripKeep);

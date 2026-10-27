@@ -369,6 +369,7 @@ DashController controllerFor(
   SessionLog? sessionLog,
   SoundSync? sound,
   WeatherService? weather,
+  Listenable? homeKey,
 }) =>
     DashController(
       backend: backend,
@@ -391,6 +392,7 @@ DashController controllerFor(
       sessionLog: sessionLog,
       sound: sound,
       weather: weather,
+      homeKey: homeKey,
       // Never the network in tests: a drawn grid.
       mapTiles: const MapTiles.grid(),
     );

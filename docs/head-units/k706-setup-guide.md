@@ -904,6 +904,7 @@ historical record. Rows aren't rewritten; corrections are added as new rows or n
 | 2026-10-27 ~11:38 EDT (Mac clock) | Controller cable back. The unit had rebooted (~10:47 EDT) with `persist.sys.qf.usb.debug=true` (trap 2; Cart Dash doesn't set it), so the port was in device mode with no hub or cable. Fix: flag back to false, port to host. Hub + `CC-CBL-EXCSE` (0403:6001) back, controller live (49.9 V) | `setprop persist.sys.qf.usb.debug false`; `echo host > …/5fff0000.usb/musb_mode` | — |
 | 2026-10-27 ~11:50 EDT (Mac clock) | Cart Dash build: idle dim also wakes on any roll over 0.3 mph, a pedal press and key-on (gear change and moving off already did); a manual Dim stays dim | adb install -r | reinstall older build |
 | 2026-10-27 ~11:55 EDT (Mac clock) | Cart Dash build `1f9a6f1`: Settings › Data sources "Use Cart Dash as the home screen" (opens the QF launcher picker; hidden while Cart Dash is Home, which it is) | adb install -r | reinstall older build |
+| 2026-10-27 ~12:05 EDT (Mac clock) | Cart Dash build: the Home key goes to Cart Dash's Home (like the rail icon), closes Control Center and wakes a dimmed screen. Checked with `adb shell input keyevent KEYCODE_HOME` from Media; the physical key still to confirm | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
