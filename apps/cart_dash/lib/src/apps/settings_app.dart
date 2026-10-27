@@ -22,7 +22,6 @@ import '../shell/car_stage.dart' show sceneLightFor;
 import '../shell/pane.dart';
 import '../shell/top_bar_stats.dart';
 import '../system/adb_keeper.dart';
-import '../time/system_time.dart';
 import '../time/time_page.dart';
 import '../time/wall_clock.dart';
 import '../wifi/wifi_page.dart';
@@ -79,7 +78,7 @@ class SettingsPane extends StatelessWidget {
             title: 'Top bar',
             onBack: () => dash.openSettings('display'),
             child: const _TopBarSection()),
-        'time' => TimePage(onBack: back, system: SystemTime.platform()),
+        'time' => TimePage(onBack: back, system: dash.headUnit?.systemTime()),
         'home' =>
           _Page(title: 'Home', onBack: back, child: const _HomeSection()),
         'media' =>
@@ -1184,7 +1183,7 @@ class _TopBarSection extends StatelessWidget {
 
 /// Developer: keep adb on (AdbKeeper.kt). The K706 firmware turns adb off at
 /// every key-on; with WRITE_SECURE_SETTINGS granted over adb, Cart Dash puts
-/// it back. Hidden where there is no Android.
+/// it back. Hidden where the head unit has no [AdbKeeper] (off Android).
 class _AdbSection extends StatefulWidget {
   const _AdbSection();
 
@@ -1193,7 +1192,7 @@ class _AdbSection extends StatefulWidget {
 }
 
 class _AdbSectionState extends State<_AdbSection> {
-  static const _keeper = AdbKeeper();
+  late final AdbKeeper? _keeper = DashScope.read(context).headUnit?.adbKeeper();
   AdbStatus? _status;
   bool _busy = false;
 
@@ -1204,14 +1203,16 @@ class _AdbSectionState extends State<_AdbSection> {
   }
 
   Future<void> _refresh() async {
-    final s = await _keeper.status();
+    final keeper = _keeper;
+    if (keeper == null) return;
+    final s = await keeper.status();
     if (mounted) setState(() => _status = s);
   }
 
   Future<void> _set(bool on) async {
     setState(() => _busy = true);
     try {
-      final s = await _keeper.setKeepOn(on);
+      final s = await _keeper?.setKeepOn(on);
       if (mounted) setState(() => _status = s);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1220,7 +1221,7 @@ class _AdbSectionState extends State<_AdbSection> {
 
   @override
   Widget build(BuildContext context) {
-    if (!AdbKeeper.supported) return const SizedBox.shrink();
+    if (_keeper == null) return const SizedBox.shrink();
     final s = _status;
     final String sub;
     if (s == null) {

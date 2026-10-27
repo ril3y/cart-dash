@@ -1,5 +1,3 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -7,14 +5,10 @@ import 'package:flutter/services.dart';
 /// lowers it while dimmed and hands it back to the system on wake. It sets
 /// `WindowManager.LayoutParams.screenBrightness` on its own window only, so
 /// it needs no permission and ends with the window. Off Android every call
-/// is a no-op and the dim overlay does all the dimming.
+/// is a no-op and the dim overlay does all the dimming. Which one comes
+/// from the head unit (`HeadUnit.screenBrightness()`).
 abstract class ScreenBrightness {
   const ScreenBrightness();
-
-  /// The channel on Android, a no-op elsewhere.
-  factory ScreenBrightness.platform() => !kIsWeb && Platform.isAndroid
-      ? const _ChannelBrightness()
-      : const NoScreenBrightness();
 
   /// The backlight really changes (Android): the overlay then dims less.
   bool get supported;
@@ -38,8 +32,9 @@ class NoScreenBrightness extends ScreenBrightness {
   Future<void> restore() async {}
 }
 
-class _ChannelBrightness extends ScreenBrightness {
-  const _ChannelBrightness();
+/// Android: `cartdash/screen` `dim` / `restore`.
+class ChannelScreenBrightness extends ScreenBrightness {
+  const ChannelScreenBrightness();
 
   static const _channel = MethodChannel('cartdash/screen');
 

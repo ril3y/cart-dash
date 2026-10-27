@@ -1,10 +1,15 @@
 import 'dart:ui' show Size;
 
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/control/panel_brightness.dart';
+import 'package:cart_dash/src/display/screen_brightness.dart';
 import 'package:cart_dash/src/head_unit/head_unit.dart';
 import 'package:cart_dash/src/head_unit/resolver.dart';
 import 'package:cart_dash/src/head_unit/units/qf.dart';
+import 'package:cart_dash/src/time/system_time.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 /// The owner's K706 as `getprop` / `service check` showed it
 /// (docs/head-units/k706.md).
@@ -131,6 +136,30 @@ void main() {
       expect(unit.locationSourceFactory(), isNull);
       expect(unit.mediaSource(), isNull);
       expect(unit.wifi(), isNull);
+    });
+
+    test('Android system pieces come from Android units only', () {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      for (final id in ['qf', 'generic-android']) {
+        final unit = headUnitFor(id, _k706)!;
+        expect(unit.systemTime(), isA<AndroidSystemTime>(), reason: id);
+        expect(unit.screenBrightness(), isA<ChannelScreenBrightness>(),
+            reason: id);
+        expect(unit.panelBrightness(), isA<ChannelPanelBrightness>(),
+            reason: id);
+        expect(unit.shadeGuard(), isNotNull, reason: id);
+        expect(unit.systemBars(), isNotNull, reason: id);
+        expect(unit.adbKeeper(), isNotNull, reason: id);
+      }
+      final mac = headUnitFor(
+          'mac-dev', const HeadUnitIdentity(host: HostPlatform.macOS))!;
+      expect(mac.systemTime(), isNull);
+      expect(mac.screenBrightness(), isA<NoScreenBrightness>());
+      expect(mac.panelBrightness(), isNull);
+      expect(mac.shadeGuard(), isNull);
+      expect(mac.systemBars(), isNull);
+      expect(mac.adbKeeper(), isNull);
     });
   });
 

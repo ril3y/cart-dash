@@ -24,7 +24,8 @@ class DimLayer extends StatefulWidget {
 
   final Widget child;
 
-  /// The backlight; default [ScreenBrightness.platform] (no-op off Android).
+  /// The backlight; default the head unit's (`HeadUnit.screenBrightness()`,
+  /// a no-op off Android).
   final ScreenBrightness? screen;
 
   @override
@@ -40,9 +41,12 @@ class DimLayerState extends State<DimLayer> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    final dash = DashScope.read(context);
     idle = IdleDim(
-      settings: DashScope.read(context).settings,
-      screen: widget.screen ?? ScreenBrightness.platform(),
+      settings: dash.settings,
+      screen: widget.screen ??
+          dash.headUnit?.screenBrightness() ??
+          const NoScreenBrightness(),
     )..addListener(_stateChanged);
     WidgetsBinding.instance.addObserver(this);
   }

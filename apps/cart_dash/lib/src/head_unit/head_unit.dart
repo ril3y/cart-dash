@@ -3,7 +3,13 @@ import 'package:cart_core/cart_core.dart'
 import 'package:media_source/media_source.dart';
 
 import '../bluetooth/phone_bluetooth.dart';
+import '../control/panel_brightness.dart';
+import '../control/shade_guard.dart';
+import '../control/system_bars.dart';
+import '../display/screen_brightness.dart';
 import '../media/head_unit_volume.dart';
+import '../system/adb_keeper.dart';
+import '../time/system_time.dart';
 import '../wifi/wifi_source.dart';
 import 'audio/head_unit_audio.dart';
 
@@ -69,6 +75,29 @@ abstract class HeadUnit {
   /// One instance per call, so take it once (main.dart hands it to
   /// SoundSync).
   HeadUnitAudio? audio() => null;
+
+  /// The unit's clock settings (Settings › Time & date); null = Cart Dash
+  /// cannot see or change them here.
+  SystemTime? systemTime() => null;
+
+  /// This window's backlight for the idle dimmer; default a no-op (the dim
+  /// overlay then does all the dimming).
+  ScreenBrightness screenBrightness() => const NoScreenBrightness();
+
+  /// The Control Center's brightness slider; null = the slider is hidden.
+  /// Each call is a new one, owned (and disposed) by the caller.
+  PanelBrightness? panelBrightness() => null;
+
+  /// Keeps the system's notification shade collapsed behind the Control
+  /// Center; null = there is no system shade.
+  ShadeGuard? shadeGuard() => null;
+
+  /// Moves the system status bar off the glass (Settings › Display);
+  /// null = there is none to move.
+  SystemBars? systemBars() => null;
+
+  /// Developer: keeps adb on (Settings › Data sources); null = hidden.
+  AdbKeeper? adbKeeper() => null;
 
   @override
   String toString() => 'HeadUnit($id)';

@@ -1,5 +1,3 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -33,24 +31,26 @@ class AdbStatus {
 }
 
 /// Developer: keeps adb on where the head unit's firmware turns it off by
-/// itself (the K706's key-on check). Android only; elsewhere [status] is null.
+/// itself (the K706's key-on check). Android head units hand one out
+/// (`HeadUnit.adbKeeper()`); elsewhere there is none. A channel failure
+/// reads as null (logged), never a throw.
 class AdbKeeper {
   const AdbKeeper();
 
   static const _channel = MethodChannel('cartdash/adb');
 
-  static bool get supported => !kIsWeb && Platform.isAndroid;
+  Future<AdbStatus?> status() => _call('status');
 
-  Future<AdbStatus?> status() async {
-    if (!supported) return null;
-    final m = await _channel.invokeMethod<Map<Object?, Object?>>('status');
-    return m == null ? null : AdbStatus.fromMap(m);
-  }
+  Future<AdbStatus?> setKeepOn(bool on) => _call('setKeepOn', {'on': on});
 
-  Future<AdbStatus?> setKeepOn(bool on) async {
-    if (!supported) return null;
-    final m = await _channel
-        .invokeMethod<Map<Object?, Object?>>('setKeepOn', {'on': on});
-    return m == null ? null : AdbStatus.fromMap(m);
+  Future<AdbStatus?> _call(String method, [Object? args]) async {
+    try {
+      final m =
+          await _channel.invokeMethod<Map<Object?, Object?>>(method, args);
+      return m == null ? null : AdbStatus.fromMap(m);
+    } on Object catch (e) {
+      debugPrint('adb: $method failed ($e)');
+      return null;
+    }
   }
 }

@@ -6,6 +6,7 @@ import '../../bluetooth/phone_bluetooth.dart';
 import '../../controller/usb_serial_link.dart' show usbSerialConnector;
 import '../../map/android_location.dart';
 import '../head_unit.dart';
+import 'android_system.dart';
 
 /// Any Android device Cart Dash does not recognise: standard Android only,
 /// none of the QF firmware paths. Sources default to the simulator (no cart
@@ -16,7 +17,7 @@ import '../head_unit.dart';
 /// sound settings: an audiofx EQ on session 0 would shape only what Android
 /// plays and is refused by some ROMs; left for when a non-QF unit needs it
 /// (docs/specs/head-unit-audio-eq.md, section 4).
-class GenericAndroidHeadUnit extends HeadUnit {
+class GenericAndroidHeadUnit extends HeadUnit with AndroidSystem {
   const GenericAndroidHeadUnit(super.identity);
 
   @override

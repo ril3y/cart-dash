@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:cart_ui/cart_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,9 +22,9 @@ abstract class SystemBars {
   Future<String?> hideStatusBar(bool hide);
 }
 
-/// The channel on Android, none elsewhere. Tests replace it.
-SystemBars? Function() systemBarsFactory =
-    () => !kIsWeb && Platform.isAndroid ? ChannelSystemBars() : null;
+/// Tests: replaces the head unit's (`HeadUnit.systemBars()`, the channel
+/// on Android, none elsewhere).
+SystemBars? Function()? systemBarsFactory;
 
 /// `cartdash/systembars` (SystemBarsChannel.kt).
 class ChannelSystemBars implements SystemBars {

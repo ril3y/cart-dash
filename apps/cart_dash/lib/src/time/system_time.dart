@@ -1,11 +1,9 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// The head unit's own clock settings, as far as Cart Dash can see or change
-/// them. Android-only; one channel (`cartdash/time`, TimeChannel.kt) so it can
-/// move behind the HeadUnit abstraction's `TimeCapability` later.
+/// them. Android head units hand one out (`HeadUnit.systemTime()`, one
+/// channel: `cartdash/time`, TimeChannel.kt); elsewhere there is none.
 class SystemTimeStatus {
   const SystemTimeStatus(
       {this.zone, this.utc, this.autoTime, this.autoTimeZone});
@@ -37,10 +35,6 @@ abstract class SystemTime {
   Future<SystemTimeStatus> status();
   Future<SetZoneResult> setZone(String id);
   Future<bool> openDateSettings();
-
-  /// The head unit's, on Android; null elsewhere (Mac dev, tests).
-  static SystemTime? platform() =>
-      !kIsWeb && Platform.isAndroid ? AndroidSystemTime() : null;
 }
 
 class AndroidSystemTime implements SystemTime {

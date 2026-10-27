@@ -13,6 +13,7 @@ import '../../wifi/wifi_source.dart';
 import '../audio/head_unit_audio.dart';
 import '../audio/qf_audio.dart';
 import '../head_unit.dart';
+import 'android_system.dart';
 
 /// One head-unit model on the QF platform: only what differs between
 /// models (name, screen, harness), never the platform behaviour itself.
@@ -61,7 +62,7 @@ QfModel qfModelFor(HeadUnitIdentity identity) => kQfModels
 /// QF-generic lives here — the firmware's Bluetooth music and volume,
 /// Wi-Fi, the Unisoc location service's GPS quirk; a [model] only adds
 /// model data. The cart is wired to the unit, so sources default to live.
-class QfHeadUnit extends HeadUnit {
+class QfHeadUnit extends HeadUnit with AndroidSystem {
   QfHeadUnit(super.identity, {QfModel? model})
       : model = model ?? qfModelFor(identity);
 
