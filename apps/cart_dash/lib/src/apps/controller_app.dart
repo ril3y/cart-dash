@@ -224,14 +224,25 @@ class _Group extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     final p = context.palette;
+    // The shell paints its background with a ColoredBox, which sits between
+    // these tiles and the app's Material: the header's and the rows' ink
+    // would be painted underneath it (invisible), and Flutter asserts on
+    // that for the ListTile inside ExpansionTile. A transparent Material
+    // here gives the ink a surface of its own; the text style is passed
+    // through so nothing else about the group changes.
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        initiallyExpanded: initiallyExpanded,
-        title: Text('$name (${values.length})',
-            style: t.body.copyWith(color: p.text, fontWeight: FontWeight.w700)),
-        children: [for (final v in values) _ValueRow(v)],
+      child: Material(
+        type: MaterialType.transparency,
+        textStyle: DefaultTextStyle.of(context).style,
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          initiallyExpanded: initiallyExpanded,
+          title: Text('$name (${values.length})',
+              style:
+                  t.body.copyWith(color: p.text, fontWeight: FontWeight.w700)),
+          children: [for (final v in values) _ValueRow(v)],
+        ),
       ),
     );
   }
