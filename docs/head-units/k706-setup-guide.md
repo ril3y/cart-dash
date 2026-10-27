@@ -234,6 +234,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~07:50 (unit clock) | Cart Dash build: charge readout on the stage made smaller so "Full in" clears the cart's roof | adb install -r | reinstall older build |
 | ~07:55 (unit clock) | Removed leftover vendor tasks (Sound app, Car Settings) from the back stack | `am stack remove` | none needed |
 | ~07:57 (unit clock) | Cart Dash build: Trips app (Now / History / Trends, trip recording to cart_log.db), Settings › Trips minimum length | adb install -r | reinstall older build |
+| ~08:05 (unit clock) | Cart Dash build: Settings › Sound (Cart Dash EQ, balance/fader, loudness; off by default, nothing sent until switched on) | adb install -r | reinstall older build; vendor Sound app re-applies its own settings at its next start |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
