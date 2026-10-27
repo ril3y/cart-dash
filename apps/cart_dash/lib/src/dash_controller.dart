@@ -17,6 +17,7 @@ import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
 import 'head_unit/audio/sound_sync.dart';
 import 'head_unit/head_unit.dart';
+import 'lighting/darkness.dart';
 import 'lighting/lighting_auto_settings.dart';
 import 'lighting/lighting_automation.dart';
 import 'log/session_log.dart';
@@ -88,6 +89,7 @@ class DashController extends ChangeNotifier {
     NoticeCenter? notices,
     PrefsRelayStore? relayStore,
     LightingAutoSettings? lightingAuto,
+    DarknessSource? darkness,
     this.homeKey,
     this.backendFactory,
     DateTime Function()? clock,
@@ -101,6 +103,7 @@ class DashController extends ChangeNotifier {
         _relayStatus = backend.relayStatus,
         relayStore = relayStore ?? PrefsRelayStore.memory(),
         lightingAutoSettings = lightingAuto ?? LightingAutoSettings.memory(),
+        _darkness = darkness,
         _bus = BusModel(backend.bus),
         _media = media ?? SimMediaSource(),
         _simMedia = simMedia,
@@ -172,14 +175,16 @@ class DashController extends ChangeNotifier {
 
   /// Lighting › Automatic.
   final LightingAutoSettings lightingAutoSettings;
+  final DarknessSource? _darkness;
 
-  /// Daytime running lights (relay spec §3
-  /// "Automations"): the same commands a tap would send, through the
-  /// accessory port.
+  /// Lighting's per-light rules (relay spec §3 "Automations"): the same
+  /// commands a tap would send, through the accessory port. Dark is dusk
+  /// to dawn where the cart is.
   late final LightingAutomation lightingAuto = LightingAutomation(
       port: () => _accessories,
       bus: () => _backend.bus,
       settings: lightingAutoSettings,
+      darkness: _darkness ?? SunDarkness(() => sky.fix),
       clock: now);
 
   bool _ticking = false;

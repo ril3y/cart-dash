@@ -428,8 +428,8 @@ void main() {
     c.dispose();
   });
 
-  // Lighting's automation: the status line (daytime running lights on with
-  // the key), and the Automatic settings.
+  // Lighting's rules: the status line (running lights on with the key, by
+  // default), and the Automatic settings (per-light chips).
   for (final dialog in [false, true]) {
     final name = dialog ? 'lighting_auto_settings_day' : 'lighting_auto_day';
     testWidgets(name, (tester) async {

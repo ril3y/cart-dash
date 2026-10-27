@@ -252,7 +252,7 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
           if (auto.isNotEmpty) {
             return Text(auto.join('\n'),
                 key: const Key('lighting.auto.status'),
-                maxLines: 2,
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: t.small);
           }
@@ -266,17 +266,33 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
   }
 }
 
-/// What Lighting's automation is doing, in words ("Auto: running lights
-/// on with the key"); nothing when it is off or running lights are not
-/// mapped.
-List<String> automationLines(LightingAutomation a) => [
-      if (a.runningLightsOn && a.mapped(kRunningLights))
-        a.paused
-            ? 'Running lights paused until the next key-on'
-            : 'Auto: running lights on with the key',
-    ];
+/// What Lighting's rules are doing, one short line per light whose rules
+/// hold now ("Running lights · off while charging"); nothing when no rule
+/// holds.
+List<String> automationLines(LightingAutomation a) {
+  if (a.held) {
+    final ruled = a.switched.any((l) => !a.settings.rulesFor(l.id).isEmpty);
+    return [if (ruled) 'All lights off until the next key-on'];
+  }
+  return [
+    for (final l in a.switched)
+      if (a.isManual(l.id) && !a.settings.rulesFor(l.id).isEmpty)
+        '${l.label} · manual for now'
+      else if (a.verdictFor(l.id)?.why case final why?)
+        '${l.label} · ${switch (why) {
+          LightOff.charging => 'off while charging',
+          LightOff.headlightsOff => 'off while the headlights are off',
+          LightOn.key => 'on with the key',
+          LightOn.headlights => 'on with the headlights',
+          LightOn.dark => 'on after dark',
+          _ => '',
+        }}',
+  ];
+}
 
-/// Lighting › Automatic: daytime running lights.
+/// Lighting › Automatic: each switched light's rules, as chips. On when
+/// any of Key on, Headlights on, Dark; Off when Charging or Headlights off
+/// (Off wins).
 Future<void> showLightingAutoSettings(BuildContext context) {
   final dash = context.dashRead;
   final s = dash.lightingAutoSettings;
@@ -288,36 +304,101 @@ Future<void> showLightingAutoSettings(BuildContext context) {
     builder: (context) => ListenableBuilder(
       listenable: s,
       builder: (context, _) {
-        final mapped = a.mapped(kRunningLights);
+        final lights = a.switched;
+        Widget chip(String key, String label, bool on, VoidCallback tap) =>
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: FilterChip(
+                  key: Key(key),
+                  visualDensity: VisualDensity.compact,
+                  label: Text(label),
+                  selected: on,
+                  onSelected: (_) => tap()),
+            );
         return AlertDialog(
           title: const Text('Automatic'),
           content: SizedBox(
-            width: 560,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Daytime running lights',
-                            style:
-                                t.body.copyWith(fontWeight: FontWeight.w600)),
-                        Text(
-                            mapped
-                                ? 'On while the key is on. Switch them off '
-                                    'yourself and they stay off until the '
-                                    'next key-on.'
-                                : 'Give a relay the running lights first.',
-                            style: t.caption),
-                      ]),
-                ),
-                const SizedBox(width: 12),
-                Switch(
-                    key: const Key('lighting.auto.drl'),
-                    value: a.runningLightsOn,
-                    onChanged: mapped ? (v) => s.runningLights = v : null),
-              ]),
-            ]),
+            width: 680,
+            child: lights.isEmpty
+                ? Text('Give a relay a light first.', style: t.caption)
+                : SingleChildScrollView(
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final l in lights)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SizedBox(
+                                      width: 190,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(top: 6),
+                                        child: Text(l.label,
+                                            style: t.body.copyWith(
+                                                fontWeight: FontWeight.w600)),
+                                      ),
+                                    ),
+                                    Expanded(child: Builder(builder: (context) {
+                                      final r = s.rulesFor(l.id);
+                                      Widget row(String title,
+                                              List<Widget> chips) =>
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                                bottom: 4),
+                                            child: Row(children: [
+                                              SizedBox(
+                                                  width: 80,
+                                                  child: Text(title,
+                                                      style: t.caption)),
+                                              ...chips,
+                                            ]),
+                                          );
+                                      return Column(children: [
+                                        row('On when', [
+                                          for (final (o, label) in const [
+                                            (LightOn.key, 'Key on'),
+                                            (
+                                              LightOn.headlights,
+                                              'Headlights on'
+                                            ),
+                                            (LightOn.dark, 'Dark'),
+                                          ])
+                                            chip(
+                                                'lighting.auto.${l.id}.${o.name}',
+                                                label,
+                                                r.on.contains(o),
+                                                () => s.setRules(
+                                                    l.id, r.toggleOn(o))),
+                                        ]),
+                                        row('Off when', [
+                                          for (final (o, label) in const [
+                                            (LightOff.charging, 'Charging'),
+                                            (
+                                              LightOff.headlightsOff,
+                                              'Headlights off'
+                                            ),
+                                          ])
+                                            chip(
+                                                'lighting.auto.${l.id}.${o.name}',
+                                                label,
+                                                r.off.contains(o),
+                                                () => s.setRules(
+                                                    l.id, r.toggleOff(o))),
+                                        ]),
+                                      ]);
+                                    })),
+                                  ]),
+                            ),
+                          Text(
+                              'Change a light yourself and it stays that way until '
+                              'what its rules watch changes. All lights off '
+                              'holds until the next key-on.',
+                              style: t.caption),
+                        ]),
+                  ),
           ),
           actions: [
             TextButton(
