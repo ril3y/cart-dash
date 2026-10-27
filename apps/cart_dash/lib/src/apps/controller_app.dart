@@ -52,31 +52,40 @@ class _ControllerPaneState extends State<ControllerPane> {
             back: true,
             onBack: _close),
         Expanded(
-          child: switch (tool) {
-            _Tool.mapping => InputMappingPage(onClose: _close),
-            _Tool.recorder => RecorderPage(onClose: _close),
-          },
+          // The tools' own rows start under the header: beside the HUD.
+          child: HudAvoid(
+            child: switch (tool) {
+              _Tool.mapping => InputMappingPage(onClose: _close),
+              _Tool.recorder => RecorderPage(onClose: _close),
+            },
+          ),
         ),
       ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const PaneHeader(title: 'Controller'),
-      const _Identity(),
-      const SizedBox(height: 8),
-      SegmentedButton<ControllerTab>(
-        key: const Key('controller.tabs'),
-        showSelectedIcon: false,
-        segments: const [
-          ButtonSegment(value: ControllerTab.live, label: Text('Live')),
-          ButtonSegment(value: ControllerTab.changes, label: Text('Changes')),
-          ButtonSegment(value: ControllerTab.power, label: Text('Power')),
-          ButtonSegment(value: ControllerTab.settings, label: Text('Settings')),
-          ButtonSegment(value: ControllerTab.faults, label: Text('Faults')),
-          ButtonSegment(value: ControllerTab.info, label: Text('Info')),
-        ],
-        selected: {_tab},
-        onSelectionChanged: (v) => setState(() => _tab = v.single),
-      ),
+      // The identity line and the tabs keep beside the HUD.
+      HudAvoid(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const _Identity(),
+        const SizedBox(height: 8),
+        SegmentedButton<ControllerTab>(
+          key: const Key('controller.tabs'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: ControllerTab.live, label: Text('Live')),
+            ButtonSegment(value: ControllerTab.changes, label: Text('Changes')),
+            ButtonSegment(value: ControllerTab.power, label: Text('Power')),
+            ButtonSegment(
+                value: ControllerTab.settings, label: Text('Settings')),
+            ButtonSegment(value: ControllerTab.faults, label: Text('Faults')),
+            ButtonSegment(value: ControllerTab.info, label: Text('Info')),
+          ],
+          selected: {_tab},
+          onSelectionChanged: (v) => setState(() => _tab = v.single),
+        ),
+      ])),
       const SizedBox(height: 12),
       Expanded(
         child: switch (_tab) {

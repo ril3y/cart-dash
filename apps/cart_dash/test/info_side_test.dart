@@ -1,4 +1,4 @@
-// The driver-info side (2026-10-26): the stage, the cluster and the gear
+// The driver-info side (2026-10-26): the stage, the driving HUD and the gear
 // and telltales on the left or the right (Settings › Display, default from
 // the cart profile), and the status bar's every item going somewhere.
 import 'dart:convert';
@@ -11,7 +11,7 @@ import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/shell/car_stage.dart';
-import 'package:cart_dash/src/shell/focus_cluster.dart';
+import 'package:cart_dash/src/shell/driving_hud.dart';
 import 'package:cart_dash/src/shell/rail.dart';
 import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_ui/cart_ui.dart';
@@ -145,74 +145,58 @@ void main() {
         c.dispose();
       });
 
-      testWidgets('a focused app on the ${side.name}: pane, cluster, rail',
-          (tester) async {
+      testWidgets(
+          'a focused app on the ${side.name}: the pane full width, the HUD '
+          'in its ${side.name} corner, the rail', (tester) async {
         final c = await pumpDash(
             tester,
             controllerFor(FakeBackend(values: cruising()),
                 app: 'builtin.trip', settings: sided(side)));
-        final cluster = rect(tester, find.byType(FocusCluster));
+        final hud = rect(tester, find.byType(DrivingHud));
         final pane = rect(tester, find.byKey(const Key('shell.pane')));
         final rail = rect(tester, find.byType(Rail));
-        expect(cluster.width, FocusCluster.width);
         expect(rail.right, 1280);
+        expect(pane.left, 0);
+        expect(pane.right, rail.left);
+        expect(hud.width, DrivingHud.width);
         switch (side) {
           case InfoSide.left:
-            expect(cluster.left, 0);
-            expect(pane.left, cluster.right);
-            expect(pane.right, rail.left);
+            expect(hud.left, DrivingHud.margin);
           case InfoSide.right:
-            expect(pane.left, 0);
-            expect(cluster.left, pane.right);
-            expect(cluster.right, rail.left);
-        }
-        // The hairline faces the pane.
-        final border = (tester
-                .widget<Container>(find.descendant(
-                    of: find.byType(FocusCluster),
-                    matching: find.byKey(const Key('cluster'))))
-                .decoration! as BoxDecoration)
-            .border! as Border;
-        switch (side) {
-          case InfoSide.left:
-            expect(border.right.style, BorderStyle.solid);
-            expect(border.left, BorderSide.none);
-          case InfoSide.right:
-            expect(border.left.style, BorderStyle.solid);
-            expect(border.right, BorderSide.none);
+            expect(hud.right, rail.left - DrivingHud.margin);
         }
         c.dispose();
       });
 
       testWidgets(
-          'the switch slides in from the ${side.name} edge; reduced motion '
-          'at once', (tester) async {
+          'back to Home the stage slides in from the ${side.name} edge; '
+          'reduced motion at once', (tester) async {
         final c = await pumpDash(
             tester,
             controllerFor(FakeBackend(values: parked()),
-                settings: sided(side)));
-        c.open('builtin.trip');
+                app: 'builtin.trip', settings: sided(side)));
+        c.goHome();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 60));
-        final mid = rect(tester, find.byType(FocusCluster));
+        final mid = rect(tester, find.byType(CarStage));
         await tick(tester);
-        final end = rect(tester, find.byType(FocusCluster));
+        final end = rect(tester, find.byType(CarStage));
         switch (side) {
           case InfoSide.left:
             expect(mid.left, lessThan(end.left));
           case InfoSide.right:
             expect(mid.left, greaterThan(end.left));
         }
-        c.goHome();
+        c.open('builtin.trip');
         await tick(tester);
         tester.platformDispatcher.accessibilityFeaturesTestValue =
             const FakeAccessibilityFeatures(disableAnimations: true);
         addTearDown(
             tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
         await tester.pump();
-        c.open('builtin.trip');
+        c.goHome();
         await tester.pump();
-        expect(rect(tester, find.byType(FocusCluster)), end);
+        expect(rect(tester, find.byType(CarStage)), end);
         c.dispose();
       });
 
@@ -238,13 +222,13 @@ void main() {
               await tick(tester);
               expect(tester.takeException(), isNull, reason: a.id);
               if (!moving) continue;
-              final speed = find
-                  .byKey(Key(c.focusLayout ? 'cluster.speed' : 'stage.speed'));
+              final speed =
+                  find.byKey(Key(c.focusLayout ? 'hud.speed' : 'stage.speed'));
               final t = tester.widget<Text>(speed);
               expect(t.data, '25', reason: a.id);
-              expect(t.style!.fontSize, greaterThanOrEqualTo(80), reason: a.id);
+              expect(t.style!.fontSize, greaterThanOrEqualTo(64), reason: a.id);
               final r = rect(tester, speed);
-              expect(r.height, greaterThanOrEqualTo(80), reason: a.id);
+              expect(r.height, greaterThanOrEqualTo(64), reason: a.id);
               expect(r.left, greaterThanOrEqualTo(0), reason: a.id);
               expect(r.right, lessThanOrEqualTo(1280), reason: a.id);
             }

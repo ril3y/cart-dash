@@ -71,6 +71,22 @@ String kwText(double? kw) {
   };
 }
 
+/// The driving HUD's one short limit line (it has about 180 px at 24 px):
+/// "Limit 25 mph", "Low battery"; null when nothing limits. Same reasons
+/// and warning flags as [limitLine].
+({String text, bool warning})? hudLimitLine(String? reason) {
+  final line = limitLine(reason);
+  if (line == null) return null;
+  final cap = RegExp(r'^Speed cap\s+(\d+)').firstMatch(reason!);
+  if (cap != null) return (text: 'Limit ${cap[1]} mph', warning: false);
+  return switch (reason) {
+    'Battery sag' => (text: 'Low battery', warning: true),
+    'Thermal' => (text: 'Running hot', warning: true),
+    'Power limited' => (text: 'Full power', warning: false),
+    _ => line,
+  };
+}
+
 const _months = [
   'Jan',
   'Feb',

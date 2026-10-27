@@ -138,7 +138,10 @@ class _MapPaneState extends State<MapPane> {
   Widget build(BuildContext context) {
     final dash = context.dash;
     if (_offline) {
-      return OfflineMapsView(onBack: () => setState(() => _offline = false));
+      // A list and its own header: it keeps beside the HUD.
+      return HudAvoid(
+          child:
+              OfflineMapsView(onBack: () => setState(() => _offline = false)));
     }
     return ListenableBuilder(
         listenable: dash.offlineMaps, builder: (context, _) => _pane(context));
@@ -175,7 +178,11 @@ class _MapPaneState extends State<MapPane> {
                           key: const Key('map.noGps'),
                           style: t.body.copyWith(color: p.textDim)),
                     ),
-                    Positioned(top: 12, left: 12, child: offlineButton),
+                    Positioned(
+                        top: 12,
+                        left: 12,
+                        child: HudAvoid(
+                            mode: HudAvoidMode.below, child: offlineButton)),
                   ]),
                 )
               : Stack(children: [
@@ -191,7 +198,11 @@ class _MapPaneState extends State<MapPane> {
                       if (_follow) setState(() => _follow = false);
                     },
                   ),
-                  Positioned(top: 12, left: 12, child: offlineButton),
+                  Positioned(
+                      top: 12,
+                      left: 12,
+                      child: HudAvoid(
+                          mode: HudAvoidMode.below, child: offlineButton)),
                   if (!gps.fix)
                     Positioned(
                       top: 16,
@@ -208,35 +219,38 @@ class _MapPaneState extends State<MapPane> {
                   Positioned(
                     top: 12,
                     right: 12,
-                    child: Column(children: [
-                      _MapButton(
-                          key: const Key('map.zoomIn'),
-                          icon: Icons.add_rounded,
-                          label: 'Zoom in',
-                          onTap: () => _zoom(1)),
-                      const SizedBox(height: 10),
-                      _MapButton(
-                          key: const Key('map.zoomOut'),
-                          icon: Icons.remove_rounded,
-                          label: 'Zoom out',
-                          onTap: () => _zoom(-1)),
-                      const SizedBox(height: 10),
-                      _MapButton(
-                        key: const Key('map.orientation'),
-                        icon: _headingUp
-                            ? Icons.navigation_rounded
-                            : Icons.explore_outlined,
-                        label: _headingUp ? 'Heading up' : 'North up',
-                        onTap: () => setState(() {
-                          _headingUp = !_headingUp;
-                          _placed = null;
-                          if (!_headingUp) {
-                            _rotation = 0;
-                            if (!_follow) _map.rotate(0);
-                          }
-                        }),
-                      ),
-                    ]),
+                    child: HudAvoid(
+                      mode: HudAvoidMode.below,
+                      child: Column(children: [
+                        _MapButton(
+                            key: const Key('map.zoomIn'),
+                            icon: Icons.add_rounded,
+                            label: 'Zoom in',
+                            onTap: () => _zoom(1)),
+                        const SizedBox(height: 10),
+                        _MapButton(
+                            key: const Key('map.zoomOut'),
+                            icon: Icons.remove_rounded,
+                            label: 'Zoom out',
+                            onTap: () => _zoom(-1)),
+                        const SizedBox(height: 10),
+                        _MapButton(
+                          key: const Key('map.orientation'),
+                          icon: _headingUp
+                              ? Icons.navigation_rounded
+                              : Icons.explore_outlined,
+                          label: _headingUp ? 'Heading up' : 'North up',
+                          onTap: () => setState(() {
+                            _headingUp = !_headingUp;
+                            _placed = null;
+                            if (!_headingUp) {
+                              _rotation = 0;
+                              if (!_follow) _map.rotate(0);
+                            }
+                          }),
+                        ),
+                      ]),
+                    ),
                   ),
                   if (!_follow)
                     Positioned(

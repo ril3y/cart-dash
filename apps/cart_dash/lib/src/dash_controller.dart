@@ -303,8 +303,8 @@ class DashController extends ChangeNotifier {
   /// screen still lands there (the pane is rebuilt from scratch).
   int get visit => _visit;
 
-  /// The open app takes the full width beside the compact cluster (the
-  /// focus layout): it wants focus, except Settings › Display, which keeps
+  /// The open app takes the full width under the driving HUD (the focus
+  /// layout): it wants focus, except Settings › Display, which keeps
   /// the stage (its colour swatches recolour the cart there).
   bool get focusLayout =>
       registry.wantsFocus(_current) &&

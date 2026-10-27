@@ -34,11 +34,12 @@ class SoundPane extends StatelessWidget {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const PaneHeader(title: 'Sound'),
         const SizedBox(height: 8),
-        Text(
-            key: const Key('sound.none'),
-            'This head unit has no sound settings Cart Dash can change. '
-            'Use its own sound app.',
-            style: context.type.small),
+        HudAvoid(
+            child: Text(
+                key: const Key('sound.none'),
+                'This head unit has no sound settings Cart Dash can change. '
+                'Use its own sound app.',
+                style: context.type.small)),
       ]);
     }
     return ListenableBuilder(
@@ -148,29 +149,37 @@ class _SoundBody extends StatelessWidget {
           child: const Text('Re-apply'),
         ),
       ),
-      Text(
-          key: const Key('sound.status'),
-          err != null
-              ? 'Not sent: $err'
-              : at != null
-                  ? 'Sent at ${displayClock.time(at)}'
-                  : 'Sending…',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: t.small.copyWith(color: err != null ? pal.warn : null)),
-      Text(
-          key: const Key('sound.info'),
-          "${switch (audio.scope) {
-            AudioScope.allSources => 'Applies to everything the stereo plays',
-            AudioScope.androidMediaOnly =>
-              'Applies only to audio this unit plays itself',
-          }}. The unit's own Sound app won't show these settings.",
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: t.caption),
-      const SizedBox(height: 8),
+      // The status, the note and the presets keep beside the HUD.
+      HudAvoid(
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(
+              key: const Key('sound.status'),
+              err != null
+                  ? 'Not sent: $err'
+                  : at != null
+                      ? 'Sent at ${displayClock.time(at)}'
+                      : 'Sending…',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.small.copyWith(color: err != null ? pal.warn : null)),
+          Text(
+              key: const Key('sound.info'),
+              "${switch (audio.scope) {
+                AudioScope.allSources =>
+                  'Applies to everything the stereo plays',
+                AudioScope.androidMediaOnly =>
+                  'Applies only to audio this unit plays itself',
+              }}. The unit's own Sound app won't show these settings.",
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: t.caption),
+          const SizedBox(height: 8),
+          if (audio.eq != null)
+            SizedBox(width: double.infinity, child: presets),
+        ]),
+      ),
       if (audio.eq != null) ...[
-        SizedBox(width: double.infinity, child: presets),
         const SizedBox(height: 6),
         Expanded(
           child: EqCurveEditor(

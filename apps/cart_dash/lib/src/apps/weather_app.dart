@@ -91,7 +91,9 @@ class _WeatherPaneState extends State<WeatherPane> {
         Expanded(child: WeatherEmptyState(weather: w))
       else
         Expanded(
-          child: ListView(
+          // The list passes under the HUD: it keeps beside it.
+          child: HudAvoid(
+              child: ListView(
             key: const Key('weather.list'),
             padding: const EdgeInsets.only(bottom: 12),
             children: [
@@ -132,7 +134,7 @@ class _WeatherPaneState extends State<WeatherPane> {
                   key: const Key('weather.source'),
                   style: context.type.caption),
             ],
-          ),
+          )),
         ),
     ]);
   }
@@ -623,7 +625,8 @@ class WeatherSettingsView extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneHeader(title: 'Weather settings', back: true, onBack: onBack),
       Expanded(
-        child: ListView(children: [
+        child: HudAvoid(
+            child: ListView(children: [
           const SectionLabel('Temperature'),
           SegmentedButton<TempUnit>(
             key: const Key('weather.units.temp'),
@@ -663,7 +666,7 @@ class WeatherSettingsView extends StatelessWidget {
               'hotspot included: alerts every 5 minutes, the forecast '
               'every 30.',
               style: t.small),
-        ]),
+        ])),
       ),
     ]);
   }

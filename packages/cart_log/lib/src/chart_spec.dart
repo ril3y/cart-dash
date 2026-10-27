@@ -8,11 +8,23 @@ enum ChartAxis { left, right }
 /// One plotted signal.
 class PlotSignal {
   const PlotSignal(this.key,
-      {required this.label, required this.axis, this.decimals = 1});
+      {required this.label,
+      required this.axis,
+      this.decimals = 1,
+      this.zeroBased = false,
+      this.magnitude = false});
   final String key;
   final String label;
   final ChartAxis axis;
   final int decimals;
+
+  /// The scale always includes 0 (speed, amps); otherwise it hugs the data
+  /// (volts).
+  final bool zeroBased;
+
+  /// Plot the size of the value, never its sign (speed: reverse is
+  /// negative on the bus), so a zero-based axis starts at 0.
+  final bool magnitude;
 
   String? get unit => Keys.spec(key)?.unit;
 }
@@ -48,7 +60,8 @@ class ChartSpec {
     sessionType: SessionTypes.charge,
     signals: [
       PlotSignal(Keys.chargerVolts, label: 'Volts', axis: ChartAxis.left),
-      PlotSignal(Keys.chargerAmps, label: 'Amps', axis: ChartAxis.right),
+      PlotSignal(Keys.chargerAmps,
+          label: 'Amps', axis: ChartAxis.right, zeroBased: true),
     ],
     bandKey: Keys.chargerStage,
   );
@@ -57,8 +70,13 @@ class ChartSpec {
   static const tripSpeed = ChartSpec(
     sessionType: SessionTypes.trip,
     signals: [
-      PlotSignal(Keys.speedMph, label: 'Speed', axis: ChartAxis.left),
-      PlotSignal(Keys.packCurrent, label: 'Amps', axis: ChartAxis.right),
+      PlotSignal(Keys.speedMph,
+          label: 'Speed',
+          axis: ChartAxis.left,
+          zeroBased: true,
+          magnitude: true),
+      PlotSignal(Keys.packCurrent,
+          label: 'Amps', axis: ChartAxis.right, zeroBased: true),
     ],
   );
 
@@ -67,7 +85,8 @@ class ChartSpec {
     sessionType: SessionTypes.trip,
     signals: [
       PlotSignal(Keys.packVoltage, label: 'Volts', axis: ChartAxis.left),
-      PlotSignal(Keys.packCurrent, label: 'Amps', axis: ChartAxis.right),
+      PlotSignal(Keys.packCurrent,
+          label: 'Amps', axis: ChartAxis.right, zeroBased: true),
     ],
   );
 }

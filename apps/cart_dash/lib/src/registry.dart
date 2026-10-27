@@ -18,7 +18,7 @@ import 'widgets/widget_spec.dart';
 ///   (Settings › Display › Top bar); a tap on one opens the app.
 /// - [rail]: has an icon on the right rail (Home, Media, Apps, Settings).
 /// - [focus]: opens full width (the focus layout): the car stage gives way
-///   to the compact cluster while the app is open. The owner can flip it per
+///   to the driving HUD while the app is open. The owner can flip it per
 ///   app (Apps › Edit); this is the default.
 class AppEntry {
   const AppEntry({

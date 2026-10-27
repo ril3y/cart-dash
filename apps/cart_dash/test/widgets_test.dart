@@ -12,7 +12,7 @@ import 'package:cart_dash/src/head_unit_frame.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/shell/car_stage.dart';
-import 'package:cart_dash/src/shell/focus_cluster.dart';
+import 'package:cart_dash/src/shell/driving_hud.dart';
 import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
@@ -256,13 +256,13 @@ void main() {
       await tester.tap(find.byKey(const Key('home.builtin.charging.status')));
       await tester.pump();
       expect(find.byType(ChargingPane), findsOneWidget);
-      // Charging has focus: the cluster stands in for the stage.
+      // Charging has focus: the HUD stands in for the stage.
       expect(find.byKey(const Key('stage.speed')), findsNothing);
-      expect(find.byKey(const Key('cluster.speed')), findsOneWidget);
+      expect(find.byKey(const Key('hud.speed')), findsOneWidget);
       await tap(tester, 'pane.back');
       expect(c.currentApp, 'builtin.home');
       expect(find.byKey(const Key('stage.speed')), findsOneWidget);
-      expect(find.byKey(const Key('cluster')), findsNothing);
+      expect(find.byKey(const Key('hud')), findsNothing);
       c.dispose();
     });
 
@@ -480,12 +480,12 @@ void main() {
         final texts = screenTexts(tester);
         final focus = c.registry.wantsFocus(id);
         expect(texts.where((t) => t == '0'), hasLength(1), reason: '$id speed');
-        // The cluster has no SOC (owner, 2026-10-26: the battery is in the
+        // The HUD has no SOC (owner, 2026-10-26: the battery is in the
         // top bar); a pane may still show it.
         expect(texts.where((t) => t == '88%'),
             hasLength(focus ? lessThanOrEqualTo(1) : 1),
             reason: '$id SOC');
-        // Reverse is the one deliberate repeat: the cluster's clear "R"
+        // Reverse is the one deliberate repeat: the HUD's clear "R"
         // state (the owner asked for it) beside the status-bar gear.
         expect(texts.where((t) => t == 'R'), hasLength(focus ? 2 : 1),
             reason: '$id gear');
@@ -770,9 +770,9 @@ void main() {
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       final charging = tester.element(find.byType(ChargingPane));
       final port = ChargerCommandScope.of(charging)!;
-      // The shell (status bar, cluster, rail) has no scope and no second
+      // The shell (status bar, HUD, rail) has no scope and no second
       // claim.
-      for (final k in ['status.clock', 'cluster.speed', 'rail.builtin.home']) {
+      for (final k in ['status.clock', 'hud.speed', 'rail.builtin.home']) {
         expect(
             ChargerCommandScope.of(tester.element(find.byKey(Key(k)))), isNull,
             reason: k);
@@ -843,7 +843,7 @@ void main() {
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       expect(text(tester, 'charging.headline'), 'Charge complete');
       // One SOC: the charger's 100, beside the status-bar battery (Charging
-      // has focus; the cluster has no SOC).
+      // has focus; the HUD has no SOC).
       expect(valueText(tester, 'status.soc'), '100');
       expect(screenTexts(tester).where((t) => t.contains('96')), isEmpty);
       c.dispose();
@@ -895,7 +895,7 @@ void main() {
           CartPalette.day.charge);
       expect(text(tester, 'trip.basis'), contains('148 Wh/mi (last 10 mi)'));
       // Range once: on the basis line (Trips has focus, the stage is away
-      // and the cluster has no range).
+      // and the HUD has no range).
       final range =
           RegExp(r'^Range (\d+) mi:').firstMatch(text(tester, 'trip.basis'));
       expect(range, isNotNull);
@@ -1083,11 +1083,11 @@ void main() {
           expect(find.byKey(const Key('pane.hidden')), findsNothing,
               reason: '$id has no moving placeholder');
           expectMinText(tester, find.byType(CarStage), id);
-          expectMinText(tester, find.byType(FocusCluster), id);
-          // Speed is always in view, on the stage or (focus) the cluster.
+          expectMinText(tester, find.byType(DrivingHud), id);
+          // Speed is always in view, on the stage or (focus) the HUD.
           expect(
-              find.byKey(Key(
-                  c.registry.wantsFocus(id) ? 'cluster.speed' : 'stage.speed')),
+              find.byKey(
+                  Key(c.registry.wantsFocus(id) ? 'hud.speed' : 'stage.speed')),
               findsOneWidget,
               reason: id);
           expectMinText(tester, find.byType(StatusBar), id);
