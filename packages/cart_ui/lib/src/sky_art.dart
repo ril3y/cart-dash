@@ -78,12 +78,13 @@ void _paintLit(
 /// moon colour with a faint earthshine, tilted to [limbDeg] when given
 /// (see [paintMoon]). The one moon painter for every surface:
 ///
+/// The Island scene's moon passes the real phase, position and `limbDeg`
+/// (via `SceneLight`).
+///
 /// TODO(moon): the weather night icon (apps/cart_dash
-/// lib/src/weather/weather_art.dart, `_body`'s crescent) and the Island
-/// scene's moon (island_scene.dart, the `paintMoon` call in the still
-/// layer) should pass the real phase and `limbDeg` from
-/// `DashController.sky.moon` once their owners pick this up; not wired
-/// yet.
+/// lib/src/weather/weather_art.dart, `_body`'s crescent) should pass the
+/// real phase and `limbDeg` from `DashController.sky.moon` once its owner
+/// picks this up; not wired yet.
 class MoonGlyph extends StatelessWidget {
   const MoonGlyph({
     super.key,

@@ -223,6 +223,59 @@ pack's scene; the car stage uses it in place of the grid. Settings keep `themePa
 - **Settings › Display**: "Theme" with a live swatch per pack (its palette, its scene lit by
   the sun now, a small arch and cart), then "Day and night" (the old Auto/Day/Night).
 
+### The scene behind the whole screen; Island v2 (2026-10-27)
+
+Owner, on the cart: the Island theme was weak, the cart looked like it stood on the water, and
+the sky, sea and beach should carry on behind the other widgets, for every theme.
+
+- **Full-screen scene.** `ShellScenery` (car_stage.dart) draws the theme's scene under
+  everything in the shell: status bar, stage, Home's widgets, panes, rail and the driving HUD
+  (`SceneBehind` in shell_scaffold.dart, the first child of the shell's ground). The car stage
+  draws no scene of its own and is see-through. A `SceneFrame` (fractions of the screen) lines
+  the scene up with the cart: the stage's centre line on the info side (272 px, or 912 px with
+  the info on the right) and the cart's wheels at the status bar plus `CarStage.cartBottom`
+  (660 px). The frame depends only on the side, so opening an app never repaints the scene.
+- **Cards over it.** Home's widgets are see-through tiles (`CartTile.color`,
+  `glassTile` = surface at 84 %), 20 px apart; an app's pane is a card (`PaneCard`: background
+  at 86 %, the Controller and Trips tables at 94 %) with 12-16 px of scene around it. Home has
+  no card of its own. The pane's content keeps its old width (600 px beside the stage, 934 px
+  focused). The driving HUD keeps its frosted card (background at 78 %, `SceneGlass.hud`, with
+  its small blur). A tinted fill rather than a backdrop blur under every card: a blur re-runs
+  on every motion frame. Contrast is tested (cart_ui `scene_test.dart`): both scenes rendered at
+  20 lights for both palettes; body text keeps 7:1 over the card on the scene's brightest and
+  darkest pixel (the moon's disc, the sun's core), secondary text 4.5:1 over its brightest and
+  darkest region, and the same for the HUD. Island's day secondary ink went a shade darker
+  (`#475A60`) for it.
+- **Island v2.** The horizon is 268 px above the cart's ground line, so the sea sits behind the
+  cart's upper body; the shoreline is 160 px above it under the cart (a sandy point) and curves
+  toward the viewer away from it, so the wheels always stand on sand (`IslandGeometry`, tested:
+  the foam's highest wash is 120+ px above the wheels across the cart's width). Layers: a sky
+  gradient through night, dawn pink / dusk purple, rose, golden and day; a far island with two
+  small palms; the sea in three tones with still wave rows; a path of light on the water under
+  a low sun or the moon; wet sand mirroring the sky; dry sand (moonlit at night); a dune with
+  fine dune grass rising at the far sides. Motion: stars (more as the sky darkens, a gentle
+  twinkle, none in the moon's glow), swells rolling in, glints, the glitter path under the sun
+  or the moon, foam washing at the shore.
+- **The real moon.** `SceneLight` carries the moon's altitude, azimuth and bright-limb angle
+  (`sceneLightFor(sky, moon)` from `SkyContext.moon`); the moon is drawn where it is (east
+  left, west right, altitude up the sky), at its phase and tilt via `paintMoon`, set into the
+  sea when below the horizon, pale by day. It is nudged sideways out of the stage's readout box
+  so it never sits under the speed or the kW. Without a position it falls back to a fixed spot
+  at night.
+- **Classic** keeps its look: the same grid (the horizon 206 px above the cart, as on the
+  stage), now running on to the screen edges behind the cards, the sky its plain background.
+- **Settings › Display**: each half of a theme's swatch is the screen in miniature (the scene,
+  the arch and cart, Home's see-through cards), drawn at 1280 x 720 and scaled down.
+- **Performance** (head unit: Unisoc, 1280 x 720). The still layers (Island's sky, sea, sand;
+  Classic's grid) are drawn once into a GPU image (`CachedPaint`, `Picture.toImageSync`) and
+  redrawn only when the light, palette, size or frame changes (about once a minute); every frame
+  after costs one textured quad. Only Island's motion layer repaints, on one 15 fps clock, in
+  its own repaint boundary: about 300 small draws a frame (190 stars at most, 4 swells, 90
+  glints, 30 glitter, 2 foam strokes). The scene sits in its own boundary under the shell, so
+  the widgets over it never repaint it (tested: bus updates, an app opened and closed while the
+  motion runs leave the still layer's paint count unchanged). No blur over the scene except the
+  HUD's small card. Reduced motion, a hidden app and the dim saver stop the clock as before.
+
 ### Sun arc Home widget: `builtin.map.sun` ("Sun and moon")
 
 Offered by the Map app (it comes from where the cart is; tapping opens the Map). Spans 1×1,
