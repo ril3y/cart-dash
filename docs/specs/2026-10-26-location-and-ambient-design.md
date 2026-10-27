@@ -1,6 +1,8 @@
 # Location, sun, tides and themes
 
-**Status:** DESIGN, 2026-10-26. Not built.
+**Status:** DESIGN, 2026-10-26. Slices 1 (sun and moon) and 3 (themes) BUILT
+2026-10-26; see [Built](#built-slices-1-and-3). Places, tides and the head-unit
+location capability are not built.
 
 The owner's goal, in their words: make location a first-class citizen ("lots of times the cart is about
 the island, the course etc"), show sunset and the sun's position on the main UI, maybe tides (an app
@@ -133,6 +135,112 @@ How themes are chosen:
 ## Questions for the owner
 
 - Which places matter first: home island, the course (which one; does it have holes worth mapping),
-  marina, club?
-- Sun arc on Home always, or only near sunrise/sunset?
+  marina, club? *(Open.)*
+- Sun arc on Home always, or only near sunrise/sunset? *(Not answered. Default built: a Home
+  widget the owner places and resizes like any other; it is not on the default page.)*
 - Theme ambition: one polished Island theme first, or a theme system with a picker straight away?
+  *(Not answered. Default built: a small theme system with exactly two themes, Classic (today's
+  look, pixel-identical, the default) and Island, and a picker in Settings › Display.)*
+
+## Built (slices 1 and 3)
+
+### Sun and moon: `packages/sky` (pure Dart)
+
+No Flutter, no data, no network; the Tides app can use it as is. All times are UTC.
+
+- `sunPosition(utc, lat, lon)` → `SunPosition(elevationDeg, azimuthDeg)`: the NOAA solar
+  position algorithm (the NOAA Solar Calculator spreadsheet), elevation with NOAA's refraction.
+- `SunDay.around(instant, lat, lon)`: the solar day whose noon is nearest `instant`:
+  `solarNoon`, `civilDawn`, `sunrise`, `goldenHourEnd` (+6° rising), `goldenHourStart` (+6°
+  setting), `sunset`, `civilDusk`, `alwaysUp` / `alwaysDown`, `elevationAt(t)`. Events are
+  found by bisection on the elevation curve (−0.833°, −6°, +6°), so a polar day or night comes
+  out as nulls instead of NaNs.
+- `nextSunrise(after, …)`, `nextSunset(after, …)`.
+- `SunPhase` (`night` / `dawn` / `golden` / `day` / `dusk`) and `sunPhase(elevation, rising:)`.
+- `moonPhase(utc)` → `MoonPhase(phase 0..1, illumination, waxing, ageDays, name)`: Meeus ch. 47
+  (main longitude terms) and ch. 48 (phase angle). Names: new, quarters and full within a day of
+  their instant, crescents and gibbous between.
+- `Sky.at(utc, lat, lon)`: all of the above in one value.
+- `sunDeclinationDeg`, `equationOfTimeMinutes`, `sunLongitudeDeg`, `julianDay` (helpers).
+
+Checked against published values (`packages/sky/test`): USNO one-day data for Washington DC
+(June solstice), Tampa (December solstice and 2026-10-26) and Greenwich (March equinox), every
+event within 90 s; NREL SPA's reference case (Reda & Andreas, NREL/TP-560-34302) within 0.05°;
+Meeus examples 25.a, 28.b and 48.a; USNO's April 2024 moon phases (the eclipse new moon) within
+0.002 of a lunation; Tromsø midsummer and midwinter. Public places only.
+
+### Position and context: `SkyContext` (app)
+
+- Input: a fresh `gps.*` fix; else the last good fix saved on the head unit (`sky.fix.v1`,
+  rounded to 0.01°, about 1 km, saved only from **live** fixes, never simulated ones); else no
+  sun data at all (the widget says "Waiting for GPS"; nothing is made up).
+- Recomputed on the app's existing minute tick, and at once when the first fix arrives or the
+  cart moves 5 km.
+- **Not on the vehicle bus.** Only cart_core holds the bus writer and its key registry is
+  vehicle data; computing the sun there would break cart_core's purity. It is exposed the way
+  the other app-level context is (trip meter, power monitor): `DashController.sky`, a
+  `ChangeNotifier` whose `sky` carries the values the design calls `sun.elevationDeg`,
+  `sun.azimuthDeg`, `sun.rise`, `sun.set`, `sun.goldenHourStart`, `sun.civilDusk`,
+  `sun.phase`, `moon.phase`, `moon.illumination`, plus `path` (the day's sun path sampled for
+  drawing) and `civilNight` (a `ValueListenable` that changes only at dusk and dawn). If
+  mini-apps need them, a read-only `sky.*` view can be added beside the bus later.
+
+### Real day/night
+
+`ThemeChoice.auto` (`autoNight` in `settings.dart`): night while the headlights are on; else
+civil night (sun more than 6° down) when there is sun data; else the old 19:00–07:00 schedule.
+The root only listens to `civilNight`, so the theme flips at real dusk and dawn without a
+rebuild every minute. Tested at Tampa: still day at 19:10 (schedule says night) until civil dusk
+19:14; still night at 07:05 (schedule says day) until civil dawn.
+
+### Themes: `ThemePack` (cart_ui)
+
+A theme is data: `id`, `name`, `blurb`, `day` and `night` `CartPalette`s and a `StageScene`.
+`CartTheme` now carries the pack; `context.themePack` reads it. `StageBackdrop` draws the
+pack's scene; the car stage uses it in place of the grid. Settings keep `themePack` (default
+`classic`; an unknown id falls back to Classic). `CartPalette` gained `sun` and `moon` colours
+(defaults, unused by Classic's existing widgets).
+
+- **Classic**: `CartPalette.day` / `.night` and `GroundGrid(horizon: .6)`, exactly as before.
+  Every existing golden is unchanged except three whose content changed: `settings_display_day`
+  and `_night` (the new picker) and `home_picker_day` (the new widget in the list).
+- **Island**: sea-glass palettes with a lagoon-teal accent (hue kept 30°+ from the charge green)
+  and a scene of sky, sea and sand (`IslandScene`):
+  - the sky follows the sun's elevation through keyframes: night, dusk purple / dawn pink, rose,
+    sunset orange, golden, day blue (separate dawn and dusk keys);
+  - colours are kept legible for the palette in force: under a day palette the sky never drops
+    below a soft tint, under a night palette never rises above a deep one (unit-tested at every
+    elevation), so the stage's ink always reads;
+  - the sun disc and glow sit by azimuth (east left, west right) and set into the sea; at night
+    stars, and the moon drawn at its phase;
+  - motion: glints on the water, the sun's glitter path, foam washing at the shoreline, stars
+    twinkling. One 15 fps clock, its own repaint boundary (the sky repaints about once a
+    minute); off under reduced motion, while the app is hidden, and when tickers are disabled
+    (the dim saver), so burn-in protection works as before.
+  - The scene reads only the sun context, so the simulator's demo GPS gives it a real sun, and
+    tests drive it with a fixed clock.
+- **Settings › Display**: "Theme" with a live swatch per pack (its palette, its scene lit by
+  the sun now, a small arch and cart), then "Day and night" (the old Auto/Day/Night).
+
+### Sun arc Home widget: `builtin.map.sun` ("Sun and moon")
+
+Offered by the Map app (it comes from where the cart is; tapping opens the Map). Spans 1×1,
+2×1 (default), 2×2; not on the default Home page.
+
+- Sun up: "Sunset 6:50", "in 25 m", and the arc: a thin horizon, the day's path (travelled part
+  solid gold, the rest dashed, under the horizon a fading trace), rise/set ticks and a glowing
+  sun dot. 2×1 adds when golden hour starts ("Golden hour 6:18", or "Golden hour now"); 2×2 has the headline "Sunset 6:50 · in 25 m", sunrise
+  and sunset under the arc's ticks, dawn, golden hour, dusk, and the moon.
+- After sunset: the next sunrise and its countdown, and the moon's phase (drawn) with how much
+  is lit; the 2×2 arc shows tomorrow's path.
+- Times are rounded to the minute, as almanacs give them.
+
+Goldens: `island_day`, `island_golden`, `island_dusk`, `island_night`,
+`island_settings_display_day`, `widget_sun_{small,wide,large}_{day,night}`.
+
+### Not done
+
+- Places (slice 2), tides (slice 4), the head-unit location capability (slice 5).
+- No "Course" scene, no "follow place" theme choice, no tide-driven shimmer, no headlights hint.
+- The moon is drawn at a fixed spot in the Island sky (its phase is real; its position is not
+  computed).
