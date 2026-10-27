@@ -179,7 +179,7 @@ const _sizes = {
   'Word8': 1,
 };
 
-List<VarDef> slimVars(List entries) {
+List<VarDef> slimVars(List<Object?> entries) {
   final seen = <String>{};
   final out = <VarDef>[];
   for (final e in entries.cast<Map<String, dynamic>>()) {
@@ -232,7 +232,7 @@ String? _str(Object? v) {
 }
 
 /// faults.py load_fault_table: keyed by code, the last row wins.
-List<FaultDef> slimFaults(List rows) {
+List<FaultDef> slimFaults(List<Object?> rows) {
   final byCode = <int, FaultDef>{};
   for (final r in rows.cast<Map<String, dynamic>>()) {
     final code = r['code'] as int;

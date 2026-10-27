@@ -138,7 +138,7 @@ class _Bin extends _Node {
 class _Parser {
   _Parser(this.t);
   final List<String> t;
-  var i = 0;
+  int i = 0;
 
   bool get done => i >= t.length;
   String? get peek => done ? null : t[i];

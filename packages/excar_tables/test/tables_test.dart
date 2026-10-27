@@ -156,7 +156,7 @@ void main() {
       expect(tables.keys, kShippedTables);
       for (final e in tables.entries) {
         for (final kind in ['parameters', 'faults']) {
-          final k = e.value[kind] as Map<String, dynamic>;
+          final k = (e.value as Map<String, dynamic>)[kind] as Map<String, dynamic>;
           expect(k['source'],
               startsWith('bintelli-excar/protocol/vartables_excarlive/'));
           expect(k['sourceSha256'], hasLength(64));
@@ -172,7 +172,7 @@ void main() {
       if (root.existsSync()) {
         for (final e in tables.entries) {
           for (final kind in ['parameters', 'faults']) {
-            final k = e.value[kind] as Map<String, dynamic>;
+            final k = (e.value as Map<String, dynamic>)[kind] as Map<String, dynamic>;
             final src = File('${root.parent.path}/${k['source']}');
             expect(sha256.convert(src.readAsBytesSync()).toString(),
                 k['sourceSha256']);
@@ -210,7 +210,7 @@ void main() {
         for (final e in (dump['scales'] as Map<String, dynamic>).entries)
           'U16${e.key}': e.value as num
       };
-      final rows = (dump['rows'] as List).cast<List>();
+      final rows = (dump['rows'] as List).cast<List<Object?>>();
       expect(rows, hasLength(1651));
       var checked = 0;
       for (final r in rows) {
@@ -239,7 +239,7 @@ void main() {
     });
 
     test('DirtyFlag0 reads 0xA5A5 and the bytes round-trip through unpack', () {
-      final rows = (dump['rows'] as List).cast<List>();
+      final rows = (dump['rows'] as List).cast<List<Object?>>();
       final r = rows.firstWhere((r) => r[0] == 'DirtyFlag0');
       expect((r[1] as int) & 0xFFFF, 0xA5A5);
       final v = t['DirtyFlag0'];
