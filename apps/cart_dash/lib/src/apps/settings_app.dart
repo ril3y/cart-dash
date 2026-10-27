@@ -7,7 +7,7 @@ import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../faults/expected_alarms.dart';
 import '../format.dart';
-import '../head_unit/audio/sound_page.dart';
+import '../head_unit/audio/sound_page.dart' show kSoundAppId;
 import '../head_unit/head_unit.dart';
 import '../settings.dart';
 import '../shell/car_stage.dart' show sceneLightFor;
@@ -58,7 +58,6 @@ class SettingsPane extends StatelessWidget {
       'home' => _Page(title: 'Home', onBack: back, child: const _HomeSection()),
       'media' =>
         _Page(title: 'Media', onBack: back, child: const _MediaSection()),
-      'sound' when dash.sound != null => SoundPage(onBack: back),
       'charger' =>
         _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
       'trips' =>
@@ -132,10 +131,10 @@ class _Root extends StatelessWidget {
                 ? 'Album art online'
                 : 'Album art off'),
         if (dash.sound != null)
+          // Sound is its own app; this entry opens it.
           _Entry('sound', Icons.graphic_eq_rounded, 'Sound',
-              value: dash.settings.soundControl
-                  ? dash.settings.soundProfile.preset
-                  : 'Head unit\'s own'),
+              value: dash.settings.soundProfile.preset,
+              onOpen: () => context.dashRead.open(kSoundAppId)),
         _Entry('charger', Icons.ev_station_rounded, 'Charger',
             value: released ? 'Released' : null),
         _Entry('trips', Icons.route_rounded, 'Trips',
@@ -158,8 +157,12 @@ class _Root extends StatelessWidget {
 }
 
 class _Entry extends StatelessWidget {
-  const _Entry(this.page, this.icon, this.label, {this.value, this.valueColor});
+  const _Entry(this.page, this.icon, this.label,
+      {this.value, this.valueColor, this.onOpen});
   final String page;
+
+  /// Instead of opening the Settings page [page] (an app of its own).
+  final VoidCallback? onOpen;
   final IconData icon;
   final String label;
   final String? value;
@@ -175,7 +178,7 @@ class _Entry extends StatelessWidget {
         key: Key('settings.page.$page'),
         semanticLabel: label,
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        onTap: () => context.dashRead.openSettings(page),
+        onTap: onOpen ?? () => context.dashRead.openSettings(page),
         child: SizedBox(
           height: 68,
           child: Row(children: [

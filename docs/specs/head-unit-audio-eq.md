@@ -1,10 +1,10 @@
 # Head unit audio: Cart Dash's own EQ, balance/fader, loudness and bass
 
-**Status:** FIRST SLICE BUILT (branch `eq-build`, 2026-10-27), **not yet run on the unit**.
-EQ, balance/fader and loudness are in, on the QF generic path only. See section 8 for what was
-built and how it differs from the sketch below. The reverse engineering was read-only: pulled
-APKs, prefs, getprop, dumpsys and logcat. No frame has been sent to a head unit; the first
-send is the owner's live test (section 6).
+**Status:** BUILT (2026-10-27). EQ, balance/fader and loudness are in, on the QF generic path
+only. The first slice was installed and works on the cart: the owner heard the changes. The
+rework after that (section 9) is on branch `eq-build` and is not yet installed. Section 8
+describes the first slice and how it differs from the sketch below. The reverse engineering
+was read-only: pulled APKs, prefs, getprop, dumpsys and logcat.
 
 The facts and frame layouts are in `docs/head-units/k706.md` (audio section, "Sound settings
 on the generic path", and the corrected "EQ from a third-party app"). Tags as there:
@@ -460,4 +460,68 @@ nothing animates (reduced motion is moot).
 - **Vendor-owned settings.** Bass, surround, subwoofer, delay and filters stay the vendor
   app's.
 - **ACC wake.** No re-apply on wake until live test 3 says it is needed.
+
+## 9. Rework after the first install (2026-10-27, owner feedback)
+
+Branch `eq-build`, rebased onto `feature/live-data`. It changes three things from section 8.
+
+**No on/off switch.** The owner's words: "the button to turn it on is dumb". On QF mcuGeneric
+units Cart Dash always owns the 0x80 and 0x81 frames.
+
+- `SoundSync` sends the saved profile at start, and again at 20 s and 60 s (after the
+  vendor's boot replay).
+- It sends again on every edit (throttled to 150 ms) and on Re-apply.
+- `DashSettings` no longer has `soundControl`. It saves `sound: {curveDb, preset, balance,
+  fader, loudness}`.
+- A first-slice save that still has `control` (true or false) loads as before; the flag is
+  ignored and dropped on the next save.
+- The page keeps a one-line note: "The unit's own Sound app won't show these settings."
+
+**Sound is its own app** (`builtin.sound`, `SoundPane` in `sound_page.dart`), not a Settings
+page.
+
+- It is registered last in `builtInApps()`. An owner's saved order puts a new built-in last
+  anyway.
+- Three places open it:
+  - a **Sound** button in the Media pane header;
+  - its tile in the Apps grid;
+  - Settings › Sound, which opens the app; its value shows the preset.
+- All three are absent when the unit has no `audio()`. The registry entry still exists and
+  stays enabled, so opening it directly shows "no sound settings" rather than failing.
+- **Width.** A `TODO(focus-layout)` in `builtins.dart` marks where the full-width flag goes
+  once the focus layout lands. `SoundPane` already has a wide layout from 800 px
+  (`kSoundWideFrom`).
+
+**One screen, no scrolling, no accidental moves.** The layout is a Column with nothing
+scrollable. From the top:
+
+- header with Re-apply;
+- the status line;
+- the scope and stale-values line;
+- the presets as one segmented row;
+- **the EQ graph, which takes all the height left over**;
+- a bottom strip with the balance/fader pad on the left, and the balance read-out, Centre
+  and Loudness beside it.
+
+The strip is 196 px high in today's 512 × 636 pane and 228 px in the wide one. Tests check
+that every control lies inside the pane at both 512 and 1000 px wide, and that there is no
+`Scrollable` in the whole app at 1280 × 720.
+
+How the controls respond to touch:
+
+- **EQ handles** respond only to a **vertical** drag that **starts within 32 px of a handle**
+  (`kHandleHitRadius`). The recognizer does not take part at all otherwise, so a drag that
+  starts anywhere else in the graph changes nothing.
+- **A tap in the graph** selects the nearest band without changing it. The read-out then
+  shows "125 Hz +4 dB" with − and + buttons that step that band by 1 dB. This is also the
+  accessible way to edit.
+- **The balance puck** moves only by a drag that starts on it (32 px) or by a deliberate tap,
+  which places it. A drag that starts anywhere else on the pad does nothing.
+
+Goldens:
+
+- `test/goldens/sound_app_day.png` and `sound_app_night.png`: the whole app at 1280 × 720,
+  in today's 512 px pane.
+- `test/goldens/sound_app_wide_day.png` and `sound_app_wide_night.png`: the pane alone at
+  1000 × 636, the focus layout's size.
 

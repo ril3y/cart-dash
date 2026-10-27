@@ -15,15 +15,16 @@ import 'apps/trip_app.dart';
 import 'apps/trips_app.dart';
 import 'apps/weather_app.dart';
 import 'apps/weather_widgets.dart';
+import 'head_unit/audio/sound_page.dart';
 import 'registry.dart';
 import 'widgets/home_layout.dart';
 import 'widgets/widget_spec.dart';
 
 /// Built-in apps, registered through the same API mini apps will use.
 /// Default order (rail and Apps drawer): Home, Media, Map, Charging, Battery,
-/// Trips, Controller, Lighting, Tides, Weather, Apps, Settings. Home shows
-/// the owner's widgets ([defaultHomeLayout] on first run); Lighting and
-/// Settings have none.
+/// Trips, Controller, Lighting, Tides, Weather, Apps, Settings, Sound. Home
+/// shows the owner's widgets ([defaultHomeLayout] on first run); Lighting
+/// and Settings have none.
 List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.home',
@@ -193,6 +194,20 @@ List<AppEntry> builtInApps() => [
         rail: true,
         locked: true,
         pane: (_) => const SettingsPane(),
+      ),
+      // The head unit's sound (EQ, balance/fader, loudness), last: an
+      // owner's saved order puts a new built-in last anyway. Listed only
+      // when the unit has `audio()` (Apps hides it otherwise; Media and
+      // Settings link to it the same way).
+      // TODO(focus-layout): declare the full-width flag here once the focus
+      // layout lands on feature/live-data, so Sound opens at ~1000 px with
+      // the stage hidden; SoundPane already switches to its wide layout
+      // from [kSoundWideFrom].
+      AppEntry(
+        id: kSoundAppId,
+        label: 'Sound',
+        icon: Icons.graphic_eq_rounded,
+        pane: (_) => const SoundPane(),
       ),
     ];
 

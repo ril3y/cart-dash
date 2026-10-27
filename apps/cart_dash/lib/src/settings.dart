@@ -85,7 +85,6 @@ class DashSettings extends ChangeNotifier {
   int _dimDelayMin = kDimDelayDefault;
   double _dimLevel = kDimLevelDefault;
   double _tripKeepM = kTripKeepMeters;
-  bool _soundControl = false;
   SoundProfile _sound = SoundProfile.flat;
 
   /// In-memory only (tests, goldens).
@@ -105,7 +104,6 @@ class DashSettings extends ChangeNotifier {
       int dimDelayMinutes = kDimDelayDefault,
       double dimLevel = kDimLevelDefault,
       double tripKeepMeters = kTripKeepMeters,
-      bool soundControl = false,
       SoundProfile? sound}) {
     return DashSettings._(null, defaultColor)
       .._theme = theme
@@ -122,7 +120,6 @@ class DashSettings extends ChangeNotifier {
       .._dimDelayMin = _capDelay(dimDelayMinutes)
       .._dimLevel = _capLevel(dimLevel)
       .._tripKeepM = _capTripKeep(tripKeepMeters)
-      .._soundControl = soundControl
       .._sound = sound ?? SoundProfile.flat;
   }
 
@@ -254,15 +251,8 @@ class DashSettings extends ChangeNotifier {
 
   static double _capTripKeep(double m) =>
       m.isFinite ? m.clamp(kTripKeepMin, kTripKeepMax) : kTripKeepMeters;
-  /// Settings › Sound › "Cart Dash controls sound" (default off): only
-  /// then is [soundProfile] sent to the head unit (SoundSync).
-  bool get soundControl => _soundControl;
-  set soundControl(bool on) {
-    _soundControl = on;
-    _changed();
-  }
-
-  /// The owner's sound, hardware-neutral (docs/specs/head-unit-audio-eq.md).
+  /// The owner's sound, hardware-neutral (docs/specs/head-unit-audio-eq.md);
+  /// SoundSync keeps the head unit on it (the Sound app).
   SoundProfile get soundProfile => _sound;
   set soundProfile(SoundProfile p) {
     if (p == _sound) return;
@@ -335,7 +325,7 @@ class DashSettings extends ChangeNotifier {
         },
         if (_albumArtOnline) 'albumArtOnline': true,
         if (_tripKeepM != kTripKeepMeters) 'tripKeepM': _tripKeepM,
-        'sound': {'control': _soundControl, ..._sound.toJson()},
+        'sound': _sound.toJson(),
         if (_chargerId != null)
           'charger': {'id': _chargerId, 'name': _chargerName},
         if (_chargerNoticeAcceptedAt != null)
@@ -375,10 +365,9 @@ class DashSettings extends ChangeNotifier {
     _albumArtOnline = j['albumArtOnline'] == true;
     if (j['tripKeepM'] case final num m) _tripKeepM = _capTripKeep(m.toDouble());
     final sound = j['sound'];
-    if (sound is Map) {
-      _soundControl = sound['control'] == true;
-      _sound = SoundProfile.fromJson(sound);
-    }
+    // The first slice also saved `control` (an on/off switch, since
+    // removed); it is ignored.
+    if (sound is Map) _sound = SoundProfile.fromJson(sound);
     final ch = j['charger'] as Map<String, dynamic>?;
     _chargerId = ch?['id'] as String?;
     _chargerName = ch?['name'] as String?;
