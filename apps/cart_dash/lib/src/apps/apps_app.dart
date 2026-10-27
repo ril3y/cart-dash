@@ -7,7 +7,7 @@ import '../shell/pane.dart';
 
 /// Apps: every enabled app as a tile (tap opens it); Edit switches to the
 /// list with on/off, full width (the focus layout) and order (persisted).
-/// Home, Apps and Settings are always on. Built-ins use the same registry mini apps will use (M6).
+/// Home, Apps and Settings are always on. Built-ins use the same registry mini apps will use.
 class AppsPane extends StatefulWidget {
   const AppsPane({super.key});
 

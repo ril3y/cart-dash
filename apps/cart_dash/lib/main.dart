@@ -194,8 +194,8 @@ Future<void> main() async {
   ));
 }
 
-/// Builds an unstarted backend (the DashController starts it), turning M0's
-/// unwired modes into readable errors. [serial] is the head unit's
+/// Builds an unstarted backend (the DashController starts it), turning the
+/// modes not wired yet into readable errors. [serial] is the head unit's
 /// controller cable (`excar: live` needs it).
 DashBackend makeBackend(SourceConfig c, CartAssets assets,
     {ChargerConnector? charger,
@@ -208,7 +208,7 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
         'in the app yet (use dart run tool/watch_bus.dart for replay)');
   }
   if (c.charger != SourceMode.sim && c.charger != SourceMode.live) {
-    throw UnsupportedError('Charger ${c.charger.name} is not wired in M0');
+    throw UnsupportedError('Charger ${c.charger.name} is not wired yet');
   }
   return CoreBackend.create(c, assets,
       bridgeConnector: tcpBridgeConnector,

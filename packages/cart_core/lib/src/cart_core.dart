@@ -149,7 +149,7 @@ class CartCore {
   ///   to the FTDI cable on the head unit).
   /// - Charger: `sim` ([simCharger] or a new [SimulatedCharger]), `live`
   ///   (needs [chargerConnector] from `cart_ble`, or [liveChargerTransport]);
-  ///   `replay` / `bridge` throw [UnsupportedError] in M0.
+  ///   `replay` / `bridge` throw [UnsupportedError] (not wired yet).
   /// - [lights]: the `body.lights` input; default a [SimLightsToggle] when
   ///   the controller is simulated, otherwise none ([NoLightsInput]).
   /// - [location]: builds the `gps.*` input (the app passes the head unit's
@@ -245,7 +245,7 @@ class CartCore {
         transport = make();
       case SourceMode.replay || SourceMode.bridge:
         throw UnsupportedError(
-            'charger ${config.charger.name} is not wired in M0');
+            'charger ${config.charger.name} is not wired yet');
     }
 
     final charger = ChargerBusSource(
@@ -475,12 +475,13 @@ class CartCore {
   /// Battery health from the charge history with `charger_health`.
   ///
   /// Sim: demo history from a separate in-memory simulator. Other modes
-  /// need the read-only history sync (M2) and throw [UnsupportedError].
+  /// need the read-only history sync (not built yet) and throw
+  /// [UnsupportedError].
   Future<BatteryHealthView> batteryHealth(
       {List<WateringLog> watering = const []}) async {
     if (config.charger != SourceMode.sim) {
-      throw UnsupportedError('battery health needs the charge-history sync '
-          '(M2); only sim history is wired in M0');
+      throw UnsupportedError('battery health needs the charge-history sync, '
+          'which is not built yet; only sim history is wired');
     }
     final (history, total) = await simulatedChargeHistory();
     return evaluateBatteryHealth(
