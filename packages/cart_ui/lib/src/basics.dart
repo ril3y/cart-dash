@@ -16,12 +16,17 @@ class CartTile extends StatefulWidget {
     this.selected = false,
     this.radius = CartMetrics.tileRadius,
     this.semanticLabel,
+    this.color,
   });
 
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
   final bool selected;
+
+  /// The fill at rest ([CartPalette.surface] when null; Home's widgets
+  /// pass the see-through `glassTile` over the scene).
+  final Color? color;
   final double radius;
   final String? semanticLabel;
 
@@ -53,7 +58,7 @@ class _CartTileState extends State<CartTile> {
           duration: const Duration(milliseconds: 90),
           padding: widget.padding,
           decoration: BoxDecoration(
-            color: pressed ? p.surfaceHigh : p.surface,
+            color: pressed ? p.surfaceHigh : (widget.color ?? p.surface),
             borderRadius: BorderRadius.circular(widget.radius),
             boxShadow: p.isNight
                 ? null

@@ -51,8 +51,9 @@ class ShellScaffold extends StatelessWidget {
     final side = dash.settings.infoSide;
     return PopScope(
       canPop: false,
-      child: ColoredBox(
-        color: p.background,
+      // The theme's scene behind everything, the cards floating over it.
+      child: SceneBehind(
+        side: side,
         child: DefaultTextStyle.merge(
           style: TextStyle(color: p.text),
           child: LayoutBuilder(builder: (context, box) {
@@ -164,10 +165,11 @@ class _InfoSlotState extends State<_InfoSlot> {
 }
 
 /// The open app's pane: the same whether parked or moving. Beside the
-/// stage its inner edge is narrow (the stage's own margin is the gap);
+/// stage its inner edge is narrower (the stage's own margin is the gap);
 /// focused, it has the whole width beside the rail, the [DrivingHud] over
 /// its info-side corner ([hud], in the shell body's coordinates, handed to
-/// the app as [HudInsets]).
+/// the app as [HudInsets]). The padding is where the theme's scene shows
+/// around the app's [PaneCard].
 class ContentPane extends StatelessWidget {
   const ContentPane(
       {super.key, this.focus = false, this.side = InfoSide.left, this.hud});
@@ -180,11 +182,12 @@ class ContentPane extends StatelessWidget {
   final Rect? hud;
 
   /// Beside the stage, the stage on the left ...
-  static const EdgeInsets padding = EdgeInsets.fromLTRB(8, 8, 24, 20);
+  static const EdgeInsets padding = EdgeInsets.fromLTRB(12, 8, 12, 16);
 
   /// ... and on the right (the pane then starts at the screen edge).
-  static const EdgeInsets paddingStageRight = EdgeInsets.fromLTRB(24, 8, 8, 20);
-  static const EdgeInsets focusPadding = EdgeInsets.fromLTRB(24, 8, 24, 20);
+  static const EdgeInsets paddingStageRight =
+      EdgeInsets.fromLTRB(12, 8, 12, 16);
+  static const EdgeInsets focusPadding = EdgeInsets.fromLTRB(16, 8, 16, 16);
 
   @override
   Widget build(BuildContext context) {
@@ -198,33 +201,94 @@ class ContentPane extends StatelessWidget {
           };
     return Padding(
       padding: pad,
-      child: LayoutBuilder(builder: (context, box) {
-        final area = switch (hud) {
-          final r? when focus => HudArea(
-              rect: r.shift(Offset(-pad.left, -pad.top)),
-              paneSize: box.biggest,
-              side: side,
-              // The shell fills the screen; its body starts under the bar.
-              screenRect: r.shift(const Offset(0, StatusBar.height))),
-          _ => HudArea.none,
-        };
-        return HudInsets(
-          area: area,
-          child: Stack(children: [
-            Positioned.fill(
-              child: KeyedSubtree(
-                key: ValueKey('pane.$id'),
-                // A link into a section (the status bar's) starts it afresh.
+      child: PaneCard(
+        appId: id,
+        child: LayoutBuilder(builder: (context, box) {
+          // The app's origin in the shell body: the padding, then the
+          // card's own.
+          final inset = PaneCard.paddingFor(id);
+          final origin = Offset(pad.left + inset.left, pad.top + inset.top);
+          final area = switch (hud) {
+            final r? when focus => HudArea(
+                rect: r.shift(-origin),
+                paneSize: box.biggest,
+                side: side,
+                // The shell fills the screen; its body starts under the
+                // bar.
+                screenRect: r.shift(const Offset(0, StatusBar.height))),
+            _ => HudArea.none,
+          };
+          return HudInsets(
+            area: area,
+            child: Stack(children: [
+              Positioned.fill(
                 child: KeyedSubtree(
-                    key: ValueKey(dash.visit), child: AppHost(appId: id)),
+                  key: ValueKey('pane.$id'),
+                  // A link into a section (the status bar's) starts it
+                  // afresh.
+                  child: KeyedSubtree(
+                      key: ValueKey(dash.visit), child: AppHost(appId: id)),
+                ),
               ),
-            ),
-            // A new weather warning: a banner while moving, a takeover
-            // parked.
-            const Positioned.fill(child: WeatherAlertLayer()),
-          ]),
-        );
-      }),
+              // A new weather warning: a banner while moving, a takeover
+              // parked.
+              const Positioned.fill(child: WeatherAlertLayer()),
+            ]),
+          );
+        }),
+      ),
+    );
+  }
+}
+
+/// The shell's ground: the palette's background with the theme's scene on
+/// it ([ShellScenery], its own repaint boundary), behind [child].
+class SceneBehind extends StatelessWidget {
+  const SceneBehind({super.key, required this.side, required this.child});
+  final InfoSide side;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+        color: context.palette.background,
+        child: Stack(fit: StackFit.expand, children: [
+          ShellScenery(side: side),
+          child,
+        ]),
+      );
+}
+
+/// An app's pane floating over the theme's scene: a see-through card
+/// ([SceneGlass.pane]; nearly solid for the data-heavy [densePanes]) with
+/// [padding] inside. Home has no card of its own: its widgets are the
+/// cards, with the scene between them.
+class PaneCard extends StatelessWidget {
+  const PaneCard({super.key, required this.appId, required this.child});
+  final String appId;
+  final Widget child;
+
+  static const EdgeInsets padding = EdgeInsets.fromLTRB(8, 2, 8, 6);
+
+  /// Tables: the card is nearly solid.
+  static const Set<String> densePanes = {
+    'builtin.controller',
+    'builtin.trip',
+  };
+
+  /// The room inside [appId]'s card (none for Home).
+  static EdgeInsets paddingFor(String appId) =>
+      appId == kHomeAppId ? EdgeInsets.zero : padding;
+
+  @override
+  Widget build(BuildContext context) {
+    if (appId == kHomeAppId) return child;
+    return DecoratedBox(
+      key: const Key('shell.paneCard'),
+      decoration: BoxDecoration(
+        color: context.palette.glassPane(dense: densePanes.contains(appId)),
+        borderRadius: BorderRadius.circular(CartMetrics.tileRadius),
+      ),
+      child: Padding(padding: padding, child: child),
     );
   }
 }

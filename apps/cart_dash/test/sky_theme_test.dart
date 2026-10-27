@@ -8,9 +8,14 @@ import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/bus_model.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/display/idle_dim.dart';
+import 'package:cart_dash/src/head_unit_frame.dart';
+import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/shell/car_stage.dart';
 import 'package:cart_dash/src/shell/dim_layer.dart';
+import 'package:cart_dash/src/shell/shell_scaffold.dart';
+import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_dash/src/sky/sky_context.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:cart_ui/cart_ui.dart';
@@ -474,6 +479,150 @@ void main() {
         expect(tester.takeException(), isNull);
         c.dispose();
       });
+    }
+  });
+
+  group('the scene behind the whole screen', () {
+    DashController sceneAt(
+      DateTime at, {
+      String pack = 'island',
+      String app = 'builtin.home',
+      InfoSide side = InfoSide.left,
+      FakeBackend? backend,
+    }) =>
+        controllerFor(backend ?? FakeBackend(values: parkedTampa()),
+            clock: () => at,
+            app: app,
+            settings: DashSettings.memory(
+                themePack: pack, infoSide: side, timeZone: 'America/New_York'));
+
+    for (final pack in ['classic', 'island']) {
+      for (final side in InfoSide.values) {
+        testWidgets(
+            '$pack, info on the ${side.name}: full screen, the cart '
+            'on its ground', (tester) async {
+          final c =
+              await pumpDash(tester, sceneAt(kNoon, pack: pack, side: side));
+          final scenery = find.byKey(const Key('shell.scenery'));
+          expect(tester.getRect(scenery), Offset.zero & kHeadUnitSize);
+          expect(
+              find.descendant(
+                  of: scenery,
+                  matching:
+                      find.byType(pack == 'island' ? IslandScene : GroundGrid)),
+              findsOneWidget);
+          // Behind the status bar, the stage, the widgets and the rail:
+          // the first child of the shell's ground.
+          final behind = tester.widget<Stack>(find
+              .descendant(
+                  of: find.byType(SceneBehind), matching: find.byType(Stack))
+              .first);
+          expect(behind.children.first, isA<ShellScenery>());
+          // The stage draws no scene of its own.
+          expect(
+              find.descendant(
+                  of: find.byType(CarStage),
+                  matching: find.byType(StageBackdrop)),
+              findsNothing);
+          // The scene's frame is where the cart is.
+          final art = tester.getRect(find.byKey(const Key('stage.art')));
+          final frame = ShellScenery.frameFor(kHeadUnitSize, side);
+          expect(frame.focusX * 1280, closeTo(art.center.dx, 1));
+          expect(frame.ground * 720,
+              closeTo(StatusBar.height + CarStage.cartBottom, .01));
+          if (pack == 'island') {
+            // On sand: the waterline well above the cart's wheels.
+            final g = IslandGeometry(kHeadUnitSize, frame);
+            for (var x = art.left; x <= art.right; x += 4) {
+              expect(g.shoreAt(x) + IslandGeometry.wash,
+                  lessThan(art.bottom - 100),
+                  reason: 'x $x');
+            }
+          }
+          c.dispose();
+        });
+      }
+    }
+
+    testWidgets('Home widgets and panes are see-through cards; tables denser',
+        (tester) async {
+      final c = await pumpDash(tester, sceneAt(kNoon));
+      final tiles = tester.widgetList<CartTile>(find.descendant(
+          of: find.byKey(const Key('shell.pane')),
+          matching: find.byType(CartTile)));
+      expect(tiles, isNotEmpty);
+      for (final t in tiles) {
+        expect(t.color!.a, inExclusiveRange(.5, 1));
+      }
+      // Home has no card of its own: its widgets are the cards.
+      expect(find.byKey(const Key('shell.paneCard')), findsNothing);
+      double card() => (tester
+              .widget<DecoratedBox>(find.byKey(const Key('shell.paneCard')))
+              .decoration as BoxDecoration)
+          .color!
+          .a;
+      c.open('builtin.settings');
+      await tester.pump();
+      final pane = card();
+      expect(pane, inExclusiveRange(.5, 1));
+      c.open('builtin.controller');
+      await tester.pump();
+      expect(card(), inExclusiveRange(pane, 1));
+      c.dispose();
+    });
+
+    testWidgets('the widgets over it never repaint the still scene',
+        (tester) async {
+      final b = FakeBackend(values: {...parkedTampa(), Keys.speedMph: 0.0});
+      final c = await pumpDash(tester, sceneAt(kNight, backend: b));
+      await tester.pump(const Duration(seconds: 1));
+      final before = IslandSkyPainter.paints;
+      expect(before, greaterThan(0), reason: 'the scene has painted');
+      // The speed, the SOC and the power change; an app opens and Home
+      // comes back; the motion layer runs all the while.
+      for (final mph in [4.0, 9.0, 13.0]) {
+        b.put({Keys.speedMph: mph, Keys.powerKw: mph / 2});
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      c.open('builtin.settings');
+      await tester.pump(const Duration(milliseconds: 500));
+      c.goHome();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(IslandSkyPainter.paints, before);
+      expect(
+          (tester.state(find.byType(IslandScene)) as dynamic).running as bool,
+          isTrue);
+      c.dispose();
+    });
+
+    testWidgets('reduced motion: the full-screen scene is still',
+        (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final c = await pumpDash(tester, sceneAt(kNight));
+      expect(
+          (tester.state(find.byType(IslandScene)) as dynamic).running as bool,
+          isFalse);
+      c.dispose();
+    });
+
+    // Every app on Island, both sides, day and night: no overflow with the
+    // cards' margins.
+    for (final side in InfoSide.values) {
+      for (final (time, at) in [('day', kNoon), ('night', kNight)]) {
+        testWidgets('every app fits its card: ${side.name}, $time',
+            (tester) async {
+          final c = await pumpDash(tester, sceneAt(at, side: side));
+          for (final app in builtInApps()) {
+            c.open(app.id);
+            await tester.pump();
+            expect(tester.takeException(), isNull, reason: app.id);
+          }
+          c.dispose();
+        });
+      }
     }
   });
 

@@ -189,7 +189,7 @@ class _ThemePicker extends StatelessWidget {
     return ListenableBuilder(
       listenable: dash.sky,
       builder: (context, _) {
-        final light = sceneLightFor(dash.sky.sky);
+        final light = sceneLightFor(dash.sky.sky, dash.sky.moon);
         final night = p.isNight;
         return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (final (i, pack) in ThemePack.all.indexed) ...[
@@ -256,12 +256,15 @@ class _Swatch extends StatelessWidget {
   final Color cartColor;
 
   /// The night half's sky when it is not night now: a waxing gibbous moon
-  /// over the sea, so the preview shows what night looks like.
+  /// over the sea, high in the south-east above the stage, so the preview
+  /// shows what night looks like.
   static const _nightLight = SceneLight(
       sunElevationDeg: -24,
       sunAzimuthDeg: 250,
       moonPhase: .38,
-      moonIllumination: .85);
+      moonIllumination: .85,
+      moonAltitudeDeg: 34,
+      moonAzimuthDeg: 118);
 
   Widget _half(BuildContext context, {required bool dark}) {
     final palette = pack.palette(night: dark);
@@ -281,7 +284,7 @@ class _Swatch extends StatelessWidget {
       child: Stack(children: [
         Positioned.fill(child: ThemePreview(light: lit, cartColor: cartColor)),
         Positioned(
-          left: 8,
+          right: 8,
           bottom: 6,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

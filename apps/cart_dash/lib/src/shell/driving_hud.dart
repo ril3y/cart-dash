@@ -188,7 +188,7 @@ class DrivingHud extends StatelessWidget {
                   filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: p.background.withValues(alpha: .78),
+                      color: p.background.withValues(alpha: SceneGlass.hud),
                       borderRadius: shape,
                       border: Border.all(color: p.line),
                     ),

@@ -10,6 +10,7 @@
 library;
 
 export 'src/basics.dart';
+export 'src/cached_paint.dart';
 export 'src/cart_art.dart';
 export 'src/gauges.dart';
 export 'src/hold_to_confirm.dart';

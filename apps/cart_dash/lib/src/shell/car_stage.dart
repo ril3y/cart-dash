@@ -10,11 +10,17 @@ import '../charge_stage.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../info_side.dart';
+import '../sky/sky_context.dart';
+import 'rail.dart';
+import 'status_bar.dart';
 
 /// The car stage (544 px on the driver-info side; it gives way to the
 /// driving HUD while an app has focus): the cart inside the arch frame,
-/// in front of the theme's scene (Classic: the wireframe ground grid;
-/// Island: sky, sea and sand lit by the sun). Each fact appears here once:
+/// standing in the theme's scene (Classic: the wireframe ground grid;
+/// Island: sky, sea and sand lit by the sun). The scene is not the stage's:
+/// it is behind the whole screen ([ShellScenery]), lined up so the cart
+/// stands on its ground; the stage itself is see-through. Each fact appears
+/// here once:
 ///
 /// - SOC on top of the arch (inside it, big, while charging), and beside
 ///   it the range estimate from the Trip meter (not while charging, and
@@ -94,7 +100,6 @@ class CarStage extends StatelessWidget {
 
     return ClipRect(
       child: Stack(clipBehavior: Clip.none, children: [
-        const Positioned.fill(child: StageScenery()),
         Positioned(
           left: archLeft,
           top: archTop,
@@ -189,35 +194,60 @@ class CarStage extends StatelessWidget {
   }
 }
 
-/// The light for a scene from the sun context (null without sun data: the
-/// scene then stands in a light that matches the palette).
-SceneLight? sceneLightFor(Sky? s) => s == null
+/// The light for a scene from the sun context and the moon (null without
+/// sun data: the scene then stands in a light that matches the palette).
+SceneLight? sceneLightFor(Sky? s, [MoonNow? moon]) => s == null
     ? null
     : SceneLight(
         sunElevationDeg: s.sun.elevationDeg,
         sunAzimuthDeg: s.sun.azimuthDeg,
         rising: s.at.isBefore(s.day.solarNoon),
         moonPhase: s.moon.phase,
-        moonIllumination: s.moon.illumination);
+        moonIllumination: s.moon.illumination,
+        moonAltitudeDeg: moon?.position.altitudeDeg,
+        moonAzimuthDeg: moon?.position.azimuthDeg ?? 180,
+        moonLimbDeg: moon?.position.brightLimbScreenDeg);
 
-/// What is behind the cart: the theme's scene ([StageBackdrop]). Classic's
-/// grid takes no context; the Island scene is lit by the sun context and
-/// only this layer rebuilds when the sun moves (once a minute), never with
-/// the bus.
-class StageScenery extends StatelessWidget {
-  const StageScenery({super.key});
+/// The theme's scene behind the whole screen ([StageBackdrop]): under the
+/// status bar, the stage, Home's widgets, the panes and the rail, lined up
+/// so the cart stands on its ground ([SceneFrame]: the stage's centre line
+/// on the driver-info [side], the cart's wheels at [CarStage.cartBottom]).
+/// Classic's grid takes no context; the Island scene is lit by the sun
+/// context, and only this layer rebuilds when the sun moves (once a
+/// minute), never with the bus or the widgets over it. Its own repaint
+/// boundary, so nothing above repaints it.
+class ShellScenery extends StatelessWidget {
+  const ShellScenery({super.key, this.side = InfoSide.left});
+  final InfoSide side;
+
+  /// Where the cart stands on a [size] screen.
+  static SceneFrame frameFor(Size size, InfoSide side) {
+    final centre = switch (side) {
+      InfoSide.left => CarStage.centre,
+      InfoSide.right =>
+        size.width - Rail.width - CarStage.width + CarStage.centre,
+    };
+    return SceneFrame(
+        focusX: centre / size.width,
+        ground: (StatusBar.height + CarStage.cartBottom) / size.height);
+  }
 
   @override
-  Widget build(BuildContext context) {
-    if (context.themePack.scene == StageScene.grid) {
-      return const StageBackdrop();
-    }
-    final sky = context.dash.sky;
-    return ListenableBuilder(
-      listenable: sky,
-      builder: (context, _) => StageBackdrop(light: sceneLightFor(sky.sky)),
-    );
-  }
+  Widget build(BuildContext context) => RepaintBoundary(
+        key: const Key('shell.scenery'),
+        child: LayoutBuilder(builder: (context, box) {
+          final frame = frameFor(box.biggest, side);
+          if (context.themePack.scene == StageScene.grid) {
+            return StageBackdrop(frame: frame);
+          }
+          final sky = context.dash.sky;
+          return ListenableBuilder(
+            listenable: sky,
+            builder: (context, _) => StageBackdrop(
+                light: sceneLightFor(sky.sky, sky.moon), frame: frame),
+          );
+        }),
+      );
 }
 
 /// The stage render with the body-paint mask, or the vector silhouette.
