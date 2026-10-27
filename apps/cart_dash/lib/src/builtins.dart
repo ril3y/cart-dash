@@ -17,6 +17,9 @@ import 'apps/weather_app.dart';
 import 'apps/weather_widgets.dart';
 import 'dash_controller.dart';
 import 'head_unit/audio/sound_page.dart';
+import 'messages/messages_app.dart';
+import 'messages/messages_rail.dart';
+import 'messages/messages_widget.dart';
 import 'registry.dart';
 import 'shell/top_bar_stats.dart';
 import 'widgets/home_layout.dart';
@@ -169,7 +172,8 @@ List<AppEntry> builtInApps() => [
         label: 'Lighting',
         icon: Icons.lightbulb_outline_rounded,
         // On the rail once a relay box is bound; the Apps grid otherwise.
-        railIf: (c) => c.dash.relayStatus.binding != null,
+        rail: true,
+        railWhen: (c) => c.dash.relayStatus.binding != null,
         pane: (_) => const LightingPane(),
         widgets: [
           // Comfort toggles only; the host hands it the accessory port
@@ -215,6 +219,33 @@ List<AppEntry> builtInApps() => [
             spans: const [GridSpan.small, GridSpan.wide, GridSpan.large],
             defaultSpan: GridSpan.wide,
             builder: (_, span) => WeatherWidget(span: span),
+          ),
+        ],
+      ),
+      // The cart's mesh radio (the relay box): on the rail with its unread
+      // badge once a box is bound (docs/specs/2026-10-27-messages-app.md).
+      AppEntry(
+        id: kMessagesAppId,
+        label: 'Messages',
+        focus: true,
+        icon: Icons.chat_bubble_outline_rounded,
+        rail: true,
+        railWhen: messagesOnRail,
+        badge: messagesBadge,
+        pane: (_) => const MessagesPane(),
+        widgets: [
+          WidgetSpec(
+            id: 'builtin.messages.summary',
+            title: 'Messages',
+            spans: const [
+              GridSpan.small,
+              GridSpan.wide,
+              GridSpan.tall,
+              GridSpan.large
+            ],
+            defaultSpan: GridSpan.wide,
+            builder: (_, span) =>
+                MessagesWidgetHost(child: MessagesWidget(span: span)),
           ),
         ],
       ),

@@ -1,6 +1,7 @@
 # Messages: chat with the mesh from the dash (design of record)
 
-**Status:** design of record, 2026-10-27. Nothing is built. It sits on top of the relay-box design
+**Status:** BUILT in sim, 2026-10-27 (MA1-MA5 on `feature/messages-app`; see "As built" at the
+end). Not yet on the head unit. It sits on top of the relay-box design
 (`relay-box-and-mesh-integration.md`, "the relay spec"): the box is the cart's BM2 node, `MeshService`
 drains it into a `MessageStore`, and `builtin.messages` is the only holder of `MeshMessagePort`.
 Section 10 lists every place this spec amends the relay spec or the shell specs, with the reason.
@@ -14,10 +15,8 @@ quick-reply tiles with undo, text hidden while moving) and the auto-reply are re
 Owner's words: *"a chat like ui — look at the ui for the iphone app as inspiration"*, *"we want to
 produce notifications on messages"*, *"we want a full screen app and widget available as well"*.
 
-Alignment note: the relay worktree (`cart-dash-wt-relay`, branch `feature/relay-box`, at `98e40c5`)
-has no `bm2_client`, `MeshService` or `MessageStore` code yet. The names below are the relay spec's
-(sections 3, 4.2); the port and store shapes in section 8 are this spec's proposal for that agent to
-adopt or push back on.
+Alignment note: the relay build adopted the port and store shapes of section 8 (`MeshService`,
+`MessageStore` / `MessageView`, `MeshMessagePort` in `cart_core`); the Messages app is built on them.
 
 ---
 
@@ -771,15 +770,15 @@ start-up. Messages › Settings › Clear history (hold to confirm). Owner decis
 Fits after the relay plan's P0 (`bm2_client`, `FakeNode`) and inside its P1 ("Messages" is already in
 P1's scope); hardware checks ride P1b and P4.
 
-| Step | Work | Exit |
-|---|---|---|
-| **MA0** | Agree the port and store shapes (8.5, 8.1) with the relay worktree; `FakeNode` scripts for inbox records, acks, receipts, key-exchange lines | Contract tests compile against both |
-| **MA1** Read path | `SqliteMessageStore`, drain/cursor/epoch/gap, list and thread read-only, naming, states (9) | FakeNode inbound reaches list and thread; restart and gap tests; goldens of section 9 |
-| **MA2** Send path | Composer, the dash keyboard, quick replies and editor, state machine, key-exchange strip, Unknown / Not sent | State-machine table green; moving-changes-nothing test |
-| **MA3** Notifications | `MessageAlerts`, banner layer, chime and TTS channels, rail badge, notices, wake, rate limits | Overlay-order and HUD tests; banner goldens |
-| **MA4** Home widget | `builtin.messages.summary` at four spans | Widget goldens |
-| **MA5** Contacts | Petnames and stars, `fav` mirror and import, new conversation and peers, identity sheet | Sheet goldens; `fav` wire tests |
-| **On hardware** (relay P1b, P4) | End-to-end with a handheld over USB and BLE; receipt timing; TTS engine and chime routing on the QF001; banner while driving | Messages both ways while driving; no missed record across 20 key cycles |
+| Step | Work | Exit | Done |
+|---|---|---|---|
+| **MA0** | Agree the port and store shapes (8.5, 8.1) with the relay worktree; `FakeNode` scripts for inbox records, acks, receipts, key-exchange lines | Contract tests compile against both | ✅ relay build |
+| **MA1** Read path | `SqliteMessageStore`, drain/cursor/epoch/gap, list and thread read-only, naming, states (9) | FakeNode inbound reaches list and thread; restart and gap tests; goldens of section 9 | ✅ `706f5f6`, `37ac57a` |
+| **MA2** Send path | Composer, the dash keyboard, quick replies and editor, state machine, key-exchange strip, Unknown / Not sent | State-machine table green; moving-changes-nothing test | ✅ `37ac57a` |
+| **MA3** Notifications | `MessageAlerts`, banner layer, chime and TTS channels, rail badge, notices, wake, rate limits | Overlay-order and HUD tests; banner goldens | ✅ `37ac57a` |
+| **MA4** Home widget | `builtin.messages.summary` at four spans | Widget goldens | ✅ `37ac57a` |
+| **MA5** Contacts | Petnames and stars, `fav` mirror and import, new conversation and peers, identity sheet | Sheet goldens; `fav` wire tests | ✅ `37ac57a` (`fav` wire: relay build) |
+| **On hardware** (relay P1b, P4) | End-to-end with a handheld over USB and BLE; receipt timing; TTS engine and chime routing on the QF001; banner while driving | Messages both ways while driving; no missed record across 20 key cycles | 🧑 |
 
 ---
 
@@ -805,3 +804,44 @@ All twelve were answered on 2026-10-27; this spec follows them.
 11. **Auto-reply:** not built.
 12. **Text in banners and the widget:** always shown, parked or moving. Owner: "do not hide." Hear
     stays as an extra action, never a replacement for the text.
+
+---
+
+## As built (2026-10-27)
+
+Commits on `feature/messages-app`: `706f5f6` (store), `0ad8627` (core seam), `37ac57a` (app),
+`0367ca1` (tests and goldens).
+
+- **Code:** `apps/cart_dash/lib/src/messages/`: `sqlite_message_store.dart` (§8.2, §8.7),
+  `messages_app.dart` (pane, list, thread, composer), `message_views.dart` (new conversation,
+  identity, naming, quick replies, settings, Unknown, setup card), `message_bubble.dart`,
+  `ascii_keyboard.dart`, `message_format.dart`, `message_settings.dart`, `message_alerts.dart`,
+  `message_banner.dart`, `message_speech.dart`, `messages_widget.dart`, `messages_rail.dart`;
+  Android `SpeechChannel.kt` (`cartdash/speech`).
+- **Shared files touched (small):** `builtins.dart` (the entry), `registry.dart` (`railWhen`,
+  `badge`), `rail.dart` (badge; 6 px gaps and a 160 px volume track with a fifth app),
+  `shell_scaffold.dart` (the banner layer over the pane and the full-screen pane),
+  `dim_layer.dart` (DM wakes; tells alerts when the screen is awake), `dash_controller.dart`
+  (`messageAlerts`, `messageSettings`, `speech`, `MessagesWidgetHost`, `setComposeWide`),
+  `notice_route.dart` (`messages:<conv>`), `main.dart`, the manifest (`TTS_SERVICE` query).
+- **Core change (minimal):** `SimMeshKnobs` (`CartCore.simMesh`, `CoreBackend.simMesh`, null unless
+  `relay=sim`): the app may not import bm2_client, so this is how its tests reach the scripted box.
+  Not on `DashBackend`; no app can reach it.
+- **Differences from the design:**
+  - Messages › Settings are their own preferences key (`messages.v1`), not `settings.v1`.
+  - The key-exchange strip says "Setting up encryption with …'s node", the elapsed time, and the
+    stall text after 45 s; the box's individual stages are not surfaced by `MeshService` yet, so no
+    stage words (no fake ones either).
+  - Unknown offers "Hold to send again" only: the port has no delete, so "Delete from the dash" is
+    not built. "Clear history" exists on the store (`clearHistory`) but has no button yet.
+  - The "New relay box: this cart is now …" divider is not built.
+  - Beside the stage, the composer asks the shell for the full width while its keyboard is up
+    (`DashController.setComposeWide`); it drops back after Send or hide.
+  - The banner is one design (140 px, sender, time, two lines, Reply, Hear, ×), 10 s, the same
+    parked or moving; below 760 px wide its buttons go under the text.
+- **Tests:** `message_store_test.dart` (contract on both stores, retention, reopen),
+  `messages_test.dart` (26 widget tests), `messages_fakenode_test.dart` (end to end on the real core
+  in `relay=sim` with the SQLite store), `messages_goldens_test.dart` (31 shots × day and night);
+  `relay_box_test.dart` covers the sim seam.
+- **(verify) on the K706:** an offline English TTS voice; the chime's stream, level and ducking; a
+  DM waking the dimmed screen; end to end with a handheld.

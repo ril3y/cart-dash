@@ -34,6 +34,7 @@ class DimLayer extends StatefulWidget {
 
 class DimLayerState extends State<DimLayer> with WidgetsBindingObserver {
   late final IdleDim idle;
+  StreamSubscription<String>? _messageWakes;
   Timer? _tick;
   int _step = 0;
   bool _started = false;
@@ -48,6 +49,8 @@ class DimLayerState extends State<DimLayer> with WidgetsBindingObserver {
           dash.headUnit?.screenBrightness() ??
           const NoScreenBrightness(),
     )..addListener(_stateChanged);
+    // A direct message wakes the screen (Messages › Settings).
+    _messageWakes = dash.messageAlerts.wakes.listen(idle.wake);
     HomeKey.instance.presses.addListener(_homeKey);
     WidgetsBinding.instance.addObserver(this);
   }
@@ -75,6 +78,8 @@ class DimLayerState extends State<DimLayer> with WidgetsBindingObserver {
   }
 
   void _stateChanged() {
+    // Messages marks a thread read only while the screen is awake.
+    context.dashRead.messageAlerts.screenAwake = idle.awake;
     if (idle.awake) {
       _tick?.cancel();
       _tick = null;
@@ -89,6 +94,7 @@ class DimLayerState extends State<DimLayer> with WidgetsBindingObserver {
   @override
   void dispose() {
     _tick?.cancel();
+    unawaited(_messageWakes?.cancel());
     HomeKey.instance.presses.removeListener(_homeKey);
     WidgetsBinding.instance.removeObserver(this);
     idle.dispose();

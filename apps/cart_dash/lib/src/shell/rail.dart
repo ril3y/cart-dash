@@ -18,7 +18,7 @@ class Rail extends StatelessWidget {
     final dash = context.dash;
     final apps = [
       for (final a in dash.registry.enabled)
-        if (a.rail || (a.railIf?.call(context) ?? false)) a
+        if (a.rail && (a.railWhen?.call(context) ?? true)) a
     ];
     return Container(
       width: width,
@@ -30,11 +30,14 @@ class Rail extends StatelessWidget {
         const SizedBox(height: 8),
         for (final a in apps)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
+            // Five rail apps (Messages joins once a relay box is bound)
+            // still leave the volume its room.
+            padding: EdgeInsets.only(bottom: apps.length > 4 ? 6 : 10),
             child: _RailButton(
               key: Key('rail.${a.id}'),
               icon: a.icon,
               label: a.label,
+              badge: a.badge?.call(context),
               selected: dash.currentApp == a.id,
               onTap: () => a.id == kSettingsAppId
                   ? context.dashRead.openSettings()
@@ -44,9 +47,15 @@ class Rail extends StatelessWidget {
         const SizedBox(height: 4),
         Container(width: 48, height: 1.5, color: p.line),
         const Spacer(),
-        // A fifth rail app (Lighting, once a relay box is bound) takes room
-        // from the volume track.
-        _Volume(media: dash.media, track: apps.length > 4 ? 140 : 170),
+        // Lighting and Messages join the rail once a relay box is bound;
+        // the volume track gives them the room.
+        _Volume(
+            media: dash.media,
+            track: switch (apps.length) {
+              <= 4 => 170,
+              5 => 140,
+              _ => 84,
+            }),
       ]),
     );
   }
@@ -59,10 +68,12 @@ class _RailButton extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.badge,
   });
 
   final IconData icon;
   final String label;
+  final Widget? badge;
   final bool selected;
   final VoidCallback onTap;
 
@@ -83,7 +94,12 @@ class _RailButton extends StatelessWidget {
             color: selected ? p.surface : null,
             borderRadius: BorderRadius.circular(CartMetrics.tileRadius),
           ),
-          child: Icon(icon, size: 32, color: selected ? p.accent : p.text),
+          child: Stack(clipBehavior: Clip.none, children: [
+            Center(
+                child:
+                    Icon(icon, size: 32, color: selected ? p.accent : p.text)),
+            if (badge != null) Positioned(top: 2, right: 0, child: badge!),
+          ]),
         ),
       ),
     );
@@ -93,6 +109,8 @@ class _RailButton extends StatelessWidget {
 class _Volume extends StatelessWidget {
   const _Volume({required this.media, this.track = 170});
   final MediaSource media;
+
+  /// The volume track's height: shorter as relay apps join the rail.
   final double track;
 
   @override

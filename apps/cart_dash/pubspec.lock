@@ -831,7 +831,7 @@ packages:
     source: hosted
     version: "1.10.2"
   sqlite3:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: sqlite3
       sha256: "3145bd74dcdb4fd6f5c6dda4d4e4490a8087d7f286a14dee5d37087290f0f8a2"
@@ -951,7 +951,7 @@ packages:
     source: hosted
     version: "2.4.3"
   vector_tile:
-    dependency: "direct overridden"
+    dependency: "direct dev"
     description:
       name: vector_tile
       sha256: "43e32cd8e4a1ceede6ad61fbce1ac0ecc84380b6e6fbee52883f08774b12576f"

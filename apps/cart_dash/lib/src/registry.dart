@@ -16,7 +16,10 @@ import 'widgets/widget_spec.dart';
 ///   The bar makes it a tap target that opens the app.
 /// - [topBarStats]: live figures the owner can pin to the status bar
 ///   (Settings › Display › Top bar); a tap on one opens the app.
-/// - [rail]: has an icon on the right rail (Home, Media, Apps, Settings).
+/// - [rail]: has an icon on the right rail (Home, Media, Apps, Settings);
+///   [railWhen], when set, keeps it off the rail until it returns true
+///   (Messages: once a relay box is bound), and [badge] draws over the icon
+///   (Messages' unread count).
 /// - [focus]: opens full width (the focus layout): the car stage gives way
 ///   to the driving HUD while the app is open. The owner can flip it per
 ///   app (Apps › Edit); this is the default.
@@ -30,7 +33,8 @@ class AppEntry {
     this.status,
     this.topBarStats = const [],
     this.rail = false,
-    this.railIf,
+    this.railWhen,
+    this.badge,
     this.focus = false,
     this.fullScreen = false,
     this.locked = false,
@@ -46,9 +50,12 @@ class AppEntry {
   final List<TopBarStat> topBarStats;
   final bool rail;
 
-  /// On the rail only while this says so (Lighting: once a relay box is
-  /// bound); [rail] then is false.
-  final bool Function(BuildContext context)? railIf;
+  /// On the rail only while this says so (Lighting and Messages: once a
+  /// relay box is bound); null = always, when [rail] is set.
+  final bool Function(BuildContext context)? railWhen;
+
+  /// A badge over the rail icon (Messages: the unread count); null = none.
+  final Widget? Function(BuildContext context)? badge;
   final bool focus;
 
   /// Takes the whole screen while the cart is stopped: no top bar, rail,

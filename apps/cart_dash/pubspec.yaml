@@ -45,6 +45,9 @@ dependencies:
   # Sun and moon (sun arc, real day/night, the Island sky): pure Dart.
   sky:
     path: ../../packages/sky
+  # Messages history (lib/src/messages/sqlite_message_store.dart), on the
+  # same SQLite as cart_log's store; pinned to cart_log's version.
+  sqlite3: 2.9.4
   # Bundles libsqlite3 for cart_log's store (package:sqlite3) on Android;
   # pinned exact. macOS uses the system library.
   sqlite3_flutter_libs: 0.5.42
@@ -69,6 +72,7 @@ dev_dependencies:
     sdk: flutter
   shared_preferences_platform_interface: ^2.4.1
 
+  vector_tile: any
 flutter:
   uses-material-design: true
   assets:

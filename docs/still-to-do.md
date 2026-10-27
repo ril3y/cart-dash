@@ -48,6 +48,15 @@ Legend:
     been driven on the cart yet.
   - **First full charge** after the estimate went in: it should hold 99 % until equalize, then pin
     100 %.
+  - **Messages on the unit** ([spec](specs/2026-10-27-messages-app.md) §12, built on
+    `feature/messages-app`):
+    - Hear: Google TTS is the engine; check an offline English voice speaks (no voice: Hear is
+      hidden, never a dead button);
+    - the DM chime (ToneGenerator on the notification stream): audible over the music, and how the
+      QF routes and ducks it;
+    - a DM wakes the dimmed screen; the banner over Map and Media while driving;
+    - end to end with a handheld over the relay box: a DM both ways, Delivered from the handheld,
+      a box restart mid key exchange (Not sent, "relay box restarted").
 - **Decisions:**
   - **Dim level at night** (the Dim tile is 5 %): right or not?
   - **Relay box firmware split:** one decision. [spec](specs/relay-box-firmware-split.md) §6
@@ -116,8 +125,6 @@ Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
   - 🧑 P1b on the QF001 with the relay board over USB: enumeration and permission, output with
     DTR high/RTS low, zero resets over 200 opens (the plugin raises DTR+RTS together on open),
     a torn `send` not completed on reconnect;
-  - the Messages app UI, `SqliteMessageStore` and alerts on the agreed port
-    ([spec](specs/2026-10-27-messages-app.md) MA1-MA5);
   - 🧑 wire the running lights to the box through CH1's **NC** contact (they stay on if the box
     or head unit is off) and the head unit's ILL input to the headlight feed;
   - USB-only (owner, 2026-10-27): set the box's `ble mode off` on the bench once BM2's
@@ -150,6 +157,7 @@ Each needs a check on the cart:
 
 | When | What | Commit |
 |---|---|---|
+| 2026-10-27 | Messages app (MA1-MA5): SQLite history, two-pane chat with the dash's ASCII keyboard and quick replies, send states with earned checks, banner/chime/wake/notices, Hear (Android TTS), rail badge, Home widget; `SimMeshKnobs` seam for the sim box | `706f5f6`, `0ad8627`, `37ac57a`, `0367ca1` |
 | 2026-10-27 | Relay box taken into use on its own over USB ("Connected"); per-light rules (On when key on / headlights / dark, Off when charging / headlights off; running lights on with the key, off while charging); low beams sensed from ILL (no relay headlights, no headlight automation); running lights on the box through NC (inverted); light telltales on every screen; Lighting on the rail when a box is connected | `feature/lighting-auto` |
 | 2026-10-27 | Relay functions as bus signals (telltales, cart lights), USB-only, Messages contract in cart_core | `8e1f271`, `072e4a4` |
 | 2026-10-27 | Relay box in the app (sim): Lighting accessory grid with every tile state and a Home widget, Settings › Relay box, Data sources row, status glyph, notices, 303A:1001 device filter | `71cc4ee` |
