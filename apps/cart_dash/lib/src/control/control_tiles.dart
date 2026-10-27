@@ -6,11 +6,11 @@ import 'package:media_source/media_source.dart';
 import '../bus_model.dart';
 import '../charge_stage.dart';
 import '../dash_controller.dart';
-import '../display/idle_dim.dart';
 import '../head_unit/audio/sound_page.dart' show kSoundAppId;
 import '../head_unit/audio/sound_profile.dart';
 import '../settings.dart';
 import 'notice_route.dart';
+import 'panel_brightness.dart';
 
 /// One quick tile: its state, what a tap does and the page a long-press
 /// opens (docs/specs/2026-10-26-control-center.md, "Quick tiles").
@@ -56,7 +56,7 @@ class ControlTile {
 List<ControlTile> controlTiles({
   required DashController dash,
   required BusModel bus,
-  IdleDim? idle,
+  BrightnessDimmer? dimmer,
 }) {
   final s = dash.settings;
   final media = dash.media;
@@ -121,14 +121,20 @@ List<ControlTile> controlTiles({
       },
       page: NoticeRoute.settings('display'),
     ),
-    if (idle != null)
+    // The backlight at its lowest and back (not the screen saver). Like
+    // the brightness slider, it works while moving.
+    if (dimmer != null)
       ControlTile(
         id: 'dim',
-        icon: Icons.bedtime_rounded,
+        icon: dimmer.dimmed.value
+            ? Icons.brightness_low_rounded
+            : Icons.brightness_6_rounded,
         label: 'Dim',
-        state: 'now',
-        onTap: idle.saverNow,
+        state: dimmer.dimmed.value ? 'On' : 'Off',
+        active: dimmer.dimmed.value,
+        onTap: dimmer.toggleDim,
         page: NoticeRoute.settings('display'),
+        whileMoving: true,
       ),
     if (dash.sound != null)
       ControlTile(

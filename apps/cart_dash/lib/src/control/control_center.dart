@@ -1,14 +1,18 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui' show ImageFilter;
 
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 
 import '../dash_controller.dart';
 import 'control_panel.dart';
 import 'panel_brightness.dart';
 import 'shade_guard.dart';
+import 'system_bars.dart';
 
 /// Cart Dash's own pull-down (docs/specs/2026-10-26-control-center.md):
 /// quick tiles, the brightness and volume sliders, and the notifications.
@@ -17,70 +21,148 @@ import 'shade_guard.dart';
 /// - [ControlCenterHost] around the shell's column owns the open state
 ///   (a [ControlCenter]), the shade guard and the brightness;
 /// - [ControlCenterPull] around the top bar: a pull down that starts in
-///   our 56 px bar (below Android's edge zone) opens it, a fling too;
+///   the bar opens it, following the finger;
 /// - [ControlCenterLayer] over the body: the panel slides down over the
 ///   content side only, never over the driving info (the stage or the
 ///   focus cluster), whichever side that is ([infoOnRight]).
+///
+/// The panel follows the finger 1:1, like a phone's shade: [anim] holds how
+/// many pixels of it are revealed (0 closed, [panelHeight] open, more is a
+/// short rubber band). On release it settles open or closed by position
+/// (half way) and flick speed, easing out over [settleDuration].
 class ControlCenter extends ChangeNotifier {
   ControlCenter({required TickerProvider vsync})
-      : anim = AnimationController(
-            vsync: vsync,
-            duration: openDuration,
-            reverseDuration: closeDuration);
+      : anim = AnimationController.unbounded(vsync: vsync) {
+    anim.addStatusListener((s) {
+      if (s == AnimationStatus.completed && fullyOpen) onOpened?.call();
+    });
+  }
 
-  static const openDuration = Duration(milliseconds: 280);
-  static const closeDuration = Duration(milliseconds: 200);
+  static const settleDuration = Duration(milliseconds: 250);
 
-  /// A pull this far (px) opens it fully; it follows the finger.
-  static const double dragDistance = 420;
+  /// A flick faster than this (px/s) opens or closes whatever the position.
+  static const double flingVelocity = 400;
 
-  /// A flick faster than this (px/s) opens or closes whatever the distance.
-  static const double flingVelocity = 500;
+  /// The rubber band past fully open never goes further than this (px).
+  static const double rubberMax = 36;
 
-  /// 0 closed .. 1 open.
+  /// The panel's height until it has been laid out once.
+  static const double defaultHeight = 600;
+
+  /// Revealed pixels (unbounded above: the rubber band, see [reveal]).
   final AnimationController anim;
 
   /// Reduced motion (`MediaQuery.disableAnimations`): open and close at once.
   bool reduceMotion = false;
 
+  /// Called once the panel has settled fully open.
+  VoidCallback? onOpened;
+
+  double _height = defaultHeight;
   bool _open = false;
+  bool _dragging = false;
 
   /// Open, or opening (where it will settle).
   bool get isOpen => _open;
 
+  /// A finger is on it.
+  bool get dragging => _dragging;
+
+  /// Settled fully open.
+  bool get fullyOpen => _open && !_dragging && !anim.isAnimating;
+
+  /// The panel's laid-out height (px).
+  double get panelHeight => _height;
+  set panelHeight(double h) {
+    if (!h.isFinite || h <= 0 || h == _height) return;
+    _height = h;
+    if (!_open || _dragging) return;
+    // Open, or opening: settle at the new height.
+    if (anim.isAnimating) {
+      _settle(true);
+    } else {
+      anim.value = h;
+    }
+  }
+
+  /// 0 closed .. 1 open (the scrim and blur follow it).
+  double get progress => (anim.value / _height).clamp(0.0, 1.0);
+
+  /// How far the panel is drawn down (px): [anim] up to [panelHeight],
+  /// then a rubber band that tends to [rubberMax].
+  double get reveal {
+    final v = anim.value;
+    if (v <= _height) return v < 0 ? 0 : v;
+    return _height + rubberBand(v - _height);
+  }
+
+  /// [over] px pulled past open, as drawn: 1:1 at first, never past
+  /// [rubberMax].
+  static double rubberBand(double over) =>
+      rubberMax * (1 - 1 / (over / rubberMax + 1));
+
   void open() => _settle(true);
   void close() => _settle(false);
+  void toggle() => _settle(!_open);
 
   /// Closed at once, no slide (Dim now: the saver pauses animations).
   void closeNow() {
     final changed = _open;
     _open = false;
+    _dragging = false;
+    anim.stop();
     anim.value = 0;
     if (changed) notifyListeners();
   }
-  void toggle() => _settle(!_open);
 
-  /// The finger moved [dy] px (down is positive) on the bar or the panel.
+  /// The finger moved [dy] px (down is positive) on the bar or the panel:
+  /// the panel moves with it from the first pixel.
   void dragUpdate(double dy) {
-    anim.value = (anim.value + dy / dragDistance).clamp(0.0, 1.0);
+    if (!_dragging) {
+      _dragging = true;
+      anim.stop();
+    }
+    anim.value = (anim.value + dy).clamp(0.0, double.infinity);
   }
 
-  /// The finger lifted with [velocity] px/s (down is positive).
+  /// The finger lifted with [velocity] px/s (down is positive): a flick
+  /// decides, else the position (open from half way).
   void dragEnd(double velocity) {
-    if (velocity > flingVelocity) return _settle(true);
-    if (velocity < -flingVelocity) return _settle(false);
-    _settle(anim.value > .4);
+    _dragging = false;
+    final bool open;
+    if (velocity > flingVelocity) {
+      open = true;
+    } else if (velocity < -flingVelocity) {
+      open = false;
+    } else {
+      open = progress >= .5;
+    }
+    _settle(open, velocity: velocity);
   }
 
-  void _settle(bool open) {
+  void _settle(bool open, {double velocity = 0}) {
     final changed = open != _open;
     _open = open;
+    _dragging = false;
+    final target = open ? _height : 0.0;
     if (reduceMotion) {
-      anim.value = open ? 1 : 0;
+      anim.stop();
+      anim.value = target;
+      if (open) onOpened?.call();
+    } else if (anim.value != target) {
+      final distance = (anim.value - target).abs();
+      // A flick finishes about as fast as it was going (the ease-out starts
+      // at three times the average speed); never slower than the default.
+      var ms = settleDuration.inMilliseconds.toDouble();
+      if (velocity.abs() > flingVelocity) {
+        ms = (3 * distance / velocity.abs() * 1000).clamp(120.0, ms);
+      }
+      // Fully open: the status listener calls [onOpened].
+      anim.animateTo(target,
+          duration: Duration(milliseconds: ms.round()),
+          curve: Curves.easeOutCubic);
     } else if (open) {
-      anim.forward();
-    } else {
-      anim.reverse();
+      onOpened?.call();
     }
     if (changed) notifyListeners();
   }
@@ -103,11 +185,15 @@ class ControlCenterScope extends InheritedNotifier<ControlCenter> {
       {super.key,
       required ControlCenter center,
       this.brightness,
+      this.statusBar,
       required super.child})
       : super(notifier: center);
 
-  /// Null: no backlight control here (the slider is hidden).
-  final PanelBrightness? brightness;
+  /// Null: no backlight control here (the slider and Dim are hidden).
+  final BrightnessDimmer? brightness;
+
+  /// Hiding Android's status bar (Settings › Display); null off Android.
+  final StatusBarHider? statusBar;
 
   static ControlCenterScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ControlCenterScope>();
@@ -116,7 +202,9 @@ class ControlCenterScope extends InheritedNotifier<ControlCenter> {
 
   @override
   bool updateShouldNotify(ControlCenterScope oldWidget) =>
-      super.updateShouldNotify(oldWidget) || oldWidget.brightness != brightness;
+      super.updateShouldNotify(oldWidget) ||
+      oldWidget.brightness != brightness ||
+      oldWidget.statusBar != statusBar;
 }
 
 /// Owns the Control Center's state for the shell's lifetime: closes it
@@ -146,7 +234,14 @@ class _ControlCenterHostState extends State<ControlCenterHost>
     with SingleTickerProviderStateMixin {
   late final ControlCenter _center = ControlCenter(vsync: this);
   final ShadeGuard? _shade = shadeGuardFactory();
-  final PanelBrightness? _brightness = panelBrightnessFactory();
+  final BrightnessDimmer? _brightness = switch (panelBrightnessFactory()) {
+    final b? => BrightnessDimmer(b),
+    null => null,
+  };
+  final StatusBarHider? _statusBar = switch (systemBarsFactory()) {
+    final b? => StatusBarHider(b),
+    null => null,
+  };
   DashController? _dash;
   (String, String?)? _page;
 
@@ -154,8 +249,9 @@ class _ControlCenterHostState extends State<ControlCenterHost>
   void initState() {
     super.initState();
     _shade?.start();
+    unawaited(_statusBar?.load());
     _brightness?.load();
-    _center.anim.addStatusListener(_status);
+    _center.onOpened = () => _dash?.notices.markAllSeen();
   }
 
   @override
@@ -183,13 +279,9 @@ class _ControlCenterHostState extends State<ControlCenterHost>
     if (_center.isOpen) _center.close();
   }
 
-  void _status(AnimationStatus s) {
-    if (s == AnimationStatus.completed) _dash?.notices.markAllSeen();
-  }
-
   void _noticesChanged() {
     // A notice posted while the panel is open is seen at once.
-    if (_center.anim.isCompleted) _dash?.notices.markAllSeen();
+    if (_center.fullyOpen) _dash?.notices.markAllSeen();
   }
 
   @override
@@ -197,6 +289,7 @@ class _ControlCenterHostState extends State<ControlCenterHost>
     _dash?.removeListener(_dashChanged);
     _dash?.notices.removeListener(_noticesChanged);
     _shade?.stop();
+    _statusBar?.dispose();
     _brightness?.dispose();
     _center.dispose();
     super.dispose();
@@ -206,6 +299,7 @@ class _ControlCenterHostState extends State<ControlCenterHost>
   Widget build(BuildContext context) => ControlCenterScope(
         center: _center,
         brightness: _brightness,
+        statusBar: _statusBar,
         child: Stack(children: [
           Positioned.fill(child: widget.child),
           Positioned(
@@ -231,14 +325,59 @@ class ControlCenterPull extends StatelessWidget {
     final scope = ControlCenterScope.maybeOf(context);
     if (scope == null) return child;
     final c = scope.center;
-    return GestureDetector(
+    return ControlCenterDrag(
       key: const Key('control.pull'),
-      // Drag only: the bar's icons keep their own labels.
+      center: c,
+      child: child,
+    );
+  }
+}
+
+/// A vertical drag that moves the Control Center: it takes over after a
+/// small slop ([touchSlop]) and reports the movement from where the finger
+/// went down, so the panel is under the finger from the first pixel. Taps
+/// still reach what is below.
+class ControlCenterDrag extends StatelessWidget {
+  const ControlCenterDrag(
+      {super.key,
+      required this.center,
+      required this.child,
+      this.behavior = HitTestBehavior.translucent,
+      this.onTap});
+  final ControlCenter center;
+  final Widget child;
+  final HitTestBehavior behavior;
+  final VoidCallback? onTap;
+
+  /// Less than the platform's 18 px: a pull should feel immediate.
+  static const double touchSlop = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = center;
+    return RawGestureDetector(
+      behavior: behavior,
+      // Drag only: what is below keeps its own labels.
       excludeFromSemantics: true,
-      behavior: HitTestBehavior.translucent,
-      onVerticalDragUpdate: (d) => c.dragUpdate(d.delta.dy),
-      onVerticalDragEnd: (d) => c.dragEnd(d.velocity.pixelsPerSecond.dy),
-      onVerticalDragCancel: () => c.dragEnd(0),
+      gestures: {
+        VerticalDragGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<VerticalDragGestureRecognizer>(
+          () => VerticalDragGestureRecognizer(),
+          (r) => r
+            ..dragStartBehavior = DragStartBehavior.down
+            ..gestureSettings =
+                const DeviceGestureSettings(touchSlop: touchSlop)
+            ..onUpdate = ((d) => c.dragUpdate(d.delta.dy))
+            ..onEnd = ((d) => c.dragEnd(d.velocity.pixelsPerSecond.dy))
+            ..onCancel = (() => c.dragEnd(0)),
+        ),
+        if (onTap != null)
+          TapGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+            () => TapGestureRecognizer(),
+            (r) => r.onTap = onTap,
+          ),
+      },
       child: child,
     );
   }
@@ -292,22 +431,23 @@ class ControlCenterLayer extends StatelessWidget {
       return AnimatedBuilder(
         animation: c.anim,
         builder: (context, _) {
-          final t = c.anim.value;
-          if (t <= 0) return const SizedBox.shrink();
-          final eased = Curves.easeOutCubic.transform(t);
+          final down = c.reveal;
+          if (down <= 0 && !c.dragging && !c.isOpen) {
+            return const SizedBox.shrink();
+          }
+          final t = c.progress;
           return Stack(children: [
-            // Tap outside the panel (on the content side) closes it.
+            // Tap outside the panel (on the content side) closes it; a drag
+            // there moves it too.
             Positioned.fromRect(
               rect: region,
-              child: GestureDetector(
+              child: ControlCenterDrag(
                 key: const Key('control.scrim'),
+                center: c,
                 behavior: HitTestBehavior.opaque,
                 onTap: c.close,
-                onVerticalDragUpdate: (d) => c.dragUpdate(d.delta.dy),
-                onVerticalDragEnd: (d) =>
-                    c.dragEnd(d.velocity.pixelsPerSecond.dy),
-                child: ColoredBox(
-                    color: Colors.black.withValues(alpha: .28 * eased)),
+                child:
+                    ColoredBox(color: Colors.black.withValues(alpha: .28 * t)),
               ),
             ),
             Positioned(
@@ -318,12 +458,16 @@ class ControlCenterLayer extends StatelessWidget {
               child: ClipRect(
                 child: Align(
                   alignment: Alignment.topCenter,
-                  child: FractionalTranslation(
-                    translation: Offset(0, eased - 1),
-                    child: _PanelShell(
-                        center: c,
-                        brightness: scope.brightness,
-                        maxHeight: region.height - kPanelMargin),
+                  child: _SizeReporter(
+                    onHeight: (h) => c.panelHeight = h,
+                    child: Transform.translate(
+                      offset: Offset(0, down - c.panelHeight),
+                      child: _PanelShell(
+                          center: c,
+                          brightness: scope.brightness,
+                          blur: t,
+                          maxHeight: region.height - kPanelMargin),
+                    ),
                   ),
                 ),
               ),
@@ -335,27 +479,60 @@ class ControlCenterLayer extends StatelessWidget {
   }
 }
 
+/// Reports its child's laid-out height after the frame (the panel's
+/// height is what "fully open" means).
+class _SizeReporter extends SingleChildRenderObjectWidget {
+  const _SizeReporter({required this.onHeight, required super.child});
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSizeReporter(onHeight);
+
+  @override
+  void updateRenderObject(
+          BuildContext context, _RenderSizeReporter renderObject) =>
+      renderObject.onHeight = onHeight;
+}
+
+class _RenderSizeReporter extends RenderProxyBox {
+  _RenderSizeReporter(this.onHeight);
+  ValueChanged<double> onHeight;
+  double? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final h = size.height;
+    if (h == _last) return;
+    _last = h;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(h));
+  }
+}
+
 /// The panel's glass: blurred, the palette's surface, rounded at the
-/// bottom, with the grab handle. Dragging it up closes.
+/// bottom, with the grab handle. A drag anywhere on it moves it.
 class _PanelShell extends StatelessWidget {
   const _PanelShell(
       {required this.center,
       required this.brightness,
+      required this.blur,
       required this.maxHeight});
   final ControlCenter center;
-  final PanelBrightness? brightness;
+  final BrightnessDimmer? brightness;
+
+  /// 0..1: the backdrop blur follows the pull.
+  final double blur;
   final double maxHeight;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     const radius = BorderRadius.vertical(bottom: Radius.circular(28));
-    return GestureDetector(
+    return ControlCenterDrag(
       key: const Key('control.panel'),
-      excludeFromSemantics: true,
+      center: center,
       behavior: HitTestBehavior.opaque,
-      onVerticalDragUpdate: (d) => center.dragUpdate(d.delta.dy),
-      onVerticalDragEnd: (d) => center.dragEnd(d.velocity.pixelsPerSecond.dy),
       child: DecoratedBox(
         decoration: BoxDecoration(borderRadius: radius, boxShadow: [
           BoxShadow(
@@ -366,7 +543,7 @@ class _PanelShell extends StatelessWidget {
         child: ClipRRect(
           borderRadius: radius,
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+            filter: ImageFilter.blur(sigmaX: 22 * blur, sigmaY: 22 * blur),
             child: Container(
               constraints: BoxConstraints(maxHeight: maxHeight),
               decoration: BoxDecoration(

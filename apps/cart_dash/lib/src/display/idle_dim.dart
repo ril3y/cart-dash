@@ -166,17 +166,6 @@ class IdleDim extends ChangeNotifier {
     return woke;
   }
 
-  /// Control Center › Dim now: the saver at once (parked only; it runs even
-  /// with Dim when idle off). A touch wakes it as usual.
-  void saverNow() {
-    if (_disposed || !_running || _moving) return;
-    _cancel();
-    final wasAwake = awake;
-    _state = DimState.saver;
-    if (wasAwake) unawaited(screen.dim(settings.dimLevel));
-    notifyListeners();
-  }
-
   /// Back to normal at once and start the idle wait again.
   void wake(String reason) {
     if (!awake) {

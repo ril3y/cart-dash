@@ -1,5 +1,7 @@
 package com.ril3y.cartdash.cart_dash
 
+import android.os.Bundle
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -8,6 +10,15 @@ class MainActivity : FlutterActivity() {
     private var location: LocationChannel? = null
     private var shade: ShadeChannel? = null
     private var resumed = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Control Center: keep the whole glass when the system status bar is
+        // moved off screen with a negative top overscan (SystemBarsChannel);
+        // no effect without overscan.
+        @Suppress("DEPRECATION")
+        window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_OVERSCAN)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -25,6 +36,7 @@ class MainActivity : FlutterActivity() {
         HeadUnitChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         // Control Center: Android's shade is collapsed when it opens anyway.
         shade = ShadeChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        SystemBarsChannel(flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onResume() {

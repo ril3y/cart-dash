@@ -81,7 +81,7 @@ Each tile shows its state, does one thing on tap, and opens its page on long-pre
 | Phone | — (shows phone / Add phone) | Settings › Bluetooth |
 | Day/Night | cycle Auto → Day → Night | Settings › Display |
 | Theme | cycle Classic ↔ Island | Settings › Display |
-| Dim now | start the screen saver | Display › Dim |
+| Dim | backlight to its lowest usable level / back (works while moving) | Settings › Display |
 | Sound | cycle presets | Sound app |
 | Mute | mute / unmute (the head unit's) | Sound app |
 | Charger | — (shows stage) | Charging |
@@ -154,9 +154,9 @@ Build after the info-side and top-bar rework lands, since both touch `status_bar
 - **Hooks into shared files:** `shell_scaffold.dart` (ControlCenterHost around the column,
   ControlCenterPull around the StatusBar), `status_bar.dart` (the NoticeDot before the clock),
   `dash_controller.dart` (the `notices` field and the producers, attached again after a source
-  switch), `main.dart` (loads the ring), `idle_dim.dart` (`saverNow()` for Dim now),
-  `MainActivity.kt` (onWindowFocusChanged), `ScreenChannel.kt` (`level` / `set`), the manifest
-  (EXPAND_STATUS_BAR).
+  switch), `main.dart` (loads the ring), `settings_app.dart` (the "Hide Android's status bar"
+  switch in Display), `MainActivity.kt` (onWindowFocusChanged, FLAG_LAYOUT_IN_OVERSCAN,
+  SystemBarsChannel), `ScreenChannel.kt` (`level` / `set`), the manifest (EXPAND_STATUS_BAR).
 - **Info side:** the layer takes `infoWidth` and `infoOnRight`; today the shell passes the stage
   (544) or the cluster (176) on the left. The driver-info-side setting only needs to pass
   `infoOnRight`.
@@ -170,4 +170,41 @@ Build after the info-side and top-bar rework lands, since both touch `status_bar
     and applied again at start; the idle dimmer never goes above it and wakes back to it.
   - Sticky notices are listed first in the panel.
   - Tides and Sky notices (optional) are not built.
+  - Dim is a backlight toggle (`BrightnessDimmer`: 5 % of full, the level before is restored;
+    the slider overrides it), not the screen saver; the saver stays with Settings › Display.
+
+### The pull (second build)
+
+- The panel follows the finger 1:1 from touch-down (an 8 px slop, then the full distance since
+  the finger went down), with a rubber band of at most 36 px past open. On release it settles by
+  flick (faster than 400 px/s decides) or by position (open from half way), easing out over
+  250 ms (a fast flick finishes sooner). A drag anywhere on the panel moves it; the notification
+  list scrolls first and hands over at its end. The scrim and the blur follow the pull. With
+  reduced motion it opens and closes at once.
+
+### System status bar (K706 findings, 2026-10-26)
+
+- The system shade can open **without** Cart Dash losing window focus (`cmd statusbar
+  expand-notifications` left `mCurrentFocus` on MainActivity), so the onWindowFocusChanged guard
+  rarely fires. No other signal was found: SystemUI sends no broadcast and sets no property when
+  the panel expands (`sys.qf.statusbar.state` is defined in QFConstants but nothing writes it).
+- WindowManager's top-edge swipe (`SystemGesturesPointerEventListener`) fires for touches that
+  start within `sys.status_bar_height` (72 px here) of the top. Cart Dash's top bar is 56 px, so
+  it sits **inside** the edge zone, not below it as the design assumed, and `requestTransientBars`
+  has no app-controllable gate.
+- **Chosen:** a negative top overscan (`wm overscan 0,-72,0,0`, Android 10 only). The status bar is
+  laid out in the overscan-adjusted area (DisplayPolicy.layoutStatusBar uses `mUnrestricted`), so
+  it lands above the glass. Cart Dash's window uses FLAG_LAYOUT_IN_OVERSCAN and keeps the
+  physical screen (`mOverscan`). The app can set it itself through IWindowManager.setOverscan,
+  which only needs WRITE_SECURE_SETTINGS (Settings › Display, off by default until tried on the
+  unit). It is persisted by WindowManager; `wm overscan reset` undoes it.
+- **Rejected:**
+  - `policy_control`: it forces FLAG_FULLSCREEN, which still allows transient bars.
+  - `user_setup_complete=0`: PhoneWindowManager then also ignores Home and the media keys.
+  - A framework overlay for `status_bar_height`: framework-res declares no `<overlayable>`, so a
+    /data overlay is refused, and /product is dm-verity protected.
+  - StatusBarManager.disable: needs STATUS_BAR (signature|privileged). Shell
+    `cmd statusbar send-disable-flag statusbar-expansion` works but only until a reboot.
+  - Disabling SystemUI.
+  - The QF nav-bar props: no status-bar equivalent exists.
 

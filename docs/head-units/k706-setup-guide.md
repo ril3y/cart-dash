@@ -167,7 +167,51 @@ step and exports a report to the unit. On the owner's cart: park brake = `DISign
 (active-low), foot pedal not sensed, gear = `FwdDI`/`RevDI`. Those facts live in the cart profile
 (`assets/cart/cart_profile.json`) with verified dates. 🔜 The wizard will write the profile itself.
 
-## 9. Still to do 🔜
+## 9. Keep Android's status bar and shade off the screen 🔜 (to verify on the unit)
+
+Even in immersive mode, a swipe from the top edge slides the vendor's SystemUI status bar over Cart
+Dash, and a second pull opens its white notification shade. WindowManager decides this, not the app:
+any touch that starts within the status bar's height of the top edge and moves down counts, and that
+height is **72 px** here (`sys.status_bar_height`), more than Cart Dash's 56 px top bar. So pulling
+Cart Dash's own Control Center down from its top bar also slides the system bar in.
+
+No QF switch hides it: SystemUI, Car Settings and the QF framework only have navigation-bar props
+(`persist.sys.qf.hide.navibar`, `persist.sys.qf.show.navibar`, `persist.sys.float_navi_bar`), and this
+unit has no navigation bar. What works on this Android 10 build is a **negative top overscan**. The
+status bar is laid out inside the overscan area, so with a top overscan of −72 it sits above the
+glass, and the swipe slides it in off screen. Cart Dash keeps the whole glass, because its window
+asks for the overscan area (`FLAG_LAYOUT_IN_OVERSCAN`).
+
+1. **Try it by hand first** (WindowManager saves it in `/data/system/display_settings.xml`, so it
+   survives a reboot; nothing on `/system` changes):
+   ```sh
+   adb shell wm overscan 0,-72,0,0
+   ```
+   Then check:
+   - Cart Dash still fills the screen exactly: the top bar sits at the top, nothing is cut off.
+   - A swipe down from the top edge shows nothing.
+   - A pull on Cart Dash's top bar opens only the Control Center.
+   - `adb shell cmd statusbar expand-notifications` still opens the shade, but no touch can reach it.
+2. If it looks right, turn on **Settings → Display → Hide Android's status bar** in Cart Dash. Cart
+   Dash then sets the same overscan itself at every start (through the WRITE_SECURE_SETTINGS grant
+   from step 2), and turning the switch off puts it back.
+- **Side effect:** other apps lose their top 72 px (their top edge is above the glass). That
+  includes the vendor's Car Settings, Bluetooth and the reverse camera (QF_BackCar), if they are ever
+  opened.
+- **Undo:** turn the switch off, or run `adb shell wm overscan reset`. If Cart Dash is ever
+  uninstalled while the switch is on, run `wm overscan reset` by hand.
+- **Only the shade, until the next reboot:** `adb shell cmd statusbar send-disable-flag
+  statusbar-expansion` stops the shade from opening; the bar still slides in. Undo:
+  `adb shell cmd statusbar send-disable-flag` with no flags.
+- **Ruled out:**
+  - `settings put global policy_control immersive.full=*`: the swipe still reveals the bar.
+  - `settings put secure user_setup_complete 0`: it stops the swipe, but also the Home key and the
+    media keys.
+  - A resource overlay or init script on `/system` or `/product`: dm-verity is enforcing, so the unit
+    would fail to boot.
+  - Disabling SystemUI: it also runs the volume OSD, USB/permission dialogs and the QF broadcasts.
+
+## 10. Still to do 🔜
 
 - Verify Home after reboot (step 4).
 - Put Cart Dash on the vendor's **sleep whitelist** so it isn't killed when the cart sleeps

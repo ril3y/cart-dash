@@ -75,6 +75,8 @@ Future<DashController> _pump(WidgetTester tester,
       .dependOnInheritedWidgetOfExactType<ControlCenterScope>()!;
   scope.center.open();
   await settle(tester);
+  // The panel settles at its measured height (250 ms).
+  await tester.pump(const Duration(milliseconds: 300));
   return c;
 }
 
