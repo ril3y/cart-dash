@@ -3,6 +3,8 @@ package com.ril3y.cartdash.cart_dash
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.content.Intent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -26,7 +28,8 @@ class AndroidBtChannel(private val activity: Activity, messenger: BinaryMessenge
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        val adapter = BluetoothAdapter.getDefaultAdapter()
+        val adapter: BluetoothAdapter? =
+            (activity.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         when (call.method) {
             "info" -> {
                 if (adapter == null) {

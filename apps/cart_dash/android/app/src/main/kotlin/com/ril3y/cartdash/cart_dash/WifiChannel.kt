@@ -1,3 +1,8 @@
+// WifiConfiguration and friends are deprecated from API 29, but this app
+// targets API 28 on purpose so it can join networks itself (see
+// app/build.gradle.kts); file-level so the import is covered too.
+@file:Suppress("DEPRECATION")
+
 package com.ril3y.cartdash.cart_dash
 
 import android.annotation.SuppressLint
@@ -26,7 +31,6 @@ import io.flutter.plugin.common.MethodChannel
  * forget{ssid}. Events (cartdash/wifi/events): {type: state, ...} and
  * {type: scan, results: [{ssid, rssi, caps, freq, saved}]}.
  */
-@Suppress("DEPRECATION")
 class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
 
