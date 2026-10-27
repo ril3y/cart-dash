@@ -5,29 +5,20 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../bus_model.dart';
 import '../controller/controller_store.dart';
 import '../controller/input_mapping.dart';
 import '../dash_controller.dart';
+import '../system/export_dir.dart';
 
 /// Writes the report and returns where it went.
 typedef ReportWriter = Future<String> Function(String fileName, String text);
 
-/// Default [ReportWriter]: the app's external files dir on Android
-/// (`/sdcard/Android/data/<package>/files`, which `adb pull` can reach),
-/// else the documents dir.
+/// Default [ReportWriter]: into [exportDirectory] (on Android the app's
+/// external files dir, which `adb pull` can reach).
 Future<String> writeMappingReport(String fileName, String text) async {
-  Directory? dir;
-  if (Platform.isAndroid) {
-    try {
-      dir = await getExternalStorageDirectory();
-    } on Object {
-      dir = null;
-    }
-  }
-  dir ??= await getApplicationDocumentsDirectory();
+  final dir = await exportDirectory();
   final f = File('${dir.path}/$fileName');
   await f.writeAsString(text);
   return f.path;
