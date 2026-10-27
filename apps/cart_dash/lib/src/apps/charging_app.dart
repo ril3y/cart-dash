@@ -55,7 +55,8 @@ String chargeStateLine({
 /// command port: logged in sim, sent and checked with the live charger)
 /// in one row under the chart; wide (the focus layout) the figures stack
 /// beside the chart instead. **History:**
-/// every recorded charge, then its curve and summary. SOC is on the stage.
+/// every recorded charge, then its curve and summary. SOC is on the stage
+/// (full screen, the first figure).
 class ChargingPane extends StatefulWidget {
   const ChargingPane({super.key, this.connection = false});
 
@@ -204,6 +205,16 @@ class _ChargingPaneState extends State<ChargingPane> {
     ].join('   ·   ');
 
     final figures = [
+      // Full screen there is no stage or top bar to carry the SOC.
+      if (FullScreen.of(context))
+        _HeroFigure(
+            key: const Key('charging.soc'),
+            label: 'Battery',
+            value: soc,
+            decimals: 0,
+            unit: '%',
+            color: p.charge,
+            stale: soc == null),
       _HeroFigure(
           key: const Key('charging.amps'),
           label: 'Current',
@@ -281,7 +292,9 @@ class _ChargingPaneState extends State<ChargingPane> {
                         children: [
                           for (final f in figures) ...[
                             f,
-                            const SizedBox(height: 18),
+                            // Five figures (full screen, with the SOC)
+                            // pack closer.
+                            SizedBox(height: figures.length > 4 ? 8 : 18),
                           ],
                         ]),
                   ),

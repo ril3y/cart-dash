@@ -70,6 +70,14 @@ List<String> screenTexts(WidgetTester tester) => [
 String valueText(WidgetTester tester, String key) =>
     tester.widget<ValueText>(find.byKey(Key(key))).value ?? '—';
 
+/// A Charging hero figure's number and unit ("98 %"), under its label.
+String figureText(WidgetTester tester, String key) => tester
+    .widget<RichText>(find
+        .descendant(of: find.byKey(Key(key)), matching: find.byType(RichText))
+        .at(1))
+    .text
+    .toPlainText();
+
 String text(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(Key(key))).data!;
 
@@ -256,9 +264,11 @@ void main() {
       await tester.tap(find.byKey(const Key('home.builtin.charging.status')));
       await tester.pump();
       expect(find.byType(ChargingPane), findsOneWidget);
-      // Charging has focus: the HUD stands in for the stage.
+      // Charging, parked, is full screen: no stage, HUD, bar or rail.
+      expect(find.byKey(const Key('shell.fullScreen')), findsOneWidget);
       expect(find.byKey(const Key('stage.speed')), findsNothing);
-      expect(find.byKey(const Key('hud.speed')), findsOneWidget);
+      expect(find.byKey(const Key('hud.speed')), findsNothing);
+      expect(find.byKey(const Key('rail.builtin.home')), findsNothing);
       await tap(tester, 'pane.back');
       expect(c.currentApp, 'builtin.home');
       expect(find.byKey(const Key('stage.speed')), findsOneWidget);
@@ -478,6 +488,13 @@ void main() {
         c.open(id);
         await tick(tester);
         final texts = screenTexts(tester);
+        // Charging, stopped, is full screen: no speed, gear or bars at
+        // all; the SOC is its first figure.
+        if (c.fullScreenApp) {
+          expect(texts.where((t) => t == '0'), isEmpty, reason: '$id speed');
+          expect(figureText(tester, 'charging.soc'), '88 %', reason: '$id SOC');
+          continue;
+        }
         final focus = c.registry.wantsFocus(id);
         expect(texts.where((t) => t == '0'), hasLength(1), reason: '$id speed');
         // The HUD has no SOC (owner, 2026-10-26: the battery is in the
@@ -770,14 +787,21 @@ void main() {
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       final charging = tester.element(find.byType(ChargingPane));
       final port = ChargerCommandScope.of(charging)!;
-      // The shell (status bar, HUD, rail) has no scope and no second
-      // claim.
+      // Full screen, parked: the shell's bar, HUD and rail aren't there.
+      for (final k in ['status.clock', 'hud.speed', 'rail.builtin.home']) {
+        expect(find.byKey(Key(k)), findsNothing, reason: k);
+      }
+      // Moving, they are back, with no scope and no second claim.
+      b.put({Keys.speedMph: 12.0});
+      await tick(tester);
       for (final k in ['status.clock', 'hud.speed', 'rail.builtin.home']) {
         expect(
             ChargerCommandScope.of(tester.element(find.byKey(Key(k)))), isNull,
             reason: k);
       }
       expect(b.claimChargerCommands, throwsStateError);
+      b.put({Keys.speedMph: 0.0});
+      await tick(tester);
       // Begin + immediate release: no hold on the issuer's clock.
       await expectLater(port.release(port.beginHold(ChargerCommand.start)),
           throwsA(isA<IntentRejected>()));
@@ -842,24 +866,24 @@ void main() {
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       expect(text(tester, 'charging.headline'), 'Charge complete');
-      // One SOC: the charger's 100, beside the status-bar battery (Charging
-      // has focus; the HUD has no SOC).
-      expect(valueText(tester, 'status.soc'), '100');
+      // One SOC: the charger's 100, the first figure (full screen: no
+      // status bar).
+      expect(figureText(tester, 'charging.soc'), '100 %');
       expect(screenTexts(tester).where((t) => t.contains('96')), isEmpty);
       c.dispose();
     });
 
-    testWidgets('equalize -> bulk: headline and the top-bar SOC follow',
+    testWidgets('equalize -> bulk: headline and the SOC figure follow',
         (tester) async {
       final b = FakeBackend(values: equalizing());
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       expect(text(tester, 'charging.headline'), 'Equalizing');
-      expect(valueText(tester, 'status.soc'), '98');
+      expect(figureText(tester, 'charging.soc'), '98 %');
       b.put({Keys.chargerStage: 'bulk', Keys.chargerSocPct: 41});
       await tick(tester);
       expect(text(tester, 'charging.headline'), 'Bulk stage');
-      expect(valueText(tester, 'status.soc'), '41');
+      expect(figureText(tester, 'charging.soc'), '41 %');
       c.dispose();
     });
 

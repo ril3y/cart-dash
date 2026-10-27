@@ -360,6 +360,11 @@ void main() {
             final e = tester.takeException();
             if (e != null) problems.add('$what: $e');
             if (!c.focusLayout) return;
+            // A full-screen app (Charging) has no HUD while stopped.
+            if (c.fullScreenApp && !moving) {
+              expect(find.byType(DrivingHud), findsNothing, reason: what);
+              return;
+            }
             expect(find.byType(DrivingHud), findsOneWidget, reason: what);
             for (final u in underHud(tester)) {
               problems.add('$what: $u');

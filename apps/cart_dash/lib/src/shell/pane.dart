@@ -12,6 +12,19 @@ export 'driving_hud.dart'
 /// padding; 512 px beside the car stage) lays its figures beside its chart.
 const double kWidePane = 800;
 
+/// Marks a pane shown full screen ([AppEntry.fullScreen]): no stage, top
+/// bar or HUD around it, so the pane shows what they would have.
+class FullScreen extends InheritedWidget {
+  const FullScreen({super.key, required super.child});
+
+  /// Inside a full-screen pane.
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<FullScreen>() != null;
+
+  @override
+  bool updateShouldNotify(FullScreen oldWidget) => false;
+}
+
 /// Keeps a list-like pane (Settings, Media) to a readable width, centred,
 /// when the pane is wider (the focus layout); beside the car stage it is a
 /// no-op. Under the driving HUD it centres in the width beside the HUD's

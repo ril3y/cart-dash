@@ -6,6 +6,8 @@ import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/shell/car_stage.dart';
 import 'package:cart_dash/src/shell/driving_hud.dart';
+import 'package:cart_dash/src/shell/rail.dart';
+import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,7 +75,8 @@ void main() {
   });
 
   testWidgets(
-      'focus on: the HUD, no stage, the pane ~1136 px wide; '
+      'focus on: the HUD, no stage, the pane ~1136 px wide (Charging: full '
+      'screen, ~1232 px, no bars); '
       'focus off: the stage and the ~608 px pane', (tester) async {
     final c =
         await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
@@ -81,12 +84,25 @@ void main() {
       c.open(a.id);
       await tick(tester);
       final on = focused.contains(a.id);
-      expect(find.byType(DrivingHud), on ? findsOneWidget : findsNothing,
+      // Charging is full screen while stopped: no HUD, stage or bars.
+      final full = c.fullScreenApp;
+      expect(
+          find.byType(DrivingHud), on && !full ? findsOneWidget : findsNothing,
           reason: a.id);
       expect(find.byType(CarStage), on ? findsNothing : findsOneWidget,
           reason: a.id);
+      expect(find.byType(StatusBar), full ? findsNothing : findsOneWidget,
+          reason: a.id);
+      expect(find.byType(Rail), full ? findsNothing : findsOneWidget,
+          reason: a.id);
       final w = tester.getSize(find.byKey(ValueKey('pane.${a.id}'))).width;
-      expect(w, on ? inInclusiveRange(1100, 1140) : inInclusiveRange(590, 630),
+      expect(
+          w,
+          full
+              ? inInclusiveRange(1220, 1240)
+              : on
+                  ? inInclusiveRange(1100, 1140)
+                  : inInclusiveRange(590, 630),
           reason: a.id);
     }
     // Home is never focused, and the stage comes back.

@@ -98,6 +98,7 @@ List<AppEntry> builtInApps() => [
         id: 'builtin.charging',
         label: 'Charging',
         focus: true,
+        fullScreen: true,
         icon: Icons.ev_station_rounded,
         // The status bar's charger-link icon opens Connection.
         topBarStats: chargingStats,

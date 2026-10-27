@@ -12,7 +12,7 @@ import 'helpers.dart';
 
 void main() {
   testWidgets(
-      'full width (focus): the figures beside the live chart; beside the '
+      'full screen (focus, stopped): the figures beside the live chart; beside the '
       'stage (focus off) the pane is about 608 px and the chart fills it',
       (tester) async {
     final b = FakeBackend(values: equalizing());
@@ -22,7 +22,7 @@ void main() {
     await pumpDash(tester, c);
     expect(tester.takeException(), isNull, reason: 'no overflow');
     var pane = tester.getSize(find.byType(ChargingPane));
-    expect(pane.width, inInclusiveRange(1100, 1140));
+    expect(pane.width, inInclusiveRange(1220, 1240));
     final chart = find.byKey(const Key('charging.chart'));
     expect(chart, findsOneWidget);
     expect(tester.getSize(chart).width, greaterThan(pane.width * .6));

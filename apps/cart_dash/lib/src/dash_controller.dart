@@ -316,6 +316,11 @@ class DashController extends ChangeNotifier {
       registry.wantsFocus(_current) &&
       !(_current == kSettingsAppId && _settingsPage == 'display');
 
+  /// The open app asks for the whole screen ([AppEntry.fullScreen]) and the
+  /// owner hasn't turned its focus off (then it stays beside the stage);
+  /// the shell still falls back to [focusLayout] while the cart moves.
+  bool get fullScreenApp => focusLayout && registry.wantsFullScreen(_current);
+
   /// Home is in edit mode (long-press a widget, or Settings › Home).
   bool get editingHome => _editingHome;
 

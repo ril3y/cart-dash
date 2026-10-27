@@ -31,6 +31,7 @@ class AppEntry {
     this.topBarStats = const [],
     this.rail = false,
     this.focus = false,
+    this.fullScreen = false,
     this.locked = false,
   });
 
@@ -44,6 +45,12 @@ class AppEntry {
   final List<TopBarStat> topBarStats;
   final bool rail;
   final bool focus;
+
+  /// Takes the whole screen while the cart is stopped: no top bar, rail,
+  /// stage or driving HUD, only the pane and a Home button (Charging: you
+  /// aren't driving while it charges). Moving falls back to the focus
+  /// layout, HUD and all.
+  final bool fullScreen;
 
   /// Cannot be disabled (Home, Apps and Settings, so the owner can't lock
   /// themselves out; Settings is also always on the rail).
@@ -115,6 +122,9 @@ class AppRegistry extends ChangeNotifier {
     if (a == null || id == 'builtin.home') return false;
     return _focus[id] ?? a.focus;
   }
+
+  /// [AppEntry.fullScreen] for [id] (false for unknown ids).
+  bool wantsFullScreen(String id) => _apps[id]?.fullScreen ?? false;
 
   void setFocus(String id, bool on) {
     final a = _apps[id];

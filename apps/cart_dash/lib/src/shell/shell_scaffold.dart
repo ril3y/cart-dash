@@ -1,11 +1,13 @@
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../bus_model.dart';
 import '../control/control_center.dart';
 import '../dash_controller.dart';
 import '../info_side.dart';
 import 'car_stage.dart';
 import 'driving_hud.dart';
+import 'pane.dart';
 import 'rail.dart';
 import 'status_bar.dart';
 import 'weather_alert_layer.dart';
@@ -49,6 +51,44 @@ class ShellScaffold extends StatelessWidget {
     final dash = context.dash;
     final focus = dash.focusLayout;
     final side = dash.settings.infoSide;
+    final shell = LayoutBuilder(builder: (context, box) {
+      final body = Size(box.maxWidth, box.maxHeight - StatusBar.height);
+      final hud = focus ? DrivingHud.rectIn(body, side) : null;
+      final info = SizedBox(
+        key: const Key('shell.info'),
+        width: focus ? 0 : stageWidth,
+        child: _InfoSlot(focus: focus, side: side),
+      );
+      // Keyed, so a change of side moves them rather than rebuilding
+      // them.
+      final pane = Expanded(
+          key: const Key('shell.pane'),
+          child: ContentPane(focus: focus, side: side, hud: hud));
+      // Control Center: its state and panel layer (an overlay across
+      // the whole screen), and the pull-down on the top bar.
+      return ControlCenterHost(
+        top: StatusBar.height,
+        child: Column(children: [
+          const ControlCenterPull(child: StatusBar()),
+          Expanded(
+            child: Stack(children: [
+              Positioned.fill(
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: switch (side) {
+                      InfoSide.left => [info, pane, const Rail()],
+                      InfoSide.right => [pane, info, const Rail()],
+                    }),
+              ),
+              // Over the pane (and its weather banner): nothing in
+              // the pane covers the speed.
+              if (hud != null)
+                Positioned.fromRect(rect: hud, child: const DrivingHud()),
+            ]),
+          ),
+        ]),
+      );
+    });
     return PopScope(
       canPop: false,
       // The theme's scene behind everything, the cards floating over it.
@@ -56,48 +96,92 @@ class ShellScaffold extends StatelessWidget {
         side: side,
         child: DefaultTextStyle.merge(
           style: TextStyle(color: p.text),
-          child: LayoutBuilder(builder: (context, box) {
-            final body = Size(box.maxWidth, box.maxHeight - StatusBar.height);
-            final hud = focus ? DrivingHud.rectIn(body, side) : null;
-            final info = SizedBox(
-              key: const Key('shell.info'),
-              width: focus ? 0 : stageWidth,
-              child: _InfoSlot(focus: focus, side: side),
-            );
-            // Keyed, so a change of side moves them rather than rebuilding
-            // them.
-            final pane = Expanded(
-                key: const Key('shell.pane'),
-                child: ContentPane(focus: focus, side: side, hud: hud));
-            // Control Center: its state and panel layer (an overlay across
-            // the whole screen), and the pull-down on the top bar.
-            return ControlCenterHost(
-              top: StatusBar.height,
-              child: Column(children: [
-                const ControlCenterPull(child: StatusBar()),
-                Expanded(
-                  child: Stack(children: [
-                    Positioned.fill(
-                      child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: switch (side) {
-                            InfoSide.left => [info, pane, const Rail()],
-                            InfoSide.right => [pane, info, const Rail()],
-                          }),
-                    ),
-                    // Over the pane (and its weather banner): nothing in
-                    // the pane covers the speed.
-                    if (hud != null)
-                      Positioned.fromRect(rect: hud, child: const DrivingHud()),
-                  ]),
-                ),
-              ]),
-            );
-          }),
+          // A full-screen app (Charging) owns the screen while stopped;
+          // moving brings the shell, and the speed, straight back.
+          child: dash.fullScreenApp
+              ? _WhenStopped(
+                  stopped: FullScreenPane(appId: dash.currentApp),
+                  moving: shell)
+              : shell,
         ),
       ),
     );
   }
+}
+
+/// [stopped] while the cart is stopped, else [moving]. Listens to the bus
+/// without depending on it, so the shell rebuilds on the moving edge only,
+/// not on every reading.
+class _WhenStopped extends StatefulWidget {
+  const _WhenStopped({required this.stopped, required this.moving});
+  final Widget stopped;
+  final Widget moving;
+
+  @override
+  State<_WhenStopped> createState() => _WhenStoppedState();
+}
+
+class _WhenStoppedState extends State<_WhenStopped> {
+  BusModel? _bus;
+  bool _moving = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bus = context.getInheritedWidgetOfExactType<BusScope>()?.notifier;
+    if (identical(bus, _bus)) return;
+    _bus?.removeListener(_onBus);
+    _bus = bus?..addListener(_onBus);
+    _moving = bus?.moving ?? false;
+  }
+
+  void _onBus() {
+    final moving = _bus!.moving;
+    if (moving != _moving) setState(() => _moving = moving);
+  }
+
+  @override
+  void dispose() {
+    _bus?.removeListener(_onBus);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _moving ? widget.moving : widget.stopped;
+}
+
+/// A full-screen app ([AppEntry.fullScreen]): its pane across the whole
+/// screen: no top bar, rail, stage or HUD. Its back chevron (and the head
+/// unit's Home key) goes Home. Apps read [FullScreen.of] to show what the
+/// stage and top bar would have (Charging adds the SOC).
+class FullScreenPane extends StatelessWidget {
+  const FullScreenPane({super.key, required this.appId});
+  final String appId;
+
+  static const EdgeInsets padding = EdgeInsets.fromLTRB(16, 16, 16, 16);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        key: const Key('shell.fullScreen'),
+        padding: padding,
+        child: PaneCard(
+          appId: appId,
+          child: FullScreen(
+            child: Stack(children: [
+              Positioned.fill(
+                child: KeyedSubtree(
+                  key: ValueKey('pane.$appId'),
+                  child: KeyedSubtree(
+                      key: ValueKey(context.dash.visit),
+                      child: AppHost(appId: appId)),
+                ),
+              ),
+              const Positioned.fill(child: WeatherAlertLayer()),
+            ]),
+          ),
+        ),
+      );
 }
 
 /// The stage, or nothing while an app has focus (the slot is then 0 px
