@@ -40,11 +40,13 @@
     "invertPackCurrent": false
   },
   "battery": {
-    "_doc": "Trip app range estimate. 8 x 6 V flooded lead-acid, 48 V nominal; ratedAh 220 confirmed by the owner 2026-10-26 (flooded lead-acid, 20 h rate); usableFraction 0.5 = the depth of discharge counted as usable from 100 % to 0 % on the dash SOC. defaultWhPerMile is the range basis until the dash has learned 1 mile.",
+    "_doc": "Trip app range estimate. 8 x 6 V flooded lead-acid, 48 V nominal; ratedAh 220 confirmed by the owner 2026-10-26 (flooded lead-acid, 20 h rate); usableFraction 0.5 = the depth of discharge counted as usable from 100 % to 0 % on the dash SOC. defaultWhPerMile is the range basis until the dash has learned 1 mile. chemistry: flooded | agm | gel | lithium. monitor.kind: none (the dash's estimate: coulomb counting pinned to full charges and rest voltage) | bms | shunt (docs/specs/2026-10-27-battery-sources.md).",
+    "chemistry": "flooded",
     "nominalV": 48,
     "ratedAh": 220,
     "usableFraction": 0.5,
-    "defaultWhPerMile": 150
+    "defaultWhPerMile": 150,
+    "monitor": { "kind": "none" }
   },
   "map": {
     "_doc": "Map app raster tiles. tileUrl is any XYZ template ({z}/{x}/{y}; {s} subdomains unsupported): swap in a local tile server (e.g. an MBTiles server on the head unit) or another provider here. tile.openstreetmap.org is fine for this one cart's low-volume use under the OSM tile usage policy; anything heavier needs another provider. attribution is shown on the map and is required by the provider.",

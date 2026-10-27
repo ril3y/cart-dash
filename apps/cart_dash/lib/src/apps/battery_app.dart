@@ -55,6 +55,7 @@ class BatteryPane extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const PaneHeader(title: 'Battery', back: true),
+      const HudAvoid(child: SocBasisLine()),
       Expanded(
         child: BatteryHealthLoader(
           builder: (context, snap) {
@@ -396,5 +397,64 @@ class BatteryWidget extends StatelessWidget {
             : null,
       );
     });
+  }
+}
+
+/// Where the dash's state of charge comes from (`battery.*`): "88 % ·
+/// Estimate · 18.0 Ah out since the last full charge". Nothing without a
+/// battery source.
+class SocBasisLine extends StatelessWidget {
+  const SocBasisLine({super.key});
+
+  /// The line for a source, an anchor and the Ah out since full.
+  static String text(
+      {required double soc,
+      required String? source,
+      String? anchor,
+      double? ahOut}) {
+    final who = switch (source) {
+      'bms' => "The battery's BMS",
+      'shunt' => 'Battery monitor',
+      _ => 'Estimate',
+    };
+    final basis = source != 'estimate'
+        ? null
+        : switch (anchor) {
+            'full' => '${fixed(ahOut ?? 0, 1)} Ah out since the last full '
+                'charge',
+            'rest_voltage' => 'checked against the resting voltage',
+            'controller' => "started from the controller's reading; exact "
+                'after the next full charge',
+            'charger' => "started from the charger's reading; exact after "
+                'the next full charge',
+            _ => null,
+          };
+    return [
+      '${soc.round()} %',
+      who,
+      if (basis != null) basis,
+    ].join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bus = context.bus;
+    final soc = bus.number(Keys.batterySocPct);
+    if (soc == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: Text(
+        text(
+            soc: soc,
+            source: bus.text(Keys.batterySocSource),
+            anchor: bus.text(Keys.batterySocAnchor),
+            ahOut: bus.number(Keys.batteryAhSinceFull)),
+        key: const Key('battery.socBasis'),
+        style: context.type.small.copyWith(
+            color: bus.stale(Keys.batterySocPct)
+                ? context.palette.textFaint
+                : context.palette.textDim),
+      ),
+    );
   }
 }

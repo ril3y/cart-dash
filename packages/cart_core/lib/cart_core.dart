@@ -19,6 +19,13 @@ export 'package:location_source/location_source.dart'
     show LocationSource, LocationFix, NoLocationSource, SimLocationSource;
 export 'package:vehicle_bus/vehicle_bus.dart';
 
+export 'src/battery_estimate.dart'
+    show
+        BatteryEstimateStore,
+        BatteryEstimator,
+        PackChemistry,
+        PackModel,
+        restVoltsToTruePct;
 export 'src/battery_health.dart'
     show BatteryHealthView, CycleSample, HealthFindingView, WateringLog;
 export 'src/cart_core.dart'

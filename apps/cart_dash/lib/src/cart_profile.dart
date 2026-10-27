@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:ui';
 
-import 'package:cart_core/cart_core.dart' show CartInputs;
+import 'package:cart_core/cart_core.dart'
+    show CartInputs, PackChemistry, PackModel;
 
 import 'info_side.dart';
 
@@ -130,26 +131,43 @@ class CartProfile {
   final PackSpec battery;
 }
 
-/// `battery` in the profile: rated capacity, nominal voltage, how much of
-/// it is usable, and the Wh/mi the range uses before the dash has learned
-/// one. Defaults: the owner's 8 x 6 V flooded lead-acid pack.
+/// `battery` in the profile: chemistry, rated capacity, nominal voltage,
+/// how much of it is usable, the Wh/mi the range uses before the dash has
+/// learned one, and what measures the pack ([monitor]). Defaults: the
+/// owner's 8 x 6 V flooded lead-acid pack with no monitor
+/// (docs/specs/2026-10-27-battery-sources.md).
 class PackSpec {
   const PackSpec({
+    this.chemistry = PackChemistry.flooded,
     this.nominalV = 48,
     this.ratedAh = 220,
     this.usableFraction = .5,
     this.defaultWhPerMile = 150,
+    this.monitor = const BatteryMonitor(),
   });
 
   factory PackSpec.fromJson(Map<String, dynamic> j) {
     double d(String k, double or) => (j[k] as num?)?.toDouble() ?? or;
     return PackSpec(
+      chemistry: PackChemistry.parse(j['chemistry'] as String?),
       nominalV: d('nominalV', 48),
       ratedAh: d('ratedAh', 220),
       usableFraction: d('usableFraction', .5),
       defaultWhPerMile: d('defaultWhPerMile', 150),
+      monitor: BatteryMonitor.fromJson(j['monitor'] as Map<String, dynamic>?),
     );
   }
+
+  final PackChemistry chemistry;
+  final BatteryMonitor monitor;
+
+  /// The pack for cart_core (the estimate and battery health).
+  PackModel model({bool invertCurrent = false}) => PackModel(
+      chemistry: chemistry,
+      nominalV: nominalV,
+      ratedAh: ratedAh,
+      usableFraction: usableFraction,
+      invertCurrent: invertCurrent);
 
   final double nominalV;
 
@@ -163,6 +181,30 @@ class PackSpec {
 
   /// Usable energy at 100 % SOC.
   double get usableWh => ratedAh * nominalV * usableFraction;
+}
+
+/// `battery.monitor`: what measures the pack. `none` (the estimate),
+/// `bms` (a battery's own BMS over Bluetooth) or `shunt`; [driver] and
+/// [id] name the family and the device.
+class BatteryMonitor {
+  const BatteryMonitor({this.kind = 'none', this.driver, this.id});
+
+  factory BatteryMonitor.fromJson(Map<String, dynamic>? j) => j == null
+      ? const BatteryMonitor()
+      : BatteryMonitor(
+          kind: (j['kind'] as String?) ?? 'none',
+          driver: j['driver'] as String?,
+          id: j['id'] as String?);
+
+  final String kind;
+  final String? driver;
+  final String? id;
+
+  /// Kinds the dash can run; anything else falls back to the estimate.
+  static const built = {'none'};
+
+  /// The kind that actually runs.
+  String get running => built.contains(kind) ? kind : 'none';
 }
 
 /// Where the Map app's raster tiles come from (`map` in the profile).

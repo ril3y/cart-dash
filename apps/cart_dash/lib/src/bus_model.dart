@@ -32,7 +32,7 @@ class BusModel extends ChangeNotifier {
 
   static const _groups = [
     (['drive.*'], 10.0),
-    (['pack.*', 'ctrl.*'], 5.0),
+    (['pack.*', 'ctrl.*', 'battery.*'], 5.0),
     (['charger.*', 'body.*', 'fault.*'], 2.0),
     (['gps.*'], 5.0),
   ];
@@ -98,11 +98,17 @@ class BusModel extends ChangeNotifier {
   bool get moving => _moving;
 
   /// The one state-of-charge the dash shows (on the stage arch),
-  /// so two numbers never disagree on screen. While charging or plugged in
+  /// so two numbers never disagree on screen: the battery source's
+  /// (`battery.soc_pct`: a BMS, a shunt or the estimate) while it is fresh.
+  /// Without one, the old rule: while charging or plugged in
   /// the charger's estimate wins (the controller's BatBdiPercentage is not
   /// updated during a charge, and would jump back to a stale value when the
   /// charge finishes); otherwise the controller's pack SOC.
   DisplaySoc get displaySoc {
+    final b = number(Keys.batterySocPct);
+    if (b != null && !stale(Keys.batterySocPct)) {
+      return DisplaySoc(b, false, false);
+    }
     final charging = flag(Keys.chargerCharging) ?? false;
     final plugged = flag(Keys.chargerAcPresent) ?? false;
     final c = number(Keys.chargerSocPct), p = number(Keys.packSocPct);

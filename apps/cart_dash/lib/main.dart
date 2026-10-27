@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'src/app.dart';
 import 'src/backend.dart';
+import 'src/battery/battery_store.dart';
 import 'src/builtins.dart';
 import 'src/cart_profile.dart';
 import 'src/control/notice_center.dart';
@@ -141,7 +142,10 @@ Future<void> main() async {
       serial: unit.controllerTransport(),
       location: liveGps ? gps : null,
       cartInputs: profile.inputs,
-      chargerNoticeAccepted: () => settings.chargerNoticeAccepted);
+      chargerNoticeAccepted: () => settings.chargerNoticeAccepted,
+      pack: profile.battery.model(invertCurrent: profile.invertPackCurrent),
+      batteryMonitor: profile.battery.monitor.running,
+      batteryStore: PrefsBatteryStore(prefs));
   // Where the cart is wired to the unit (QF), default to live
   // hardware (the controller over USB, the charger over BLE); elsewhere the
   // simulator. A saved choice in Settings and any --dart-define source
@@ -201,7 +205,10 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
     SerialConnector? serial,
     LocationSource Function()? location,
     CartInputs? cartInputs,
-    bool Function()? chargerNoticeAccepted}) {
+    bool Function()? chargerNoticeAccepted,
+    PackModel pack = const PackModel(),
+    String batteryMonitor = 'none',
+    BatteryEstimateStore? batteryStore}) {
   if (c.excar == SourceMode.replay) {
     throw UnsupportedError('Controller replay: captures are not bundled '
         'in the app yet (use dart run tool/watch_bus.dart for replay)');
@@ -215,5 +222,9 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
       serialConnector: serial,
       location: location,
       cartInputs: cartInputs,
-      chargerNoticeAccepted: chargerNoticeAccepted);
+      chargerNoticeAccepted: chargerNoticeAccepted,
+      pack: pack,
+      batteryMonitor: batteryMonitor,
+      // Only the real cart's estimate is kept between runs.
+      batteryStore: c.excar == SourceMode.live ? batteryStore : null);
 }

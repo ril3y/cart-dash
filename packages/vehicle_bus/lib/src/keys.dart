@@ -19,7 +19,11 @@ enum Namespace {
   fault,
 
   /// The head unit's own GPS receiver (position, course, fix).
-  gps;
+  gps,
+
+  /// The pack as the dash understands it: the one state of charge, from
+  /// a BMS, a shunt or the estimate (docs/specs/2026-10-27-battery-sources.md).
+  battery;
 
   static Namespace? of(String key) {
     final dot = key.indexOf('.');
@@ -79,6 +83,9 @@ class KeySpec {
 const _fast = Duration(seconds: 1);
 const _slow = Duration(seconds: 5);
 const _charger = Duration(seconds: 20);
+
+/// The battery source publishes at least every 5 s while it runs.
+const _battery = Duration(seconds: 30);
 
 /// GPS fixes arrive at 1-2 Hz; a few missed ones mean the fix is gone.
 const _gps = Duration(seconds: 5);
@@ -176,6 +183,12 @@ abstract final class Keys {
   static const gpsHeadingDeg = 'gps.heading_deg';
   static const gpsSpeedMph = 'gps.speed_mph';
   static const gpsAccuracyM = 'gps.accuracy_m';
+
+  // battery.*  (one source at a time: bms, shunt or estimate)
+  static const batterySocPct = 'battery.soc_pct';
+  static const batterySocSource = 'battery.soc_source';
+  static const batterySocAnchor = 'battery.soc_anchor';
+  static const batteryAhSinceFull = 'battery.ah_since_full';
 
   static const List<KeySpec> specs = [
     KeySpec(speedMph, ValueKind.number,
@@ -380,6 +393,25 @@ abstract final class Keys {
             'drive.speed_mph)'),
     KeySpec(gpsAccuracyM, ValueKind.number,
         unit: 'm', maxAge: _gps, description: 'Horizontal accuracy'),
+    KeySpec(batterySocPct, ValueKind.number,
+        unit: '%',
+        maxAge: _battery,
+        record: _slowRec,
+        description: "The dash's state of charge (0 % = the usable floor)"),
+    KeySpec(batterySocSource, ValueKind.text,
+        maxAge: _battery,
+        record: _eventRec,
+        description: 'bms | shunt | estimate'),
+    KeySpec(batterySocAnchor, ValueKind.text,
+        maxAge: _battery,
+        record: _eventRec,
+        description: 'Estimate pinned to: full | rest_voltage | controller | '
+            'charger'),
+    KeySpec(batteryAhSinceFull, ValueKind.number,
+        unit: 'Ah',
+        maxAge: _battery,
+        record: _ahRec,
+        description: 'Net Ah out since the last full charge (estimate)'),
   ];
 
   static final Map<String, KeySpec> byKey = {for (final s in specs) s.key: s};

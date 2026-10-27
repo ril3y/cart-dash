@@ -9,7 +9,7 @@ const double kMaxSubscriberHz = 10;
 /// or raw BLE/serial.
 enum Scope {
   driveRead('vehicle.drive.read', ['drive.*'], 10),
-  packRead('vehicle.pack.read', ['pack.*'], 5),
+  packRead('vehicle.pack.read', ['pack.*', 'battery.*'], 5),
   thermalRead('vehicle.thermal.read',
       ['ctrl.igbt_temp_c', 'ctrl.motor_temp_c', 'ctrl.board_temp_c'], 1),
   faultsRead('vehicle.faults.read',

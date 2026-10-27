@@ -117,7 +117,10 @@ class CoreBackend implements DashBackend {
           SerialConnector? serialConnector,
           LocationSource Function()? location,
           CartInputs? cartInputs,
-          bool Function()? chargerNoticeAccepted}) =>
+          bool Function()? chargerNoticeAccepted,
+          PackModel pack = const PackModel(),
+          String batteryMonitor = 'none',
+          BatteryEstimateStore? batteryStore}) =>
       CoreBackend(CartCore.create(
           config: config,
           assets: assets,
@@ -126,7 +129,10 @@ class CoreBackend implements DashBackend {
           serialConnector: serialConnector,
           location: location,
           cartInputs: cartInputs,
-          chargerNoticeAccepted: chargerNoticeAccepted));
+          chargerNoticeAccepted: chargerNoticeAccepted,
+          pack: pack,
+          batteryMonitor: batteryMonitor,
+          batteryStore: batteryStore));
 
   @override
   SourceConfig get config => _core.config;

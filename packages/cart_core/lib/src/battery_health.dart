@@ -1,6 +1,8 @@
 import 'package:charger_health/charger_health.dart';
 import 'package:lester_protocol/lester_protocol.dart';
 
+import 'battery_estimate.dart';
+
 /// A logged watering (the Battery screen's "Log watering" row).
 class WateringLog {
   const WateringLog(this.at, {this.chargeCount});
@@ -111,9 +113,15 @@ BatteryHealthView evaluateBatteryHealth({
   required String source,
   int? totalCharges,
   List<WateringLog> watering = const [],
-  Chemistry chemistry = Chemistry.flooded,
+  PackModel pack = const PackModel(),
   WateringPolicy policy = const WateringPolicy(),
 }) {
+  final chemistry = switch (pack.chemistry) {
+    PackChemistry.flooded => Chemistry.flooded,
+    PackChemistry.agm => Chemistry.agm,
+    PackChemistry.gel => Chemistry.gel,
+    PackChemistry.lithium => Chemistry.lithium,
+  };
   final total = totalCharges ??
       history.fold<int>(0, (m, r) => r.chargeId > m ? r.chargeId : m);
   final events = [
@@ -126,7 +134,10 @@ BatteryHealthView evaluateBatteryHealth({
   ];
   final report = const HealthEngine().evaluate(HealthInputs(
     now: now,
-    pack: BatteryPack(serial: 'cart', chemistry: chemistry, nominalVolts: 48),
+    pack: BatteryPack(
+        serial: 'cart',
+        chemistry: chemistry,
+        nominalVolts: pack.nominalV.round()),
     history: history,
     maintenance: events,
     policy: policy,

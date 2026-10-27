@@ -8,6 +8,7 @@ import 'package:lester_protocol/lester_protocol.dart';
 import 'package:location_source/location_source.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'battery_estimate.dart';
 import 'battery_health.dart';
 import 'cart_inputs.dart';
 import 'charger_source.dart';
@@ -128,7 +129,11 @@ class CartCore {
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     LimitSettings limits = const LimitSettings(),
     CartInputs? cartInputs,
+    BatteryEstimator? battery,
+    PackModel pack = const PackModel(),
   })  : _writer = writer,
+        _battery = battery,
+        _pack = pack,
         _cartInputs = cartInputs,
         _charger = charger,
         _gate = gate,
@@ -162,6 +167,9 @@ class CartCore {
   ///   controller identity + which variable carries each input). Used when
   ///   the connected controller matches it; otherwise the vendor default
   ///   from `excar_tables` (unverified) and [inputMap] says why.
+  /// - [pack]: the cart profile's traction pack. With [batteryMonitor]
+  ///   `none` (no BMS, no shunt), a [BatteryEstimator] publishes
+  ///   `battery.*`, kept between runs in [batteryStore].
   /// - [chargerNoticeAccepted]: whether the owner accepted the app's
   ///   charger command notice; live charger commands stay blocked until it
   ///   returns true (default: never).
@@ -186,6 +194,9 @@ class CartCore {
     LimitSettings limits = const LimitSettings(),
     CartInputs? cartInputs,
     bool Function()? chargerNoticeAccepted,
+    PackModel pack = const PackModel(),
+    String batteryMonitor = 'none',
+    BatteryEstimateStore? batteryStore,
   }) {
     final now = clock ?? DateTime.now;
     final sw = Stopwatch()..start();
@@ -277,6 +288,18 @@ class CartCore {
                 clock: now)
             : NoLocationSource());
 
+    // The battery: the estimate when nothing measures the pack. A BMS or a
+    // shunt (not built yet) would replace it.
+    final battery = batteryMonitor == 'none'
+        ? BatteryEstimator(
+            bus: bus,
+            writer: writer,
+            pack: pack,
+            store: batteryStore,
+            quality: simCart ? SignalQuality.sim : SignalQuality.live,
+            clock: now)
+        : null;
+
     return CartCore._(
       config: config,
       bus: bus,
@@ -295,6 +318,8 @@ class CartCore {
       controllerConfig: controllerConfig,
       limits: limits,
       cartInputs: cartInputs,
+      battery: battery,
+      pack: pack,
     );
   }
 
@@ -321,6 +346,8 @@ class CartCore {
   final LimitSettings _limits;
   ExcarBusSource? _excar;
   final CartInputs? _cartInputs;
+  final BatteryEstimator? _battery;
+  final PackModel _pack;
   List<InputMap>? _inputMaps;
   SerialLink? _excarLink;
   Timer? _sweep;
@@ -346,6 +373,7 @@ class CartCore {
     _lights.start();
     _gps.start();
     _charger.start();
+    unawaited(_battery?.start());
     _excarLoop = _runExcar();
     _sweep = Timer.periodic(
         const Duration(milliseconds: 250), (_) => _writer.sweepStale(_now()));
@@ -496,6 +524,7 @@ class CartCore {
         now: _now(),
         totalCharges: total,
         watering: watering,
+        pack: _pack,
         source: 'charger.sim (demo history)');
   }
 
@@ -530,6 +559,7 @@ class CartCore {
     await _excar?.close();
     await _lights.stop();
     await _gps.stop();
+    await _battery?.stop();
     await _charger.dispose();
     await _gate.dispose();
     await _simCharger?.dispose();
