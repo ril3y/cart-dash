@@ -9,6 +9,12 @@ import '../bus_model.dart';
 import '../settings.dart';
 import 'screen_brightness.dart';
 
+/// Any roll this fast wakes the screen, before the dash counts as moving.
+const double kWakeAboveMph = 0.3;
+
+/// A pedal press this far wakes the screen.
+const double kWakeThrottlePct = 3;
+
 /// Normal, dimmed, or the minimal screen saver.
 enum DimState { awake, dim, saver }
 
@@ -67,9 +73,14 @@ Offset saverDrift(int step, Size area) => Offset(
 
 /// Burn-in / image-retention protection: dims the dash after
 /// [DashSettings.dimDelayMinutes] without a touch while parked, then shows a
-/// minimal saver [kSaverAfterDim] later. Never while moving. A touch, moving
-/// off, a gear change, a new fault or alarm, plugging or unplugging the
-/// charger, or a charge starting or ending wakes it at once.
+/// minimal saver [kSaverAfterDim] later. Never while moving. A touch, any
+/// roll (over [kWakeAboveMph], below the "moving" threshold), the pedal
+/// (over [kWakeThrottlePct]), a gear change, the key coming on (the
+/// controller link connecting), a new fault or alarm, plugging or
+/// unplugging the charger, or a charge starting or ending wakes it at once.
+///
+/// Waking hands the backlight back to the owner's level, so a manual Dim
+/// (the Control Center tile) stays dim: only the idle dimming is undone.
 ///
 /// Timers run only between [start] and [stop] (the dim layer's lifetime).
 class IdleDim extends ChangeNotifier {
@@ -105,7 +116,7 @@ class IdleDim extends ChangeNotifier {
 
   // Last seen bus facts (null until first seen).
   bool _moving = false;
-  String? _gear;
+  String? _gear, _link;
   bool? _ac, _charging;
   Set<String> _codes = const {};
   late Object _seenSettings;
@@ -133,6 +144,7 @@ class IdleDim extends ChangeNotifier {
     _bus = bus;
     _moving = bus.moving;
     _gear = bus.text(Keys.gear);
+    _link = bus.text(Keys.ctrlLink);
     _ac = bus.flag(Keys.chargerAcPresent);
     _charging = bus.flag(Keys.chargerCharging);
     _codes = _faults(bus);
@@ -186,11 +198,21 @@ class IdleDim extends ChangeNotifier {
     final ac = b.flag(Keys.chargerAcPresent);
     final charging = b.flag(Keys.chargerCharging);
     final codes = _faults(b);
+    final link = b.text(Keys.ctrlLink);
+    final rolling = !b.stale(Keys.speedMph) && b.speedMagnitude > kWakeAboveMph;
+    final pedal = !b.stale(Keys.throttlePct) &&
+        (b.number(Keys.throttlePct) ?? 0) > kWakeThrottlePct;
     String? why;
     if (moving && !_moving) {
       why = 'moving';
+    } else if (rolling && !awake) {
+      why = 'rolling';
+    } else if (pedal && !awake) {
+      why = 'pedal';
     } else if (gear != null && _gear != null && gear != _gear) {
       why = 'gear';
+    } else if (link == 'connected' && _link != null && _link != 'connected') {
+      why = 'key on';
     } else if (ac != null && _ac != null && ac != _ac) {
       why = ac ? 'plugged in' : 'unplugged';
     } else if (charging != null && _charging != null && charging != _charging) {
@@ -201,6 +223,7 @@ class IdleDim extends ChangeNotifier {
     final stopped = _moving && !moving;
     _moving = moving;
     if (gear != null) _gear = gear;
+    if (link != null) _link = link;
     if (ac != null) _ac = ac;
     if (charging != null) _charging = charging;
     _codes = codes;

@@ -1,0 +1,145 @@
+# Still to do
+
+The one list of open work for Cart Dash on the owner's cart.
+- Updated as items land; a done item moves to "Recently done" with its commit.
+- The details live in the linked specs; this page is the index.
+- Last updated **2026-10-27** (branch `feature/live-data`).
+
+Legend:
+- 🧑 needs the owner or the cart;
+- 🛠 build work;
+- 📐 designed, not built;
+- 🔒 hardening/safety.
+
+## Next up (agreed order)
+
+1. 🛠 **One pack data model**: `PackReading` + `PackFusion`, with controller and charger adapters,
+   publishing `battery.*`. Trips, charges, health and SOC then read only `battery.*`.
+   [spec](specs/2026-10-27-pack-data-model.md)
+2. 🛠 **cart_log v2**:
+   - charge and trip detectors and analyzers on `battery.*`;
+   - a legacy map for stored sessions;
+   - "same math, different devices" tests.
+3. 🛠 **Pack health from the dash's own sessions**, so the live cart gets a grade without the
+   Lester's history. Today it says "needs the charge history".
+4. 🛠 **BMS support with scan-and-pick setup** (Settings › Battery › Add a battery):
+   - `packages/battery_bms` over the owner's `bms_core` drivers;
+   - bench-tested on the Lossigy (JBD BMS).
+
+   [spec](specs/2026-10-27-battery-sources.md) step 2
+5. 🛠 **Victron shunt** (`victron_ble`, passive adverts). Battery-sources step 3.
+
+## Needs the owner or the cart 🧑
+
+- **Measurements:**
+  - **Tire size**, for the cart setup page and the speed check.
+  - **Meter checks:**
+    - G2 B+ constant with the key off?
+    - the 12 V converter;
+    - resting pack voltage;
+    - key-switch current.
+
+    These decide "stay on while charging" and the key fob relay.
+- **Live tests:**
+  - **Second phone pairing:** does the unit show a PIN or a code?
+  - **Key-off sleep tests S1–S6** (logged to a file on the unit).
+    [spec](specs/2026-10-26-wake-and-cart-key.md)
+  - **First real drive** with the Trips app and the new SOC estimate. Trips are built but haven't
+    been driven on the cart yet.
+  - **First full charge** after the estimate went in: it should hold 99 % until equalize, then pin
+    100 %.
+- **Decisions:**
+  - **Dim level at night** (the Dim tile is 5 %): right or not?
+  - **Relay box firmware split:** one decision. [spec](specs/relay-box-firmware-split.md) §6
+- **Hardware choices:**
+  - **Key fob boards** (nRF52840 module + button fobs + KSI relay), once chosen.
+  - **Headlights:** wire the ILL input (G4), or use the relay box.
+
+## Head unit (K706)
+
+- 🧑 **Time zone.** Android is still `Asia/Shanghai`, 12 h off. Cart Dash shows the right time
+  (`America/New_York` in its own settings), but Android and the vendor apps don't. Setup guide
+  step 9.
+- 🧑 **Home after a reboot:** check Cart Dash comes back as Home (setup guide step 7). Another
+  session is building a "make Cart Dash the home screen" setup (`launcher_setup.dart`, uncommitted in
+  the main checkout as of 2026-10-27 11:30 EDT).
+- 🛠 **Sleep whitelist and ACC:**
+  - put Cart Dash on the vendor's sleep whitelist (`/great/sleep/sleep_whitelist`);
+  - handle the `ACC_ON` / `ACC_OFF` / `READY_GO_SLEEP` broadcasts.
+- 🛠 **Stay on while charging,** so charge curves get recorded. Needs the B+ meter check, then B+/ACC
+  fed from a supply that's live while charging.
+- 🛠 **Warn when the controller port is in device mode.** On 2026-10-27 the unit came back from a
+  reboot with `persist.sys.qf.usb.debug=true` and the port in device mode, so the controller cable
+  had vanished.
+  - Cart Dash doesn't set that flag. Something else did, and it took effect at the reboot.
+  - The fix was trap 2 in the setup guide.
+  - Cart Dash should notice (`musb_mode` = `device`, or the flag true) and post a Control Center
+    notice with the fix, instead of silently showing "—".
+
+## Decoupling the hardware ([spec](specs/hardware-profiles.md) §5)
+
+| Slice | What | State |
+|---|---|---|
+| 1 | Auto-detected head unit | ✅ built |
+| 2 | Head-unit facts as data (`assets/head_units/k706.json`) | 🛠 |
+| 3 | Cart profile v2 (`controllerLink`, `charger`, `lights`, `relayBox` blocks) | 🛠 (only `controller`, `inputs`, `battery` exist) |
+| 4 | Cart profile store (per-device file, backup); the charger choice moves out of Settings | 🛠 |
+| 5 | Sources derived from head unit + profile; hidden Developer page for sim/replay/bridge | 🛠 |
+| 6 | Controller tables from the manifest, not `kKnownTables` | 🛠 |
+| 7 | Speed cap, gear ratio and tire size read from the controller | 🧑 needs the variable names verified on the cart |
+| 8 | Headlights from the ILL wire | 🧑 wire not connected |
+| 9 | Relay box channels in the profile | waiting on hardware |
+| 10 | Battery health from the profile's chemistry | ✅ `7b90124` |
+
+Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
+
+## Apps
+
+- 📐 **Mini apps and the app store (M6)** ([design](specs/2026-10-17-cart-dash-design.md) §5, M6;
+  [research](research/research-pluginarch.md)). Nothing built.
+  - Apps are data, not code: `manifest.json` + a Remote Flutter Widgets UI, drawn with Cart Dash's
+    own widgets.
+  - They can only read the bus within their granted scopes (`vehicle.pack.read`, …), and can never
+    write to the controller or charger.
+  - **Store:**
+    - a GitHub repo (e.g. `ril3y/cart-dash-apps`), one folder per app;
+    - CI publishes a signed `index.json` and zipped bundles (sha256 + ed25519) to Releases or Pages;
+    - on the dash: a Store page, a permission sheet, download, verify against a pinned key, install,
+      update, rollback, enable/disable.
+  - First apps: trip computer, watering reminder.
+  - To do: write its own spec (repo layout, manifest schema, signing, host runtime), then build the
+    host.
+- 📐 **Control Center:** optional tide and supermoon notices.
+- 📐 **Location and ambient:** the slices not yet built.
+  [spec](specs/2026-10-26-location-and-ambient-design.md)
+- 📐 **Wi-Fi preferred networks.** [spec](specs/wifi-preferred-networks.md)
+- Media: seek isn't possible on the QF Bluetooth module (read-only). Nothing to do unless another
+  head unit supports it.
+
+## Code quality (from the 2026-10-27 review, [report](quality/2026-10-27-code-smells.md))
+
+Each needs a check on the cart:
+- 🛠 Android channels: old listeners and loops keep running after the activity is recreated. Tear
+  them down.
+- 🛠 Two `setprop` / binder calls block the UI thread. Move them off it.
+- 🛠 The charge and trip history views read SQLite inside `build()`. Cache them and read off the UI
+  thread.
+
+## Hardening 🔒
+
+- **Close adb over the network (port 9876).** Today it's root access for anyone on the same Wi-Fi.
+  Do this before the cart is out regularly, and keep a documented way back in.
+- **Install as a system app** (`/system/priv-app`), after a fresh full backup. (Design M4.)
+- **Seven days of use without a restart,** and radio / ZLink / reverse camera handing back to the dash.
+
+## Recently done
+
+| When | What | Commit |
+|---|---|---|
+| 2026-10-27 | Idle dim wakes on any roll (> 0.3 mph), a pedal press, a gear change and key-on; a manual Dim stays dim | (this commit) |
+| 2026-10-27 | Controller cable back: the USB port was in device mode after a reboot (`persist.sys.qf.usb.debug` true); flag back to false, port to host | on the unit |
+| 2026-10-27 | Specs: one pack data model; battery sources (estimate / BMS / shunt) | `905029c`, `47699f1` |
+| 2026-10-27 | Battery SOC estimate (no monitor) + profile chemistry/monitor; battery health from the profile | `7b90124` |
+| 2026-10-27 | Control Center full-width overlay; Island waves kept off the sand | `8512b1b`, `7462e3b` |
+| 2026-10-27 | Android status bar and shade moved off screen (`wm overscan 0,-72,0,0`) | on the unit |
+| 2026-10-27 | Lint, coverage and code-smell pass | tags `snapshot-2026-10-27-*` |

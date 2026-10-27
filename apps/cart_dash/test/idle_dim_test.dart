@@ -148,6 +148,10 @@ void main() {
         }
       ),
       ('plugged in', {Keys.chargerAcPresent: true}),
+      // Creeping off below the 1 mph "moving" threshold, or a pedal press
+      // while still stopped.
+      ('rolling', {Keys.speedMph: 0.6}),
+      ('pedal', {Keys.throttlePct: 12.0}),
     ]) {
       testWidgets('wakes on $why ($change)', (tester) async {
         final b = FakeBackend(values: {
@@ -165,6 +169,27 @@ void main() {
         c.dispose();
       });
     }
+
+    testWidgets('wakes when the key comes on (controller link connects)',
+        (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.ctrlLink: 'off',
+        Keys.chargerAcPresent: false,
+        Keys.chargerCharging: false,
+      });
+      final c = await pumpDash(tester, controllerFor(b));
+      await tester.pump(const Duration(minutes: 25));
+      expect(idleOf(tester).state, DimState.saver);
+      b.put({Keys.ctrlLink: 'connecting'});
+      await tick(tester);
+      expect(idleOf(tester).state, DimState.saver);
+      b.put({Keys.ctrlLink: 'connected'});
+      await tick(tester);
+      expect(idleOf(tester).state, DimState.awake);
+      expect(idleOf(tester).lastWake, 'key on');
+      c.dispose();
+    });
 
     testWidgets('wakes when the charge ends and when unplugged',
         (tester) async {
