@@ -16,8 +16,9 @@ import '../format.dart';
 ///   moving and nothing jumps when the cart sets off), MPH under it, and
 ///   the limit reason in up to two lines only while something limits;
 /// - SOC at the foot, green with a bolt while the charger reports (fresh)
-///   that it is charging, and the range under it on the stage's rule (not
-///   while plugged in or charging, only while the SOC is known and fresh).
+///   that it is charging (blue post-charge, equalizing or balancing), and
+///   the range under it on the stage's rule (not while plugged in or
+///   charging, only while the SOC is known and fresh).
 ///
 /// Every text here is >= 24 px: it is on screen while moving.
 class FocusCluster extends StatelessWidget {
@@ -43,7 +44,12 @@ class FocusCluster extends StatelessWidget {
     final speedStale = bus.stale(Keys.speedMph);
     final limit = limitLine(bus.text(Keys.ctrlLimitReason));
     final limitStale = bus.stale(Keys.ctrlLimitReason);
-    final socColor = charging ? p.charge : p.text;
+    // Post-charge (equalize / balance) is blue, as on the stage: the pack
+    // is full.
+    final stage = bus.text(Keys.chargerStage);
+    final chargeColor =
+        stage == 'equalize' || stage == 'balance' ? p.accent : p.charge;
+    final socColor = charging ? chargeColor : p.text;
     return Container(
       key: const Key('cluster'),
       decoration:
@@ -95,7 +101,7 @@ class FocusCluster extends StatelessWidget {
               Icon(Icons.bolt_rounded,
                   key: const Key('cluster.charging'),
                   size: 30,
-                  color: p.charge),
+                  color: chargeColor),
             Flexible(
               child: SmoothNumber(
                 value: soc.value,

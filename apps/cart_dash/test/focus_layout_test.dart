@@ -165,15 +165,21 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('charging: the bolt and a green SOC; no range while plugged in',
-      (tester) async {
-    final c = await pumpDash(tester,
-        controllerFor(FakeBackend(values: equalizing()), app: 'builtin.map'));
+  testWidgets(
+      'charging: the bolt and a green SOC (blue post-charge); no range while '
+      'plugged in', (tester) async {
+    final b = FakeBackend(values: equalizing());
+    final c = await pumpDash(tester, controllerFor(b, app: 'builtin.map'));
     expect(find.byKey(const Key('cluster.charging')), findsOneWidget);
     expect(clusterValue(tester, 'cluster.soc'), '98');
-    expect(tester.widget<ValueText>(find.byKey(const Key('cluster.soc'))).color,
-        CartPalette.day.charge);
+    Color? socColor() =>
+        tester.widget<ValueText>(find.byKey(const Key('cluster.soc'))).color;
+    // Post-charge (equalize) is blue, as on the stage.
+    expect(socColor(), CartPalette.day.accent);
     expect(find.byKey(const Key('cluster.range')), findsNothing);
+    b.put({Keys.chargerStage: 'bulk'});
+    await tick(tester);
+    expect(socColor(), CartPalette.day.charge);
     c.dispose();
   });
 
