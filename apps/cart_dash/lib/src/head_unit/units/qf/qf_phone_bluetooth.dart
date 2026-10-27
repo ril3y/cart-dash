@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'phone_bluetooth.dart';
+import '../../../bluetooth/phone_bluetooth.dart';
 
 /// The PIN the QF Bluetooth app gives the module when none was set
 /// (TechBTConfiguration.restartSettingsConfig; `bt_password` in its

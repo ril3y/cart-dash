@@ -4,11 +4,11 @@ import 'package:media_source/media_source.dart';
 
 import '../../bluetooth/phone_bluetooth.dart';
 import '../../head_unit_frame.dart' show kHeadUnitSize;
-import '../../bluetooth/qf_phone_bluetooth.dart';
+import 'qf/qf_phone_bluetooth.dart';
 import '../../controller/usb_serial_link.dart' show usbSerialConnector;
 import '../../map/android_location.dart';
-import '../../media/qf_media.dart';
-import '../../media/qf_volume.dart';
+import 'qf/qf_media.dart';
+import 'qf/qf_volume.dart';
 import '../../wifi/android_wifi.dart';
 import '../../wifi/wifi_source.dart';
 import '../audio/head_unit_audio.dart';
