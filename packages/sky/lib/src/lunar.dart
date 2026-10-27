@@ -40,8 +40,9 @@ const double kAnomalisticMonthDays = 27.554549886;
 /// seconds of error here move the moon by about a second of arc.
 double deltaTSeconds(double year) {
   final t = year - 2000;
-  if (year >= 2005 && year < 2050)
+  if (year >= 2005 && year < 2050) {
     return 62.92 + 0.32217 * t + 0.005589 * t * t;
+  }
   if (year >= 1986 && year < 2005) {
     return 63.86 +
         t *
@@ -57,8 +58,9 @@ double deltaTSeconds(double year) {
     return 45.45 + u * (1.067 + u * (-1 / 260 - u / 718));
   }
   final u = (year - 1820) / 100;
-  if (year >= 2050 && year < 2150)
+  if (year >= 2050 && year < 2150) {
     return -20 + 32 * u * u - 0.5628 * (2150 - year);
+  }
   return -20 + 32 * u * u;
 }
 
