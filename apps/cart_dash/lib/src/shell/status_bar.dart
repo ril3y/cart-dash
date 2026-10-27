@@ -7,6 +7,7 @@ import 'package:media_source/media_source.dart';
 
 import '../apps/weather_app.dart' show kWeatherAppId;
 import '../bus_model.dart';
+import '../control/notice_dot.dart';
 import '../dash_controller.dart';
 import '../faults/expected_alarms.dart';
 import '../time/wall_clock.dart';
@@ -117,6 +118,7 @@ class StatusBar extends StatelessWidget {
                   charging: charging,
                   color: soc.stale ? p.textFaint : null),
               const SizedBox(width: 20),
+              const NoticeDot(), // Control Center: unseen-notices badge.
               _Clock(now: dash.now),
             ]),
           ),

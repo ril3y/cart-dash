@@ -16,6 +16,7 @@ import 'src/app.dart';
 import 'src/backend.dart';
 import 'src/builtins.dart';
 import 'src/cart_profile.dart';
+import 'src/control/notice_center.dart';
 import 'src/controller/controller_store.dart';
 import 'src/dash_controller.dart';
 import 'src/faults/fault_log.dart';
@@ -68,6 +69,8 @@ Future<void> main() async {
   final controllerStore = await ControllerStore.load(prefs);
   // The sun's last good position (rounded), for when there is no fix.
   final sky = await SkyContext.load(prefs);
+  // Control Center: Cart Dash's own notifications (a saved ring).
+  final notices = await NoticeCenter.load(prefs);
 
   // Tiles cached under app support (the OS may clear the cache dir), and
   // the offline map areas next to them.
@@ -186,6 +189,7 @@ Future<void> main() async {
       backendFactory: make,
       mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
       weather: weather,
+      notices: notices,
     ),
   ));
 }
