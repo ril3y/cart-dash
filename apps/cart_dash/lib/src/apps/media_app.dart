@@ -296,8 +296,9 @@ class MediaLargeWidget extends StatelessWidget {
 }
 
 /// Media, parked: now playing, transport, and the phones. In the focus
-/// layout (wider than [kWidePane]) the cover is the hero, about 400 px,
-/// beside the title, progress and transport; beside the car stage it is
+/// layout (wider than [kWidePane]) the cover is the hero, the pane's full
+/// height (owner, 2026-10-27: bigger art, less room for text), beside the
+/// title, progress and transport; beside the car stage it is
 /// 168 px above them. The phone list shows the connected phone (others on
 /// demand); "+" in the header opens Add phone.
 ///
@@ -307,8 +308,9 @@ class MediaLargeWidget extends StatelessWidget {
 class MediaPane extends StatelessWidget {
   const MediaPane({super.key});
 
-  /// The largest cover in the focus layout.
-  static const double heroArt = 420;
+  /// The cover's share of the pane's width in the focus layout (it is
+  /// also capped by the pane's height).
+  static const double heroShare = .58;
 
   @override
   Widget build(BuildContext context) {
@@ -359,15 +361,15 @@ class MediaPane extends StatelessWidget {
 
   Widget _wide(
       BuildContext context, MediaSource m, MediaState s, BoxConstraints box) {
-    final art = [heroArt, box.maxHeight, box.maxWidth * .45]
+    final art = [box.maxHeight, box.maxWidth * heroShare]
         .reduce((a, b) => a < b ? a : b);
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       AlbumArt(track: s.track, size: art),
-      const SizedBox(width: 36),
+      const SizedBox(width: 28),
       Expanded(
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _titles(context, s, titleSize: 34),
+          _titles(context, s, titleSize: 28),
           const Spacer(),
           _progress(context, s),
           const SizedBox(height: 8),
