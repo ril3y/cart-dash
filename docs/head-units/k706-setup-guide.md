@@ -891,6 +891,7 @@ historical record. Rows aren't rewritten; corrections are added as new rows or n
 | next morning (unit clock) | Cart Dash build: Control Center (pull down on the top bar; notifications; EXPAND_STATUS_BAR permission to collapse the system shade, which so far doesn't trigger: the shade opens without focus loss) | adb install -r | reinstall older build |
 | next morning (unit clock) | Cart Dash build: Media names the phone; driver info on the right (cart profile layout.infoSide), compact driving column, every top-bar icon tappable, app-registered top-bar figures, Theme & display first | adb install -r | reinstall older build |
 | next morning (unit clock) | Cart Dash build: stage centred (kW inside the arch); Control Center follows the finger, Dim tile = lowest backlight, "Hide Android's status bar" switch (off; not applied); Media cover fills the pane | adb install -r | reinstall older build |
+| next morning (unit clock) | Cart Dash build: quality pass (strict lint, code-smells fixes, coverage + 3 bug fixes; all tests green) | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
