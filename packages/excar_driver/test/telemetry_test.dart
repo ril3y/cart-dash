@@ -261,7 +261,7 @@ void main() {
       }
       expect(held, inInclusiveRange(1, 6));
       expect(p.rejectedSamples, held);
-      expect((at(59)['TotalMeater']!.value as num), greaterThan(232.8));
+      expect(at(59)['TotalMeater']!.value as num, greaterThan(232.8));
       expect(rig.link.target.forbiddenSeen, isEmpty);
     });
 

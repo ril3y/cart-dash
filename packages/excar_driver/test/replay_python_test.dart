@@ -142,7 +142,7 @@ void main() {
     await c.connect();
     final raw = await c.readMany(c.table!.vars.values);
     final dump = pythonFullDump();
-    final rows = (dump['rows'] as List).cast<List>();
+    final rows = (dump['rows'] as List).cast<List<Object?>>();
     var n = 0;
     for (final r in rows) {
       final name = r[0] as String;

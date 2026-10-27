@@ -22,7 +22,7 @@ class ReplayLink implements SerialLink {
         if (lines[i].direction == CaptureDirection.tx &&
             lines[i + 1].direction == CaptureDirection.rx) {
           _replies
-              .putIfAbsent(hexBytes(lines[i].bytes), () => Queue<Uint8List>())
+              .putIfAbsent(hexBytes(lines[i].bytes), Queue<Uint8List>.new)
               .add(lines[i + 1].bytes);
         }
       }
