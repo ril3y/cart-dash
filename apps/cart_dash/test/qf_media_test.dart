@@ -2,6 +2,7 @@
 // over a fake channel: events in, commands out.
 import 'dart:async';
 
+import 'package:cart_dash/src/bluetooth/phone_bluetooth.dart';
 import 'package:cart_dash/src/media/qf_media.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -154,6 +155,22 @@ void main() {
     expect(f.s.source, isNull);
     expect(f.s.playing, isFalse);
     await f.dispose();
+  });
+
+  test('the connected phone carries its real name from the module reader',
+      () async {
+    final events = StreamController<Object?>();
+    final bt = ValueNotifier(const PhoneBtState());
+    final m = QfMediaSource(events: events.stream, phoneName: bt);
+    events.add({'type': 'props', 'connected': true, 'address': 'AA'});
+    await pumpEventQueue();
+    // Before the name is read: a plain "Phone".
+    expect(m.state.value.phones.single.name, 'Phone');
+    bt.value = const PhoneBtState(connected: true, phoneName: 'ipizzle');
+    await pumpEventQueue();
+    expect(m.state.value.phones.single.name, 'ipizzle');
+    m.dispose();
+    await events.close();
   });
 
   test('a channel error does not break the source', () async {

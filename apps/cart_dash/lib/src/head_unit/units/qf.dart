@@ -101,9 +101,14 @@ class QfHeadUnit extends HeadUnit {
   LocationSource Function()? locationSourceFactory() =>
       () => AndroidLocationSource(rerequestAfter: gpsRerequestAfter);
 
+  /// One reader for the external module, shared by the media source (for
+  /// the connected phone's name) and Settings › Bluetooth.
+  late final QfPhoneBluetooth _phoneBt = QfPhoneBluetooth();
+
   /// The phone is on the firmware's own Bluetooth app, not a MediaSession.
   @override
-  MediaSource? mediaSource() => QfMediaSource(volume: volume());
+  MediaSource? mediaSource() =>
+      QfMediaSource(volume: volume(), phoneName: _phoneBt.state);
 
   @override
   HeadUnitVolume? volume() => QfVolume();
@@ -111,7 +116,7 @@ class QfHeadUnit extends HeadUnit {
   /// The phone is on the external module the vendor app runs: its name,
   /// PIN and link from that app's props and logs.
   @override
-  PhoneBluetooth? phoneBluetooth() => QfPhoneBluetooth();
+  PhoneBluetooth? phoneBluetooth() => _phoneBt;
 
   /// WifiManager joins: the APK targets API 28 for this (a build-time
   /// constraint, not something the unit can switch).

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
+import '../bluetooth/phone_bluetooth.dart';
+
 import 'head_unit_volume.dart';
 
 /// The firmware Bluetooth app's music commands (com.qf.action.BT.MUSIC.CONTROL).
@@ -38,16 +40,23 @@ class QfMediaSource extends MediaSource {
     Future<void> Function(int command)? send,
     DateTime Function()? now,
     HeadUnitVolume? volume,
+    ValueListenable<PhoneBtState>? phoneName,
     this.hold = const Duration(milliseconds: 2500),
   })  : _send = send ?? _sendBroadcast,
         _now = now ?? DateTime.now,
-        _volume = volume {
+        _volume = volume,
+        _phoneBt = phoneName {
     _sub = (events ?? _events.receiveBroadcastStream())
         .listen(_onEvent, onError: (Object e) => debugPrint('qfbt: $e'));
     _volume?.state.addListener(_emit);
+    _phoneBt?.addListener(_emit);
   }
 
   final HeadUnitVolume? _volume;
+
+  /// The external module's reader: the connected phone's real name (the
+  /// music props only say a phone is connected).
+  final ValueListenable<PhoneBtState>? _phoneBt;
 
   static const _methods = MethodChannel('cartdash/qfbt');
   static const _events = EventChannel('cartdash/qfbt/events');
@@ -156,7 +165,9 @@ class QfMediaSource extends MediaSource {
       phones: _connected
           ? [
               MediaPhone(
-                  id: _address ?? 'phone', name: 'Phone', connected: true)
+                  id: _address ?? 'phone',
+                  name: _phoneBt?.value.phoneName ?? 'Phone',
+                  connected: true)
             ]
           : const [],
       volume: vol?.volume ?? 0,
@@ -218,6 +229,7 @@ class QfMediaSource extends MediaSource {
   void dispose() {
     unawaited(_sub.cancel());
     _volume?.state.removeListener(_emit);
+    _phoneBt?.removeListener(_emit);
     _volume?.dispose();
     _state.dispose();
   }
