@@ -90,11 +90,13 @@ HeadUnit? headUnitFor(String id, HeadUnitIdentity identity) => switch (id) {
 /// Resolves the head unit once, at start-up: off Android straight to the
 /// Mac dev host (no channel call), on Android from the identity
 /// HeadUnitChannel.kt reports. The `HEAD_UNIT` bench override wins when it
-/// names a unit; an unknown one is ignored.
+/// names a unit; an unknown one is ignored. [host] is detected from the
+/// platform; tests pass it to exercise the Android path off a device.
 Future<HeadUnit> resolveHeadUnit(
     {MethodChannel channel = const MethodChannel('cartdash/headunit'),
-    String override = _override}) async {
-  final host = kIsWeb
+    String override = _override,
+    @visibleForTesting HostPlatform? host}) async {
+  host ??= kIsWeb
       ? HostPlatform.web
       : Platform.isAndroid
           ? HostPlatform.android
