@@ -48,9 +48,32 @@ sealed class AccessoryProvider {
       switch (j['type']) {
         'relay' => RelayChannel(_str(j, 'role')),
         'remote' => MeshRemoteNode(_str(j, 'node'), _str(j, 'role')),
+        'sensed' => SensedInput(_str(j, 'source')),
         'shortcut' => AndroidShortcut(_str(j, 'target')),
         final t => throw FormatException('unknown accessory provider "$t"'),
       };
+}
+
+/// A light the dash only senses, never switches (owner, 2026-10-27: the
+/// cart's own hand control and factory relays stay in charge of the
+/// headlights). `ill`: the head unit's ILL input on the headlight feed
+/// (`body.lights`). The seam for a relay-box input later (high beams).
+final class SensedInput extends AccessoryProvider {
+  const SensedInput(this.source);
+
+  /// `ill` for now.
+  final String source;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'sensed', 'source': source};
+
+  @override
+  bool operator ==(Object other) =>
+      other is SensedInput && other.source == source;
+  @override
+  int get hashCode => source.hashCode;
+  @override
+  String toString() => 'sensed:$source';
 }
 
 /// One `RELAY_n` on the bound box.
@@ -249,20 +272,15 @@ class AccessoryMap {
 
   final List<AccessoryConfig> accessories;
 
-  /// The default wiring for the six-channel board: low beams first, the
-  /// horn kept off the GPIO45/46 strap pins (CH5/CH6) until the P3
-  /// power-up click test (spec §9). Every restore policy is `never`. The
-  /// owner gives each relay its function in Settings › Relay box.
+  /// The default map (owner, 2026-10-27): CH1 running lights (inverted:
+  /// wired through the relay's NC contact, so they stay on if the box or
+  /// head unit is off), CH2 rope lights, CH3-CH6 unassigned (the owner maps
+  /// them). The low beams are sensed from the dash switch (ILL), never
+  /// switched. Every restore policy is `never`.
   static final AccessoryMap defaults = AccessoryMap([
-    for (final (id, role) in const [
-      ('light.low_beam', 'RELAY_1'),
-      ('light.high_beam', 'RELAY_2'),
-      ('light.running', 'RELAY_3'),
-      ('horn', 'RELAY_4'),
-      ('light.rope', 'RELAY_5'),
-      ('light.overhead', 'RELAY_6'),
-    ])
-      AccessoryCatalog.config(id, RelayChannel(role)),
+    AccessoryCatalog.config('light.running', const RelayChannel('RELAY_1')),
+    AccessoryCatalog.config('light.rope', const RelayChannel('RELAY_2')),
+    AccessoryCatalog.config('light.low_beam', const SensedInput('ill')),
   ]);
 
   AccessoryConfig? operator [](String id) {
@@ -354,16 +372,23 @@ abstract final class AccessoryCatalog {
           provider: provider,
           kind: AccessoryKind.trigger,
           tier: AccessoryTier.guarded),
-      'light.running' ||
-      'light.rope' ||
-      'light.overhead' ||
-      'light.underglow' =>
-        AccessoryConfig(
-            id: id,
-            label: label,
-            icon: icon,
-            provider: provider,
-            showOnHome: true),
+      // Running lights default to inverted (active-low): wired through the
+      // relay's NC contact they stay on like today if the box or the head
+      // unit is off (fail-on), and the dash turns them off by energising
+      // the coil. The readback, signal and telltale stay the lamp's state.
+      'light.running' => AccessoryConfig(
+          id: id,
+          label: label,
+          icon: icon,
+          provider: provider,
+          activeLow: provider is RelayChannel,
+          showOnHome: true),
+      'light.rope' || 'light.overhead' || 'light.underglow' => AccessoryConfig(
+          id: id,
+          label: label,
+          icon: icon,
+          provider: provider,
+          showOnHome: true),
       _ =>
         AccessoryConfig(id: id, label: label, icon: icon, provider: provider),
     };

@@ -61,7 +61,7 @@ void main() {
       final b = relayBackend();
       final c = await pumpDash(tester,
           controllerFor(b, app: kLightingAppId, theme: ThemeChoice.day));
-      final ids = AccessoryMap.defaults.accessories.map((a) => a.id).toList();
+      final ids = kSix.accessories.map((a) => a.id).toList();
       for (final id in ids) {
         expect(tile(id), findsOneWidget, reason: id);
       }
@@ -239,8 +239,8 @@ void main() {
       final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
       expect(
           tester.widget<Text>(find.byKey(const Key('lighting.headline'))).data,
-          'Relay box offline. Dash switch still works for headlights.');
-      for (final a in AccessoryMap.defaults.accessories) {
+          'Relay box not connected');
+      for (final a in kSix.accessories) {
         expect(find.byKey(Key('lighting.stale.${a.id}')), findsOneWidget);
       }
       expect(status(tester, 'light.high_beam'), startsWith('Off · '));
@@ -250,7 +250,7 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('unavailable, chips, Lamps on, Restore', (tester) async {
+    testWidgets('unavailable, chips, Restore', (tester) async {
       final b = relayBackend(values: {
         Keys.bodyLights: true, // the ILL wire, live
         ...relayReady(on: {'light.low_beam': true}),
@@ -264,7 +264,6 @@ void main() {
       expect(
           find.byKey(const Key('lighting.chip.light.running')), findsOneWidget);
       expect(find.text('Changed remotely'), findsOneWidget);
-      expect(find.text('Lamps on'), findsOneWidget);
       await tester.tap(find.byKey(const Key('lighting.restore')));
       await tester.pump();
       expect(b.accessories.calls, ['restore']);
@@ -279,6 +278,34 @@ void main() {
       expect(tile('light.low_beam'), findsNothing);
       c.dispose();
     });
+  });
+
+  testWidgets('the shipped map: low beams sensed from the dash switch',
+      (tester) async {
+    final b =
+        FakeBackend(config: const SourceConfig(relay: RelayMode.sim), values: {
+      ...parked(lights: true),
+      Keys.relayLink: 'ready',
+      Keys.accessory('light.running'): true,
+      Keys.accessory('light.rope'): false,
+    });
+    b.accessories.map = AccessoryMap.defaults;
+    b.admin.setStatus(readyRelay());
+    final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
+    expect(status(tester, 'light.low_beam'), 'On');
+    expect(find.text('From the dash switch'), findsOneWidget);
+    await tester.tap(tile('light.low_beam'), warnIfMissed: false);
+    await tester.pump();
+    expect(b.accessories.calls, isEmpty, reason: 'sensed: no button');
+    expect(
+        tester
+            .widget<HeadlampIcon>(find.byKey(const Key('status.headlights')))
+            .color,
+        kLampGreen);
+    b.put({Keys.bodyLights: false});
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(status(tester, 'light.low_beam'), 'Off');
+    c.dispose();
   });
 
   group('ports', () {
@@ -375,7 +402,7 @@ void main() {
             app: 'test.host',
             registry: AppRegistry.memory([...builtInApps(), host])));
     final shown = [
-      for (final a in AccessoryMap.defaults.accessories)
+      for (final a in kSix.accessories)
         if (find.byKey(Key('widget.lighting.${a.id}')).evaluate().isNotEmpty)
           a.id
     ];
@@ -395,10 +422,10 @@ void main() {
           tester, controllerFor(b, app: kSettingsAppId, page: kRelayBoxPage));
       expect(
           tester.widget<Text>(find.byKey(const Key('relay.status.link'))).data,
-          'Ready');
+          'Connected');
       expect(
           tester.widget<Text>(find.byKey(const Key('relay.status.bound'))).data,
-          'CA27DA5B0C5E0001 · key 9F9F9F9F');
+          'CA27DA5B0C5E0001');
       expect(
           tester.widget<Text>(find.byKey(const Key('relay.status.ble'))).data,
           'Open without a PIN');
@@ -415,29 +442,57 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('a new box is bound with a hold', (tester) async {
+    testWidgets('a different box: "Use this box" is a tap', (tester) async {
       final b = relayBackend(
-          values: {Keys.relayLink: 'unbound'},
-          status: const RelayStatus(
+          values: {Keys.relayLink: 'wrong_box'},
+          status: RelayStatus(
               mode: 'live',
-              link: 'unbound',
+              link: 'wrong_box',
               transport: 'usb',
+              binding: readyRelay().binding,
               boxNodeId: 'AC276EBC33D40001',
               boxFingerprint: '12345678'));
       final c = await pumpDash(
           tester, controllerFor(b, app: kSettingsAppId, page: kRelayBoxPage));
-      expect(find.byKey(const Key('relay.forget')), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const Key('relay.other'))).data,
+          'Different relay box');
       await tester.tap(find.byKey(const Key('relay.bind')));
       await tester.pump();
-      expect(b.admin.calls, isEmpty, reason: 'a tap is not a hold');
-      final g = await tester
-          .startGesture(tester.getCenter(find.byKey(const Key('relay.bind'))));
-      for (var i = 0; i < 17; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      await g.up();
-      await tester.pump();
       expect(b.admin.calls, ['bind']);
+      c.dispose();
+    });
+
+    testWidgets('connected: just the node; Forget is a tap and a confirm',
+        (tester) async {
+      final b = relayBackend(
+          status: RelayStatus(
+              mode: 'live',
+              link: 'ready',
+              transport: 'usb',
+              binding: BoxBinding(
+                  nodeId: '731DC481527571B5',
+                  publicKey: '9F' * 32,
+                  automatic: true),
+              boxNodeId: '731DC481527571B5',
+              boxFingerprint: '9F9F9F9F'));
+      final c = await pumpDash(
+          tester, controllerFor(b, app: kSettingsAppId, page: kRelayBoxPage));
+      expect(
+          tester.widget<Text>(find.byKey(const Key('relay.status.bound'))).data,
+          '731DC481527571B5',
+          reason: 'just Connected, the node a detail; no binding talk');
+      expect(find.textContaining('automatic'), findsNothing);
+      expect(find.byKey(const Key('relay.bind')), findsNothing);
+      await tester.tap(find.byKey(const Key('relay.forget')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('relay.forget.cancel')));
+      await tester.pumpAndSettle();
+      expect(b.admin.calls, isEmpty);
+      await tester.tap(find.byKey(const Key('relay.forget')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('relay.forget.confirm')));
+      await tester.pumpAndSettle();
+      expect(b.admin.calls, ['forget']);
       c.dispose();
     });
 
@@ -476,7 +531,7 @@ void main() {
   group('light functions as signals', () {
     testWidgets(
         'telltales from the readback: running and low green, high blue; '
-        'only bound, fresh and on; aside while Lighting is open',
+        'only bound, fresh and on; shown with Lighting open too',
         (tester) async {
       final b = relayBackend(
           values: relayReady(on: {
@@ -510,7 +565,8 @@ void main() {
           reason: 'stale readback is not on');
       c.open(kLightingAppId);
       await tester.pump();
-      expect(find.byKey(const Key('status.low_beam')), findsNothing);
+      expect(find.byKey(const Key('status.low_beam')), findsOneWidget,
+          reason: 'shown on every screen, like the parking brake');
       c.dispose();
     });
 
@@ -664,16 +720,16 @@ void main() {
     a
       ..setBinding(BoxBinding(nodeId: 'AC276EBC33D40001', publicKey: 'AB' * 32))
       ..setAccessoryMap(AccessoryMap.defaults.replace(AccessoryMap
-          .defaults['light.high_beam']!
+          .defaults['light.rope']!
           .copyWith(restore: RestorePolicy.afterBoxRestart)))
-      ..setLastOn({'light.high_beam'})
+      ..setLastOn({'light.rope'})
       ..unknownSpeedIsParked = true;
     await Future<void>.delayed(Duration.zero);
     final b = await PrefsRelayStore.load(prefs);
     expect(b.binding, a.binding);
-    expect(b.accessoryMap['light.high_beam']!.restore,
-        RestorePolicy.afterBoxRestart);
-    expect(b.lastOn, {'light.high_beam'});
+    expect(
+        b.accessoryMap['light.rope']!.restore, RestorePolicy.afterBoxRestart);
+    expect(b.lastOn, {'light.rope'});
     expect(b.unknownSpeedIsParked, isTrue);
   });
 

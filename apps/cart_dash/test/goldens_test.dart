@@ -12,6 +12,7 @@ import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/controller/power_monitor.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
+import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -427,6 +428,51 @@ void main() {
     c.dispose();
   });
 
+  // Lighting's rules: the status line (running lights on with the key, by
+  // default), and the Automatic settings (per-light chips).
+  for (final dialog in [false, true]) {
+    final name = dialog ? 'lighting_auto_settings_day' : 'lighting_auto_day';
+    testWidgets(name, (tester) async {
+      final b = FakeBackend(
+          config: const SourceConfig(relay: RelayMode.sim),
+          values: {...parked(), ...relayReady()});
+      b.admin.setStatus(readyRelay());
+      final c = controllerFor(b,
+          app: 'builtin.lighting',
+          theme: ThemeChoice.day,
+          lightingAuto: LightingAutoSettings.memory());
+      await pumpDash(tester, c);
+      await tester.pump(const Duration(milliseconds: 600));
+      if (dialog) {
+        await tester.tap(find.byKey(const Key('lighting.auto.settings')));
+        await tester.pumpAndSettle();
+      }
+      await expectLater(
+          find.byType(MaterialApp), matchesGoldenFile('goldens/$name.png'));
+      c.dispose();
+    });
+  }
+
+  // The shipped map (owner, 2026-10-27): running lights (inverted, on
+  // through NC) and rope lights on the box; the low beams sensed from the
+  // dash switch, a read-only tile.
+  testWidgets('lighting_default (night)', (tester) async {
+    final b =
+        FakeBackend(config: const SourceConfig(relay: RelayMode.sim), values: {
+      ...parked(lights: true),
+      Keys.relayLink: 'ready',
+      Keys.accessory('light.running'): true,
+      Keys.accessory('light.rope'): false,
+    });
+    b.accessories.map = AccessoryMap.defaults;
+    b.admin.setStatus(readyRelay());
+    final c = controllerFor(b, app: 'builtin.lighting');
+    await pumpDash(tester, c);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/lighting_default_night.png'));
+    c.dispose();
+  });
+
   // The box offline: every tile Stale (hatched, with its age), the header
   // says the dash switch still works.
   testWidgets('lighting_relay_offline (day)', (tester) async {
@@ -435,7 +481,7 @@ void main() {
       ...parked(),
       ...relayReady(on: {'light.low_beam': true}),
     }, stale: {
-      for (final a in AccessoryMap.defaults.accessories) Keys.accessory(a.id)
+      for (final a in kSix.accessories) Keys.accessory(a.id)
     });
     b
       ..put({Keys.relayLink: 'offline'})

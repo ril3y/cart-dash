@@ -23,6 +23,7 @@ import 'src/dash_controller.dart';
 import 'src/faults/fault_log.dart';
 import 'src/head_unit/audio/sound_sync.dart';
 import 'src/head_unit/resolver.dart';
+import 'src/lighting/lighting_auto_settings.dart';
 import 'src/log/session_log.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
@@ -78,6 +79,8 @@ Future<void> main() async {
   final notices = await NoticeCenter.load(prefs);
   // The relay box: binding, accessory map, last-on channels.
   final relayStore = await PrefsRelayStore.load(prefs);
+  // Lighting › Automatic (daytime running lights, auto headlights).
+  final lightingAuto = await LightingAutoSettings.load(prefs);
   // Message history. In memory until the Messages app brings its store
   // (docs/specs/2026-10-27-messages-app.md).
   final messages = MemoryMessageStore();
@@ -206,6 +209,7 @@ Future<void> main() async {
     weather: weather,
     notices: notices,
     relayStore: relayStore,
+    lightingAuto: lightingAuto,
     // The head unit's Home key does what the rail's Home icon does.
     homeKey: (HomeKey.instance..attach()).presses,
   );

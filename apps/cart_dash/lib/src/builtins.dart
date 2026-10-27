@@ -168,6 +168,8 @@ List<AppEntry> builtInApps() => [
         id: kLightingAppId,
         label: 'Lighting',
         icon: Icons.lightbulb_outline_rounded,
+        // On the rail once a relay box is bound; the Apps grid otherwise.
+        railIf: (c) => c.dash.relayStatus.binding != null,
         pane: (_) => const LightingPane(),
         widgets: [
           // Comfort toggles only; the host hands it the accessory port

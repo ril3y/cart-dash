@@ -67,12 +67,11 @@ RelayGlyphTone? relayGlyphTone(RelayStatus s, Signal? link, DateTime now) {
 /// [detail] is the transport's own reason ("No USB host: ...").
 String? relayHeadline(String? link, {String? detail}) => switch (link) {
       'offline' when detail?.startsWith('No USB host') ?? false =>
-        "No USB host: the head unit's USB port is not in host mode. Dash "
-            'switch still works.',
-      'offline' => 'Relay box offline. Dash switch still works for headlights.',
+        'No USB host',
+      'offline' => 'Relay box not connected',
       'yielded' => 'Another device has the relay box',
-      'unbound' => 'New relay box found: bind it in Settings › Relay box',
-      'wrong_box' => "Not this cart's relay box: nothing is switched",
+      'unbound' => 'Relay box not in use',
+      'wrong_box' => 'Different relay box · Use this box in Settings',
       'misconfigured' => 'Some channels are not on this box',
       _ => null,
     };

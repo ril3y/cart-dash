@@ -38,7 +38,7 @@ Repos: Cart Dash `/Volumes/External/projects/binextool/cart-dash`; BattleMesh 2.
   - It reads accessory state keys (`accessory.light.headlights`, …) from the bus.
   - It sends commands for **accessory ids** (`light.headlights`, `light.overhead`, `horn`) through an **`AccessoryCommandPort`**. `DashController` claims that port once and hands it only to built-ins, the same way `ChargerCommandPort` works today (section 3).
 - `cart_core` owns a single BM2 console session to the box. It runs **over USB or BLE**, whichever the owner picks in Settings › Devices (USB preferred when attached, BLE otherwise, or pinned). The apps cannot tell which. **Superseded 2026-10-27: USB-only; there is no BLE link.**
-- The box is **bound** to the cart by its BM2 `nodeId` plus its public-key fingerprint, which the user confirms once with a hold. Any other box is ignored for writes.
+- The box is **bound** to the cart by its BM2 `nodeId` plus its public-key fingerprint, which the user confirms once with a hold. Any other box is ignored for writes. **2026-10-27: no hold; the first box on the cart's USB that provisions cleanly is bound on its own (section 6.1).**
 - An **accessory map** in Settings › Devices (Cart Dash's own settings, nothing stored on the box) says which accessory is which channel: `light.headlights` → `RELAY_1`, `light.overhead` → `RELAY_2`, and so on.
 - The relay box's own readback is the only truth:
   - The readback is the **GPIO pin level** (`digitalRead`, `cli/commands/ControlCommand.h:728-746`). It does not prove that the contact closed or that the load has power. A dead coil or a blown branch fuse still reads "on". For headlights, the head unit's ILL wire is a real load sense (section 3).
@@ -275,7 +275,24 @@ Everything in the old must-have and should-have lists: `enableReboot(false)`, US
 - They may get `vehicle.accessory.read` (accessory state keys and `relay.link`) and `mesh.summary.read` (the unread count and the last sender's name). Never message bodies.
 - Built-ins register through the `AppEntry` registry (`apps/cart_dash/lib/src/builtins.dart`, `builtin.lighting` at `:121`; `registry.dart:15`). The command ports are handed out by id there, never through a scope.
 
-**Automations** (for example "overhead LEDs on at dusk" or "garage door when the cart arrives") are an open owner decision (Q12): head-unit-issued and opt-in per rule, or not in v1. Nothing in v1 issues a command without a person's tap.
+**Automations: per-light rules** (owner, 2026-10-27; Q12 reversed for switched lights). Signals in, decisions in Lighting, switching in the relay layer: the charger publishes charging (`charger.ac_present`, `charger.charging`), ILL publishes the headlights (`body.lights`), the darkness source publishes dark (`SunDarkness`, civil dusk to dawn from the cart's position; a lux sensor on the box can be another `DarknessSource` later). The **Lighting app** (`apps/cart_dash/lib/src/lighting/`) subscribes, decides, and issues the same command a tap would (`AccessorySurface.automation`); the relay layer stays dumb (functions → relays → USB commands through `AccessoryService`), so the readback, the bus signals and the policy are unchanged. Ticked on bus changes, no timer of its own.
+- **Which lights:** every **switched** light (a latching relay-box function: running, rope, underglow, overhead, aux…). Never the headlights, even if mapped to a relay: they are the cart's own (below). Momentary functions (horn) have no rules.
+- **Rules, per light, in Lighting › Automatic (chips):**
+  - **On when** (any): Key on · Headlights on (ILL) · Dark (dusk to dawn).
+  - **Off when** (any, wins over On): Charging (plugged in, charging or done; a stale charger is not charging) · Headlights off (only when ILL is sensed).
+  - With On rules the light follows them (off when none holds). With only Off rules it is switched off while one holds and otherwise left alone. No rules = manual only.
+- **Defaults:** running lights On when Key on, Off when Charging (leave ACC on while charging and they go off; unplug and they come back). Everything else: no rules.
+- **A manual change wins** (a tap, the Home widget, a remote: a readback change Lighting did not ask for) until one of that light's own rule inputs next changes; an input it does not read does not release it.
+- **All lights off holds every light off until the next key-on** (the owner rides a ferry at night): no rule relights anything before then.
+- **Key-on** is the box becoming ready after at least 30 s away, or the first ready after the head unit starts; each key-on counts as a change of the Key on input. A short drop (a USB glitch, a box restart) is neither a key-on nor a manual change.
+- **No headlight automation.** The cart's own hand control switches the headlights through its factory relays and stays in charge; the dash only senses the low beams (below). (An auto-headlights rule was built and withdrawn the same day; the dusk-to-dawn source stays, for the Dark rule.)
+- Lighting shows one short line per light whose rule holds: "Running lights · on with the key", "Running lights · off while charging", "Rope lights · on after dark", "Rope lights · manual for now", "All lights off until the next key-on".
+
+**Sensed and switched lights (owner, 2026-10-27).** A light function is either **switched** (on a relay) or **sensed** (read only). `light.low_beam` is sensed from the head unit's ILL input on the headlight feed (`body.lights`), never switched: its telltale (green, on every screen like the parking brake), the night theme and dim, and the cart art's low-beam glow all follow ILL, and Lighting shows it as a read-only tile ("Low beams · From the dash switch"). High beams are not sensed yet; a relay-box input can be another sensed source later (`SensedInput`), with no UI for it now. `body.lights` is ILL only: there is no relay fallback for the headlights.
+
+**Running lights on the box, wired NC (owner, 2026-10-27).** Today the running lights are hard-wired to ACC and always on. They move onto the box (default CH1), **wired through the relay's NC contact with the channel inverted** (`activeLow`, "Wired through NC (inverted)" in the editor): with the coil off (box or head unit dead, booting, being flashed) NC is closed and the lamps are on as today (fail-on); the dash turns them off by energising the coil. The readback, the `accessory.light.running` signal, the telltale, All lights off and the rules all use the lamp's state, not the coil's. This is the one exception to the NO-only install rule (section 9), and only for loads that must fail on.
+
+**Default map (owner, 2026-10-27):** CH1 running lights (inverted, NC), CH2 rope lights, CH3–CH6 unassigned (the owner maps them); low beams sensed from ILL.
 
 ---
 
@@ -396,8 +413,13 @@ BLE: connect to the bonded box id (first time: scan NUS, OS PIN prompt, bond)
  -> MeshConnector -> MeshNodeSession
  -> line-kill preamble, BOOT_WAIT (\r probe) -> PROVISION(cart profile)
  -> BoxBinding.check(identity.nodeId, identity.publicKey fingerprint):
-      unbound -> relay.link=unbound ("New relay box found" in Settings; nothing written)
-      other   -> relay.link=wrong_box (read-only: no writes, no inbox drain)
+      unbound -> (2026-10-27) if the box declares relay roles (`control gpio list`
+                 provisions cleanly): bind it automatically ("Bound automatically" on the
+                 status card) and go on; else relay.link=unbound (nothing written).
+                 A box the owner forgot is not bound again on its own that session.
+      other   -> relay.link=wrong_box (read-only: no writes, no inbox drain);
+                 Settings says "A different relay box is attached" with a plain
+                 "Use this box" (a tap)
  -> roles from `control gpio list` must cover the accessory map, else relay.link=misconfigured per tile
  -> `ble` must report a PIN set (or BLE off), else red banner "Relay box BLE is open:
       set a PIN over USB on the bench, then pair the head unit"
@@ -605,14 +627,12 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
   - `lockWhileMoving` channels (headlights by default) need a hold to turn **off** while moving (section 6.4).
   - Momentary channels are "hold to sound".
 - **"All lights off"** (owner, 2026-10-27; replaces the parked-only version and the cancelled "ferry mode"): one action that turns off every mapped light function (`light.*`: running, low and high beams, rope, overhead, underglow; never aux, horn or garage) whenever the box is connected. A tap when parked, a hold when moving or with no live speed (the headlights-off rule). Nothing stays locked: each light can be turned on again as usual, and nothing is dimmed or published beyond the lights' own keys. It sits in Lighting's header and as a Control Center tile (shown while the relay box source is on), and is one action (`DashController.lightsOff`, hold id `lights.all_off`) so a physical button can be mapped to it later.
-  - **The dash switch.** The headlights are wired in parallel with the factory switch (Q3), so Cart Dash cannot turn them off while that switch is on. If the ILL input (`body.lights`, not the relay fallback) still reads on a second after the relays are off, All lights off says "Turn the dash headlight switch off too" (Lighting header, the tile, a notice). A true all-off needs the factory switch off, or the headlights rewired through the relay only.
+  - **The dash switch.** The headlights are the cart's own (its hand control and factory relays; Q3 revised 2026-10-27), so Cart Dash cannot turn them off. If the ILL input (`body.lights`) still reads on a second after the relays are off, All lights off says "Turn the dash headlight switch off too" (Lighting header, the tile, a notice).
 - **"Restore"** appears after a restart while any channel that was on is off (section 6.4).
-- **Box offline or yielded:** every tile goes Stale and the header reads "Relay box offline. Dash switch still works for headlights." or "Another device has the relay box".
-- **Headlight load sense:** when `body.lights` is live from the ILL wire, the headlights tile shows "Lamps on" from the real feed, including when the dash switch turned them on.
-- **Theme and caption:**
-  - With ILL live, `body.lights` comes from ILL.
-  - Without it, `body.lights` follows the headlight relay readback (source `relay`, quality `live`).
-  - The sim switch remains only when `relay=sim`.
+- **Box offline or yielded:** every tile goes Stale and the header reads "Relay box not connected" (or "No USB host") or "Another device has the relay box".
+- **Low beams:** a read-only tile from ILL (section 3, "Sensed and switched lights").
+- **Theme and caption:** `body.lights` is the ILL input only (2026-10-27: no relay fallback; the dash does not switch the headlights).
+- **Copy (owner, 2026-10-27):** minimal throughout. The relay status card says "Connected" with the node id as a detail; nothing about binding in the normal case; a different box gets "Different relay box · Use this box".
 - **Home widget:** a Lighting widget (2–3 favourite comfort toggles plus a box status dot), which `home-widgets-design.md` deferred until real control existed. Guarded accessories do not appear on it.
 
 **Messages (new, `builtin.messages`)**
@@ -625,7 +645,7 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
   - BLE console as a read-only fact: off (expected, grey), on with a PIN (warn: should be off), open without a PIN (red);
   - detach, timeout and box-restart counters since key-on.
 - No transport selector and no BLE pairing (USB-only, 2026-10-27).
-- **Bind / Forget:** hold-to-confirm, plus the app-level owner PIN if one is set (Q7).
+- **Bind / Forget** (owner, 2026-10-27: "why is hold to bind a thing if it's connected to USB ... it's connected, that's enough"): no hold and no binding talk. The first box that attaches over USB and provisions cleanly is taken into use on its own; the status card just says "Connected". A different box later gets "Different relay box" and a plain **Use this box** (a tap). **Forget** is a tap and a confirm; the forgotten box is not bound again on its own that session. The identity check against the bound box (node id plus the whole public key) stays.
 - **Accessory map:** accessory id, label, icon, provider (relay channel `RELAY_1..6`, remote node, Android shortcut), kind (latching, momentary with `maxOn`, trigger), tier (comfort or guarded), polarity (active-high or active-low), `lockWhileMoving`, `restore` (never, after box restart, after box restart and key-on; default never), show on home.
 - **Click test:** a 300 ms pulse, parked only.
 - **Remote control:**
@@ -634,6 +654,8 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
   - add, disable and remove;
   - refusal counters.
 - **Diagnostics:** a read-only console log and "Re-provision".
+
+**Rail (2026-10-27):** Lighting sits on the rail once a relay box is bound, in the Apps grid otherwise.
 
 **Data sources:** a new row, "Relay box: Off / Sim / Live" (no bridge yet).
 
@@ -647,7 +669,7 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
 
 **Power**
 - The box and every relay load are on **fused ACC-switched 12 V**. Key off means the box is unpowered and every load is off, physically. Cart Dash does not depend on app logic for key-off.
-- **Install rule: wire every load to the relay's NO contact, never NC.** A non-latching relay's coil drops whenever the box is unpowered, rebooting or being flashed; NO is open then, so the load is off. A load on NC would be ON whenever the box is unpowered.
+- **Install rule: wire every load to the relay's NO contact, never NC.** A non-latching relay's coil drops whenever the box is unpowered, rebooting or being flashed; NO is open then, so the load is off. A load on NC would be ON whenever the box is unpowered. **The one exception (2026-10-27): the running lights**, which must fail on as they do today: wire them through NC and mark the channel inverted (section 3).
 - The head unit's own ACC wiring is not a design input any more; nothing in the restore rule uses it.
 
 **USB path** (only if the USB transport is used)
@@ -721,7 +743,7 @@ Port 9876 (wireless ADB) is already a release blocker in the main design.
 | **P2** BM2 build as shipped | Flash the board-branch build (and the PIN build when it lands) on a Tracker with `RELAY_1..4` mapped to LEDs, or on the relay board if it has arrived. No firmware work for Cart Dash | Tracker | Relays low at boot; write cancels an armed pulse; BLE silent until `ble pin`; an unbonded central gets no console bytes |
 | **P3** Boards on the bench | Flash; meter the CH↔GPIO map and active level; CH5/6 at power-up; module marking; TCXO 1.8 V vs 1.7 V and the 915 MHz link; current with all six coils on; enumeration with VBUS blocked; with and without the isolator (downstream VBUS cut); how USB VBUS joins the 5 V rail; channel clicks during a flash; LoRa TX next to the USB cable; BLE pairing with the PIN | relay board + hat | P1b tests repeated on this board; no back-feed; zero resets; no click at power-up on CH1–CH6 (or CH5/6 reserved for non-critical loads) |
 | **P4** Cart install + mesh messaging | Fused ACC 12 V branches, loads on NO, parallel headlights, isolator if USB, routing; port count (hub if needed) or BLE RSSI; no mesh controller enrolled | cart | Under 1 detach or disconnect per hour while driving; every load off at key-off and still off at key-on; `control auth list` empty, so a mesh CTRL directive from a handheld changes nothing; messages to and from a handheld while driving |
-| **P5** Optional | `MeshRemoteNode` garage door; `AndroidShortcut` accessories; automations if the owner wants them (Q12) | — | — |
+| **P5** Optional | `MeshRemoteNode` garage door; `AndroidShortcut` accessories; more rule inputs (a lux sensor, high beams sensed on the box) if the owner wants them (Q12) | — | — |
 
 ---
 
@@ -731,7 +753,7 @@ Closed in the 2026-10-24 revision: box power (ACC), the ACC source for the resto
 
 1. **Free USB-A ports: closed (2026-10-24).** A USB hub is acceptable if the QF001 runs out of ports once ZLink, DVR and EXCAR are connected; the box can still use BLE instead.
 2. **Module marking.** BM2's board leg assumes the WROOM-1U-N16 with no PSRAM (`board.cpp:45-47`). If the can says N*R8 (octal PSRAM), GPIO35–37 are used internally and clash with the hat's SPI.
-3. **Headlights: closed (2026-10-24).** Yes in v1, on a relay wired in parallel with the factory switch, with the ILL wire as load sense.
+3. **Headlights: revised 2026-10-27.** The dash does not switch the headlights: the cart's hand control and factory relays stay in charge. The low beams are sensed through the head unit's ILL input on the headlight feed; high beams are not sensed for now (a relay-box input may come later).
 4. **Driving lockout: closed (2026-10-27).** Messages: none. Typing and message text work the same parked or moving, text preview is always on, no auto-reply (`2026-10-27-messages-app.md` section 13). Headlights: the hold to turn them off while moving stays, and unknown speed counts as moving. The question was: Is "over 2 mph for 2 s" right? Text preview off by default? Is auto-reply wanted? With no live speed source, should the cart count as moving?
 5. **Strip type: closed (2026-10-24).** Plain on/off on one relay channel; no controller, no colour.
 6. **Phone path: closed (2026-10-24; revised 2026-10-27).** Relays are driven from Cart Dash over USB only. The box's BLE console is off, so no phone connects to it directly; phone control of relays, if it is ever wanted, goes through the mesh (an enrolled controller, Q9). The mesh is for messaging, not everyday control.
@@ -740,7 +762,7 @@ Closed in the 2026-10-24 revision: box power (ACC), the ACC source for the resto
 9. **Which channels may a remote touch? Default closed (2026-10-24): none.** The owner does not enrol any mesh controller in v1, so the box ignores every mesh CTRL directive (empty allowlist). The rest of this item applies only if the owner later authorizes a controller (a "master"): all six relays are one category, so enrolling a controller for relays lets it switch the horn too. Options: no remote relay control while a horn is mapped (default); allow it and rely on the head-unit `maxOn` watchdog; or keep the horn off the box. Should headlights be excluded from remote control entirely (only possible by not enrolling the relay category)? CH5/CH6 are the strap pins, so a horn there waits for P3's click test.
 10. **Reflash access.** BM2 leaves the USB auto-reset on, so a laptop on the box's USB-C can reflash it, with BOOT+RESET as the fallback. Should the enclosure expose the USB-C and the buttons, or are firmware updates OTA-only once installed?
 11. **Messages while the box is offline: closed (2026-10-27).** No outbox: Send stays disabled offline and the draft is kept. The question was: The design disables Send and keeps the draft. Is a head-unit outbox that sends on reconnect wanted, accepting late delivery?
-12. **Automations: closed for v1 (2026-10-24).** None in v1. When they come, they live in Cart Dash (head-unit-issued commands over the same USB/BLE session), never in BM2.
+12. **Automations: per-light rules (2026-10-27).** Owned by the Lighting app (section 3, "Automations"), in Cart Dash, issuing ordinary commands over the same USB session, never in BM2. Switched lights only: On when Key on / Headlights on / Dark, Off when Charging / Headlights off; running lights default On with the key, Off while charging. No headlight automation (the cart's hand control switches them).
 
 ---
 
@@ -804,7 +826,7 @@ Built on `feature/relay-box` (P0 and the relay half of P1); everything is sim- a
 **Deferred**
 - The Messages app UI, `SqliteMessageStore` and `MessageAlerts` (the Messages spec's MA1-MA5): `MeshService`, the `MessageStore`/`MessageView` interfaces and the port follow that spec's §8.5; the app uses an in-memory store until the SQLite one lands. The key-exchange strip (§4.2) is not fed yet.
 - (Removed, not deferred: the BLE transport. USB-only, owner 2026-10-27.)
-- `tools/bm2_tcp_bridge.py` (bridge mode), automations (Q12), closing the USB port before head-unit sleep (the transport closes with the session; no sleep hook yet).
+- `tools/bm2_tcp_bridge.py` (bridge mode), automations beyond the per-light rules (Q12), closing the USB port before head-unit sleep (the transport closes with the session; no sleep hook yet).
 
 ---
 

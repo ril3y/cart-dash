@@ -30,6 +30,7 @@ class AppEntry {
     this.status,
     this.topBarStats = const [],
     this.rail = false,
+    this.railIf,
     this.focus = false,
     this.fullScreen = false,
     this.locked = false,
@@ -44,6 +45,10 @@ class AppEntry {
   final Widget? Function(BuildContext context)? status;
   final List<TopBarStat> topBarStats;
   final bool rail;
+
+  /// On the rail only while this says so (Lighting: once a relay box is
+  /// bound); [rail] then is false.
+  final bool Function(BuildContext context)? railIf;
   final bool focus;
 
   /// Takes the whole screen while the cart is stopped: no top bar, rail,

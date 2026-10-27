@@ -408,7 +408,11 @@ class AccessoryService implements AccessoryCommandPort {
     final a = _map()[id];
     if (a == null) return 'Not set up';
     final role = a.role;
-    if (role == null) return 'Not supported yet';
+    if (role == null) {
+      return a.provider is SensedInput
+          ? 'From the dash switch'
+          : 'Not supported yet';
+    }
     final off = _box.offlineReason;
     if (off != null) return off;
     if (!_box.boxRoles.contains(role)) return '$role is not on this box';
@@ -619,6 +623,9 @@ class AccessoryService implements AccessoryCommandPort {
 
   @override
   bool get allLightsOffNeedsHold => _motion.moving;
+
+  @override
+  bool get moving => _motion.moving;
 
   @override
   Future<AccessoryResult> allLightsOff() async {

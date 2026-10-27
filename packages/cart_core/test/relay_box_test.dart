@@ -11,6 +11,20 @@ import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 final t0 = DateTime(2026, 10, 27, 9);
+
+/// Six switched functions, all active-high, for the behaviour tests (the
+/// shipped default map has only two relays and a sensed light).
+final kSix = AccessoryMap([
+  for (final (id, role) in const [
+    ('light.low_beam', 'RELAY_1'),
+    ('light.high_beam', 'RELAY_2'),
+    ('light.running', 'RELAY_3'),
+    ('horn', 'RELAY_4'),
+    ('light.rope', 'RELAY_5'),
+    ('light.overhead', 'RELAY_6'),
+  ])
+    AccessoryCatalog.config(id, RelayChannel(role)).copyWith(activeLow: false),
+]);
 const peer = '89E23971C06E3B42';
 
 /// One relay box on a FakeNode, READY after [settle].
@@ -29,7 +43,7 @@ class Rig {
             ? BoxBinding(
                 nodeId: this.node.nodeId, publicKey: this.node.publicKey)
             : null,
-        map: map,
+        map: map ?? kSix,
         lastOn: lastOn,
         unknownSpeedIsParked: unknownSpeedIsParked);
     box = RelayBox.create(
@@ -99,7 +113,7 @@ class Rig {
 
 void main() {
   group('ConsoleGuard', () {
-    final guard = ConsoleGuard(() => AccessoryMap.defaults);
+    final guard = ConsoleGuard(() => kSix);
 
     test('builds only allowlisted lines; never toggles', () {
       expect(guard.gpioWrite('light.high_beam', level: true).line,
@@ -173,7 +187,7 @@ void main() {
         final r = Rig(fa);
         expect(r.link(), 'ready');
         expect(r.value(Keys.relayTransport), 'usb');
-        for (final a in AccessoryMap.defaults.accessories) {
+        for (final a in kSix.accessories) {
           expect(r.on(a.id), isFalse, reason: a.id);
           expect(r.node.commands, contains('control gpio read ${a.role}'));
         }
@@ -190,18 +204,40 @@ void main() {
       });
     });
 
-    test('unbound: nothing written until bound with a hold', () {
+    test('no box bound: the first clean USB box is bound on its own', () {
       fakeAsync((fa) {
         final r = Rig(fa, bind: false);
+        expect(r.link(), 'ready');
+        expect(r.store.binding?.nodeId, r.node.nodeId);
+        expect(r.store.binding?.automatic, isTrue);
+        expect(r.box.status.binding?.automatic, isTrue);
+        expect(r.writesSince(0), isEmpty, reason: 'binding writes nothing');
+        r.dispose();
+      });
+    });
+
+    test('a box that declares no relays is not bound on its own', () {
+      fakeAsync((fa) {
+        final r = Rig(fa, bind: false, node: FakeNode(roles: const {}));
         expect(r.link(), 'unbound');
+        expect(r.store.binding, isNull);
         expect(
             r.port.unavailableReason('light.high_beam'), contains('not bound'));
-        final quick = r.box.beginBind();
-        expect(() => r.run(r.box.bind(quick)), throwsA(isA<ConsoleRefused>()));
-        final hold = r.box.beginBind();
-        fa.elapse(const Duration(seconds: 2));
-        r.run(r.box.bind(hold));
-        expect(r.store.binding?.nodeId, r.node.nodeId);
+        r.dispose();
+      });
+    });
+
+    test('Forget (a tap): unbound, and not bound again on its own', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.run(r.box.forget());
+        expect(r.store.binding, isNull);
+        expect(r.link(), 'unbound');
+        unawaited(r.box.reprovision());
+        r.settle();
+        expect(r.link(), 'unbound', reason: 'the forgotten box stays unbound');
+        final b = r.run(r.box.bind());
+        expect((b.nodeId, b.automatic), (r.node.nodeId, false));
         expect(r.link(), 'ready');
         r.dispose();
       });
@@ -219,6 +255,10 @@ void main() {
         expect(res.outcome, AccessoryOutcome.refused);
         expect(res.message, contains("Not this cart's"));
         expect(r.node.commands.skip(from), isEmpty, reason: 'no drain either');
+        // "Use this box": a tap.
+        final bound = r.run(r.box.bind());
+        expect(bound.nodeId, r.node.nodeId);
+        expect(r.link(), 'ready');
         r.dispose();
       });
     });
@@ -349,8 +389,8 @@ void main() {
   });
 
   group('restore', () {
-    AccessoryMap withRestore(RestorePolicy p) => AccessoryMap.defaults.replace(
-        AccessoryMap.defaults['light.high_beam']!.copyWith(restore: p));
+    AccessoryMap withRestore(RestorePolicy p) =>
+        kSix.replace(kSix['light.high_beam']!.copyWith(restore: p));
 
     test(
         'never (the default): nothing written after a restart; Restore offered',
@@ -414,7 +454,7 @@ void main() {
 
     test('a momentary channel is never restored', () {
       fakeAsync((fa) {
-        final map = AccessoryMap.defaults.replace(AccessoryMap.defaults['horn']!
+        final map = kSix.replace(kSix['horn']!
             .copyWith(restore: RestorePolicy.afterBoxRestartAndKeyOn));
         final r = Rig(fa, map: map, lastOn: {'horn'});
         expect(r.writesSince(0), isEmpty);
@@ -576,7 +616,7 @@ void main() {
         // A fan on CH6 instead of the overhead LEDs.
         final r = Rig(fa,
             map: AccessoryMap([
-              for (final a in AccessoryMap.defaults.accessories)
+              for (final a in kSix.accessories)
                 if (a.id != 'light.overhead') a,
               AccessoryCatalog.config('aux.fan', const RelayChannel('RELAY_6')),
             ]));
@@ -634,6 +674,52 @@ void main() {
         fa.elapse(const Duration(milliseconds: 10));
         expect(r.port.allLightsOffBlocked, 'Relay box offline');
         expect(r.run(r.port.allLightsOff()).outcome, AccessoryOutcome.refused);
+        r.dispose();
+      });
+    });
+  });
+
+  group('the default map (owner, 2026-10-27)', () {
+    test('running lights inverted (NC, fail-on): the lamp state everywhere',
+        () {
+      fakeAsync((fa) {
+        final r = Rig(fa, map: AccessoryMap.defaults);
+        // Boot parks every pin low: through NC the running lights are on.
+        expect(r.on('light.running'), isTrue);
+        expect(r.writesSince(0), isEmpty, reason: 'nothing written at READY');
+        final from = r.node.commands.length;
+        expect(r.run(r.port.set('light.running', on: false)).ok, isTrue);
+        expect(r.node.commands.skip(from).first, 'control gpio write RELAY_1 1',
+            reason: 'off = the coil energised');
+        expect(r.on('light.running'), isFalse);
+        expect(r.run(r.port.set('light.running', on: true)).ok, isTrue);
+        expect(r.node.levels['RELAY_1'], 0);
+        // All lights off works on the lamp state too.
+        final res = r.run(r.port.allLightsOff());
+        expect(res.ok, isTrue);
+        expect(r.node.levels['RELAY_1'], 1);
+        expect(r.on('light.running'), isFalse);
+        // A box restart drops the coil: the lamps come back on by
+        // themselves, and that reads as on (nothing to restore).
+        r.node.restart();
+        r.settle(const Duration(seconds: 10));
+        expect(r.on('light.running'), isTrue);
+        expect(r.port.restorable, isEmpty);
+        r.dispose();
+      });
+    });
+
+    test('the low beams are sensed, never switched', () {
+      fakeAsync((fa) {
+        final r = Rig(fa, map: AccessoryMap.defaults);
+        expect(r.port.accessories.map((a) => a.id),
+            ['light.running', 'light.rope', 'light.low_beam']);
+        expect(r.box.status.missingRoles, isEmpty);
+        final res = r.run(r.port.set('light.low_beam', on: true));
+        expect(res.outcome, AccessoryOutcome.refused);
+        expect(
+            r.port.unavailableReason('light.low_beam'), 'From the dash switch');
+        expect(r.node.commands.where((c) => c.contains('write')), isEmpty);
         r.dispose();
       });
     });

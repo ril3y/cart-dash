@@ -10,9 +10,11 @@ import 'message_store.dart' show MessageView;
 // and its Home widget, MeshMessagePort to Messages, BoxAdminPort to
 // Settings › Devices. No scope reaches any of them.
 
-/// Where a command comes from: the Lighting app, or its Home widget
-/// (guarded accessories refuse the widget).
-enum AccessorySurface { app, homeWidget }
+/// Where a command comes from: the Lighting app, its Home widget (guarded
+/// accessories refuse the widget), or the Lighting app's automations
+/// (daytime running lights, auto headlights), which issue the same
+/// commands a tap would and are held to the same policy.
+enum AccessorySurface { app, homeWidget, automation }
 
 enum AccessoryOutcome {
   /// The box read the new level back.
@@ -122,6 +124,9 @@ abstract interface class AccessoryCommandPort {
 
   /// Turns the [restorable] channels back on.
   Future<List<String>> restore();
+
+  /// The relay box's driving rule: moving, or no live speed (fails safe).
+  bool get moving;
 
   /// Why All lights off cannot run now (the box offline), or null. It
   /// works parked or moving, whatever reads on.
@@ -333,13 +338,14 @@ abstract interface class BoxAdminPort {
   /// Saves a new map (Cart Dash's own settings; nothing goes to the box).
   Future<void> setAccessoryMap(AccessoryMap map);
 
-  /// Binds the attached box (hold-to-confirm in the UI) ...
-  AccessoryHold beginBind();
-  Future<BoxBinding> bind(AccessoryHold hold);
+  /// Binds the attached box instead of the bound one ("Use this box", a
+  /// tap). With no box bound, the first one that provisions cleanly over
+  /// USB is bound on its own.
+  Future<BoxBinding> bind();
 
-  /// ... or forgets the binding (writes stop until a box is bound again).
-  AccessoryHold beginForget();
-  Future<void> forget(AccessoryHold hold);
+  /// Forgets the binding (a tap and a confirm in the UI); writes stop, and
+  /// the forgotten box is not bound again on its own this session.
+  Future<void> forget();
 
   /// A 300 ms pulse on [role], parked only. Returns the box's reply.
   Future<String> clickTest(String role);
