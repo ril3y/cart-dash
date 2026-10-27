@@ -160,6 +160,7 @@ void main() {
           files: {
             'lib/a.dart':
                 "import '../../../packages/excar_driver/lib/excar_driver.dart';",
+            // ignore: missing_whitespace_between_adjacent_strings -- a path.
             'lib/b.dart': "export '../../../../charger-kit/packages/"
                 "lester_protocol/lib/lester_protocol.dart' show X;",
             'lib/c.dart': "part '../../../packages/serial_link_x/lib/p.dart';",

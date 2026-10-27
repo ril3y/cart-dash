@@ -219,7 +219,7 @@ class CartCore {
         final connect = serialConnector ??
             (throw ArgumentError('EXCAR live (USB serial) needs a '
                 'serialConnector (the app provides the FTDI link)'));
-        excarLink = () => connect._open();
+        excarLink = connect._open;
     }
 
     // ---- charger transport -----------------------------------------------

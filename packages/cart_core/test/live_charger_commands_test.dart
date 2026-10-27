@@ -22,6 +22,8 @@ class FakeLink implements ChargerCommandLink {
 
   @override
   Future<void> send(ChargerCommand c) async {
+    // Rethrows whatever the test injects, Errors and Exceptions alike.
+    // ignore: only_throw_errors
     if (sendError != null) throw sendError!;
     sent.add(c);
     onSend?.call(c);
