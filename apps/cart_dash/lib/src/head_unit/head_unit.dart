@@ -35,6 +35,23 @@ abstract class HeadUnit {
   /// For Settings › About.
   String get displayName;
 
+  /// For Settings › About (the reversing notes): what the unit reports
+  /// about itself — model, firmware build, [platformIdentity], SDK; null
+  /// when it reports none of them.
+  String? get identityLine {
+    final parts = [
+      identity.model,
+      identity.prop('ro.build.display.id'),
+      ...platformIdentity,
+      if (identity.sdkInt case final sdk?) 'SDK $sdk',
+    ].whereType<String>();
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
+  /// The platform's own entries in [identityLine] (QF: its platform
+  /// number). Default none.
+  List<String> get platformIdentity => const [];
+
   /// Makes Cart Dash the whole screen before the first frame (Android:
   /// immersive, the app's own status bar replaces the firmware's; the Mac:
   /// a fixed 1280x720 window). Default: nothing.

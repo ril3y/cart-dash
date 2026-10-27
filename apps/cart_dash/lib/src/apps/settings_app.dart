@@ -14,7 +14,6 @@ import '../dash_controller.dart';
 import '../faults/expected_alarms.dart';
 import '../format.dart';
 import '../head_unit/audio/sound_page.dart' show kSoundAppId;
-import '../head_unit/head_unit.dart';
 import '../info_side.dart';
 import '../registry.dart';
 import '../settings.dart';
@@ -1009,7 +1008,7 @@ class _AboutSection extends StatelessWidget {
       Text('Cart: ${dash.profile.name}', style: t.small),
       if (dash.headUnit case final unit?) ...[
         Text('Head unit: ${unit.displayName}', style: t.small),
-        if (_identityLine(unit.identity) case final line?)
+        if (unit.identityLine case final line?)
           Text(line, style: t.small),
       ],
       const SizedBox(height: 14),
@@ -1031,18 +1030,6 @@ class _AboutSection extends StatelessWidget {
           style: t.small),
     ]);
   }
-}
-
-/// The detected unit's own identity, for the reversing notes: model,
-/// firmware build and QF platform where the unit reports them.
-String? _identityLine(HeadUnitIdentity id) {
-  final parts = [
-    id.model,
-    id.prop('ro.build.display.id'),
-    if (id.prop('ro.qf.platform') case final p?) 'QF $p',
-    if (id.sdkInt case final sdk?) 'SDK $sdk',
-  ].whereType<String>();
-  return parts.isEmpty ? null : parts.join(' · ');
 }
 
 class _HomeSection extends StatelessWidget {

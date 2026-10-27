@@ -86,6 +86,11 @@ class QfHeadUnit extends HeadUnit with AndroidSystem {
   /// Cart Dash is the whole screen: its own 56 px status bar replaces the
   /// firmware's, which a swipe from the edge brings back for a moment.
   @override
+  List<String> get platformIdentity => [
+        if (identity.prop('ro.qf.platform') case final p?) 'QF $p',
+      ];
+
+  @override
   Future<void> takeScreen() =>
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 

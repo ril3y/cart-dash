@@ -138,6 +138,18 @@ void main() {
       expect(unit.wifi(), isNull);
     });
 
+    test('identity line: QF adds its platform, others do not', () {
+      expect(headUnitFor('qf', _k706)!.identityLine,
+          'K706 · QF001.20260720.114610 · QF 7862 · SDK 29');
+      expect(headUnitFor('generic-android', _k706)!.identityLine,
+          'K706 · QF001.20260720.114610 · SDK 29');
+      expect(
+          headUnitFor('mac-dev',
+                  const HeadUnitIdentity(host: HostPlatform.macOS))!
+              .identityLine,
+          isNull);
+    });
+
     test('Android system pieces come from Android units only', () {
       SharedPreferencesAsyncPlatform.instance =
           InMemorySharedPreferencesAsync.empty();
