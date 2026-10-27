@@ -10,6 +10,7 @@ import 'apps/map_app.dart';
 import 'apps/media_app.dart';
 import 'apps/settings_app.dart';
 import 'apps/sun_widget.dart';
+import 'apps/tides_app.dart';
 import 'apps/trip_app.dart';
 import 'apps/trips_app.dart';
 import 'registry.dart';
@@ -18,8 +19,9 @@ import 'widgets/widget_spec.dart';
 
 /// Built-in apps, registered through the same API mini apps will use.
 /// Default order (rail and Apps drawer): Home, Media, Map, Charging, Battery,
-/// Trips, Controller, Lighting, Apps, Settings. Home shows the owner's widgets
-/// ([defaultHomeLayout] on first run); Lighting and Settings have none.
+/// Trips, Controller, Lighting, Tides, Apps, Settings. Home shows the
+/// owner's widgets ([defaultHomeLayout] on first run); Lighting and Settings
+/// have none.
 List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.home',
@@ -143,6 +145,21 @@ List<AppEntry> builtInApps() => [
         label: 'Lighting',
         icon: Icons.lightbulb_outline_rounded,
         pane: (_) => const LightingPane(),
+      ),
+      AppEntry(
+        id: 'builtin.tides',
+        label: 'Tides',
+        icon: Icons.waves_rounded,
+        pane: (_) => const TidesPane(),
+        widgets: [
+          WidgetSpec(
+            id: 'builtin.tides.now',
+            title: 'Tides',
+            spans: const [GridSpan.small, GridSpan.wide, GridSpan.large],
+            defaultSpan: GridSpan.wide,
+            builder: (_, span) => TidesWidget(span: span),
+          ),
+        ],
       ),
       AppEntry(
         id: 'builtin.apps',

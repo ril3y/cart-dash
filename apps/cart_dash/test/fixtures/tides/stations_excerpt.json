@@ -1,0 +1,182 @@
+{
+  "count": 8,
+  "units": null,
+  "stations": [
+    {
+      "state": "HI",
+      "tidepredoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/1612340/tidepredoffsets.json"
+      },
+      "type": "R",
+      "timemeridian": 0,
+      "reference_id": "",
+      "timezonecorr": -10,
+      "id": "1612340",
+      "name": "HONOLULU",
+      "lat": 21.30333333333334,
+      "lng": -157.8645277777778,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": null,
+      "expand": null,
+      "tideType": ""
+    },
+    {
+      "state": "MA",
+      "tidepredoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8443725/tidepredoffsets.json"
+      },
+      "type": "R",
+      "timemeridian": -75,
+      "reference_id": "",
+      "timezonecorr": -5,
+      "id": "8443725",
+      "name": "Chelsea St. Bridge, Chelsea River",
+      "lat": 42.3867,
+      "lng": -71.0233,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": null,
+      "expand": null,
+      "tideType": ""
+    },
+    {
+      "state": "MA",
+      "tidepredoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8443970/tidepredoffsets.json"
+      },
+      "type": "R",
+      "timemeridian": 0,
+      "reference_id": "",
+      "timezonecorr": -5,
+      "id": "8443970",
+      "name": "BOSTON",
+      "lat": 42.35388888888889,
+      "lng": -71.05027777777778,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": null,
+      "expand": null,
+      "tideType": ""
+    },
+    {
+      "state": "MA",
+      "tidepredoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8444162/tidepredoffsets.json"
+      },
+      "type": "R",
+      "timemeridian": -75,
+      "reference_id": "",
+      "timezonecorr": -5,
+      "id": "8444162",
+      "name": "Boston Light",
+      "lat": 42.3283,
+      "lng": -70.8917,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": null,
+      "expand": null,
+      "tideType": ""
+    },
+    {
+      "state": "MA",
+      "tidepredoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8445138/tidepredoffsets.json"
+      },
+      "type": "R",
+      "timemeridian": -75,
+      "reference_id": "",
+      "timezonecorr": -5,
+      "id": "8445138",
+      "name": "Scituate, Scituate Harbor",
+      "lat": 42.2017,
+      "lng": -70.7267,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": null,
+      "expand": null,
+      "tideType": ""
+    },
+    {
+      "state": "MA",
+      "tidepredoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8447386/tidepredoffsets.json"
+      },
+      "type": "R",
+      "timemeridian": 0,
+      "reference_id": "",
+      "timezonecorr": -5,
+      "id": "8447386",
+      "name": "Fall River, Massachusetts",
+      "lat": 41.70429992675781,
+      "lng": -71.16410064697266,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": null,
+      "expand": null,
+      "tideType": ""
+    },
+    {
+      "state": "MA",
+      "tidepredoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8443838/tidepredoffsets.json"
+      },
+      "type": "S",
+      "timemeridian": -75,
+      "reference_id": "8443970",
+      "timezonecorr": -5,
+      "id": "8443838",
+      "name": "Charlestown, Charles River entrance",
+      "lat": 42.3717,
+      "lng": -71.055,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": null,
+      "expand": null,
+      "tideType": ""
+    },
+    {
+      "state": "MA",
+      "tidepredoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8444012/tidepredoffsets.json"
+      },
+      "type": "S",
+      "timemeridian": -75,
+      "reference_id": "8443970",
+      "timezonecorr": -5,
+      "id": "8444012",
+      "name": "Deer Island (south end)",
+      "lat": 42.3483,
+      "lng": -70.96,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": null,
+      "expand": null,
+      "tideType": ""
+    }
+  ]
+}

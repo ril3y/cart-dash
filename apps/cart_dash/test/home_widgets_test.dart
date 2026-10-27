@@ -634,12 +634,18 @@ void main() {
               })));
       c.editHome();
       await tester.pump();
+      // The picker lists every app's widgets; scroll down to Garage's.
+      Future<void> toGarage() => tester.scrollUntilVisible(
+          find.byKey(const Key('picker.test.garage.door')), 200,
+          scrollable: find.byType(Scrollable).last);
       await tap(tester, 'home.add');
+      await toGarage();
       expect(
           find.byKey(const Key('picker.test.garage.door.new')), findsOneWidget);
       expect(find.byKey(const Key('picker.test.garage.door')), findsOneWidget);
       await tap(tester, 'pane.back');
       await tap(tester, 'home.add');
+      await toGarage();
       expect(
           find.byKey(const Key('picker.test.garage.door.new')), findsNothing);
       c.dispose();
@@ -729,6 +735,12 @@ void main() {
       // The default fills page 1; editing adds the empty page after it.
       expect(tester.widget<PageDots>(find.byType(PageDots)).count, 2);
       await tap(tester, 'home.add');
+      // Built-in widgets come first; scroll to the test one.
+      await tester.dragUntilVisible(
+          find.byKey(const Key('picker.test.extra0.w')),
+          find.byType(ListView),
+          const Offset(0, -200));
+      await tester.pump();
       await tap(tester, 'picker.test.extra0.w');
       // Page 1 was full: the widget got a page of its own right after.
       final dots = tester.widget<PageDots>(find.byType(PageDots));
