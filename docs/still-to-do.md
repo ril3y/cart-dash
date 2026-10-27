@@ -118,6 +118,8 @@ Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
     a torn `send` not completed on reconnect;
   - the Messages app UI, `SqliteMessageStore` and alerts on the agreed port
     ([spec](specs/2026-10-27-messages-app.md) MA1-MA5);
+  - 🧑 wire the running lights to the box through CH1's **NC** contact (they stay on if the box
+    or head unit is off) and the head unit's ILL input to the headlight feed;
   - USB-only (owner, 2026-10-27): set the box's `ble mode off` on the bench once BM2's
     reboot-on-`ble mode off` bug is fixed;
   - `tools/bm2_tcp_bridge.py` (relay `bridge` mode); close the USB port before head-unit sleep.
@@ -148,7 +150,7 @@ Each needs a check on the cart:
 
 | When | What | Commit |
 |---|---|---|
-| 2026-10-27 | Relay box bound on its own over USB; Lighting automations (daytime running lights, auto headlights from the sun); Lighting on the rail once bound | `feature/lighting-auto` |
+| 2026-10-27 | Relay box taken into use on its own over USB ("Connected"); daytime running lights; low beams sensed from ILL (no relay headlights, no auto headlights); running lights on the box through NC (inverted); light telltales on every screen; Lighting on the rail when a box is connected | `feature/lighting-auto` |
 | 2026-10-27 | Relay functions as bus signals (telltales, cart lights), USB-only, Messages contract in cart_core | `8e1f271`, `072e4a4` |
 | 2026-10-27 | Relay box in the app (sim): Lighting accessory grid with every tile state and a Home widget, Settings › Relay box, Data sources row, status glyph, notices, 303A:1001 device filter | `71cc4ee` |
 | 2026-10-27 | `cart_mesh`: USB transport to the relay box (DTR high, RTS low, always draining) | `9ded0d6` |
