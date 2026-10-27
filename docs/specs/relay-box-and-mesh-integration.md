@@ -275,7 +275,14 @@ Everything in the old must-have and should-have lists: `enableReboot(false)`, US
 - They may get `vehicle.accessory.read` (accessory state keys and `relay.link`) and `mesh.summary.read` (the unread count and the last sender's name). Never message bodies.
 - Built-ins register through the `AppEntry` registry (`apps/cart_dash/lib/src/builtins.dart`, `builtin.lighting` at `:121`; `registry.dart:15`). The command ports are handed out by id there, never through a scope.
 
-**Automations** (for example "overhead LEDs on at dusk" or "garage door when the cart arrives") are an open owner decision (Q12): head-unit-issued and opt-in per rule, or not in v1. Nothing in v1 issues a command without a person's tap.
+**Automations** (owner, 2026-10-27, reversing Q12 for lighting). The relay layer stays dumb (functions → relays → USB commands through `AccessoryService`); the **Lighting app** owns the logic (`apps/cart_dash/lib/src/lighting/`) and issues the same commands a tap would (`AccessorySurface.automation`), so the readback, the bus signals and the policy are unchanged. Settings live in Lighting › Automatic:
+- **Daytime running lights:** `light.running` on while the key is on (the box connected = the key on). Default on when running lights are mapped.
+- **Auto headlights:** `light.low_beam` on from civil dusk to civil dawn, worked out from the cart's position (the live GPS fix, else the last saved one, the same position the Island theme uses) and the date (`sky` package). Default on when low beams are mapped. "Turn them off at sunrise" defaults on. A light sensor is not needed; an I2C lux sensor on the box can later be another `DarknessSource`.
+- **A manual change wins until the next transition.** A readback change the automation did not ask for (a tap, All lights off, the Home widget, a remote) pauses that function until the next dusk or dawn (headlights) or the next key-on (both). All lights off is never undone by an automation before then (the owner rides a ferry at night).
+- **Never off while moving:** the dawn turn-off of the headlights waits until the cart stops (the relay box's moving rule; no live speed counts as moving).
+- **Key-on** is the box becoming ready after at least 30 s away, or the first ready after the head unit starts. A short drop (a USB glitch, a box restart) is not key-on and not a manual change: the automation adopts the readback afresh and puts back what it still wants.
+- Lighting shows what they are doing: "Auto: headlights on at 6:41 pm", "Headlights paused until sunrise: you turned them off", "Running lights paused until the next key-on".
+- Other automations (garage door on arrival and the like) are still not in scope.
 
 ---
 
@@ -640,6 +647,8 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
   - refusal counters.
 - **Diagnostics:** a read-only console log and "Re-provision".
 
+**Rail (2026-10-27):** Lighting sits on the rail once a relay box is bound, in the Apps grid otherwise.
+
 **Data sources:** a new row, "Relay box: Off / Sim / Live" (no bridge yet).
 
 **Telltales and the cart (2026-10-27):** the status bar shows a light function's telltale only while it is bound, fresh and on (running lights and low beams green, high beams blue; the ILL headlight icon gives way to the low-beam relay), and steps aside while Lighting is open. The stage cart draws each function from its key.
@@ -745,7 +754,7 @@ Closed in the 2026-10-24 revision: box power (ACC), the ACC source for the resto
 9. **Which channels may a remote touch? Default closed (2026-10-24): none.** The owner does not enrol any mesh controller in v1, so the box ignores every mesh CTRL directive (empty allowlist). The rest of this item applies only if the owner later authorizes a controller (a "master"): all six relays are one category, so enrolling a controller for relays lets it switch the horn too. Options: no remote relay control while a horn is mapped (default); allow it and rely on the head-unit `maxOn` watchdog; or keep the horn off the box. Should headlights be excluded from remote control entirely (only possible by not enrolling the relay category)? CH5/CH6 are the strap pins, so a horn there waits for P3's click test.
 10. **Reflash access.** BM2 leaves the USB auto-reset on, so a laptop on the box's USB-C can reflash it, with BOOT+RESET as the fallback. Should the enclosure expose the USB-C and the buttons, or are firmware updates OTA-only once installed?
 11. **Messages while the box is offline: closed (2026-10-27).** No outbox: Send stays disabled offline and the draft is kept. The question was: The design disables Send and keeps the draft. Is a head-unit outbox that sends on reconnect wanted, accepting late delivery?
-12. **Automations: closed for v1 (2026-10-24).** None in v1. When they come, they live in Cart Dash (head-unit-issued commands over the same USB/BLE session), never in BM2.
+12. **Automations: reversed for lighting (2026-10-27).** Daytime running lights and auto headlights are in, owned by the Lighting app (section 3, "Automations"). They live in Cart Dash and issue ordinary commands over the same USB session, never in BM2. Other automations stay out of scope.
 
 ---
 
