@@ -92,3 +92,56 @@ class ChannelPanelBrightness implements PanelBrightness {
     _level.dispose();
   }
 }
+
+/// The Control Center's Dim tile over [inner]: [toggleDim] drops the
+/// backlight to [dimLevel] (still readable at night, never off) and
+/// remembers the level before; a second tap goes back to it. Moving the
+/// brightness slider ([set]) overrides it: no longer dimmed, nothing to go
+/// back to.
+class BrightnessDimmer implements PanelBrightness {
+  BrightnessDimmer(this.inner);
+
+  final PanelBrightness inner;
+
+  /// The lowest usable backlight (share of full).
+  static const double dimLevel = .05;
+
+  final _dimmed = ValueNotifier<bool>(false);
+  double? _before;
+
+  /// The Dim tile is on.
+  ValueListenable<bool> get dimmed => _dimmed;
+
+  @override
+  ValueListenable<double?> get level => inner.level;
+
+  @override
+  Future<void> load() => inner.load();
+
+  @override
+  void set(double level) {
+    _before = null;
+    _dimmed.value = false;
+    inner.set(level);
+  }
+
+  void toggleDim() {
+    if (_dimmed.value) {
+      final back = _before ?? 1;
+      _before = null;
+      _dimmed.value = false;
+      inner.set(back);
+    } else {
+      final now = inner.level.value ?? 1;
+      _before = now > dimLevel ? now : 1;
+      _dimmed.value = true;
+      inner.set(dimLevel);
+    }
+  }
+
+  @override
+  void dispose() {
+    _dimmed.dispose();
+    inner.dispose();
+  }
+}

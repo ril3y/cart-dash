@@ -17,8 +17,7 @@ import 'package:cart_dash/src/head_unit/audio/sound_page.dart' show kSoundAppId;
 import 'package:cart_dash/src/head_unit/audio/sim_audio.dart';
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
 import 'package:cart_dash/src/settings.dart';
-import 'package:cart_dash/src/shell/dim_layer.dart';
-import 'package:cart_dash/src/display/idle_dim.dart';
+import 'package:cart_dash/src/control/system_bars.dart';
 import 'package:cart_dash/src/shell/focus_cluster.dart';
 import 'package:cart_dash/src/shell/shell_scaffold.dart';
 import 'package:cart_dash/src/wifi/wifi_source.dart';
@@ -84,6 +83,19 @@ class FakeMedia extends MediaSource {
   void dispose() => _s.dispose();
 }
 
+class FakeBars implements SystemBars {
+  bool isSupported = true;
+  String? refuse;
+  final calls = <bool>[];
+  @override
+  Future<bool> supported() async => isSupported;
+  @override
+  Future<String?> hideStatusBar(bool hide) async {
+    calls.add(hide);
+    return refuse;
+  }
+}
+
 class FakeBrightness implements PanelBrightness {
   final _l = ValueNotifier<double?>(.5);
   final sets = <double>[];
@@ -123,6 +135,7 @@ void main() {
     brightness = FakeBrightness();
     panelBrightnessFactory = () => brightness;
     shadeGuardFactory = () => null;
+    systemBarsFactory = () => null;
   });
 
   group('notice model', () {
@@ -591,7 +604,8 @@ void main() {
               media: media,
               wifi: SimWifiSource(),
               settings: settings,
-              sound: SoundSync(SimHeadUnitAudio(), settings, reapplyAfter: const [])));
+              sound: SoundSync(SimHeadUnitAudio(), settings,
+                  reapplyAfter: const [])));
       await pullOpen(tester);
       final tiles = [
         for (final e in find
@@ -619,7 +633,7 @@ void main() {
             settings.themePack.id,
             settings.soundProfile.preset,
             media.state.value.muted,
-            tester.state<DimLayerState>(find.byType(DimLayer)).idle.state,
+            brightness.sets.length,
           );
       for (final id in tiles) {
         c.goHome();
@@ -637,11 +651,6 @@ void main() {
           expect(panelOpen(tester), isFalse, reason: '$id closes');
         } else {
           expect(snapshot(), isNot(before), reason: '$id acts');
-        }
-        if (id == 'dim') {
-          // Wake the saver.
-          await tester.tapAt(const Offset(640, 400));
-          await tick(tester);
         }
       }
       // Long-press opens the page.
@@ -839,16 +848,270 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('dim now: the saver at once', (tester) async {
+    testWidgets('Dim: the lowest backlight and back; the slider overrides',
+        (tester) async {
       final c = await pumpDash(tester,
           controllerFor(FakeBackend(values: parked()), media: FakeMedia()));
       await pullOpen(tester);
+      brightness.set(.7);
+      String state() =>
+          tester.widget<Text>(byKey('control.tile.dim.state')).data!;
+      expect(state(), 'Off');
       await tester.tap(byKey('control.tile.dim'));
       await tick(tester);
-      expect(tester.state<DimLayerState>(find.byType(DimLayer)).idle.state,
-          DimState.saver);
+      expect(brightness.sets.last, BrightnessDimmer.dimLevel);
+      expect(BrightnessDimmer.dimLevel, greaterThan(0), reason: 'never off');
+      expect(state(), 'On');
+      expect(panelOpen(tester), isTrue, reason: 'no screen saver');
+      await tester.tap(byKey('control.tile.dim'));
+      await tick(tester);
+      expect(brightness.sets.last, .7, reason: 'back to before');
+      expect(state(), 'Off');
+      // Dimmed, then the slider: its level wins and Dim is off.
+      await tester.tap(byKey('control.tile.dim'));
+      await tick(tester);
+      final br = find.descendant(
+          of: byKey('control.slider.brightness'),
+          matching: find.byType(Slider));
+      final r = tester.getRect(br);
+      await tester.tapAt(Offset(r.center.dx, r.center.dy));
+      await tick(tester);
+      final slid = brightness.sets.last;
+      expect(slid, closeTo(.5, .1));
+      expect(state(), 'Off');
+      await tester.tap(byKey('control.tile.dim'));
+      await tick(tester);
+      await tester.tap(byKey('control.tile.dim'));
+      await tick(tester);
+      expect(brightness.sets.last, slid);
+      c.dispose();
+    });
+
+    testWidgets('Dim works while moving', (tester) async {
+      final b = FakeBackend(values: cruising());
+      final c = await pumpDash(tester, controllerFor(b, media: FakeMedia()));
+      await pullOpen(tester);
+      expect(byKey('control.driving'), findsOneWidget);
+      await tester.tap(byKey('control.tile.dim'));
+      await tick(tester);
+      expect(brightness.sets.last, BrightnessDimmer.dimLevel);
+      c.dispose();
+    });
+  });
+
+  group('pull follows the finger', () {
+    late ControlCenter center;
+    setUp(() {
+      center = ControlCenter(vsync: const TestVSync())..panelHeight = 600;
+    });
+    tearDown(() => center.dispose());
+
+    test('progress follows the drag deltas 1:1', () {
+      center.dragUpdate(1);
+      expect(center.reveal, 1, reason: 'from the first pixel');
+      center.dragUpdate(149);
+      expect(center.reveal, 150);
+      expect(center.progress, .25);
+      center.dragUpdate(-50);
+      expect(center.reveal, 100);
+      center.dragUpdate(-500);
+      expect(center.reveal, 0, reason: 'never above closed');
+    });
+
+    test('a rubber band past fully open', () {
+      center.dragUpdate(600);
+      expect(center.reveal, 600);
+      center.dragUpdate(10);
+      expect(center.reveal, greaterThan(606));
+      expect(center.reveal, lessThan(610));
+      center.dragUpdate(1000);
+      expect(center.reveal, lessThan(600 + ControlCenter.rubberMax));
+      expect(center.progress, 1);
+    });
+
+    testWidgets('half way: open past it, closed short of it', (tester) async {
+      center.dragUpdate(310);
+      center.dragEnd(0);
+      expect(center.isOpen, isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(center.anim.value, 600);
+      center.dragUpdate(-320);
+      center.dragEnd(0);
+      expect(center.isOpen, isFalse, reason: '280 of 600 left');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(center.reveal, 0);
+    });
+
+    testWidgets('a flick decides, both ways', (tester) async {
+      center.dragUpdate(40);
+      center.dragEnd(900);
+      expect(center.isOpen, isTrue, reason: 'a short pull flicked down');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(center.reveal, 600);
+      center.dragUpdate(-30);
+      center.dragEnd(-900);
+      expect(center.isOpen, isFalse, reason: 'a short push flicked up');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(center.reveal, 0);
+      // Slow drags go by position.
+      center.dragUpdate(500);
+      center.dragEnd(-200);
+      expect(center.isOpen, isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    });
+
+    testWidgets('it eases out over about 250 ms', (tester) async {
+      center.dragUpdate(300);
+      center.dragEnd(0);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump(const Duration(milliseconds: 125));
+      final mid = center.reveal;
+      expect(mid, greaterThan(450), reason: 'ease-out: most of it early');
+      expect(mid, lessThan(600));
+      await tester.pump(const Duration(milliseconds: 130));
+      expect(center.reveal, 600);
+    });
+
+    testWidgets('reduced motion: at once', (tester) async {
+      center.reduceMotion = true;
+      center.open();
+      expect(center.reveal, 600);
+      center.dragUpdate(-100);
+      center.dragEnd(0);
+      expect(center.reveal, 600);
+      center.close();
+      expect(center.reveal, 0);
+    });
+
+    testWidgets('on the dash: the panel bottom tracks the finger',
+        (tester) async {
+      final c = await pumpDash(tester,
+          controllerFor(FakeBackend(values: parked()), media: FakeMedia()));
+      final g = await tester.startGesture(const Offset(900, 20));
+      await g.moveBy(const Offset(0, 10));
+      await tester.pump();
+      await g.moveBy(const Offset(0, 110));
+      await tester.pump();
+      await tester.pump();
+      // 120 px down from where the finger went down: 120 px of panel,
+      // its bottom 120 px below the top bar.
+      final r = tester.getRect(byKey('control.panel'));
+      expect(r.bottom, closeTo(56 + 120, 1));
+      await g.moveBy(const Offset(0, 80));
+      await tester.pump();
+      expect(
+          tester.getRect(byKey('control.panel')).bottom, closeTo(56 + 200, 1));
+      // Let go slowly short of half way: back up.
+      await g.up();
+      await tick(tester);
       expect(panelOpen(tester), isFalse);
       c.dispose();
+    });
+
+    testWidgets('a drag anywhere on the panel moves it (not just the handle)',
+        (tester) async {
+      final c = await pumpDash(tester,
+          controllerFor(FakeBackend(values: parked()), media: FakeMedia()));
+      await pullOpen(tester);
+      final before = tester.getRect(byKey('control.panel')).bottom;
+      // On a tile.
+      final g = await tester
+          .startGesture(tester.getCenter(byKey('control.tile.theme')));
+      await g.moveBy(const Offset(0, -10));
+      await tester.pump();
+      await g.moveBy(const Offset(0, -90));
+      await tester.pump();
+      expect(tester.getRect(byKey('control.panel')).bottom,
+          closeTo(before - 100, 1));
+      await g.moveBy(const Offset(0, -400));
+      await g.up();
+      await tick(tester);
+      expect(panelOpen(tester), isFalse);
+      c.dispose();
+    });
+  });
+
+  group("Android's status bar", () {
+    late FakeBars bars;
+    setUp(() {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      bars = FakeBars();
+    });
+
+    test('off by default; on moves it, off brings it back, saved', () async {
+      final h = StatusBarHider(bars);
+      await h.load();
+      expect((h.supported, h.on), (true, false));
+      expect(bars.calls, isEmpty);
+      await h.set(true);
+      expect(bars.calls, [true]);
+      final again = StatusBarHider(bars);
+      await again.load();
+      expect(again.on, isTrue);
+      expect(bars.calls, [true, true], reason: 'applied at start');
+      await again.set(false);
+      expect(bars.calls.last, isFalse);
+      expect(again.error, isNull);
+    });
+
+    test('unsupported (not Android 10): nothing is sent', () async {
+      bars.isSupported = false;
+      final h = StatusBarHider(bars);
+      await h.load();
+      await h.set(true);
+      expect(bars.calls, isEmpty);
+    });
+
+    test('a refusal is shown', () async {
+      bars.refuse = 'SecurityException';
+      final h = StatusBarHider(bars);
+      await h.load();
+      await h.set(true);
+      expect(h.error, 'SecurityException');
+    });
+
+    testWidgets('Settings › Display has the switch where supported',
+        (tester) async {
+      systemBarsFactory = () => bars;
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              app: kSettingsAppId, page: 'display', media: FakeMedia()));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tick(tester);
+      final sw = byKey('settings.hideStatusBar');
+      await tester.ensureVisible(sw);
+      await tick(tester);
+      await tester.tap(sw);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tick(tester);
+      expect(bars.calls, [true]);
+      c.dispose();
+    });
+
+    test('the channel: supported and hideStatusBar', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const ch = MethodChannel('cartdash/systembars');
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(ch, (call) async {
+        calls.add(call);
+        return call.method == 'supported'
+            ? true
+            : {'ok': false, 'top': -72, 'error': 'nope'};
+      });
+      final b = ChannelSystemBars();
+      expect(await b.supported(), isTrue);
+      expect(await b.hideStatusBar(true), 'nope');
+      expect(calls.last.arguments, {'hide': true});
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(ch, null);
     });
   });
 

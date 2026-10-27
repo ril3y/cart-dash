@@ -5,7 +5,6 @@ import 'package:media_source/media_source.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
-import '../shell/dim_layer.dart';
 import '../time/wall_clock.dart';
 import '../weather/weather_alerts.dart';
 import '../weather/weather_art.dart';
@@ -27,7 +26,7 @@ import 'panel_brightness.dart';
 class ControlPanel extends StatelessWidget {
   const ControlPanel({super.key, this.brightness, required this.onClose});
 
-  final PanelBrightness? brightness;
+  final BrightnessDimmer? brightness;
   final VoidCallback onClose;
 
   static const double tileHeight = 92;
@@ -51,11 +50,11 @@ class ControlPanel extends StatelessWidget {
         dash.media.state,
         if (wifi != null) wifi.state,
         if (sound != null) sound,
+        if (brightness case final b?) b.dimmed,
       ]),
       builder: (context, _) {
         final moving = bus.moving;
-        final idle = context.findAncestorStateOfType<DimLayerState>()?.idle;
-        final tiles = controlTiles(dash: dash, bus: bus, idle: idle);
+        final tiles = controlTiles(dash: dash, bus: bus, dimmer: brightness);
         return Padding(
           key: Key(moving ? 'control.driving' : 'control.parked'),
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
@@ -239,17 +238,7 @@ class _TileView extends StatelessWidget {
     if (!locked) {
       final action = tile.onTap;
       final page = tile.page;
-      tap = action != null
-          ? () {
-              // Dim now: the saver takes the screen; nothing left open.
-              if (tile.id == 'dim') {
-                ControlCenterScope.maybeOf(context)?.center.closeNow();
-              }
-              action();
-            }
-          : page == null
-              ? null
-              : () => open(page);
+      tap = action ?? (page == null ? null : () => open(page));
       // Pages are parked only, even from a tile that works while moving.
       long = moving ? null : (page != null ? () => open(page) : tap);
     }
@@ -460,29 +449,48 @@ class _Notices extends StatelessWidget {
           )
         else
           Flexible(
-            child: ListView(
-              key: const Key('control.notices'),
-              shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: 4),
-              physics: moving
-                  ? const NeverScrollableScrollPhysics()
-                  : const ClampingScrollPhysics(),
-              children: [
-                for (final n in shown) _NoticeRow(notice: n, onClose: onClose),
-                if (hidden > 0)
-                  SizedBox(
-                    height: 36,
-                    child: Center(
-                      child: Text('+$hidden more when parked',
-                          key: const Key('control.notices.more'),
-                          style: t.caption.copyWith(color: p.textFaint)),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) => _handOff(context, n),
+              child: ListView(
+                key: const Key('control.notices'),
+                shrinkWrap: true,
+                padding: const EdgeInsets.only(bottom: 4),
+                physics: moving
+                    ? const NeverScrollableScrollPhysics()
+                    : const ClampingScrollPhysics(),
+                children: [
+                  for (final n in shown)
+                    _NoticeRow(notice: n, onClose: onClose),
+                  if (hidden > 0)
+                    SizedBox(
+                      height: 36,
+                      child: Center(
+                        child: Text('+$hidden more when parked',
+                            key: const Key('control.notices.more'),
+                            style: t.caption.copyWith(color: p.textFaint)),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
       ],
     );
+  }
+
+  /// A push up past the end of the list moves the panel (it closes like a
+  /// drag anywhere else on it); the list scrolls first.
+  bool _handOff(BuildContext context, ScrollNotification n) {
+    final c = ControlCenterScope.maybeOf(context)?.center;
+    if (c == null) return false;
+    if (n is OverscrollNotification &&
+        n.dragDetails != null &&
+        n.overscroll > 0) {
+      c.dragUpdate(-n.overscroll);
+    } else if (n is ScrollEndNotification && c.dragging) {
+      c.dragEnd(n.dragDetails?.velocity.pixelsPerSecond.dy ?? 0);
+    }
+    return false;
   }
 }
 
