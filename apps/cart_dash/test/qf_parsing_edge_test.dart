@@ -3,8 +3,8 @@
 // send with odd values.
 import 'dart:async';
 
-import 'package:cart_dash/src/media/qf_media.dart';
-import 'package:cart_dash/src/media/qf_volume.dart';
+import 'package:cart_dash/src/head_unit/units/qf/qf_media.dart';
+import 'package:cart_dash/src/head_unit/units/qf/qf_volume.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_source/media_source.dart';
 
