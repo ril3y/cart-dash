@@ -19,7 +19,13 @@ Revised the same day after a completeness review against both repos. That pass c
 - `identity` answers `publicKey: <64 hex>` / `nodeId: <16 hex>` (text mode).
 - `send <text>` answers `[INF][DM] Broadcast sent (N bytes, TTL=4, counter=…)`; the receiving node logs `[EVT] DM.BC_RX seq=… src=<16hex> len=… hex=…`, `[BC] From <16hex>: <text>` and `[EVT] INBOX.RX rec=1 src=<8hex> len=… unread=1`. Cart Dash drains the inbox on `[DM]`/`[BC]` and on `INBOX.RX`.
 - DTR high with RTS low gives console output and does not reset the box.
-- Known BM2 bugs, being fixed separately: `ble mode off` reboots the box, and OTA download fails while BLE advertises. So the ConsoleGuard never sends `ble mode` (it was already on the never-sent list), and Cart Dash does not depend on the BLE console yet: the NUS transport is deferred (section 14).
+- Known BM2 bugs, being fixed separately: `ble mode off` reboots the box, and OTA download fails while BLE advertises. So the ConsoleGuard never sends `ble mode` (it was already on the never-sent list).
+
+**Owner decisions 2026-10-27.**
+- **USB-only.** The relay box is wired to a head-unit USB port; Cart Dash never talks to it over BLE. The NUS transport is removed from scope (not deferred), and so are the transport choice, BLE pairing and forget in Settings, `pairing_lost`, and BLE reconnect/backoff. `relay.transport` is `usb|none`. The box's BLE stays compiled in but is set `ble mode off` on the bench; the status card shows the BLE console as a read-only fact (off expected, PIN set warned, open red).
+- **One USB host port, shared.** The box shares the head unit's host port, through the hub, with the EXCAR FTDI cable. The 2026-10-27 trap where the port came back in device mode after a reboot (`persist.sys.qf.usb.debug`) takes the box down too; when the port lists no USB devices at all, Cart Dash says "No USB host" (Lighting header, status card, a sticky notice) instead of a plain "offline".
+- **Firmware:** a separate fix is making the box's USB console stop blocking when the host closes the port. Cart Dash's transport always drains while open and closes cleanly (DTR drops), whichever comes first.
+- **Relays get functions.** Each relay is given a function from the catalog (running lights, low beams, high beams, LED rope lights, …) in Settings › Relay box. The function's confirmed state is the bus key `accessory.<id>`, published from the box's readback (never from the tap), and the rest of the dash subscribes to it: the launcher draws the lights on the cart and shows cluster telltales (section 3, section 8).
 
 Repos: Cart Dash `/Volumes/External/projects/binextool/cart-dash`; BattleMesh 2.0 (BM2) `/Volumes/External/projects/battlemesh2`, board port in the worktree `/Volumes/External/projects/battlemesh2-wt-relay6ch` (branch `feat/board-waveshare-relay6ch`). BM2 file:line citations refer to that branch at `74f92b6` unless stated otherwise.
 
@@ -31,7 +37,7 @@ Repos: Cart Dash `/Volumes/External/projects/binextool/cart-dash`; BattleMesh 2.
 - The Lighting pane never talks to a radio or a cable, and it never names a relay.
   - It reads accessory state keys (`accessory.light.headlights`, …) from the bus.
   - It sends commands for **accessory ids** (`light.headlights`, `light.overhead`, `horn`) through an **`AccessoryCommandPort`**. `DashController` claims that port once and hands it only to built-ins, the same way `ChargerCommandPort` works today (section 3).
-- `cart_core` owns a single BM2 console session to the box. It runs **over USB or BLE**, whichever the owner picks in Settings › Devices (USB preferred when attached, BLE otherwise, or pinned). The apps cannot tell which.
+- `cart_core` owns a single BM2 console session to the box. It runs **over USB or BLE**, whichever the owner picks in Settings › Devices (USB preferred when attached, BLE otherwise, or pinned). The apps cannot tell which. **Superseded 2026-10-27: USB-only; there is no BLE link.**
 - The box is **bound** to the cart by its BM2 `nodeId` plus its public-key fingerprint, which the user confirms once with a hold. Any other box is ignored for writes.
 - An **accessory map** in Settings › Devices (Cart Dash's own settings, nothing stored on the box) says which accessory is which channel: `light.headlights` → `RELAY_1`, `light.overhead` → `RELAY_2`, and so on.
 - The relay box's own readback is the only truth:
@@ -56,7 +62,7 @@ Repos: Cart Dash `/Volumes/External/projects/binextool/cart-dash`; BattleMesh 2.
 - Message text is restricted to printable ASCII, up to 120 bytes. This is a safety rule: a stray CR in a message would run a second console command (section 5).
 
 **4. "USB: BM2 supports USB and commands, so we could run the whole thing wired, right?"**
-- **Yes, and BLE works too.** The head unit runs the same BM2 console over either link. Settings › Devices picks: USB when the cable is attached, BLE otherwise, or the owner pins one.
+- **Yes, and BLE works too.** The head unit runs the same BM2 console over either link. Settings › Devices picks: USB when the cable is attached, BLE otherwise, or the owner pins one. **Superseded 2026-10-27: the owner chose USB-only; the box's BLE console is off.**
 - **Same console.** The board's USB-C goes straight to the ESP32-S3's native USB, which carries the same BM2 console as BLE (Nordic UART service). Every CLI verb runs on both (`docs/waveshare-relay-6ch-bringup.md:100-110` on the branch).
 - **Trust.**
   - USB is `LOCAL_SERIAL`, someone physically at the node.
@@ -140,7 +146,7 @@ D3:
               | USB-A (host)                        |  CH2 overhead strip feed, CH3..6 accessories
   +-----------+--------------------------------+    |
   | HEAD UNIT  QF001, Android 10, Cart Dash    |
-  |  cart_mesh (Flutter): UsbNodeTransport | NusNodeTransport (flutter_reactive_ble, shared with cart_ble)
+  |  cart_mesh (Flutter): UsbNodeTransport (USB-only, owner 2026-10-27)
   |  cart_core (pure Dart): AccessoryService
   |     MeshNodeSession (console client: one session, one command queue, output demux)
   |     ConsoleGuard (per-port allowlist + text sanitizer)   BoxBinding (nodeId + key fp)
@@ -232,7 +238,9 @@ Everything in the old must-have and should-have lists: `enableReboot(false)`, US
 ## 3. Accessory service (how apps address the box)
 
 **Apps address accessories, not hardware.**
-- An accessory has a semantic id from a closed catalog in `cart_core` (like `Keys` in `vehicle_bus`): `light.headlights`, `light.overhead`, `light.underglow`, `aux.fan`, `aux.1..n`, `horn`, `garage.door`.
+- An accessory has a semantic id, its **function**, from a closed catalog (`Keys.accessoryIds` in `vehicle_bus`, defaults in `cart_core`'s `AccessoryCatalog`): `light.low_beam`, `light.high_beam`, `light.running`, `light.rope` (LED rope or strip), `light.overhead`, `light.underglow`, `aux.fan`, `aux.1..4`, `horn`, `garage.door` (2026-10-27: `light.headlights` became `light.low_beam`, and high beams, running lights and rope lights were added).
+- **The function's state is a signal.** `accessory.<id>` goes true only after `control gpio read` confirms the pin (never on the tap); `accessory.<id>_src` says `self`, `remote` or `unknown`. Consumers subscribe through the bus like any other cart fact: the stage cart draws the lights (low-beam glow, longer and brighter high beams, amber running lamps, the overhead strip, a rope or underglow pool on the ground), the status bar shows cluster telltales (running lights and low beams green, high beams blue) only while the function is bound, fresh and on, `body.lights` follows `light.low_beam` while the ILL input is not live, and mini apps read them with `vehicle.accessory.read`. Edge events, if one is ever needed (a chime), are derived from the key's transitions in one place, not published separately.
+- Catalog defaults: low and high beams are a tap to turn on and a hold to turn off while moving (`lockWhileMoving`), and stay off the Home widget; the horn is momentary and guarded; the garage door a guarded trigger; running, rope, overhead and underglow lights are comfort toggles offered on the Home widget. The owner can change any of it per relay.
 - Apps never see relay roles, node ids or transports. Those live in the accessory map in Settings › Devices.
 - Each accessory has a kind (`latching`, `momentary` with `maxOn`, or `trigger` with no readable state), a policy tier (below) and one provider binding.
 
@@ -295,7 +303,7 @@ Under "BM2 is BM2", Cart Dash does not ask BM2 to split its app. It ports what i
 **`vehicle_bus`**
 - Namespace `accessory`: `accessory.<id>` (bool, readback, `maxAge` 15 s) and `accessory.<id>_src` (`self|remote|unknown`) for every catalog id.
 - Namespace `relay`: `relay.link` (enum: `off|sim|bridge|ready|yielded|unbound|wrong_box|misconfigured|offline`) and `relay.transport` (`usb|ble|none`).
-- Namespace `mesh`: `mesh.link`, `mesh.unread` (int), `mesh.last_sender` (petname or short id), `mesh.peers` (int, `maxAge` 30 s).
+- Namespace `mesh`: `mesh.link`, `mesh.unread` (unread DMs), `mesh.unread_broadcast` (unread broadcasts), `mesh.last_sender` (petname or short id of the newest DM sender; broadcasts never set it), `mesh.peers` (int, `maxAge` 30 s). Amended 2026-10-27 by the Messages spec (`2026-10-27-messages-app.md` §10).
 - Scopes `vehicle.accessory.read` (`accessory.*`, `relay.link`) and `mesh.summary.read` (`mesh.*`), both at 2 Hz.
 - **No write scope and no message bodies on the bus.**
 
@@ -307,16 +315,7 @@ Under "BM2 is BM2", Cart Dash does not ask BM2 to split its app. It ports what i
 **`cart_mesh` (new, Flutter)**
 - The only mesh package that bears plugins. Returns plain values plus `MeshConnector`.
 - **`UsbNodeTransport`** over the Android serial plugin, with attach/detach handling and the attach watcher. Line discipline `dtrHighRtsLow`: RTS low, then DTR high, once after open; never touches the lines again; never sets 1200 baud. A continuous reader drains the port whenever it is open.
-- **`NusNodeTransport`** on **`flutter_reactive_ble`**, the plugin `cart_ble` already uses for the Lester charger (`packages/cart_ble/pubspec.yaml:19`), so the app never ships two BLE plugins. (BM2's own app uses flutter_blue_plus; Cart Dash does not import it.)
-  - **Pairing.** First connect triggers the OS passkey prompt on the head unit; the owner types the box PIN once. Whether the QF001's ROM shows the standard Android pairing dialog over a launcher app is **(verify)**.
-  - **Connect.** By the bonded device id after the first pairing, so no scan is needed on each key-on; first pairing scans for the NUS service UUID, within Android's scan-rate limits.
-  - **Bond loss** (box NVS erased, `ble bonds clear`, or a new box): encryption fails or the link drops at once. Cart Dash shows "Pairing lost: forget the relay box in Android Bluetooth settings, then pair again" and stops retrying until the owner acts.
-  - **Reconnect and backoff:** 1, 2, 4, 8 s, capped at 30 s; reset at key-on and when the owner taps Retry.
-  - **Chunking.** The box notifies in chunks of `min(mtu-3, 180)` bytes, so a console line can span several notifications; the LineFramer reassembles, as it does for 64-byte USB packets. Writes go to the RX characteristic in chunks of `mtu-3`, with response, one command at a time.
-  - **Latency:** connection interval plus the 100 ms CLI poll; the 1 s Pending timeout should hold **(verify)**.
-  - **Range:** metres, inside the cart; enclosure placement and RSSI are checked at install **(verify)**.
-  - **Shared with the charger.** The same `flutter_reactive_ble` instance also runs the Lester charger link (the `cart_ble`/charger-kit pattern). Two concurrent GATT links on the QF001 SoC are **(verify, P1b)**.
-- Transport choice: USB when attached, BLE otherwise, or owner-pinned in Settings › Devices. A switch tears the session down and re-provisions; it never runs both at once.
+- **No BLE transport.** USB-only (owner, 2026-10-27): there is no `NusNodeTransport` and no transport choice. If the host port lists no USB devices at all, the transport reports "No USB host" (see the owner decisions at the top).
 
 **`apps/cart_dash`**
 - Lighting rework, Messages app, Settings › Devices › Relay box and Accessories, status-bar glyph, Lighting home widget, notification banner, and a `MessageStore` implementation.
@@ -360,7 +359,7 @@ USB carries full `LOCAL_SERIAL` trust, and an authenticated BLE link has the sam
 |---|---|
 | Session | line-kill preamble (below), `\r`, `json on`, `log info`, `identity`, `status`, `peers`, `ble`, `control gpio list`, `control gpio read <ROLE>`, `control auth list` (read-only audit) |
 | Accessory | `control gpio write <ROLE> 0\|1`<br>`control gpio pulse <ROLE> 1 <50..maxOn>`, only for momentary channels<br>`control send <16hex> write\|pulse <ROLE> …`, only for a mapped `MeshRemoteNode`<br>ROLE and target must be in the bound accessory map |
-| Messages | `send <text>`, `dm send <16hex> <text>`, `inbox since <n>`, `inbox read <n>`, `dm status`, `dm receipts …`, `fav add\|del …` |
+| Messages | `send <text>`, `dm send <16hex> <text>`, `inbox since <n>`, `inbox read <n>` (never the bare mark-all), `dm status`, `dm receipts`, `dm receipts read on\|off`, `fav` (read-only list), `fav add <16hex> <1-19 chars>`, `fav del <16hex>` |
 | Admin (hold-to-confirm) | `control auth list`<br>`control auth add <64hex> <mask>`, where mask is **always explicit** (`ControlCommand.h:414` defaults to `CTRL_CAT_ALL` when it is omitted)<br>`control auth rm\|disable\|enable <id>` |
 | Never sent | `reboot`, `ota`, `settings`, `json save`, `netkey`, `inject`, `radiomute`, `txtap`, `wifi`, `toggle`, `ble mode`, `ble pin`, `ble bonds` |
 
@@ -450,7 +449,7 @@ On press, send `control gpio pulse <ROLE> 1 <maxOn>`, where `maxOn` defaults to 
 | Head unit and mesh CTRL | Last write wins. The head unit **adopts** remote changes and never re-asserts over them, with two exceptions: momentary channels held past `maxOn` (section 6.3), and `lockWhileMoving` channels that a remote turns off while moving (below) |
 | Two enrolled handhelds | Last write wins, the same as above; the firmware has no notion of an owner |
 | Another app on the head unit (for example the BM2 app) | Cannot share the USB port. Whichever opens first owns it; Cart Dash shows "Another app has the relay box" |
-| Head unit on **USB**, a bonded phone connects over BLE | `[BLE] client connected` appears on the shared output. The head unit **yields**: pauses the command and poll lanes, sets `relay.link=yielded`, shows "Another device has the relay box", keeps draining and handling async lines, and on `[BLE] client disconnected` resumes, re-reads every channel and adopts |
+| Head unit on **USB**, a phone connects over BLE (should not happen: the box's BLE console is off since 2026-10-27; kept as a guard) | `[BLE] client connected` appears on the shared output. The head unit **yields**: pauses the command and poll lanes, sets `relay.link=yielded`, shows "Another device has the relay box", keeps draining and handling async lines, and on `[BLE] client disconnected` resumes, re-reads every channel and adopts |
 | Head unit on **BLE**, a second central tries | Refused in practice: the box stops advertising once a central connects and restarts only on disconnect (`advertiseOnDisconnect(true)`, `BleConsole.cpp:178`, `:94`), so a second central cannot find it. NimBLE's `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` default is 3 (`NimBLE-Arduino 1.4.3 nimconfig.h:182`, not overridden in BM2), so a central that already knows the address might still connect, and its output would collide **(verify)** |
 | A phone holds the BLE console when the head unit wants BLE | The head unit cannot connect; it shows "Another device has the relay box" and retries with backoff |
 
@@ -632,10 +631,10 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
 
 **Settings › Devices › Relay box**
 - **Status card:**
-  - link, transport (USB or BLE), node ID and key fingerprint, firmware version;
-  - BLE console state: PIN set (green), off (grey), open without a PIN (red);
-  - detach, disconnect and timeout counters since key-on.
-- **Transport:** Auto (USB when attached, else BLE), USB only, or BLE only. "Pair over BLE" starts the OS pairing flow; "Forget BLE pairing" explains how to clear the Android bond.
+  - link (with the transport's own reason when it is down, e.g. "No USB host"), node ID and key fingerprint;
+  - BLE console as a read-only fact: off (expected, grey), on with a PIN (warn: should be off), open without a PIN (red);
+  - detach, timeout and box-restart counters since key-on.
+- No transport selector and no BLE pairing (USB-only, 2026-10-27).
 - **Bind / Forget:** hold-to-confirm, plus the app-level owner PIN if one is set (Q7).
 - **Accessory map:** accessory id, label, icon, provider (relay channel `RELAY_1..6`, remote node, Android shortcut), kind (latching, momentary with `maxOn`, trigger), tier (comfort or guarded), polarity (active-high or active-low), `lockWhileMoving`, `restore` (never, after box restart, after box restart and key-on; default never), show on home.
 - **Click test:** a 300 ms pulse, parked only.
@@ -646,7 +645,9 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
   - refusal counters.
 - **Diagnostics:** a read-only console log and "Re-provision".
 
-**Data sources:** a new row, "Relay box: Off / Sim / Bridge / Live".
+**Data sources:** a new row, "Relay box: Off / Sim / Live" (no bridge yet).
+
+**Telltales and the cart (2026-10-27):** the status bar shows a light function's telltale only while it is bound, fresh and on (running lights and low beams green, high beams blue; the ILL headlight icon gives way to the low-beam relay), and steps aside while Lighting is open. The stage cart draws each function from its key.
 
 **Status bar glyph** (only when a box is bound): green = READY (small USB or BLE mark); amber = reconnecting or yielded; red = absent for more than 10 s, wrong box, misconfigured, or BLE open without a PIN.
 
@@ -743,7 +744,7 @@ Closed in the 2026-10-24 revision: box power (ACC), the ACC source for the resto
 3. **Headlights: closed (2026-10-24).** Yes in v1, on a relay wired in parallel with the factory switch, with the ILL wire as load sense.
 4. **Driving lockout.** Is "over 2 mph for 2 s" right? Text preview off by default? Is auto-reply wanted? With no live speed source (before EXCAR lands, or with no GPS fix), the design counts the cart as moving and locks the keyboard. Is that acceptable, or should "unknown" count as parked?
 5. **Strip type: closed (2026-10-24).** Plain on/off on one relay channel; no controller, no colour.
-6. **Phone path: closed (2026-10-24).** Relays are driven from Cart Dash over USB or BLE (and a PIN-bonded phone over BLE when the head unit is not holding it). The mesh is for messaging, not everyday control.
+6. **Phone path: closed (2026-10-24; revised 2026-10-27).** Relays are driven from Cart Dash over USB only. The box's BLE console is off, so no phone connects to it directly; phone control of relays, if it is ever wanted, goes through the mesh (an enrolled controller, Q9). The mesh is for messaging, not everyday control.
 7. **App-level owner PIN.** BLE access is now settled by the box PIN. Is a separate Cart Dash PIN wanted for bind, enrolment and other admin actions on the head unit, or is physical cart access enough?
 8. **Sign-off.** Accessory control would be the first command surface outside the charger, through new claim-once ports.
 9. **Which channels may a remote touch? Default closed (2026-10-24): none.** The owner does not enrol any mesh controller in v1, so the box ignores every mesh CTRL directive (empty allowlist). The rest of this item applies only if the owner later authorizes a controller (a "master"): all six relays are one category, so enrolling a controller for relays lets it switch the horn too. Options: no remote relay control while a horn is mapped (default); allow it and rely on the head-unit `maxOn` watchdog; or keep the horn off the box. Should headlights be excluded from remote control entirely (only possible by not enrolling the relay category)? CH5/CH6 are the strap pins, so a horn there waits for P3's click test.
@@ -789,9 +790,11 @@ Built on `feature/relay-box` (P0 and the relay half of P1); everything is sim- a
 - `cart_core`: `ConsoleGuard`, `BoxBinding`, `MeshNodeSession`, `AccessoryService` (with the restore, watchdog and lockout rules), `MeshService` and the `MessageStore` interface, `AccessoryMap`, `MotionRule`, the three claim-once ports, `SourceConfig.relay`. Import fence and leak walker cover `bm2_*`.
 - `cart_mesh`: `UsbNodeTransport` (`dtrHighRtsLow`, always draining) and `usbMeshConnector`.
 - App: Lighting's accessory grid and Home widget, Settings › Relay box, the Data sources row, the status-bar glyph, relay notices, `device_filter.xml` with 303A:1001.
+- Light functions (2026-10-27): the extended catalog, `AccessoryCatalog`, status-bar telltales and the stage cart's lights, all from the readback keys.
+- Messages contract (2026-10-27): `MeshService` with epochs, gap rows, re-drain dedup, Sending/Queued/Sent/Delivered/Read/Unknown/Not sent, FIFO pending flush, held early receipts, per-record read sync, petnames with `fav` mirror and import, receipt policy; `mesh.unread_broadcast`.
 
 **Differences from the text above**
-- `vehicle.accessory.read` also grants `relay.transport` (built-ins need some scope to read it; it only says USB or BLE).
+- `vehicle.accessory.read` also grants `relay.transport` (built-ins need some scope to read it; it only says `usb` or `none`).
 - `relay.link` never takes `sim` or `bridge`: the link states are the same in sim, and the signal quality says it is simulated. There is no bridge mode yet (`tools/bm2_tcp_bridge.py` is not written).
 - "Settings › Devices" does not exist in the app; the page is a top-level Settings entry, "Relay box", shown while the relay box source is on or a box is bound.
 - Hold times: 0.8 s on a Lighting tile (guarded, and lock-while-moving off while moving), 1.5 s for bind, forget and disabling a controller.
@@ -799,14 +802,18 @@ Built on `feature/relay-box` (P0 and the relay half of P1); everything is sim- a
 - `MeshRemoteNode` and `AndroidShortcut` are in the map model but not wired (P5), so no tile shows "Sent" yet.
 - Enrolling a controller has guard support (`control auth add` with an explicit mask) but no UI, per Q9's default (none in v1). Unknown controllers are flagged and can be disabled by hold.
 - The status card has no firmware version: `status` does not report one in JSON.
-- The default map keeps the horn off the GPIO45/46 strap pins (CH5/CH6) until the P3 power-up click test: CH1 headlights, CH2 overhead LEDs, CH3 underglow, CH4 horn, CH5 fan, CH6 aux 1.
+- The default map keeps the horn off the GPIO45/46 strap pins (CH5/CH6) until the P3 power-up click test: CH1 low beams, CH2 high beams, CH3 running lights, CH4 horn, CH5 rope lights, CH6 overhead LEDs.
+- Low and high beams default to the comfort tier (a tap turns them on) with `lockWhileMoving`, not "guarded": the owner's own words were "turn it on (tap)", and guarded would make turning them on a hold too. A beam is still a hold to turn off while moving, and stays off the Home widget.
+- Messages (the contract in `2026-10-27-messages-app.md` §8): a detach alone does **not** start a new inbox epoch. Native USB re-enumerates on a cable glitch while the box keeps its inbox and record numbers, so bumping the epoch on `PortGone` would re-drain old records under a new epoch, and the 2-minute dedup would not catch records older than that. A new epoch starts only when the box reports `highWater` below the cursor. (Pushed back to the Messages spec's §8.3, which also lists `PortGone`.)
+- The Messages port's `link` has no `pairing_lost` (USB-only), and reports `sim` for a ready simulated box.
+- `LineFramer` in `bm2_client` takes a 16 KiB line limit for Cart Dash: a full `inbox since 0` reply is one JSON line of up to 32 records (~10 KiB), which BM2's 1 KiB guard would tear.
 
 **New (verify)**
 - The `usb_serial` plugin (felHR85 UsbSerial 6.1.0) raises DTR and RTS together when it opens a CDC port and drops both on close. Neither step is DTR low with RTS high, the first step of the arduino-esp32 reset dance, so neither should reset the box **(verify on the QF001: zero resets over 200 open/close cycles, P1b)**.
 
 **Deferred**
-- `NusNodeTransport` (BLE) and the Auto / USB only / BLE only transport choice: the box's BLE console has open firmware bugs.
-- The Messages app UI (another design is in progress: `docs/specs/2026-10-27-messages-app.md`) and a persistent `MessageStore`; the app uses an in-memory store until then.
+- The Messages app UI, `SqliteMessageStore` and `MessageAlerts` (the Messages spec's MA1-MA5): `MeshService`, the `MessageStore`/`MessageView` interfaces and the port follow that spec's §8.5; the app uses an in-memory store until the SQLite one lands. The key-exchange strip (§4.2) is not fed yet.
+- (Removed, not deferred: the BLE transport. USB-only, owner 2026-10-27.)
 - `tools/bm2_tcp_bridge.py` (bridge mode), automations (Q12), closing the USB port before head-unit sleep (the transport closes with the session; no sleep hook yet).
 
 ---
