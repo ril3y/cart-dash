@@ -29,7 +29,8 @@ import '../widgets/widget_spec.dart';
 class HomePane extends StatefulWidget {
   const HomePane({super.key});
 
-  static const double gap = 16;
+  /// Between widgets: the theme's scene shows in the gaps.
+  static const double gap = 20;
   static const double dotsHeight = 24;
 
   /// How close to the pane's side the finger must hold a dragged widget to
@@ -372,6 +373,8 @@ class HomeWidgetView extends StatelessWidget {
     final tile = CartTile(
       key: Key('home.${spec.id}'),
       semanticLabel: spec.title,
+      // See-through over the theme's scene.
+      color: context.palette.glassTile,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
       onTap: editing ? null : () => dash.open(placed.app.id),
       child: IgnorePointer(

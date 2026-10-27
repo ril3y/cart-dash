@@ -25,6 +25,9 @@ class SceneLight {
     this.rising = false,
     this.moonPhase = .5,
     this.moonIllumination = 1,
+    this.moonAltitudeDeg,
+    this.moonAzimuthDeg = 180,
+    this.moonLimbDeg,
   });
 
   /// A stand-in while there is no sun data (no fix yet, none saved): high
@@ -47,6 +50,20 @@ class SceneLight {
   final double moonPhase;
   final double moonIllumination;
 
+  /// The moon's apparent altitude, degrees (package:sky's
+  /// `MoonPosition.altitudeDeg`); below the horizon it is not drawn. Null
+  /// when its position is unknown: the scene then shows it at night at a
+  /// fixed spot high in the sky.
+  final double? moonAltitudeDeg;
+
+  /// Degrees from north, like [sunAzimuthDeg].
+  final double moonAzimuthDeg;
+
+  /// Where the moon's lit side faces, degrees clockwise from up
+  /// (`MoonPosition.brightLimbScreenDeg`); null for the plain northern
+  /// view (see `paintMoon`).
+  final double? moonLimbDeg;
+
   @override
   bool operator ==(Object other) =>
       other is SceneLight &&
@@ -54,7 +71,10 @@ class SceneLight {
       other.sunAzimuthDeg == sunAzimuthDeg &&
       other.rising == rising &&
       other.moonPhase == moonPhase &&
-      other.moonIllumination == moonIllumination;
+      other.moonIllumination == moonIllumination &&
+      other.moonAltitudeDeg == moonAltitudeDeg &&
+      other.moonAzimuthDeg == moonAzimuthDeg &&
+      other.moonLimbDeg == moonLimbDeg;
 
   @override
   int get hashCode => Object.hash(
@@ -63,7 +83,44 @@ class SceneLight {
         rising,
         moonPhase,
         moonIllumination,
+        moonAltitudeDeg,
+        moonAzimuthDeg,
+        moonLimbDeg,
       );
+}
+
+/// Where the cart stands in a scene, as fractions of the scene's size, so
+/// a scene behind the whole screen lines its horizon and ground up with
+/// the car stage (and a small preview scales the same picture down).
+/// Scene details are sized for a 720 px tall screen ([designHeight]) and
+/// scale with the height.
+@immutable
+class SceneFrame {
+  const SceneFrame({this.focusX = .5, this.ground = 660 / 720});
+
+  /// The cart's centre line (the grid's vanishing point), 0..1 of the
+  /// width.
+  final double focusX;
+
+  /// Where the cart's wheels meet the ground, 0..1 of the height.
+  final double ground;
+
+  /// The screen height scene details are drawn for.
+  static const double designHeight = 720;
+
+  /// Classic's horizon over the ground line (the grid as it was on the
+  /// stage: 206 px above the cart's contact).
+  static const double classicHorizonRise = 206;
+
+  /// Classic's horizon, 0..1 of the height.
+  double get classicHorizon => ground - classicHorizonRise / designHeight;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SceneFrame && other.focusX == focusX && other.ground == ground;
+
+  @override
+  int get hashCode => Object.hash(focusX, ground);
 }
 
 /// A theme: how the dash looks, as data. Day and night palettes and the
@@ -124,7 +181,7 @@ class ThemePack {
     line: Color(0xFFCAD4D2),
     grid: Color(0xFF7F9499),
     text: Color(0xFF0E1A1F),
-    textDim: Color(0xFF52656B),
+    textDim: Color(0xFF475A60),
     textFaint: Color(0xFF91A2A7),
     accent: Color(0xFF0E9FB5),
     charge: Color(0xFF23A061),
@@ -164,73 +221,140 @@ class ThemePack {
       all.firstWhere((t) => t.id == id, orElse: () => classic);
 }
 
-/// The stage background for the theme in scope: Classic's [GroundGrid], or
-/// the Island scene lit by [light] (a stand-in light when null).
-/// [animate] false draws the scene still (previews).
+/// The theme's scene for the theme in scope: Classic's [GroundGrid] under
+/// its plain sky, or the Island scene lit by [light] (a stand-in light
+/// when null). [frame] puts the cart (the shell passes where the car stage
+/// is on the full screen); [wide] says the scene is behind the whole
+/// screen (the grid then runs on to the edges). [animate] false draws the
+/// scene still (previews).
 class StageBackdrop extends StatelessWidget {
   const StageBackdrop({
     super.key,
     this.light,
-    this.horizon = .6,
+    this.frame = const SceneFrame(),
+    this.wide = true,
     this.animate = true,
   });
   final SceneLight? light;
-  final double horizon;
+  final SceneFrame frame;
+  final bool wide;
   final bool animate;
 
   @override
   Widget build(BuildContext context) => switch (context.themePack.scene) {
-        StageScene.grid => GroundGrid(horizon: horizon),
+        StageScene.grid => GroundGrid(
+            horizon: frame.classicHorizon,
+            focusX: frame.focusX,
+            wide: wide,
+          ),
         StageScene.island => IslandScene(
             light: light ?? SceneLight.fallback(night: context.palette.isNight),
-            horizon: horizon,
+            frame: frame,
             animate: animate,
           ),
       };
 }
 
-/// A small still picture of a theme for the picker: its scene lit by
-/// [light], a little arch in its accent and the cart silhouette in
-/// [cartColor]. Draws in the [CartTheme] around it (the caller wraps it in
-/// the pack's palette).
+/// How see-through the cards floating over the theme scene are: enough
+/// for the sky, sea and floor to read through, opaque enough that text
+/// keeps its contrast over the scene's brightest part (tested). A tinted
+/// fill, not a backdrop blur: a blur under every card re-runs on each
+/// motion frame, which the head unit's GPU cannot spare.
+abstract final class SceneGlass {
+  /// Home widgets ([CartPalette.surface]).
+  static const double tile = .84;
+
+  /// An app's pane ([CartPalette.background]).
+  static const double pane = .86;
+
+  /// Data-heavy panes (tables): nearly solid.
+  static const double dense = .94;
+
+  /// The driving HUD over a focused pane ([CartPalette.background]): a
+  /// small card, so it alone also blurs what is behind it.
+  static const double hud = .78;
+}
+
+/// The see-through fills for cards over the scene.
+extension SceneGlassColors on CartPalette {
+  /// A Home widget's fill over the scene.
+  Color get glassTile => surface.withValues(alpha: SceneGlass.tile);
+
+  /// An app pane's fill over the scene ([dense] for tables).
+  Color glassPane({bool dense = false}) =>
+      background.withValues(alpha: dense ? SceneGlass.dense : SceneGlass.pane);
+}
+
+/// A small still picture of a theme for the picker: the whole screen in
+/// miniature, as the shell draws it. Its scene behind everything, lit by
+/// [light]; on the stage a little arch in its accent and the cart
+/// silhouette in [cartColor]; beside it Home's widgets as see-through
+/// cards over the scene. Draws in the [CartTheme] around it (the caller
+/// wraps it in the pack's palette).
 class ThemePreview extends StatelessWidget {
   const ThemePreview(
       {super.key, this.light, this.cartColor = const Color(0xFFF4F5F7)});
   final SceneLight? light;
   final Color cartColor;
 
+  /// The screen it shows: 1280 x 720 with the stage on the left (its
+  /// centre at 272 px).
+  static const Size screen = Size(1280, 720);
+  static const SceneFrame frame = SceneFrame(focusX: 272 / 1280);
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return ColoredBox(
-      color: p.background,
-      child: LayoutBuilder(builder: (context, box) {
-        final w = box.maxWidth, h = box.maxHeight;
-        final archW = w * .42;
-        return Stack(children: [
-          Positioned.fill(
-              child: StageBackdrop(light: light, horizon: .6, animate: false)),
-          Positioned(
-            left: (w - archW) / 2,
-            top: h * .1,
-            width: archW,
-            height: h * .82,
-            child: StageArch(color: p.accent, radius: 16, stroke: 2.5),
+    final ground = screen.height * frame.ground;
+    const cartW = 460.0;
+    const cartH = cartW / CartSilhouette.aspect;
+    final glass = p.glassTile;
+    Widget card(double l, double t, double w, double h) => Positioned(
+          left: l,
+          top: t,
+          width: w,
+          height: h,
+          child: DecoratedBox(
+              decoration: BoxDecoration(
+                  color: glass,
+                  borderRadius: BorderRadius.circular(CartMetrics.tileRadius))),
+        );
+    // The screen drawn at its real size and scaled down to cover the box
+    // from the left: the stage whole, the first of Home's cards beside it.
+    return ClipRect(
+      child: ColoredBox(
+        color: p.background,
+        child: FittedBox(
+          fit: BoxFit.cover,
+          alignment: Alignment.centerLeft,
+          child: SizedBox.fromSize(
+            size: screen,
+            child: Stack(children: [
+              Positioned.fill(
+                  child: StageBackdrop(
+                      light: light, frame: frame, animate: false)),
+              // Home's widgets beside the stage, the scene between them.
+              card(560, 76, 604, 290),
+              card(560, 386, 292, 290),
+              card(872, 386, 292, 290),
+              Positioned(
+                left: 272 - 220,
+                top: 108,
+                width: 440,
+                height: 560,
+                child: StageArch(color: p.accent, radius: 64, stroke: 12),
+              ),
+              Positioned(
+                left: 272 - cartW / 2,
+                top: ground - cartH,
+                width: cartW,
+                height: cartH,
+                child: CartSilhouette(body: cartColor),
+              ),
+            ]),
           ),
-          Positioned(
-            left: (w - archW * .78) / 2,
-            top: h * .4,
-            width: archW * .78,
-            height: h * .52,
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: AspectRatio(
-                  aspectRatio: CartSilhouette.aspect,
-                  child: CartSilhouette(body: cartColor)),
-            ),
-          ),
-        ]);
-      }),
+        ),
+      ),
     );
   }
 }

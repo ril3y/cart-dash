@@ -2,36 +2,55 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'cached_paint.dart';
 import 'tokens.dart';
 
 /// The wireframe perspective ground the cart stands on (painted, no image):
 /// a square grid on a plane seen from cart height, flat under the cart and
 /// rolling gently to the sides, fading out toward the horizon and the
-/// edges. [horizon] is the horizon's y as a fraction of the height.
+/// edges. [horizon] is the horizon's y as a fraction of the height and
+/// [focusX] the cart's centre line (the vanishing point) as a fraction of
+/// the width. [wide] spreads the fade over the whole screen (the shell's
+/// full-screen backdrop) instead of the stage panel.
 class GroundGrid extends StatelessWidget {
-  const GroundGrid({super.key, this.horizon = .6, this.color});
+  const GroundGrid({
+    super.key,
+    this.horizon = .6,
+    this.focusX = .5,
+    this.wide = false,
+    this.color,
+  });
   final double horizon;
+  final double focusX;
+  final bool wide;
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return RepaintBoundary(
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: GroundGridPainter(
-          color: color ?? p.grid.withValues(alpha: p.isNight ? .55 : .7),
-          horizon: horizon,
-        ),
+    // Drawn once into an image: the floor costs one quad a frame.
+    return CachedPaint(
+      painter: GroundGridPainter(
+        color: color ?? p.grid.withValues(alpha: p.isNight ? .55 : .7),
+        horizon: horizon,
+        focusX: focusX,
+        wide: wide,
       ),
     );
   }
 }
 
 class GroundGridPainter extends CustomPainter {
-  GroundGridPainter({required this.color, this.horizon = .6});
+  GroundGridPainter({
+    required this.color,
+    this.horizon = .6,
+    this.focusX = .5,
+    this.wide = false,
+  });
   final Color color;
   final double horizon;
+  final double focusX;
+  final bool wide;
 
   /// World cell size (camera height = 1).
   static const double cell = .16;
@@ -39,7 +58,7 @@ class GroundGridPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
+    final cx = size.width * focusX;
     final hy = size.height * horizon;
     // Focal length: z = 1 lands on the bottom edge.
     final f = size.height - hy;
@@ -56,6 +75,8 @@ class GroundGridPainter extends CustomPainter {
     Offset project(double x, double z) =>
         Offset(cx + x * f / z, hy + (1 - lift(x, z)) * f / z);
 
+    // The grid's reach either side of the vanishing point.
+    final reach = math.max(cx, size.width - cx) + 40;
     final rect = Offset.zero & size;
     canvas.saveLayer(rect, Paint());
     final pen = Paint()
@@ -63,12 +84,12 @@ class GroundGridPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
 
-    final halfX = (size.width / 2 + 40) * farZ / f;
+    final halfX = reach * farZ / f;
     // Lines of constant depth.
     for (var z = nearZ; z <= farZ; z += cell * (z < 3 ? 1 : 2)) {
       final path = Path();
       var first = true;
-      final span = (size.width / 2 + 40) * z / f;
+      final span = reach * z / f;
       for (var x = -span; x <= span; x += cell / 2) {
         final o = project(x, z);
         first ? path.moveTo(o.dx, o.dy) : path.lineTo(o.dx, o.dy);
@@ -92,20 +113,40 @@ class GroundGridPainter extends CustomPainter {
       canvas.drawPath(path, pen);
     }
 
-    // Fade: out toward the sides and bottom corners ...
+    // Fade: out toward the sides and bottom corners (on the full screen,
+    // only gently: the floor runs on behind the cards) ...
     canvas.drawRect(
         rect,
         Paint()
           ..blendMode = BlendMode.dstIn
-          ..shader = const RadialGradient(
-            center: Alignment(0, .9),
-            radius: .95,
-            colors: [Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
-            stops: [0, .45, 1],
-          ).createShader(Rect.fromCenter(
-              center: Offset(cx, size.height * .95),
-              width: size.width * 1.1,
-              height: size.height * 1.1)));
+          ..shader = (wide
+                  ? const RadialGradient(
+                      colors: [
+                        Color(0xFF000000),
+                        Color(0xFF000000),
+                        Color(0x66000000)
+                      ],
+                      stops: [0, .4, 1],
+                    )
+                  : const RadialGradient(
+                      center: Alignment(0, .9),
+                      radius: .95,
+                      colors: [
+                        Color(0xFF000000),
+                        Color(0xFF000000),
+                        Color(0x00000000)
+                      ],
+                      stops: [0, .45, 1],
+                    ))
+              .createShader(wide
+                  ? Rect.fromCenter(
+                      center: Offset(cx, size.height),
+                      width: reach * 2.4,
+                      height: (size.height - hy) * 2.6)
+                  : Rect.fromCenter(
+                      center: Offset(cx, size.height * .95),
+                      width: size.width * 1.1,
+                      height: size.height * 1.1)));
     // ... and toward the horizon, where the lines crowd.
     canvas.drawRect(
         rect,
@@ -126,7 +167,10 @@ class GroundGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(GroundGridPainter o) =>
-      o.color != color || o.horizon != horizon;
+      o.color != color ||
+      o.horizon != horizon ||
+      o.focusX != focusX ||
+      o.wide != wide;
 }
 
 /// The arch frame around the speed: a rounded-top frame whose stroke fades

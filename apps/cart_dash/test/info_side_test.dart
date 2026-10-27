@@ -249,6 +249,9 @@ void main() {
       // Display keeps the stage, so the choice shows live.
       expect(rect(tester, find.byType(CarStage)).left, 0);
       final picker = find.byKey(const Key('settings.infoSide'));
+      // The choice is at the foot of the page (the pane is a card now).
+      await tester.ensureVisible(picker);
+      await tester.pump();
       await tester
           .tap(find.descendant(of: picker, matching: find.text('Right')));
       await tick(tester);
