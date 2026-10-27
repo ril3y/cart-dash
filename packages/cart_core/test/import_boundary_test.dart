@@ -35,7 +35,15 @@ String? driverReference(String uri) {
   return m == null ? null : 'path into ${m.group(1)}';
 }
 
-const _skipDirs = {'.dart_tool', 'build', '.git', 'node_modules', '.pub-cache'};
+// `.claude` holds agent worktrees: other checkouts of this repo, not its code.
+const _skipDirs = {
+  '.dart_tool',
+  'build',
+  '.git',
+  'node_modules',
+  '.pub-cache',
+  '.claude',
+};
 
 /// cart_ble is the Flutter half of cart_core (the BLE plugin cannot live in
 /// pure Dart); it hands the app only plain values and an opaque connector.
