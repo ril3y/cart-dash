@@ -272,6 +272,7 @@ class DashSettings extends ChangeNotifier {
 
   static double _capTripKeep(double m) =>
       m.isFinite ? m.clamp(kTripKeepMin, kTripKeepMax) : kTripKeepMeters;
+
   /// The owner's sound, hardware-neutral (docs/specs/head-unit-audio-eq.md);
   /// SoundSync keeps the head unit on it (the Sound app).
   SoundProfile get soundProfile => _sound;
@@ -386,7 +387,9 @@ class DashSettings extends ChangeNotifier {
       if (dim['level'] case final num l) _dimLevel = _capLevel(l.toDouble());
     }
     _albumArtOnline = j['albumArtOnline'] == true;
-    if (j['tripKeepM'] case final num m) _tripKeepM = _capTripKeep(m.toDouble());
+    if (j['tripKeepM'] case final num m) {
+      _tripKeepM = _capTripKeep(m.toDouble());
+    }
     final sound = j['sound'];
     // The first slice also saved `control` (an on/off switch, since
     // removed); it is ignored.

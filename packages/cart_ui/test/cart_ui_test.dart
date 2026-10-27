@@ -308,8 +308,7 @@ Future<void> _sheet(WidgetTester tester, CartPalette p) async {
                   steps: ['Bulk', 'Absorb', 'Finish', 'Equalize'], active: 1),
               const SizedBox(height: 20),
               const Row(children: [
-                SizedBox(
-                    width: 240, height: 56, child: PackSlab(soc: 72)),
+                SizedBox(width: 240, height: 56, child: PackSlab(soc: 72)),
                 SizedBox(width: 24),
                 Expanded(
                   child: Sparkline(

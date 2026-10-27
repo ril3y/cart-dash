@@ -254,6 +254,7 @@ class TripDetector implements SessionDetector {
   });
 
   final LogStore store;
+
   /// Metres a trip must cover to be kept (the owner's setting; changeable
   /// while running, read when a trip ends or is checked).
   double keepMeters;

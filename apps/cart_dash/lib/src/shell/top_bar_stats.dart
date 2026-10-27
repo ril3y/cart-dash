@@ -450,9 +450,7 @@ final List<TopBarStat> skyStats = [
       if (s == null) return null;
       return StatLine(
           glyph: MoonGlyph(
-              phase: s.moon.phase,
-              illumination: s.moon.illumination,
-              size: 26),
+              phase: s.moon.phase, illumination: s.moon.illumination, size: 26),
           text: '${(s.moon.illumination * 100).round()}%');
     },
     widgets: const {'builtin.map.sun': _any},

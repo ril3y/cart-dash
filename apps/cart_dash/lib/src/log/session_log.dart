@@ -77,10 +77,8 @@ class SessionLog extends ChangeNotifier {
   static const chart = ChartSpec.charge;
 
   /// What the trip charts plot (speed, volts, amps).
-  static final List<String> tripKeys = {
-    ...ChartSpec.tripSpeed.keys,
-    ...ChartSpec.tripVolts.keys
-  }.toList();
+  static final List<String> tripKeys =
+      {...ChartSpec.tripSpeed.keys, ...ChartSpec.tripVolts.keys}.toList();
 
   AppLifecycleListener? _lifecycle;
 

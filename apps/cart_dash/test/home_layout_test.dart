@@ -363,7 +363,8 @@ void main() {
       final l =
           await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
       expect(ids(l), ['a.one', 'b.one']);
-      await prefs.setString(HomeLayout.key, jsonEncode({'placements': <Object?>[]}));
+      await prefs.setString(
+          HomeLayout.key, jsonEncode({'placements': <Object?>[]}));
       final l2 =
           await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
       expect(ids(l2), isEmpty); // a valid, empty Home (missing `seen` is fine)

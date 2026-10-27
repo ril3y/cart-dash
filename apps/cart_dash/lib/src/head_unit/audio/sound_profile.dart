@@ -147,8 +147,7 @@ class SoundProfile {
   static List<double> _fitCurve(List<double>? c) => [
         for (var i = 0; i < kIsoOctaveHz.length; i++)
           (c != null && i < c.length && c[i].isFinite ? c[i] : 0.0)
-              .clamp(kCurveMinDb, kCurveMaxDb)
-              ,
+              .clamp(kCurveMinDb, kCurveMaxDb),
       ];
 
   static double _unit(double v) => v.isFinite ? v.clamp(-1.0, 1.0) : 0;

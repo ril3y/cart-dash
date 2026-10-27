@@ -209,8 +209,7 @@ void main() {
     expect(trips(), hasLength(1));
   });
 
-  test('restart long after: the stored trip ends at last seen (or goes)',
-      () {
+  test('restart long after: the stored trip ends at last seen (or goes)', () {
     step(0, on(odo: 1000));
     store.addSamples([
       SampleRow(Keys.ctrlOdometerKm, at(0), value: 1000),

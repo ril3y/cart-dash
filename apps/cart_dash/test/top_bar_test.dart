@@ -363,8 +363,7 @@ void main() {
               of: stat('charger.status'), matching: find.text('Equalize')),
           findsOneWidget);
       // A tap opens the figure's app.
-      await tester
-          .tap(find.byKey(const Key('status.stat.charger.status.tap')));
+      await tester.tap(find.byKey(const Key('status.stat.charger.status.tap')));
       await tick(tester);
       expect(c.currentApp, 'builtin.charging');
       c.dispose();
@@ -382,8 +381,8 @@ void main() {
             scrollable: find.byType(Scrollable).first);
         expect(row, findsOneWidget, reason: stat.id);
         if (!c.settings.topBar.contains(stat.id)) {
-          expect(find.byKey(Key('settings.topbar.app.${app.id}')),
-              findsOneWidget,
+          expect(
+              find.byKey(Key('settings.topbar.app.${app.id}')), findsOneWidget,
               reason: app.id);
         }
       }

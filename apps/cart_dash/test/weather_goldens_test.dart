@@ -104,8 +104,8 @@ void main() {
     final spec = builtInApps()
         .expand((a) => a.widgets)
         .firstWhere((x) => x.id == 'builtin.weather.now');
-    Widget cell(BuildContext context, GridSpan span, double width,
-            double height) =>
+    Widget cell(
+            BuildContext context, GridSpan span, double width, double height) =>
         SizedBox(
           width: width,
           height: height,

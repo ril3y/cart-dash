@@ -567,7 +567,8 @@ void main() {
       testWidgets('Apps › Sound', (tester) async {
         final c = await dash(tester, 'builtin.apps');
         // Sound is the last built-in, below the fold of the Apps grid.
-        await tester.ensureVisible(find.byKey(const Key('apps.open.$kSoundAppId')));
+        await tester
+            .ensureVisible(find.byKey(const Key('apps.open.$kSoundAppId')));
         await tester.pump();
         await tester.tap(find.byKey(const Key('apps.open.$kSoundAppId')));
         await tester.pump();

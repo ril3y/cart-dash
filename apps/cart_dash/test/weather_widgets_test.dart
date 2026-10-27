@@ -46,12 +46,14 @@ void main() {
   group('pane states', () {
     testWidgets('no service: says so', (tester) async {
       final c = await _dash(tester, WeatherService.none());
-      expect(find.byKey(const Key('weather.empty.unavailable')), findsOneWidget);
+      expect(
+          find.byKey(const Key('weather.empty.unavailable')), findsOneWidget);
       c.dispose();
     });
 
     testWidgets('no GPS fix yet: waiting for GPS', (tester) async {
-      final w = fakeWeather(clock: () => kWxNow, primary: FakeWeatherProvider());
+      final w =
+          fakeWeather(clock: () => kWxNow, primary: FakeWeatherProvider());
       final c = await _dash(tester, w, values: {
         ...parked(),
         ...gpsAt(0, fix: false),
@@ -62,7 +64,8 @@ void main() {
     });
 
     testWidgets('the bus fix is used (rounded)', (tester) async {
-      final w = fakeWeather(clock: () => kWxNow, primary: FakeWeatherProvider());
+      final w =
+          fakeWeather(clock: () => kWxNow, primary: FakeWeatherProvider());
       final c = await _dash(tester, w);
       expect(w.fix, isNotNull);
       expect(w.fixLive, isTrue);
@@ -91,14 +94,14 @@ void main() {
       expect(_text(tester, 'weather.gust'), '24 mph');
       expect(_text(tester, 'weather.rain'), '35%');
       expect(find.byKey(const Key('weather.hourly')), findsOneWidget);
-      expect(_text(tester, 'weather.status'),
-          'Key West, FL · updated just now');
+      expect(
+          _text(tester, 'weather.status'), 'Key West, FL · updated just now');
       await tester.scrollUntilVisible(
           find.byKey(const Key('weather.source')), 200,
           scrollable: find.byType(Scrollable).first);
       expect(find.byKey(const Key('weather.day.6')), findsOneWidget);
-      expect(_text(tester, 'weather.source'),
-          'Source: National Weather Service');
+      expect(
+          _text(tester, 'weather.source'), 'Source: National Weather Service');
       expect(find.byKey(const Key('weather.noAlerts')), findsNothing);
       c.dispose();
     });
@@ -170,11 +173,13 @@ void main() {
       expect(find.byKey(const Key('weather.alertDetail')), findsOneWidget);
       expect(find.byKey(const Key('weather.alert.headline')), findsOneWidget);
       expect(_text(tester, 'weather.alert.area'), 'Monroe Lower Keys');
-      expect(find.byKey(const Key('weather.alert.description')), findsOneWidget);
+      expect(
+          find.byKey(const Key('weather.alert.description')), findsOneWidget);
       await tester.scrollUntilVisible(
           find.byKey(const Key('weather.alert.source')), 200,
           scrollable: find.byType(Scrollable).first);
-      expect(find.byKey(const Key('weather.alert.instruction')), findsOneWidget);
+      expect(
+          find.byKey(const Key('weather.alert.instruction')), findsOneWidget);
       expect(_text(tester, 'weather.alert.source'),
           'Source: National Weather Service · NWS Key West FL');
       c.dispose();
@@ -182,9 +187,9 @@ void main() {
   });
 
   group('banner and takeover (driving safety)', () {
-    testWidgets('parked: a dismissable takeover of the pane',
-        (tester) async {
-      final w = await readyWeather(alerts: [wxAlert('Tornado Warning', id: 't')]);
+    testWidgets('parked: a dismissable takeover of the pane', (tester) async {
+      final w =
+          await readyWeather(alerts: [wxAlert('Tornado Warning', id: 't')]);
       final c = await _dash(tester, w, app: kHomeAppId);
       expect(find.byKey(const Key('weather.takeover')), findsOneWidget);
       expect(find.byKey(const Key('weather.banner')), findsNothing);
@@ -199,7 +204,8 @@ void main() {
 
     testWidgets('moving: a banner, never the takeover; >= 24 px text',
         (tester) async {
-      final w = await readyWeather(alerts: [wxAlert('Tornado Warning', id: 't')]);
+      final w =
+          await readyWeather(alerts: [wxAlert('Tornado Warning', id: 't')]);
       final c = await _dash(tester, w, app: kHomeAppId, values: cruising());
       expect(c.bus.moving, isTrue);
       expect(find.byKey(const Key('weather.takeover')), findsNothing);
@@ -227,7 +233,8 @@ void main() {
 
     testWidgets('a takeover becomes the banner when the cart moves off',
         (tester) async {
-      final w = await readyWeather(alerts: [wxAlert('Tornado Warning', id: 't')]);
+      final w =
+          await readyWeather(alerts: [wxAlert('Tornado Warning', id: 't')]);
       final b = FakeBackend(values: parked());
       final c = controllerFor(b,
           weather: w, clock: () => kWxNow, settings: _eastern());
@@ -261,11 +268,14 @@ void main() {
     testWidgets('a fault keeps the slot; the weather icon goes quiet',
         (tester) async {
       final w = await readyWeather(alerts: [wxAlert('Tornado Watch', id: 'w')]);
-      final c = await _dash(tester, w,
-          app: kHomeAppId, values: {...parked(), Keys.faultCodes: [17]});
+      final c = await _dash(tester, w, app: kHomeAppId, values: {
+        ...parked(),
+        Keys.faultCodes: [17]
+      });
       expect(find.byKey(const Key('status.alert')), findsOneWidget);
       expect(find.byKey(const Key('status.weather.muted')), findsOneWidget);
-      final icon = tester.widget<Icon>(find.byKey(const Key('status.weather.muted')));
+      final icon =
+          tester.widget<Icon>(find.byKey(const Key('status.weather.muted')));
       expect(icon.color, CartPalette.day.textDim);
       c.dispose();
     });

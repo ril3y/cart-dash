@@ -156,7 +156,8 @@ void main() {
       expect(tables.keys, kShippedTables);
       for (final e in tables.entries) {
         for (final kind in ['parameters', 'faults']) {
-          final k = (e.value as Map<String, dynamic>)[kind] as Map<String, dynamic>;
+          final k =
+              (e.value as Map<String, dynamic>)[kind] as Map<String, dynamic>;
           expect(k['source'],
               startsWith('bintelli-excar/protocol/vartables_excarlive/'));
           expect(k['sourceSha256'], hasLength(64));
@@ -172,7 +173,8 @@ void main() {
       if (root.existsSync()) {
         for (final e in tables.entries) {
           for (final kind in ['parameters', 'faults']) {
-            final k = (e.value as Map<String, dynamic>)[kind] as Map<String, dynamic>;
+            final k =
+                (e.value as Map<String, dynamic>)[kind] as Map<String, dynamic>;
             final src = File('${root.parent.path}/${k['source']}');
             expect(sha256.convert(src.readAsBytesSync()).toString(),
                 k['sourceSha256']);

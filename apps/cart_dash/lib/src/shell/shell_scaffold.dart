@@ -65,24 +65,24 @@ class ShellScaffold extends StatelessWidget {
           // On the right the info sits against the rail, so the panel
           // keeps clear of both (it never covers the driving info).
           child: ControlCenterHost(
-            infoWidth: (focus ? FocusCluster.width : stageWidth) +
-                switch (side) {
-                  InfoSide.left => 0,
-                  InfoSide.right => Rail.width,
-                },
-            infoOnRight: side == InfoSide.right,
-            top: StatusBar.height,
-            child: Column(children: [
-            const ControlCenterPull(child: StatusBar()),
-            Expanded(
-              child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: switch (side) {
-                    InfoSide.left => [info, pane, const Rail()],
-                    InfoSide.right => [pane, info, const Rail()],
-                  }),
-            ),
-          ])),
+              infoWidth: (focus ? FocusCluster.width : stageWidth) +
+                  switch (side) {
+                    InfoSide.left => 0,
+                    InfoSide.right => Rail.width,
+                  },
+              infoOnRight: side == InfoSide.right,
+              top: StatusBar.height,
+              child: Column(children: [
+                const ControlCenterPull(child: StatusBar()),
+                Expanded(
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: switch (side) {
+                        InfoSide.left => [info, pane, const Rail()],
+                        InfoSide.right => [pane, info, const Rail()],
+                      }),
+                ),
+              ])),
         ),
       ),
     );

@@ -46,9 +46,7 @@ import '../shell/pane.dart';
   return switch (link) {
     'ready' => (text: 'Connected to $name', problem: false),
     'connecting' => (
-        text: !known
-            ? 'Looking for the charger…'
-            : 'Connecting to $name…',
+        text: !known ? 'Looking for the charger…' : 'Connecting to $name…',
         problem: false
       ),
     'reconnecting' => (

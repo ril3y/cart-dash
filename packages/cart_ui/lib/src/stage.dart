@@ -100,11 +100,7 @@ class GroundGridPainter extends CustomPainter {
           ..shader = const RadialGradient(
             center: Alignment(0, .9),
             radius: .95,
-            colors: [
-              Color(0xFF000000),
-              Color(0xFF000000),
-              Color(0x00000000)
-            ],
+            colors: [Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
             stops: [0, .45, 1],
           ).createShader(Rect.fromCenter(
               center: Offset(cx, size.height * .95),

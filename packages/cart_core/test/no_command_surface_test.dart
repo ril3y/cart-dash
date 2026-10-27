@@ -79,7 +79,9 @@ void main() {
     final lib = File('lib/cart_core.dart').readAsStringSync();
     expect(lib, isNot(contains('package:lester_')));
     expect(lib, isNot(contains('package:excar_')));
-    expect(lib, contains('show CartCore, CartAssets, BridgeConnector'));
+    // Whitespace-insensitive: dart format may wrap the show list.
+    expect(lib.replaceAll(RegExp(r'\s+'), ' '),
+        contains('show CartCore, CartAssets, BridgeConnector'));
   });
 
   // Dart lets callers use members of an inferred type without importing its

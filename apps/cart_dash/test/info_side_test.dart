@@ -105,8 +105,8 @@ void main() {
         final arch = rect(tester, find.byKey(const Key('stage.arch')));
         final kw = rect(tester, find.byKey(const Key('stage.kw')));
         expect(arch.center.dx, closeTo(stage.center.dx, 1));
-        expect(arch.contains(kw.topLeft) && arch.contains(kw.bottomRight),
-            isTrue);
+        expect(
+            arch.contains(kw.topLeft) && arch.contains(kw.bottomRight), isTrue);
         switch (side) {
           case InfoSide.left:
             expect(kw.right, lessThanOrEqualTo(arch.center.dx));
@@ -121,8 +121,8 @@ void main() {
         }
         // Control Center keeps clear of the info (and, on the right, the
         // rail beside it): its region is the pane's.
-        final cc = tester.widget<ControlCenterHost>(
-            find.byType(ControlCenterHost));
+        final cc =
+            tester.widget<ControlCenterHost>(find.byType(ControlCenterHost));
         final region = controlCenterRegion(const Size(1280, 664),
             infoWidth: cc.infoWidth, infoOnRight: cc.infoOnRight);
         expect(region.left, pane.left);

@@ -272,11 +272,11 @@ class _ChartModel {
   static const padLeft = 52.0, padRight = 48.0, padTop = 24.0, padBottom = 26.0;
 
   Rect plot(Size s) => Rect.fromLTRB(
-    padLeft,
-    padTop,
-    math.max(padLeft + 1, s.width - padRight),
-    math.max(padTop + 1, s.height - padBottom),
-  );
+        padLeft,
+        padTop,
+        math.max(padLeft + 1, s.width - padRight),
+        math.max(padTop + 1, s.height - padBottom),
+      );
 
   _Scale? scaleOf(ChartSide side) => side == ChartSide.left ? left : right;
 
@@ -374,7 +374,8 @@ class _ChartPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
       maxLines: 1,
       ellipsis: wholeOnly ? null : '…',
-    )..layout(maxWidth: wholeOnly ? double.infinity : maxWidth ?? double.infinity);
+    )..layout(
+        maxWidth: wholeOnly ? double.infinity : maxWidth ?? double.infinity);
     // A clipped band name ("A…") says nothing; leave it out.
     if (wholeOnly && maxWidth != null && tp.width > maxWidth) return;
     final dx = switch (align) {
@@ -577,7 +578,7 @@ class _ChartPainter extends CustomPainter {
 
 class _PulsePainter extends CustomPainter {
   _PulsePainter(this.m, this.pulse, {required this.animate})
-    : super(repaint: animate ? pulse : null);
+      : super(repaint: animate ? pulse : null);
   final _ChartModel m;
   final Animation<double> pulse;
   final bool animate;

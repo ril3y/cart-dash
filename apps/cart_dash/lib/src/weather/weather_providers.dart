@@ -288,7 +288,8 @@ abstract final class NwsParse {
     final l = props?[layer] as Map?;
     if (l == null) return null;
     final unit = l['uom'] as String? ?? '';
-    for (final v in (l['values'] as List? ?? const []).cast<Map<Object?, Object?>>()) {
+    for (final v
+        in (l['values'] as List? ?? const []).cast<Map<Object?, Object?>>()) {
       final vt = v['validTime'] as String?;
       final val = v['value'];
       if (vt == null || val is! num) continue;
@@ -349,8 +350,8 @@ abstract final class NwsParse {
   /// `/alerts/active` features, with each alert's UGC zone codes.
   static List<(WeatherAlert, List<String>)> alerts(Object? json) {
     final out = <(WeatherAlert, List<String>)>[];
-    for (final f
-        in ((json as Map)['features'] as List? ?? const []).cast<Map<Object?, Object?>>()) {
+    for (final f in ((json as Map)['features'] as List? ?? const [])
+        .cast<Map<Object?, Object?>>()) {
       final p = f['properties'] as Map;
       DateTime? t(String k) => DateTime.tryParse(p[k] as String? ?? '');
       final params = p['parameters'] as Map? ?? const {};
@@ -402,8 +403,8 @@ abstract final class NwsParse {
 
   /// `/zones?type=marine&point=` ids.
   static List<String> zoneIds(Object? json) => [
-        for (final f
-            in ((json as Map)['features'] as List? ?? const []).cast<Map<Object?, Object?>>())
+        for (final f in ((json as Map)['features'] as List? ?? const [])
+            .cast<Map<Object?, Object?>>())
           if ((f['properties'] as Map?)?['id'] case final String id) id
       ];
 }
@@ -718,7 +719,8 @@ WeatherReport parseOpenMeteo(Object? json,
       DateTime.fromMillisecondsSinceEpoch((t as num).toInt() * 1000,
           isUtc: true);
   double? n(Object? v) => v is num ? v.toDouble() : null;
-  List<Object?> col(Map<Object?, Object?>? m, String k) => (m?[k] as List?) ?? const [];
+  List<Object?> col(Map<Object?, Object?>? m, String k) =>
+      (m?[k] as List?) ?? const [];
 
   final h = j['hourly'] as Map?;
   final hTimes = col(h, 'time');

@@ -85,8 +85,8 @@ void main() {
         trips: true, taps: ['trips.view.trends']),
     'apps': Shot('builtin.apps', (l) => parked(lights: l)),
     'settings': const Shot('builtin.settings', withFault),
-    'settings_faults':
-        const Shot('builtin.settings', withFault, page: 'faults', readHistory: true),
+    'settings_faults': const Shot('builtin.settings', withFault,
+        page: 'faults', readHistory: true),
     'settings_display':
         Shot('builtin.settings', (l) => parked(lights: l), page: 'display'),
     'settings_topbar':

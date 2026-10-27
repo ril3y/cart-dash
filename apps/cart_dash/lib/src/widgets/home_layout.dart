@@ -119,7 +119,8 @@ class HomeLayout extends ChangeNotifier {
         final j = (jsonDecode(raw) as Map).cast<String, Object?>();
         int n(Object? v, int d) => v is int ? v : d;
         final placements = [
-          for (final r in (j['placements'] as List).cast<Map<Object?, Object?>>())
+          for (final r
+              in (j['placements'] as List).cast<Map<Object?, Object?>>())
             Placement(r['widget'] as String,
                 page: max(0, n(r['page'], 0)),
                 col: n(r['col'], 0),
@@ -140,7 +141,8 @@ class HomeLayout extends ChangeNotifier {
             prefs,
             registry,
             migrate([
-              for (final r in (j['placements'] as List).cast<Map<Object?, Object?>>())
+              for (final r
+                  in (j['placements'] as List).cast<Map<Object?, Object?>>())
                 (id: r['widget'] as String, size: r['size'] as String?)
             ], registry),
             _seenIn(j));

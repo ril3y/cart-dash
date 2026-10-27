@@ -43,10 +43,9 @@ Future<void> main(List<String> a) async {
   final n = 1 << z;
   final x = ((lon + 180) / 360 * n).floor();
   final latR = lat * math.pi / 180;
-  final y = ((1 - math.log(math.tan(latR) + 1 / math.cos(latR)) / math.pi) /
-          2 *
-          n)
-      .floor();
+  final y =
+      ((1 - math.log(math.tan(latR) + 1 / math.cos(latR)) / math.pi) / 2 * n)
+          .floor();
   final ref = await r.locate(z, x, y);
   print('tile $z/$x/$y at ${ref?.offset} (${ref?.length} B), '
       '$requests requests');

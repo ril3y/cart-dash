@@ -29,7 +29,8 @@ void main() {
 
   test('first snapshot is a baseline: nothing surfaces', () {
     final tr = ControllerChangeTracker();
-    tr.ingest(snap(t0, [analog('DCVoltage', 49.3), digital('BrakeDI', 1, 'On')]));
+    tr.ingest(
+        snap(t0, [analog('DCVoltage', 49.3), digital('BrakeDI', 1, 'On')]));
     expect(tr.changesWithin(t0, const Duration(seconds: 5)), isEmpty);
   });
 
@@ -69,10 +70,12 @@ void main() {
   test('float epsilon: sub-threshold jitter is ignored, a real move is not',
       () {
     final tr = ControllerChangeTracker();
-    tr.ingest(snap(at(0), [analog('DCVoltage', 49.30), analog('Current', 0.0)]));
+    tr.ingest(
+        snap(at(0), [analog('DCVoltage', 49.30), analog('Current', 0.0)]));
     // Pack ~49 V: epsilon = 0.1 + 0.02*49.3 ≈ 1.09 V. A 0.3 V wobble and a
     // 0.05 A current tick are both noise.
-    tr.ingest(snap(at(1), [analog('DCVoltage', 49.60), analog('Current', 0.05)]));
+    tr.ingest(
+        snap(at(1), [analog('DCVoltage', 49.60), analog('Current', 0.05)]));
     expect(tr.changesWithin(at(1), const Duration(seconds: 5)), isEmpty);
 
     // A 2.7 V sag and a 0.5 A draw both clear their thresholds.

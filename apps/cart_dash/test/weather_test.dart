@@ -70,7 +70,8 @@ void main() {
       expect(NwsParse.isoDuration('PT30M'), const Duration(minutes: 30));
       // 2026-10-26T16:00Z/PT3H covers 17:00Z.
       expect(
-          NwsParse.gridAt(g, 'apparentTemperature', DateTime.utc(2026, 10, 26, 17),
+          NwsParse.gridAt(
+              g, 'apparentTemperature', DateTime.utc(2026, 10, 26, 17),
               convert: NwsParse.gridTempC),
           closeTo(29.44, .01));
       expect(
@@ -135,7 +136,8 @@ void main() {
       final byZone = NwsParse.alerts(wxFixture('nws_alerts_keywest_zone.json'));
       final merged = mergeNwsAlerts(const [], byZone, marineZones: {'GMZ035'});
       final gale = merged.firstWhere((a) => a.event == 'Gale Warning');
-      final flood = merged.firstWhere((a) => a.event == 'Coastal Flood Advisory');
+      final flood =
+          merged.firstWhere((a) => a.event == 'Coastal Flood Advisory');
       expect(gale.marine, isTrue);
       expect(flood.marine, isFalse);
       // Also found by the point query: not marine.
@@ -182,7 +184,9 @@ void main() {
         } else if (path == '/alerts/active') {
           if (req.url.queryParameters.containsKey('point')) {
             return http.Response(
-                jsonEncode({'type': 'FeatureCollection', 'features': <Object?>[]}), 200);
+                jsonEncode(
+                    {'type': 'FeatureCollection', 'features': <Object?>[]}),
+                200);
           }
           f = 'nws_alerts_keywest_zone.json';
         }
@@ -216,7 +220,9 @@ void main() {
         () async {
       final nws = NwsProvider(client(), clock: () => kWxNow);
       final a = await nws.alerts(const GeoPoint(24.56, -81.78));
-      expect(requests.where((q) => q.url.queryParameters['point'] != null &&
+      expect(
+          requests.where((q) =>
+              q.url.queryParameters['point'] != null &&
               q.url.path == '/alerts/active'),
           hasLength(1));
       final zoneQ = requests.lastWhere((q) =>
@@ -227,8 +233,7 @@ void main() {
       expect(a.firstWhere((x) => x.event == 'Gale Warning').marine, isTrue);
       expect(a.firstWhere((x) => x.event == 'Gale Warning').level,
           AlertLevel.advisory);
-      expect(
-          a.firstWhere((x) => x.event == 'Coastal Flood Advisory').level,
+      expect(a.firstWhere((x) => x.event == 'Coastal Flood Advisory').level,
           AlertLevel.advisory);
       // The marine probe runs once per point.
       final probes = requests.where((q) => q.url.path == '/zones').length;
@@ -287,8 +292,8 @@ void main() {
   group('privacy: coordinates are rounded before they leave', () {
     test('2 decimals sent, 3 kept', () {
       expect(GeoPoint.rounded(26.123456, -82.987654).query, '26.12,-82.99');
-      expect(GeoPoint.rounded(26.123456, -82.987654, 3).query,
-          '26.123,-82.988');
+      expect(
+          GeoPoint.rounded(26.123456, -82.987654, 3).query, '26.123,-82.988');
       expect(const GeoPoint(24.5, -81.0).query, '24.5,-81');
     });
 
@@ -373,15 +378,13 @@ void main() {
                   status: 'Test')
               .level,
           AlertLevel.none);
-      expect(
-          wxAlert('Tornado Warning', messageType: 'Cancel').level,
+      expect(wxAlert('Tornado Warning', messageType: 'Cancel').level,
           AlertLevel.none);
     });
   });
 
   group('expiry', () {
-    test('ends wins over expires; cancelled and VTEC CAN/EXP never active',
-        () {
+    test('ends wins over expires; cancelled and VTEC CAN/EXP never active', () {
       final late = wxAlert('Coastal Flood Advisory',
           expires: kWxNow.subtract(const Duration(hours: 1)),
           ends: kWxNow.add(const Duration(hours: 5)));
@@ -482,8 +485,8 @@ void main() {
 
     test('advisories are never announced', () {
       final tr = AlertTracker();
-      expect(tr.update([wxAlert('Rip Current Statement', id: 'r')], t0),
-          isEmpty);
+      expect(
+          tr.update([wxAlert('Rip Current Statement', id: 'r')], t0), isEmpty);
     });
 
     test('cleared when it expires or is cancelled', () {
@@ -524,7 +527,12 @@ void main() {
     });
 
     test('below warning: nothing over the pane', () {
-      for (final l in [null, AlertLevel.none, AlertLevel.minor, AlertLevel.advisory]) {
+      for (final l in [
+        null,
+        AlertLevel.none,
+        AlertLevel.minor,
+        AlertLevel.advisory
+      ]) {
         expect(alertSurface(moving: false, pending: l), AlertSurface.none);
       }
     });
@@ -542,20 +550,27 @@ void main() {
     });
 
     test('weather alone takes its own colour', () {
-      expect(statusAlerts(faults: 0, alarms: 0, weather: AlertLevel.warning)
-          .weather, WeatherTone.warning);
-      expect(statusAlerts(faults: 0, alarms: 0, weather: AlertLevel.advisory)
-          .weather, WeatherTone.advisory);
-      expect(statusAlerts(faults: 0, alarms: 0, weather: AlertLevel.minor)
-          .weather, isNull);
+      expect(
+          statusAlerts(faults: 0, alarms: 0, weather: AlertLevel.warning)
+              .weather,
+          WeatherTone.warning);
+      expect(
+          statusAlerts(faults: 0, alarms: 0, weather: AlertLevel.advisory)
+              .weather,
+          WeatherTone.advisory);
+      expect(
+          statusAlerts(faults: 0, alarms: 0, weather: AlertLevel.minor).weather,
+          isNull);
     });
 
     test('a fault wins the colour: the weather icon goes quiet', () {
       final s = statusAlerts(faults: 1, alarms: 0, weather: AlertLevel.warning);
       expect(s.fault, FaultTone.fault);
       expect(s.weather, WeatherTone.muted);
-      expect(statusAlerts(faults: 0, alarms: 2, weather: AlertLevel.advisory)
-          .weather, WeatherTone.muted);
+      expect(
+          statusAlerts(faults: 0, alarms: 2, weather: AlertLevel.advisory)
+              .weather,
+          WeatherTone.muted);
     });
   });
 
@@ -573,14 +588,14 @@ void main() {
       final p = PollTrack();
       expect(p.due(kWxNow, kAlertsEvery), isTrue);
       p.ok(kWxNow);
-      expect(p.due(kWxNow.add(const Duration(minutes: 4)), kAlertsEvery),
-          isFalse);
+      expect(
+          p.due(kWxNow.add(const Duration(minutes: 4)), kAlertsEvery), isFalse);
       expect(p.due(kWxNow.add(kAlertsEvery), kAlertsEvery), isTrue);
       p.failed(kWxNow);
       expect(p.due(kWxNow.add(const Duration(seconds: 59)), kAlertsEvery),
           isFalse);
-      expect(p.due(kWxNow.add(const Duration(minutes: 1)), kAlertsEvery),
-          isTrue);
+      expect(
+          p.due(kWxNow.add(const Duration(minutes: 1)), kAlertsEvery), isTrue);
     });
 
     test('alerts every 5 min, forecast every 30', () async {
@@ -713,13 +728,14 @@ void main() {
       t = kWxNow.add(const Duration(hours: 2, minutes: 1));
       expect(w.stale, isTrue);
       expect(agoText(kWxNow, t), '2 h ago');
-      expect(agoText(kWxNow, kWxNow.add(const Duration(minutes: 4))),
-          '4 min ago');
+      expect(
+          agoText(kWxNow, kWxNow.add(const Duration(minutes: 4))), '4 min ago');
     });
 
     test('states: no fix, loading, ready; none without a service', () async {
       expect(WeatherService.none().state, WeatherState.unavailable);
-      final w = fakeWeather(clock: () => kWxNow, primary: FakeWeatherProvider());
+      final w =
+          fakeWeather(clock: () => kWxNow, primary: FakeWeatherProvider());
       expect(w.state, WeatherState.noFix);
       w.setFix(kKeyWest.lat, kKeyWest.lon);
       expect(w.state, WeatherState.loading);

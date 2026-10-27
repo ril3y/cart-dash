@@ -97,8 +97,7 @@ void main() {
     test('read returns empty on timeout with no data', () async {
       final f = _FakePort();
       final link = f.link();
-      final got =
-          await link.read(timeout: const Duration(milliseconds: 10));
+      final got = await link.read(timeout: const Duration(milliseconds: 10));
       expect(got, isEmpty);
       await link.close();
     });
@@ -109,8 +108,7 @@ void main() {
       f.rx.add(Uint8List.fromList([9, 9, 9]));
       await Future<void>.delayed(Duration.zero);
       await link.flush();
-      final got =
-          await link.read(timeout: const Duration(milliseconds: 10));
+      final got = await link.read(timeout: const Duration(milliseconds: 10));
       expect(got, isEmpty);
       await link.close();
     });

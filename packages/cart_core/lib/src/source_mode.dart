@@ -96,7 +96,8 @@ class SourceConfig {
     return SourceConfig(
       charger: SourceMode.parse(get('CHARGER_SOURCE') ?? defaults.charger.name),
       excar: SourceMode.parse(get('EXCAR_SOURCE') ?? defaults.excar.name),
-      scenario: SimScenario.parse(get('SIM_SCENARIO') ?? defaults.scenario.name),
+      scenario:
+          SimScenario.parse(get('SIM_SCENARIO') ?? defaults.scenario.name),
       bridgeHost: host,
       bridgePort: port,
     );

@@ -317,9 +317,7 @@ class ChargeHistoryList extends StatelessWidget {
             final open = s.isOpen;
             final dur = durationText(
                 (open ? now : s.endedAt!).difference(s.startedAt).inMinutes);
-            final ah = open
-                ? dash.bus.number(Keys.chargerAmpHours)
-                : e.ahIn;
+            final ah = open ? dash.bus.number(Keys.chargerAmpHours) : e.ahIn;
             return InkWell(
               key: Key('charging.history.$i'),
               onTap: () => onOpen(e),

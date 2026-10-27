@@ -225,8 +225,7 @@ void main() {
       // Immediate poll takes the baseline; nothing has moved yet.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 10));
-      expect(
-          find.byKey(const Key('controller.changes.empty')), findsOneWidget);
+      expect(find.byKey(const Key('controller.changes.empty')), findsOneWidget);
       expect(b.liveReads, greaterThan(0));
 
       // A fresh poll where the pack voltage sags well past the epsilon.
@@ -242,8 +241,7 @@ void main() {
       expect(find.byKey(const Key('controller.changes.empty')), findsNothing);
       expect(find.byKey(const Key('controller.changes.row.DCVoltage')),
           findsOneWidget);
-      expect(
-          find.byKey(const Key('controller.changes.row.DCVoltage.value')),
+      expect(find.byKey(const Key('controller.changes.row.DCVoltage.value')),
           findsOneWidget);
       expect(find.text('46.00 V'), findsOneWidget);
       await finish(tester);

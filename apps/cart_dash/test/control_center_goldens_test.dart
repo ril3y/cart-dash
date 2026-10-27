@@ -29,9 +29,7 @@ class _Brightness implements PanelBrightness {
 }
 
 Future<DashController> _pump(WidgetTester tester,
-    {required bool night,
-    bool moving = false,
-    String pack = 'classic'}) async {
+    {required bool night, bool moving = false, String pack = 'classic'}) async {
   panelBrightnessFactory = _Brightness.new;
   shadeGuardFactory = () => null;
   final weather = await readyWeather(alerts: [

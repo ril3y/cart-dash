@@ -95,17 +95,17 @@ class TripAnalyzer implements SessionAnalyzer {
 
   @override
   List<String> get inputs => const [
-    Keys.speedMph,
-    Keys.packVoltage,
-    Keys.packCurrent,
-    Keys.packSocPct,
-    Keys.ctrlMotorTempC,
-    Keys.ctrlIgbtTempC,
-    Keys.ctrlBoardTempC,
-    Keys.ctrlOdometerKm,
-    Keys.gpsLat,
-    Keys.gpsLon,
-  ];
+        Keys.speedMph,
+        Keys.packVoltage,
+        Keys.packCurrent,
+        Keys.packSocPct,
+        Keys.ctrlMotorTempC,
+        Keys.ctrlIgbtTempC,
+        Keys.ctrlBoardTempC,
+        Keys.ctrlOdometerKm,
+        Keys.gpsLat,
+        Keys.gpsLon,
+      ];
 
   @override
   Map<String, double> summarize(
@@ -114,9 +114,9 @@ class TripAnalyzer implements SessionAnalyzer {
   ) {
     final end = session.endedAt ?? session.lastSeenAt;
     List<SamplePoint> nums(String k) => [
-      for (final p in samples[k] ?? const <SamplePoint>[])
-        if (p.value != null) p,
-    ];
+          for (final p in samples[k] ?? const <SamplePoint>[])
+            if (p.value != null) p,
+        ];
     final volts = nums(Keys.packVoltage);
     final amps = [
       for (final p in nums(Keys.packCurrent))
@@ -224,7 +224,8 @@ class TripAnalyzer implements SessionAnalyzer {
     final times = <DateTime>{
       for (final p in volts) p.at,
       for (final p in amps) p.at,
-    }.toList()..sort();
+    }.toList()
+      ..sort();
     final gap = maxGap.inMilliseconds / 1000;
     var iv = 0, ia = 0;
     double? v, a;
@@ -264,8 +265,8 @@ class TripAnalyzer implements SessionAnalyzer {
     for (final v in volts) {
       while (j < amps.length &&
           amps[j].at.isBefore(
-            v.at.subtract(const Duration(milliseconds: 500)),
-          )) {
+                v.at.subtract(const Duration(milliseconds: 500)),
+              )) {
         j++;
       }
       if (j < amps.length &&
@@ -328,29 +329,30 @@ class TripGap {
 abstract final class TripCapabilities {
   /// What cannot be shown, given [has] (key → available).
   static List<TripGap> gaps(bool Function(String key) has) => [
-    if (!has(Keys.packCurrent))
-      const TripGap(
-        'current',
-        'No pack current: no energy, regen, Wh/mi, Ah, peak current '
-            'or pack resistance',
-      ),
-    if (!has(Keys.packVoltage))
-      const TripGap(
-        'voltage',
-        'No pack voltage: no energy, Wh/mi, voltage sag or pack '
-            'resistance',
-      ),
-    if (!has(Keys.speedMph))
-      const TripGap('speed', 'No speed: no moving time, average or top speed'),
-    if (!has(Keys.ctrlOdometerKm) && !has(Keys.gpsLat))
-      const TripGap(
-        'distance',
-        'No odometer and no GPS: no distance, so no Wh/mi',
-      ),
-    if (!has(Keys.packSocPct)) const TripGap('soc', 'No state of charge'),
-    if (!has(Keys.ctrlMotorTempC) && !has(Keys.ctrlIgbtTempC))
-      const TripGap('temps', 'No motor or controller temperature'),
-    if (!has(Keys.gpsLat) || !has(Keys.gpsLon))
-      const TripGap('route', 'No GPS fix: no route'),
-  ];
+        if (!has(Keys.packCurrent))
+          const TripGap(
+            'current',
+            'No pack current: no energy, regen, Wh/mi, Ah, peak current '
+                'or pack resistance',
+          ),
+        if (!has(Keys.packVoltage))
+          const TripGap(
+            'voltage',
+            'No pack voltage: no energy, Wh/mi, voltage sag or pack '
+                'resistance',
+          ),
+        if (!has(Keys.speedMph))
+          const TripGap(
+              'speed', 'No speed: no moving time, average or top speed'),
+        if (!has(Keys.ctrlOdometerKm) && !has(Keys.gpsLat))
+          const TripGap(
+            'distance',
+            'No odometer and no GPS: no distance, so no Wh/mi',
+          ),
+        if (!has(Keys.packSocPct)) const TripGap('soc', 'No state of charge'),
+        if (!has(Keys.ctrlMotorTempC) && !has(Keys.ctrlIgbtTempC))
+          const TripGap('temps', 'No motor or controller temperature'),
+        if (!has(Keys.gpsLat) || !has(Keys.gpsLon))
+          const TripGap('route', 'No GPS fix: no route'),
+      ];
 }
