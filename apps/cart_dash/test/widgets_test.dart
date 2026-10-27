@@ -1303,6 +1303,9 @@ void main() {
       await tap(tester, 'rail.builtin.media');
       expect(find.byKey(const Key('media.phone.sim-iphone')), findsOneWidget);
       expect(find.text('Connected'), findsOneWidget);
+      // Paired phones only on demand.
+      expect(find.text('Paired'), findsNothing);
+      await tap(tester, 'media.phones.more');
       expect(find.text('Paired'), findsOneWidget);
       c.dispose();
     });
