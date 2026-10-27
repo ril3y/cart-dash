@@ -4,12 +4,12 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
-import '../control/system_bars.dart';
 import '../bluetooth/add_phone_page.dart';
 import '../bluetooth/bluetooth_page.dart';
 import '../bluetooth/phone_bluetooth.dart';
 import '../bus_model.dart';
 import '../cart_profile.dart';
+import '../control/system_bars.dart';
 import '../dash_controller.dart';
 import '../faults/expected_alarms.dart';
 import '../format.dart';
