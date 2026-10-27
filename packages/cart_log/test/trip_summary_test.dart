@@ -71,7 +71,7 @@ void main() {
     expect(dense[TripMetrics.peakRegenA], 20);
   });
 
-  test('the profile\'s current sign is applied', () {
+  test("the profile's current sign is applied", () {
     const inv = TripAnalyzer(invertCurrent: true);
     final m = inv.summarize(trip(100), {
       Keys.packVoltage: every(100, (_) => 50, step: 10),

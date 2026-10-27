@@ -51,8 +51,8 @@ class KeyState {
       return s != null && s.isFresh ? s.asBool : null;
     }
 
-    if (fresh(Keys.chargerAcPresent) == true ||
-        fresh(Keys.chargerCharging) == true) {
+    if ((fresh(Keys.chargerAcPresent) ?? false) ||
+        (fresh(Keys.chargerCharging) ?? false)) {
       final s = read(Keys.chargerAcPresent) ?? read(Keys.chargerCharging)!;
       return KeyState(false,
           sim: s.quality == SignalQuality.sim, source: s.source, why: 'plug');

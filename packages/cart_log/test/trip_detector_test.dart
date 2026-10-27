@@ -131,7 +131,7 @@ void main() {
     expect(d.current, isNull);
   });
 
-  test('the threshold is the owner\'s setting', () {
+  test("the threshold is the owner's setting", () {
     d.keepMeters = 300;
     step(0, on(odo: 1000));
     step(60, on(odo: 1000.4));
