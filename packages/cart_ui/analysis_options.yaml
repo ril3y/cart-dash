@@ -1,4 +1,9 @@
-include: package:flutter_lints/flutter.yaml
+# Lint baseline: the shared repo rules live in ../../analysis_options.yaml.
+# Keep the analyzer exclude block: the flutter tool adds it when missing.
+include:
+  - package:flutter_lints/flutter.yaml
+  - ../../analysis_options.yaml
 
-# Additional information about this file can be found at
-# https://dart.dev/guides/language/analysis-options
+analyzer:
+  exclude:
+    - build/**
