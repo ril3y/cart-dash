@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
@@ -35,6 +36,7 @@ class Shot {
       this.trip = false,
       this.charges = false,
       this.trips = false,
+      this.side = InfoSide.left,
       this.taps = const []});
   final String app;
   final Values values;
@@ -52,6 +54,9 @@ class Shot {
 
   /// Keys tapped before the shot.
   final List<String> taps;
+
+  /// The driver-info side (Settings › Display).
+  final InfoSide side;
 }
 
 Map<String, Object?> withFault(bool l) => {
@@ -73,8 +78,8 @@ void main() {
         charges: true, taps: ['charging.view.history', 'charging.history.1']),
     'battery': Shot('builtin.battery', (l) => parked(lights: l)),
     'lighting': Shot('builtin.lighting', (l) => parked(lights: l)),
-    'trip': Shot('builtin.trip', (l) => parked(lights: l),
-        trip: true, trips: true),
+    'trip':
+        Shot('builtin.trip', (l) => parked(lights: l), trip: true, trips: true),
     'trip_history': Shot('builtin.trip', (l) => parked(lights: l),
         trips: true, taps: ['trips.view.history']),
     'trip_detail': Shot('builtin.trip', (l) => parked(lights: l),
@@ -106,6 +111,14 @@ void main() {
     // A focused app while driving: the compact cluster's speed and limit.
     'trip_moving': Shot('builtin.trip', (l) => cruising(lights: l),
         trip: true, trips: true),
+    // The driver info on the right (this cart's profile default): Home
+    // parked and moving, and a focused app while driving.
+    'home_right':
+        Shot('builtin.home', (l) => parked(lights: l), side: InfoSide.right),
+    'home_moving_right': Shot('builtin.home', (l) => cruising(lights: l),
+        trip: true, side: InfoSide.right),
+    'trip_moving_right': Shot('builtin.trip', (l) => cruising(lights: l),
+        trip: true, trips: true, side: InfoSide.right),
   };
 
   for (final e in shots.entries) {
@@ -124,7 +137,9 @@ void main() {
             sessionLog: s.charges
                 ? sampleChargeLog()
                 : (s.trips ? sampleTripLog() : null),
-            theme: night ? ThemeChoice.auto : ThemeChoice.day);
+            settings: DashSettings.memory(
+                theme: night ? ThemeChoice.auto : ThemeChoice.day,
+                infoSide: s.side));
         // One recorder step: it resumes the running charge.
         if (s.charges || s.trips) c.sessionLog.recorder.tick(kNow);
         await pumpDash(tester, c);

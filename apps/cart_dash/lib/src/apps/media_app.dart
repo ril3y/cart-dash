@@ -538,7 +538,8 @@ class _MediaStatus extends StatelessWidget {
                   child: SizedBox(
                     width: 56,
                     height: 56,
-                    child: Icon(Icons.graphic_eq_rounded,
+                    // A note, not Sound's equaliser bars: it opens Media.
+                    child: Icon(Icons.music_note_rounded,
                         size: 28, color: context.palette.textDim),
                   ),
                 ),

@@ -279,7 +279,14 @@ void main() {
         (tester) async {
       final c = await pumpDash(tester,
           controllerAt(() => kNoon, app: 'builtin.settings', page: 'display'));
-      expect(find.byType(ThemePreview), findsNWidgets(2));
+      // Each theme shows both its looks, day | night.
+      expect(find.byType(ThemePreview), findsNWidgets(4));
+      for (final id in ['classic', 'island']) {
+        for (final look in ['day', 'night']) {
+          expect(
+              find.byKey(Key('settings.themePack.$id.$look')), findsOneWidget);
+        }
+      }
       await tester.tap(find.byKey(const Key('settings.themePack.island')));
       await tester.pump();
       expect(c.settings.themePack, ThemePack.island);

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'cart_profile.dart';
 import 'head_unit/audio/sound_profile.dart';
+import 'info_side.dart';
 
 /// Day/night: auto is night while the headlights are on (`body.lights`, as
 /// in a car) or, with them off, from the real civil dusk to civil dawn
@@ -60,12 +61,16 @@ const double kTripKeepMin = 80.4672, kTripKeepMax = 1609.344;
 
 /// Owner settings, persisted with shared_preferences (`settings.v1`).
 class DashSettings extends ChangeNotifier {
-  DashSettings._(this._prefs, this.defaultColor);
+  DashSettings._(this._prefs, this.defaultColor,
+      [this.defaultInfoSide = InfoSide.left]);
 
   static const key = 'settings.v1';
 
   final SharedPreferencesAsync? _prefs;
   final Color defaultColor;
+
+  /// The cart profile's `layout.infoSide`, until the owner picks one.
+  final InfoSide defaultInfoSide;
 
   ThemeChoice _theme = ThemeChoice.auto;
   String _themePack = ThemePack.classic.id;
@@ -86,6 +91,7 @@ class DashSettings extends ChangeNotifier {
   double _dimLevel = kDimLevelDefault;
   double _tripKeepM = kTripKeepMeters;
   SoundProfile _sound = SoundProfile.flat;
+  InfoSide? _infoSide;
 
   /// In-memory only (tests, goldens).
   factory DashSettings.memory(
@@ -104,8 +110,11 @@ class DashSettings extends ChangeNotifier {
       int dimDelayMinutes = kDimDelayDefault,
       double dimLevel = kDimLevelDefault,
       double tripKeepMeters = kTripKeepMeters,
-      SoundProfile? sound}) {
-    return DashSettings._(null, defaultColor)
+      SoundProfile? sound,
+      InfoSide defaultInfoSide = InfoSide.left,
+      InfoSide? infoSide}) {
+    return DashSettings._(null, defaultColor, defaultInfoSide)
+      .._infoSide = infoSide
       .._theme = theme
       .._themePack = ThemePack.byId(themePack).id
       .._cartColor = cartColor
@@ -124,8 +133,9 @@ class DashSettings extends ChangeNotifier {
   }
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
-      {required Color defaultColor}) async {
-    final s = DashSettings._(prefs, defaultColor);
+      {required Color defaultColor,
+      InfoSide defaultInfoSide = InfoSide.left}) async {
+    final s = DashSettings._(prefs, defaultColor, defaultInfoSide);
     final raw = await prefs.getString(key);
     if (raw != null) {
       try {
@@ -148,6 +158,16 @@ class DashSettings extends ChangeNotifier {
   }
 
   Color get cartColor => _cartColor ?? defaultColor;
+
+  /// Settings › Display › "Driver info side": the stage, the cluster and
+  /// the telltales on this side. The cart profile's side until the owner
+  /// picks one; once picked it is saved and a profile change no longer
+  /// moves it.
+  InfoSide get infoSide => _infoSide ?? defaultInfoSide;
+  set infoSide(InfoSide side) {
+    _infoSide = side;
+    _changed();
+  }
 
   /// Saved source choice, or null = use the --dart-define defaults.
   SourceConfig? get sources => _sources;
@@ -308,6 +328,7 @@ class DashSettings extends ChangeNotifier {
         'theme': _theme.name,
         if (_themePack != ThemePack.classic.id) 'themePack': _themePack,
         if (_cartColor != null) 'cartColor': hexColor(_cartColor!),
+        if (_infoSide != null) 'infoSide': _infoSide!.name,
         if (_sources != null)
           'sources': {
             'charger': _sources!.charger.name,
@@ -343,6 +364,7 @@ class DashSettings extends ChangeNotifier {
     _themePack = ThemePack.byId(j['themePack'] as String?).id;
     final c = j['cartColor'] as String?;
     if (c != null) _cartColor = parseHexColor(c);
+    if (j['infoSide'] case final String side) _infoSide = InfoSide.parse(side);
     final s = j['sources'] as Map<String, dynamic>?;
     if (s != null) {
       _sources = SourceConfig(

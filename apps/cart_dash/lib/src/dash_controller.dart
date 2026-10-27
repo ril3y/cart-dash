@@ -262,6 +262,8 @@ class DashController extends ChangeNotifier {
   late String _current;
   String? _settingsPage;
   String? _settingsBackApp;
+  String? _section;
+  int _visit = 0;
   String? _sourceError;
   bool _editingHome = false;
 
@@ -277,6 +279,23 @@ class DashController extends ChangeNotifier {
   /// there instead of up (Media's Add phone); null = Back stays in
   /// Settings.
   String? get settingsBackApp => _settingsBackApp;
+
+  /// Where inside the open app a link asked to land ([open]'s `section`:
+  /// Charging's `connection`, a Controller tab such as `info`); null = the
+  /// app's own start. The pane reads it when it is built; the next [open]
+  /// clears it.
+  String? get section => _section;
+
+  /// Counts [open]s with a section, so a link into the app already on
+  /// screen still lands there (the pane is rebuilt from scratch).
+  int get visit => _visit;
+
+  /// The open app takes the full width beside the compact cluster (the
+  /// focus layout): it wants focus, except Settings › Display, which keeps
+  /// the stage (its colour swatches recolour the cart there).
+  bool get focusLayout =>
+      registry.wantsFocus(_current) &&
+      !(_current == kSettingsAppId && _settingsPage == 'display');
 
   /// Home is in edit mode (long-press a widget, or Settings › Home).
   bool get editingHome => _editingHome;
@@ -294,7 +313,7 @@ class DashController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void open(String id) {
+  void open(String id, {String? section}) {
     if (registry[id] == null || !registry.isEnabled(id)) return;
     if (id != kHomeAppId && _editingHome) {
       _editingHome = false;
@@ -306,10 +325,12 @@ class DashController extends ChangeNotifier {
       return;
     }
     final page = id == kSettingsAppId ? null : _settingsPage;
-    if (id == _current && page == _settingsPage) return;
+    if (id == _current && page == _settingsPage && section == null) return;
     _current = id;
     _settingsPage = page;
     _settingsBackApp = null;
+    _section = section;
+    if (section != null) _visit++;
     notifyListeners();
   }
 
@@ -321,6 +342,7 @@ class DashController extends ChangeNotifier {
     _current = kSettingsAppId;
     _settingsPage = page;
     _settingsBackApp = backTo;
+    _section = null;
     _editingHome = false;
     notifyListeners();
   }

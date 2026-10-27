@@ -3,6 +3,10 @@
   "name": "White 6-seater (2023)",
   "wordmark": "BINTELLI",
   "defaultColor": "#FFFFFF",
+  "layout": {
+    "_doc": "infoSide = where the driver info (car stage on Home, the compact cluster beside a full-width app, gear and telltales in the top bar) sits: left or right. The owner's choice in Settings > Display wins; unknown or missing = left.",
+    "infoSide": "right"
+  },
   "stage": {
     "image": "assets/art/stage_standin.webp",
     "mask": "assets/art/hero_front34_body.webp",

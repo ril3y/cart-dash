@@ -57,7 +57,10 @@ String chargeStateLine({
 /// beside the chart instead. **History:**
 /// every recorded charge, then its curve and summary. SOC is on the stage.
 class ChargingPane extends StatefulWidget {
-  const ChargingPane({super.key});
+  const ChargingPane({super.key, this.connection = false});
+
+  /// Open on Charging › Connection (the status bar's charger-link icon).
+  final bool connection;
 
   @override
   State<ChargingPane> createState() => _ChargingPaneState();
@@ -68,7 +71,7 @@ class _ChargingPaneState extends State<ChargingPane> {
   bool _noteIsError = false;
 
   /// Showing Charging › Connection.
-  bool _connection = false;
+  late bool _connection = widget.connection;
 
   /// Now or History.
   bool _history = false;

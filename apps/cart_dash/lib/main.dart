@@ -59,8 +59,8 @@ Future<void> main() async {
   final profile =
       CartProfile.parse(await rootBundle.loadString(CartProfile.assetPath));
   final prefs = SharedPreferencesAsync();
-  final settings =
-      await DashSettings.load(prefs, defaultColor: profile.defaultColor);
+  final settings = await DashSettings.load(prefs,
+      defaultColor: profile.defaultColor, defaultInfoSide: profile.infoSide);
   final registry = await AppRegistry.load(prefs, builtInApps());
   final homeLayout =
       await HomeLayout.load(prefs, registry, defaultHomeLayout());
