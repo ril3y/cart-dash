@@ -5,17 +5,20 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:media_source/media_source.dart';
 
+import '../apps/weather_app.dart' show kWeatherAppId;
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../faults/expected_alarms.dart';
 import '../time/wall_clock.dart';
+import '../weather/weather_alerts.dart';
 import 'top_bar_stats.dart';
 
 /// 56 px status bar: battery glyph (the SOC number lives on the arch) and
 /// the owner's pinned figures (Settings › Top bar, up to [kTopBarMax], each
 /// stepping aside while a pane or widget showing it is open), the wordmark
 /// in the middle, then one alert slot (only while a fault or alarm
-/// is active; tap -> Settings > Faults), link icons only while a link is
+/// is active; tap -> Settings > Faults; a weather watch or warning adds its
+/// own icon there, tap -> Weather), link icons only while a link is
 /// down, apps' status widgets, Bluetooth and the clock. The SIM/REPLAY
 /// marker is a faint dev note. Figures that do not fit beside the
 /// wordmark (a long cart name) drop whole, from the end.
@@ -95,8 +98,10 @@ class StatusBar extends StatelessWidget {
           ),
           Expanded(
             child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              // Settings shows the faults itself.
-              if (dash.currentApp != kSettingsAppId) const _Alert(),
+              // Settings shows the faults itself, Weather its alerts.
+              _Alert(
+                  faults: dash.currentApp != kSettingsAppId,
+                  weather: dash.currentApp != kWeatherAppId),
               ..._linkIcons(context, bus),
               for (final a in dash.registry.enabled)
                 if (a.status != null && !_onScreen(dash, a.id))
@@ -187,47 +192,96 @@ class _Fade extends StatelessWidget {
       );
 }
 
-/// The one alert slot: red for a fault, amber for alarms only.
+/// The one alert slot: red for a fault, amber for alarms only, and a
+/// weather watch or warning as its own icon beside them ([statusAlerts]:
+/// a fault keeps the slot's colour, the weather icon goes quiet).
 class _Alert extends StatelessWidget {
-  const _Alert();
+  const _Alert({required this.faults, required this.weather});
+
+  /// Show faults and alarms (not on Settings, which lists them).
+  final bool faults;
+
+  /// Show the weather alert (not on Weather, which lists them).
+  final bool weather;
 
   @override
   Widget build(BuildContext context) {
     final bus = context.bus;
-    final faults = bus.list(Keys.faultCodes).length;
+    final n = faults ? bus.list(Keys.faultCodes).length : 0;
     // Alarms expected right now (e.g. over-voltage cutback while charging)
     // stay in Faults but don't raise the alert. The fault table that names
     // them loads after start, hence the listener.
-    final log = context.dashRead.faultLog;
+    final dash = context.dashRead;
+    final log = dash.faultLog;
+    final w = dash.weather;
     return ListenableBuilder(
-      listenable: log,
-      builder: (context, _) =>
-          _slot(context, faults, unexpectedAlarms(bus, log.catalog).length),
+      listenable: Listenable.merge([log, w]),
+      builder: (context, _) {
+        final alarms = faults ? unexpectedAlarms(bus, log.catalog).length : 0;
+        return _slot(
+            context,
+            statusAlerts(
+                faults: n,
+                alarms: alarms,
+                weather: weather ? w.level : AlertLevel.none),
+            n,
+            alarms);
+      },
     );
   }
 
-  Widget _slot(BuildContext context, int faults, int alarms) {
+  Widget _slot(BuildContext context, StatusAlerts s, int faults, int alarms) {
     final p = context.palette;
-    if (faults == 0 && alarms == 0) return const SizedBox.shrink();
+    if (s.isEmpty) return const SizedBox.shrink();
     final label = [
       if (faults > 0) '$faults fault${faults == 1 ? '' : 's'}',
       if (alarms > 0) '$alarms alarm${alarms == 1 ? '' : 's'}',
     ].join(', ');
-    return Semantics(
-      button: true,
-      label: label,
-      child: GestureDetector(
-        key: const Key('status.alert'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => context.dashRead.openSettings('faults'),
-        child: SizedBox(
-          width: 64,
-          height: StatusBar.height,
-          child: Icon(faults > 0 ? Icons.error_rounded : Icons.warning_rounded,
-              size: 30, color: faults > 0 ? p.fault : p.warn),
+    final w = s.weather;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (s.fault != null)
+        Semantics(
+          button: true,
+          label: label,
+          child: GestureDetector(
+            key: const Key('status.alert'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => context.dashRead.openSettings('faults'),
+            child: SizedBox(
+              width: 64,
+              height: StatusBar.height,
+              child: Icon(
+                  s.fault == FaultTone.fault
+                      ? Icons.error_rounded
+                      : Icons.warning_rounded,
+                  size: 30,
+                  color: s.fault == FaultTone.fault ? p.fault : p.warn),
+            ),
+          ),
         ),
-      ),
-    );
+      if (w != null)
+        Semantics(
+          button: true,
+          label: 'Weather alert',
+          child: GestureDetector(
+            key: const Key('status.weather'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => context.dashRead.open(kWeatherAppId),
+            child: SizedBox(
+              width: 56,
+              height: StatusBar.height,
+              child: Icon(Icons.thunderstorm_rounded,
+                  key: Key('status.weather.${w.name}'),
+                  size: 30,
+                  color: switch (w) {
+                    WeatherTone.warning => p.fault,
+                    WeatherTone.advisory => p.warn,
+                    WeatherTone.muted => p.textDim,
+                  }),
+            ),
+          ),
+        ),
+    ]);
   }
 }
 

@@ -726,6 +726,12 @@ void main() {
       // The default fills page 1; editing adds the empty page after it.
       expect(tester.widget<PageDots>(find.byType(PageDots)).count, 2);
       await tap(tester, 'home.add');
+      // Past the built-in widgets not on Home yet (Weather).
+      await tester.dragUntilVisible(
+          find.byKey(const Key('picker.test.extra0.w')),
+          find.byType(ListView).last,
+          const Offset(0, -200));
+      await tester.pump();
       await tap(tester, 'picker.test.extra0.w');
       // Page 1 was full: the widget got a page of its own right after.
       final dots = tester.widget<PageDots>(find.byType(PageDots));

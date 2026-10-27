@@ -23,6 +23,7 @@ import 'registry.dart';
 import 'settings.dart';
 import 'time/wall_clock.dart';
 import 'trip/trip_tracker.dart';
+import 'weather/weather_service.dart';
 import 'widgets/home_layout.dart';
 
 /// Builds an UNSTARTED backend; the controller starts it once the previous
@@ -61,6 +62,7 @@ class DashController extends ChangeNotifier {
     this.chargerBle,
     MapTiles? mapTiles,
     HomeLayout? homeLayout,
+    WeatherService? weather,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -77,6 +79,7 @@ class DashController extends ChangeNotifier {
         mapTiles = mapTiles ?? MapTiles.network(profile.map),
         homeLayout =
             homeLayout ?? HomeLayout.memory(registry, defaultHomeLayout()),
+        weather = weather ?? WeatherService.none(),
         now = clock ?? DateTime.now,
         _trip =
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock),
@@ -93,6 +96,7 @@ class DashController extends ChangeNotifier {
     powerMonitor.attach(_bus, profile);
     backend.start();
     trail.attach(_bus);
+    this.weather.attach(_bus);
     _bus.addListener(_watchPlug);
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
@@ -198,6 +202,10 @@ class DashController extends ChangeNotifier {
 
   /// This drive's breadcrumb trail (memory only).
   final LocationTrail trail = LocationTrail();
+
+  /// Forecast and official alerts for where the cart is (Weather app, its
+  /// widgets, the status-bar alert and the alert banner).
+  final WeatherService weather;
 
   DashBackend _backend;
 
@@ -309,6 +317,7 @@ class DashController extends ChangeNotifier {
       controllerStore.attach(next, _bus);
       powerMonitor.attach(_bus, profile);
       trail.attach(_bus);
+      weather.attach(_bus);
       _bus.addListener(_watchPlug);
       _sourceError = null;
       settings.sources = config;
@@ -334,6 +343,7 @@ class DashController extends ChangeNotifier {
     _trip.dispose();
     _simTrip?.dispose();
     trail.dispose();
+    weather.dispose();
     _bus.dispose();
     _media.dispose();
     _wifi?.dispose();

@@ -28,6 +28,8 @@ import 'src/registry.dart';
 import 'src/wifi/wifi_source.dart';
 import 'src/settings.dart';
 import 'src/trip/trip_tracker.dart';
+import 'src/weather/weather_providers.dart';
+import 'src/weather/weather_service.dart';
 
 /// Sources from --dart-define (CHARGER_SOURCE, EXCAR_SOURCE, SIM_SCENARIO,
 /// EXCAR_BRIDGE); a choice saved in Settings wins.
@@ -99,6 +101,23 @@ Future<void> main() async {
     }
   }
 
+  // Weather: NWS (forecast and alerts) with Open-Meteo outside the US; the
+  // last forecast, alerts and fix cached under app support. Any online
+  // network, the hotspot included (docs/specs/2026-10-26-weather-app.md).
+  final weatherHttp = http.Client();
+  WeatherStore? weatherStore;
+  try {
+    final support = (await getApplicationSupportDirectory()).path;
+    weatherStore = FileWeatherStore(File('$support/weather/cache.json'));
+  } on Object catch (e) {
+    debugPrint('weather: no app support directory ($e); cache in memory');
+  }
+  final weather = WeatherService(
+      primary: NwsProvider(weatherHttp),
+      fallback: OpenMeteoProvider(weatherHttp),
+      store: weatherStore);
+  await weather.load();
+
   final gps = unit.locationSourceFactory();
   final liveGps = _gpsSource.isEmpty
       ? gps != null
@@ -154,6 +173,7 @@ Future<void> main() async {
       controllerStore: controllerStore,
       backendFactory: make,
       mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
+      weather: weather,
     ),
   ));
 }

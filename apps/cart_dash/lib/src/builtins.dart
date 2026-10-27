@@ -10,13 +10,15 @@ import 'apps/map_app.dart';
 import 'apps/media_app.dart';
 import 'apps/settings_app.dart';
 import 'apps/trip_app.dart';
+import 'apps/weather_app.dart';
+import 'apps/weather_widgets.dart';
 import 'registry.dart';
 import 'widgets/home_layout.dart';
 import 'widgets/widget_spec.dart';
 
 /// Built-in apps, registered through the same API mini apps will use.
 /// Default order (rail and Apps drawer): Home, Media, Map, Charging, Battery,
-/// Trip, Controller, Lighting, Apps, Settings. Home shows the owner's widgets
+/// Trip, Controller, Lighting, Weather, Apps, Settings. Home shows the owner's widgets
 /// ([defaultHomeLayout] on first run); Lighting and Settings have none.
 List<AppEntry> builtInApps() => [
       AppEntry(
@@ -132,6 +134,21 @@ List<AppEntry> builtInApps() => [
         label: 'Lighting',
         icon: Icons.lightbulb_outline_rounded,
         pane: (_) => const LightingPane(),
+      ),
+      AppEntry(
+        id: kWeatherAppId,
+        label: 'Weather',
+        icon: Icons.wb_cloudy_outlined,
+        pane: (_) => const WeatherPane(),
+        widgets: [
+          WidgetSpec(
+            id: 'builtin.weather.now',
+            title: 'Weather',
+            spans: const [GridSpan.small, GridSpan.wide, GridSpan.large],
+            defaultSpan: GridSpan.wide,
+            builder: (_, span) => WeatherWidget(span: span),
+          ),
+        ],
       ),
       AppEntry(
         id: 'builtin.apps',

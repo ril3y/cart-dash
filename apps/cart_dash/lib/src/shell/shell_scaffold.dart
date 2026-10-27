@@ -5,6 +5,7 @@ import '../dash_controller.dart';
 import 'car_stage.dart';
 import 'rail.dart';
 import 'status_bar.dart';
+import 'weather_alert_layer.dart';
 
 /// 1280x720 shell (brief 2026-10-17):
 ///
@@ -57,10 +58,16 @@ class ContentPane extends StatelessWidget {
     final id = dash.currentApp;
     return Padding(
       padding: padding,
-      child: KeyedSubtree(
-        key: ValueKey('pane.$id'),
-        child: AppHost(appId: id),
-      ),
+      child: Stack(children: [
+        Positioned.fill(
+          child: KeyedSubtree(
+            key: ValueKey('pane.$id'),
+            child: AppHost(appId: id),
+          ),
+        ),
+        // A new weather warning: a banner while moving, a takeover parked.
+        const Positioned.fill(child: WeatherAlertLayer()),
+      ]),
     );
   }
 }

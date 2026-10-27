@@ -405,7 +405,7 @@ void main() {
       final prefs = SharedPreferencesAsync();
       final r = await AppRegistry.load(prefs, builtInApps());
       r.setEnabled('builtin.battery', false);
-      r.move('builtin.settings', -9);
+      r.move('builtin.settings', -99);
       r.setEnabled('builtin.settings', false); // locked: ignored
       final s =
           await DashSettings.load(prefs, defaultColor: const Color(0xFFFFFFFF));

@@ -15,6 +15,7 @@ import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
+import 'package:cart_dash/src/weather/weather_service.dart';
 import 'package:cart_dash/src/widgets/home_layout.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
@@ -363,6 +364,7 @@ DashController controllerFor(
   MediaSource? media,
   AlbumArtService? albumArt,
   SessionLog? sessionLog,
+  WeatherService? weather,
 }) =>
     DashController(
       backend: backend,
@@ -382,6 +384,7 @@ DashController controllerFor(
       wifi: wifi,
       offlineMaps: offlineMaps,
       sessionLog: sessionLog,
+      weather: weather,
       // Never the network in tests: a drawn grid.
       mapTiles: const MapTiles.grid(),
     );
