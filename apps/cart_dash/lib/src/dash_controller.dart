@@ -22,6 +22,9 @@ import 'map/location_trail.dart';
 import 'map/map_tiles.dart';
 import 'map/offline/offline_maps.dart';
 import 'media/album_art.dart';
+import 'messages/message_alerts.dart';
+import 'messages/message_settings.dart';
+import 'messages/message_speech.dart';
 import 'registry.dart';
 import 'relay/relay_store.dart';
 import 'settings.dart';
@@ -85,6 +88,8 @@ class DashController extends ChangeNotifier {
     WeatherService? weather,
     NoticeCenter? notices,
     PrefsRelayStore? relayStore,
+    MessageSettings? messageSettings,
+    MessageSpeech? speech,
     this.homeKey,
     this.backendFactory,
     DateTime Function()? clock,
@@ -97,6 +102,8 @@ class DashController extends ChangeNotifier {
         _admin = backend.claimBoxAdmin(),
         _relayStatus = backend.relayStatus,
         relayStore = relayStore ?? PrefsRelayStore.memory(),
+        messageSettings = messageSettings ?? MessageSettings.memory(),
+        speech = speech ?? const NoMessageSpeech(),
         _bus = BusModel(backend.bus),
         _media = media ?? SimMediaSource(),
         _simMedia = simMedia,
@@ -122,6 +129,7 @@ class DashController extends ChangeNotifier {
         powerMonitor = PowerMonitor(clock: clock) {
     _attachRecorders(backend);
     _followRelay(backend);
+    messageAlerts.attach(_mesh);
     _syncTripKeep();
     settings.addListener(_syncTripKeep);
     backend.start();
@@ -306,6 +314,32 @@ class DashController extends ChangeNotifier {
   /// The relay box's binding, map and override (Settings › Relay box).
   final PrefsRelayStore relayStore;
 
+  /// Messages › Settings: quick replies, the chime, waking for a DM.
+  final MessageSettings messageSettings;
+
+  /// Hear (text to speech) and the DM chime.
+  final MessageSpeech speech;
+
+  /// The Messages alert policy: the banner over the pane, the chime, waking
+  /// the screen, Control Center notices (docs/specs/2026-10-27-messages-
+  /// app.md §7). Built-in shell code only; it holds the message port.
+  late final MessageAlerts messageAlerts = MessageAlerts(
+      settings: messageSettings,
+      notices: notices,
+      speech: speech,
+      clock: now,
+      openMessages: (section) => open(kMessagesAppId, section: section ?? ''));
+
+  /// The Messages composer beside the stage asked for the full width while
+  /// its keyboard is up (a 10-key row needs it); cleared on send or hide.
+  bool _composeWide = false;
+  bool get composeWide => _composeWide;
+  void setComposeWide(bool on) {
+    if (on == _composeWide) return;
+    _composeWide = on;
+    notifyListeners();
+  }
+
   RelayStatus _relayStatus;
   StreamSubscription<RelayStatus>? _relaySub;
 
@@ -367,7 +401,8 @@ class DashController extends ChangeNotifier {
   /// layout): it wants focus, except Settings › Display, which keeps
   /// the stage (its colour swatches recolour the cart there).
   bool get focusLayout =>
-      registry.wantsFocus(_current) &&
+      (registry.wantsFocus(_current) ||
+          _composeWide && _current == kMessagesAppId) &&
       !(_current == kSettingsAppId && _settingsPage == 'display');
 
   /// The open app asks for the whole screen ([AppEntry.fullScreen]) and the
@@ -405,6 +440,7 @@ class DashController extends ChangeNotifier {
     final page = id == kSettingsAppId ? null : _settingsPage;
     if (id == _current && page == _settingsPage && section == null) return;
     _current = id;
+    if (id != kMessagesAppId) _composeWide = false;
     _settingsPage = page;
     _settingsBackApp = null;
     _section = section;
@@ -469,6 +505,7 @@ class DashController extends ChangeNotifier {
       _commands = commands;
       _accessories = accessories;
       _mesh = mesh;
+      messageAlerts.attach(mesh);
       _admin = admin;
       _followRelay(next);
       _bus = BusModel(next.bus);
@@ -511,6 +548,7 @@ class DashController extends ChangeNotifier {
     sky.dispose();
     weather.dispose();
     _noticeProducers.dispose();
+    messageAlerts.dispose();
     notices.dispose();
     _bus.dispose();
     _media.dispose();
@@ -638,6 +676,17 @@ class LightingWidgetHost extends StatelessWidget {
       port: HomeWidgetAccessoryPort(context.dash._accessories), child: child);
 }
 
+/// Wraps the Messages Home widget: the mesh message port, as the pane has
+/// it (the widget only reads, and offers Hear).
+class MessagesWidgetHost extends StatelessWidget {
+  const MessagesWidgetHost({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      MeshMessageScope._(port: context.dash._mesh, child: child);
+}
+
 /// The accessory command port, provided only around the built-in Lighting
 /// pane and its Home widget.
 class AccessoryCommandScope extends InheritedWidget {
@@ -654,7 +703,8 @@ class AccessoryCommandScope extends InheritedWidget {
       !identical(port, old.port);
 }
 
-/// The mesh message port, provided only around the Messages app.
+/// The mesh message port, provided only around the Messages app and its
+/// Home widget.
 class MeshMessageScope extends InheritedWidget {
   const MeshMessageScope._({required this.port, required super.child});
 

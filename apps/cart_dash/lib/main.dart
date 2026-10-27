@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cart_ble/cart_ble.dart';
@@ -27,6 +28,9 @@ import 'src/log/session_log.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
 import 'src/media/album_art.dart';
+import 'src/messages/message_settings.dart';
+import 'src/messages/message_speech.dart';
+import 'src/messages/sqlite_message_store.dart';
 import 'src/registry.dart';
 import 'src/relay/relay_store.dart';
 import 'src/settings.dart';
@@ -76,11 +80,17 @@ Future<void> main() async {
   final sky = await SkyContext.load(prefs);
   // Control Center: Cart Dash's own notifications (a saved ring).
   final notices = await NoticeCenter.load(prefs);
+  // Messages: quick replies, chime, wake; Hear and the chime (Android).
+  final messageSettings = await MessageSettings.load(prefs);
+  final speech = Platform.isAndroid
+      ? AndroidMessageSpeech() as MessageSpeech
+      : const NoMessageSpeech();
+  unawaited(speech.load());
   // The relay box: binding, accessory map, last-on channels.
   final relayStore = await PrefsRelayStore.load(prefs);
-  // Message history. In memory until the Messages app brings its store
-  // (docs/specs/2026-10-27-messages-app.md).
-  final messages = MemoryMessageStore();
+  // Message history (docs/specs/2026-10-27-messages-app.md §8): SQLite
+  // under app support once it is known (below); in memory without one.
+  MessageStore messages = MemoryMessageStore();
 
   // Everything kept on the unit lives under app support (the OS may clear
   // the cache dir). Without it the dash still runs, keeping all in memory.
@@ -109,6 +119,11 @@ Future<void> main() async {
           invertPackCurrent: profile.invertPackCurrent);
     } on Object catch (e) {
       debugPrint('cart_log: no database ($e); recording in memory');
+    }
+    try {
+      messages = SqliteMessageStore.open('$support/messages.db');
+    } on Object catch (e) {
+      debugPrint('messages: no database ($e); history in memory');
     }
   }
 
@@ -157,7 +172,8 @@ Future<void> main() async {
       batteryStore: PrefsBatteryStore(prefs),
       mesh: usbMeshConnector,
       relayStore: relayStore,
-      messages: messages);
+      // The simulated box's traffic never reaches the real history.
+      messages: c.relay == RelayMode.live ? messages : MemoryMessageStore());
   // Where the cart is wired to the unit (QF), default to live
   // hardware (the controller over USB, the charger over BLE); elsewhere the
   // simulator. A saved choice in Settings and any --dart-define source
@@ -206,6 +222,8 @@ Future<void> main() async {
     weather: weather,
     notices: notices,
     relayStore: relayStore,
+    messageSettings: messageSettings,
+    speech: speech,
     // The head unit's Home key does what the rail's Home icon does.
     homeKey: (HomeKey.instance..attach()).presses,
   );

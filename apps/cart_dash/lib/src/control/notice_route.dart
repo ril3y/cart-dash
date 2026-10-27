@@ -3,7 +3,8 @@ import '../dash_controller.dart';
 
 /// Where a notice (or a Control Center tile) goes, as a string so it
 /// persists with the notice: `app:<id>`, `settings`, `settings:<page>`,
-/// `weather:<alert id>` (Weather, opened on that alert).
+/// `weather:<alert id>` (Weather, opened on that alert), `messages:<conv>`
+/// (Messages, opened on that conversation).
 abstract final class NoticeRoute {
   static String app(String id) => 'app:$id';
   static String settings([String? page]) =>
@@ -29,6 +30,9 @@ abstract final class NoticeRoute {
       case 'weather':
         if (arg != null) dash.weather.requestAlert(arg);
         dash.open(kWeatherAppId);
+        return true;
+      case 'messages':
+        dash.open(kMessagesAppId, section: arg ?? '');
         return true;
     }
     return false;

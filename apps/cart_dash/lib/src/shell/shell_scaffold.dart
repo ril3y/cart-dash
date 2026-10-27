@@ -5,6 +5,7 @@ import '../bus_model.dart';
 import '../control/control_center.dart';
 import '../dash_controller.dart';
 import '../info_side.dart';
+import '../messages/message_banner.dart';
 import 'car_stage.dart';
 import 'driving_hud.dart';
 import 'pane.dart';
@@ -178,6 +179,7 @@ class FullScreenPane extends StatelessWidget {
                 ),
               ),
               const Positioned.fill(child: WeatherAlertLayer()),
+              const Positioned.fill(child: MessageBannerLayer()),
             ]),
           ),
         ),
@@ -308,6 +310,8 @@ class ContentPane extends StatelessWidget {
               // A new weather warning: a banner while moving, a takeover
               // parked.
               const Positioned.fill(child: WeatherAlertLayer()),
+              // A message: a banner across the pane's top, beside the HUD.
+              const Positioned.fill(child: MessageBannerLayer()),
             ]),
           );
         }),

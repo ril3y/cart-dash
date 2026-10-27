@@ -40,6 +40,8 @@ class MainActivity : FlutterActivity() {
         NetChannel(app, messenger)
         TimeChannel(this, messenger)
         AdbChannel(app, messenger)
+        // Messages: Hear (text to speech) and the DM chime.
+        SpeechChannel(app, messenger)
         // Needs the Activity: it starts the launcher chooser (QF picker or
         // the Home-role dialog) for the owner.
         LauncherChannel(this, messenger)
