@@ -56,24 +56,32 @@ class AndroidWifiSource implements WifiSource {
   }
 
   @override
-  Future<void> setEnabled(bool on) =>
-      _methods.invokeMethod('setEnabled', {'on': on});
+  Future<void> setEnabled(bool on) => _call('setEnabled', {'on': on});
 
   @override
-  Future<void> scan() => _methods.invokeMethod('scan');
+  Future<void> scan() => _call('scan');
 
   @override
   Future<void> connect(String ssid,
           {String? password, WifiSecurity security = WifiSecurity.wpa}) =>
-      _methods.invokeMethod('connect', {
+      _call('connect', {
         'ssid': ssid,
         'password': password,
         'security': security.name,
       });
 
   @override
-  Future<void> forget(String ssid) =>
-      _methods.invokeMethod('forget', {'ssid': ssid});
+  Future<void> forget(String ssid) => _call('forget', {'ssid': ssid});
+
+  /// The page fires these from timers and taps without awaiting a result;
+  /// a refused call is logged, and the event stream shows what happened.
+  Future<void> _call(String method, [Object? args]) async {
+    try {
+      await _methods.invokeMethod<Object?>(method, args);
+    } on Object catch (e) {
+      debugPrint('wifi: $method failed ($e)');
+    }
+  }
 
   @override
   void dispose() {
