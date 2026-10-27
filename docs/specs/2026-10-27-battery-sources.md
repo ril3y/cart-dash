@@ -1,7 +1,8 @@
 # Battery sources: one honest state of charge, whatever the pack
 
 **Status:** DESIGN + step 1 BUILT (`7b90124`, installed 2026-10-27 ~11:28 EDT), 2026-10-27. Step 2 (BMS
-with scan-and-pick setup) is next; step 3 (shunt) after.
+with scan-and-pick setup) comes after the common pack data model
+(`2026-10-27-pack-data-model.md`), so a BMS is one more adapter; step 3 (shunt) after.
 
 **Owner:** "should we support batteries too? look at gh i have some dart libs that can talk to popular
 batteries." and "my battery does not have a bms in it of course but others do". Then: "the setup ui
