@@ -6,19 +6,19 @@ import 'package:location_source/location_source.dart';
 
 /// Made-up stations around the simulator's made-up loop (never a real
 /// place, never the owner's home).
-final kHarbor = TideStation(
+const kHarbor = TideStation(
     id: '9990001',
     name: 'EXAMPLE HARBOR, Test Sound',
     lat: kSimCentreLat + .03,
     lon: kSimCentreLon + .02);
-final kInlet = TideStation(
+const kInlet = TideStation(
     id: '9990002',
     name: 'Sample Inlet (north end)',
     lat: kSimCentreLat - .10,
     lon: kSimCentreLon + .05,
     reference: false,
     referenceId: '9990001');
-final kBay = TideStation(
+const kBay = TideStation(
     id: '9990003',
     name: 'Mock Bay Bridge',
     lat: kSimCentreLat + .30,
@@ -89,6 +89,8 @@ class FakeTideApi implements TideApi {
   @override
   Future<List<TideStation>> stations() async {
     calls.add('stations');
+    // Rethrows whatever the test injects, Errors and Exceptions alike.
+    // ignore: only_throw_errors
     if (fail != null) throw fail!;
     return list;
   }
@@ -97,6 +99,8 @@ class FakeTideApi implements TideApi {
   Future<List<TideExtreme>> hiLo(
       String stationId, DateTime from, DateTime to) async {
     calls.add('hilo $stationId');
+    // Rethrows whatever the test injects, Errors and Exceptions alike.
+    // ignore: only_throw_errors
     if (fail != null) throw fail!;
     return syntheticExtremes(from, to.add(const Duration(days: 1)));
   }

@@ -4,8 +4,8 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/battery_app.dart';
 import 'package:cart_dash/src/apps/charging_app.dart';
 import 'package:cart_dash/src/builtins.dart';
-import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/bus_model.dart';
+import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/format.dart';
 import 'package:cart_dash/src/head_unit_frame.dart';
@@ -989,7 +989,7 @@ void main() {
       expect(d.miles, closeTo(25 * 20 / 3600, .01));
       expect(d.whOut, closeTo(47.9 * 133.6 * 20 / 3600, 2));
       expect(d.whIn, 0);
-      await tester.runAsync(() => trip.save());
+      await tester.runAsync(trip.save);
       final back = await tester.runAsync(
           () => TripTracker.load(prefs, tripConfigFor(profile), clock: clock));
       expect(back!.meter.drive.whOut, closeTo(d.whOut, 1e-6));

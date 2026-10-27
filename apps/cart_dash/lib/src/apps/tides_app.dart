@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cart_ui/cart_ui.dart';
@@ -664,7 +665,7 @@ class _StationChooserState extends State<StationChooser> {
   @override
   void initState() {
     super.initState();
-    widget.tides.wantStations();
+    unawaited(widget.tides.wantStations());
   }
 
   @override
@@ -762,7 +763,7 @@ class _StationChooserState extends State<StationChooser> {
                 : 'Picked from the cart’s GPS',
             on: auto,
             onTap: () {
-              tides.choose(null);
+              unawaited(tides.choose(null));
               widget.onDone();
             },
           ),
@@ -774,7 +775,7 @@ class _StationChooserState extends State<StationChooser> {
                   '${s.reference ? 'Reference' : 'Subordinate'} · ${s.id}',
               on: !auto && current == s,
               onTap: () {
-                tides.choose(s);
+                unawaited(tides.choose(s));
                 widget.onDone();
               },
             ),

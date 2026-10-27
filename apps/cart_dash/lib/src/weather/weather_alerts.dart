@@ -160,7 +160,7 @@ class WeatherAlert {
         'marine': marine,
       };
 
-  static WeatherAlert fromJson(Map j) {
+  static WeatherAlert fromJson(Map<Object?, Object?> j) {
     DateTime? t(String k) => DateTime.tryParse(j[k] as String? ?? '');
     return WeatherAlert(
       id: j['id'] as String,
@@ -333,7 +333,7 @@ class AlertTracker {
     for (final a in active) {
       final level = a.level;
       // What the owner already knows about this alert's thread.
-      AlertLevel? inherited = _known[a.id]?.level;
+      var inherited = _known[a.id]?.level;
       var inheritedPending = _pending.contains(a.id);
       for (final r in a.references) {
         final k = _known[r];
@@ -458,7 +458,7 @@ StatusAlerts statusAlerts(
       : alarms > 0
           ? FaultTone.alarm
           : null;
-  final WeatherTone? w = switch (weather) {
+  final w = switch (weather) {
     AlertLevel.none || AlertLevel.minor => null,
     _ when fault != null => WeatherTone.muted,
     AlertLevel.warning => WeatherTone.warning,

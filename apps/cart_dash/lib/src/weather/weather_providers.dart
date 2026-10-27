@@ -215,7 +215,7 @@ abstract final class NwsParse {
         _ => null,
       };
 
-  static double? _periodTempC(Map p) {
+  static double? _periodTempC(Map<Object?, Object?> p) {
     final t = p['temperature'];
     if (t is num) {
       return p['temperatureUnit'] == 'C' ? t.toDouble() : fToC(t.toDouble());
@@ -227,7 +227,7 @@ abstract final class NwsParse {
   static List<HourlyPoint> hourly(Object? json, {int max = 48}) {
     final periods = ((json as Map)['properties'] as Map)['periods'] as List;
     final out = <HourlyPoint>[];
-    for (final p in periods.cast<Map>()) {
+    for (final p in periods.cast<Map<Object?, Object?>>()) {
       final ic = icon(p['icon']);
       out.add(HourlyPoint(
         start: DateTime.parse(p['startTime'] as String),
@@ -247,7 +247,7 @@ abstract final class NwsParse {
   static List<DailyPoint> daily(Object? json, {int max = 7}) {
     final periods = ((json as Map)['properties'] as Map)['periods'] as List;
     final days = <String, Map<String, Object?>>{};
-    for (final p in periods.cast<Map>()) {
+    for (final p in periods.cast<Map<Object?, Object?>>()) {
       // The office's own calendar date, from the offset-carrying string.
       final key = (p['startTime'] as String).substring(0, 10);
       final d = days.putIfAbsent(key, () => {});
@@ -288,7 +288,7 @@ abstract final class NwsParse {
     final l = props?[layer] as Map?;
     if (l == null) return null;
     final unit = l['uom'] as String? ?? '';
-    for (final v in (l['values'] as List? ?? const []).cast<Map>()) {
+    for (final v in (l['values'] as List? ?? const []).cast<Map<Object?, Object?>>()) {
       final vt = v['validTime'] as String?;
       final val = v['value'];
       if (vt == null || val is! num) continue;
@@ -350,7 +350,7 @@ abstract final class NwsParse {
   static List<(WeatherAlert, List<String>)> alerts(Object? json) {
     final out = <(WeatherAlert, List<String>)>[];
     for (final f
-        in ((json as Map)['features'] as List? ?? const []).cast<Map>()) {
+        in ((json as Map)['features'] as List? ?? const []).cast<Map<Object?, Object?>>()) {
       final p = f['properties'] as Map;
       DateTime? t(String k) => DateTime.tryParse(p[k] as String? ?? '');
       final params = p['parameters'] as Map? ?? const {};
@@ -403,7 +403,7 @@ abstract final class NwsParse {
   /// `/zones?type=marine&point=` ids.
   static List<String> zoneIds(Object? json) => [
         for (final f
-            in ((json as Map)['features'] as List? ?? const []).cast<Map>())
+            in ((json as Map)['features'] as List? ?? const []).cast<Map<Object?, Object?>>())
           if ((f['properties'] as Map?)?['id'] case final String id) id
       ];
 }
@@ -718,7 +718,7 @@ WeatherReport parseOpenMeteo(Object? json,
       DateTime.fromMillisecondsSinceEpoch((t as num).toInt() * 1000,
           isUtc: true);
   double? n(Object? v) => v is num ? v.toDouble() : null;
-  List<Object?> col(Map? m, String k) => (m?[k] as List?) ?? const [];
+  List<Object?> col(Map<Object?, Object?>? m, String k) => (m?[k] as List?) ?? const [];
 
   final h = j['hourly'] as Map?;
   final hTimes = col(h, 'time');

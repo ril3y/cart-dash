@@ -61,7 +61,7 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('the owner\'s delay is used', (tester) async {
+    testWidgets("the owner's delay is used", (tester) async {
       final c = await pumpDash(
           tester,
           controllerFor(FakeBackend(values: parked()),

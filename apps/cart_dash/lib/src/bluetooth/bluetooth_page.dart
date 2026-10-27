@@ -116,7 +116,7 @@ class _BluetoothPageState extends State<BluetoothPage> {
       ]),
       const SizedBox(height: 6),
       Text(
-          "Coming soon. Until then, rename, PIN and forget are in the head "
+          'Coming soon. Until then, rename, PIN and forget are in the head '
           "unit's own Bluetooth app; disconnect from the phone.",
           key: const Key('bt.phone.soon'),
           style: t.caption),

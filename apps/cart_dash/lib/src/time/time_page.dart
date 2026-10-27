@@ -178,8 +178,8 @@ class _TimePageState extends State<TimePage> {
       Text(sysLine, key: const Key('time.system'), style: t.small),
       if (sys?.autoTime != null || sys?.autoTimeZone != null)
         Text(
-            'Automatic time ${sys?.autoTime == true ? 'on' : 'off'} · '
-            'automatic zone ${sys?.autoTimeZone == true ? 'on' : 'off'} '
+            'Automatic time ${sys?.autoTime ?? false ? 'on' : 'off'} · '
+            'automatic zone ${sys?.autoTimeZone ?? false ? 'on' : 'off'} '
             '(needs a SIM; none here)',
             style: t.caption),
       if (mismatch) ...[

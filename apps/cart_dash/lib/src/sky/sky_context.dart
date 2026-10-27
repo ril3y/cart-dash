@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
@@ -277,7 +278,8 @@ class SkyContext extends ChangeNotifier {
     _saved = f.rounded;
     final p = prefs;
     if (p != null) {
-      p.setString(key, jsonEncode({'lat': _saved!.lat, 'lon': _saved!.lon}));
+      unawaited(
+          p.setString(key, jsonEncode({'lat': _saved!.lat, 'lon': _saved!.lon})));
     }
   }
 

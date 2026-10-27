@@ -213,7 +213,7 @@ void main() {
       final api = FakeTideApi();
       final s = installTides(online: true, api: api);
       await openTides(tester);
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       await tester.pump();
       expect(api.calls.first, 'stations');
       expect(s.table!.station, kHarbor);

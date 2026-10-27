@@ -18,11 +18,10 @@ import 'faults/fault_log.dart';
 import 'head_unit/audio/sound_sync.dart';
 import 'head_unit/head_unit.dart';
 import 'log/session_log.dart';
-import 'wifi/wifi_source.dart';
 import 'map/location_trail.dart';
-import 'media/album_art.dart';
-import 'map/offline/offline_maps.dart';
 import 'map/map_tiles.dart';
+import 'map/offline/offline_maps.dart';
+import 'media/album_art.dart';
 import 'registry.dart';
 import 'settings.dart';
 import 'sky/sky_context.dart';
@@ -30,6 +29,7 @@ import 'time/wall_clock.dart';
 import 'trip/trip_tracker.dart';
 import 'weather/weather_service.dart';
 import 'widgets/home_layout.dart';
+import 'wifi/wifi_source.dart';
 
 /// Builds an UNSTARTED backend; the controller starts it once the previous
 /// one has stopped.

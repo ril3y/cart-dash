@@ -151,6 +151,7 @@ class SimPhoneBluetooth extends PhoneBluetooth {
   ValueListenable<PhoneBtState> get state => _state;
 
   /// Test hook: what the unit reports next.
+  PhoneBtState get value => _state.value;
   set value(PhoneBtState s) => _state.value = s;
 
   @override

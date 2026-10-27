@@ -275,9 +275,9 @@ void main() {
     // Cell sizes as Home draws them (2x3 grid in the 512 px pane), from
     // short (edit mode) to tall.
     final sizes = {
-      GridSpan.small: [Size(248, 160), Size(248, 190)],
-      GridSpan.wide: [Size(512, 160), Size(512, 190)],
-      GridSpan.large: [Size(512, 330), Size(512, 390)],
+      GridSpan.small: [const Size(248, 160), const Size(248, 190)],
+      GridSpan.wide: [const Size(512, 160), const Size(512, 190)],
+      GridSpan.large: [const Size(512, 330), const Size(512, 390)],
     };
 
     for (final state in ['ready', 'alert', 'missing']) {

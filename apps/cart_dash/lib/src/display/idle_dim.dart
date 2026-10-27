@@ -79,7 +79,9 @@ class IdleDim extends ChangeNotifier {
     Duration? debugDelay,
   }) : _debugDelay = debugDelay ??
             (kDimDebugSeconds > 0
-                ? Duration(seconds: kDimDebugSeconds)
+                // kDimDebugSeconds is a debug knob (0 when shipped).
+                // ignore: use_named_constants
+                ? const Duration(seconds: kDimDebugSeconds)
                 : null) {
     settings.addListener(_settingsChanged);
     _seenSettings = _settingsKey();

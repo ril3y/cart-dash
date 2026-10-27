@@ -2,10 +2,10 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/controller_app.dart';
 import 'package:cart_dash/src/bus_model.dart';
-import 'package:cart_ui/cart_ui.dart';
 import 'package:cart_dash/src/controller/controller_store.dart';
 import 'package:cart_dash/src/controller/power_monitor.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

@@ -5,8 +5,8 @@ import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/settings_app.dart';
-import 'package:cart_dash/src/control/control_center.dart';
 import 'package:cart_dash/src/cart_profile.dart';
+import 'package:cart_dash/src/control/control_center.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/settings.dart';

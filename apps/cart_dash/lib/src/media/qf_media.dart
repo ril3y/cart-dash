@@ -110,7 +110,7 @@ class QfMediaSource extends MediaSource {
         final connected = m['connected'] as bool?;
         if (connected == false) {
           _disconnect();
-        } else if (connected == true) {
+        } else if (connected ?? false) {
           _connected = true;
         }
         _address = m['address'] as String? ?? _address;
@@ -222,7 +222,7 @@ class QfMediaSource extends MediaSource {
 
   @override
   Future<String> addPhone() async =>
-      'Pair a new phone in the head unit\'s own Bluetooth app. Once it is '
+      "Pair a new phone in the head unit's own Bluetooth app. Once it is "
       'connected, its music shows up here.';
 
   @override

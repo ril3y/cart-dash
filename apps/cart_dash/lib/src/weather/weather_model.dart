@@ -150,7 +150,7 @@ class WeatherNow {
         'rainNextHourPct': rainNextHourPct,
       };
 
-  static WeatherNow fromJson(Map j) => WeatherNow(
+  static WeatherNow fromJson(Map<Object?, Object?> j) => WeatherNow(
         at: DateTime.parse(j['at'] as String),
         condition: _condition(j['condition']),
         text: j['text'] as String? ?? '',
@@ -192,7 +192,7 @@ class HourlyPoint {
         'popPct': popPct,
       };
 
-  static HourlyPoint fromJson(Map j) => HourlyPoint(
+  static HourlyPoint fromJson(Map<Object?, Object?> j) => HourlyPoint(
         start: DateTime.parse(j['start'] as String),
         condition: _condition(j['condition']),
         isDay: j['isDay'] != false,
@@ -232,7 +232,7 @@ class DailyPoint {
         'popPct': popPct,
       };
 
-  static DailyPoint fromJson(Map j) => DailyPoint(
+  static DailyPoint fromJson(Map<Object?, Object?> j) => DailyPoint(
         date: DateTime.parse(j['date'] as String),
         condition: _condition(j['condition']),
         text: j['text'] as String? ?? '',
@@ -306,7 +306,7 @@ class WeatherReport {
         'timeZone': timeZone,
       };
 
-  static WeatherReport fromJson(Map j) => WeatherReport(
+  static WeatherReport fromJson(Map<Object?, Object?> j) => WeatherReport(
         source: WeatherSource.values.asNameMap()[j['source']] ??
             WeatherSource.openMeteo,
         fetchedAt: DateTime.parse(j['fetchedAt'] as String),

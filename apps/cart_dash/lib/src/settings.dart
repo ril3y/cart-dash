@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
@@ -321,7 +322,7 @@ class DashSettings extends ChangeNotifier {
   void _changed() {
     notifyListeners();
     final p = _prefs;
-    if (p != null) p.setString(key, jsonEncode(_toJson()));
+    if (p != null) unawaited(p.setString(key, jsonEncode(_toJson())));
   }
 
   Map<String, Object?> _toJson() => {

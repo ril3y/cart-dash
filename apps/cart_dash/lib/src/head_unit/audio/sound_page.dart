@@ -160,11 +160,11 @@ class _SoundBody extends StatelessWidget {
           style: t.small.copyWith(color: err != null ? pal.warn : null)),
       Text(
           key: const Key('sound.info'),
-          '${switch (audio.scope) {
+          "${switch (audio.scope) {
             AudioScope.allSources => 'Applies to everything the stereo plays',
             AudioScope.androidMediaOnly =>
               'Applies only to audio this unit plays itself',
-          }}. The unit\'s own Sound app won\'t show these settings.',
+          }}. The unit's own Sound app won't show these settings.",
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: t.caption),
@@ -238,7 +238,7 @@ class _EqCurveEditorState extends State<EqCurveEditor> {
 
   void _step(int i, double by) {
     final v = (widget.curveDb[i] + by).clamp(kCurveMinDb, kCurveMaxDb);
-    if (v != widget.curveDb[i]) widget.onChanged(i, v.toDouble());
+    if (v != widget.curveDb[i]) widget.onChanged(i, v);
   }
 
   @override

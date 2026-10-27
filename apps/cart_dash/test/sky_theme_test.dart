@@ -252,7 +252,7 @@ void main() {
   });
 
   group('theme packs', () {
-    test('Classic is today\'s palettes; unknown ids fall back to it', () {
+    test("Classic is today's palettes; unknown ids fall back to it", () {
       expect(identical(ThemePack.classic.day, CartPalette.day), isTrue);
       expect(identical(ThemePack.classic.night, CartPalette.night), isTrue);
       expect(ThemePack.classic.scene, StageScene.grid);

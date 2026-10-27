@@ -6,8 +6,8 @@ import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../registry.dart';
-import '../time/wall_clock.dart';
 import '../tides/tide_service.dart';
+import '../time/wall_clock.dart';
 import '../weather/weather_art.dart';
 import '../widgets/widget_spec.dart';
 

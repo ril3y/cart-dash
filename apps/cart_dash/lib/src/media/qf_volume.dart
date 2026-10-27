@@ -73,7 +73,7 @@ class QfVolume implements HeadUnitVolume {
     if (cur == null || !cur.canSet || _disposed) return;
     final v = volume.clamp(0, cur.max);
     // The firmware unmutes on any level above 0 and mutes at 0.
-    _state.value = cur.copyWith(volume: v, muted: v == 0 ? cur.muted : false);
+    _state.value = cur.copyWith(volume: v, muted: v == 0 && cur.muted);
     _holdUntil = _now().add(hold);
     _queued = v;
     final last = _lastSent;

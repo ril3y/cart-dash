@@ -55,6 +55,7 @@ List<String> ids(HomeLayout l) => [for (final w in l.visible) w.spec.id];
 /// `id@page:col,row:span` for each visible widget, in reading order.
 List<String> where(HomeLayout l) => [
       for (final w in l.visible)
+        // ignore: no_adjacent_strings_in_list -- one entry, split for width.
         '${w.spec.id}@${w.placement.page}:${w.placement.col},'
             '${w.placement.row}:${w.span}'
     ];
@@ -349,7 +350,7 @@ void main() {
               {'widget': 'a.two', 'page': 0, 'col': 0, 'row': 1, 'cols': 2},
               {'widget': 'a.three', 'page': 0, 'col': 0, 'row': 2, 'cols': 9},
             ],
-            'seen': [],
+            'seen': <Object?>[],
           }));
       final l =
           await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
@@ -362,7 +363,7 @@ void main() {
       final l =
           await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
       expect(ids(l), ['a.one', 'b.one']);
-      await prefs.setString(HomeLayout.key, jsonEncode({'placements': []}));
+      await prefs.setString(HomeLayout.key, jsonEncode({'placements': <Object?>[]}));
       final l2 =
           await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
       expect(ids(l2), isEmpty); // a valid, empty Home (missing `seen` is fine)

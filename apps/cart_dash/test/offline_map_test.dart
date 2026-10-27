@@ -5,12 +5,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cart_dash/src/map/offline/offline_layer.dart';
-import 'package:flutter/material.dart';
-import 'helpers.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/map/offline/pmtiles.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+
+import 'helpers.dart';
 
 /// PMTiles v3 varint.
 List<int> _varint(int v) {

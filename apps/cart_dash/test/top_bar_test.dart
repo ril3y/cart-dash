@@ -63,7 +63,7 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('the owner\'s choice, in order; stage facts are not offered',
+    testWidgets("the owner's choice, in order; stage facts are not offered",
         (tester) async {
       final b = FakeBackend(values: {
         ...parked(),

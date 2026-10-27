@@ -101,6 +101,8 @@ class FakeWeatherProvider implements WeatherProvider {
     forecasts++;
     points.add(at);
     if (outside) throw const OutsideCoverage('test');
+    // Rethrows whatever the test injects, Errors and Exceptions alike.
+    // ignore: only_throw_errors
     if (fail != null) throw fail!;
     return WeatherReport(
       source: source,
@@ -118,6 +120,8 @@ class FakeWeatherProvider implements WeatherProvider {
   Future<List<WeatherAlert>> alerts(GeoPoint at) async {
     alertCalls++;
     if (outside) throw const OutsideCoverage('test');
+    // Rethrows whatever the test injects, Errors and Exceptions alike.
+    // ignore: only_throw_errors
     if (fail != null) throw fail!;
     if (!source.alerts) throw UnsupportedError('no alerts');
     return alertList;

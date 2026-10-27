@@ -107,7 +107,7 @@ void main() {
     expect(store.tableWrites, 1);
   });
 
-  test('the owner\'s station sticks wherever the cart goes', () async {
+  test("the owner's station sticks wherever the cart goes", () async {
     online = true;
     final s = await make();
     s.noteFix(kHarbor.lat, kHarbor.lon);

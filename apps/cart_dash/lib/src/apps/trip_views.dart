@@ -112,7 +112,7 @@ class TripStatusLine extends StatelessWidget {
           true => ('Key on', p.textDim),
           null => (
               'No key state yet: a trip starts when the controller (or the '
-                  'head unit\'s ACC) says key on',
+                  "head unit's ACC) says key on",
               p.textDim
             ),
         },

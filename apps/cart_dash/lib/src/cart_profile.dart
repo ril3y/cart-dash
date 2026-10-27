@@ -65,7 +65,7 @@ class CartProfile {
           : MapConfig.fromJson(j['map'] as Map<String, dynamic>),
       inputs: _inputs(j),
       infoSide: InfoSide.parse(switch (j['layout']) {
-        final Map layout => layout['infoSide'],
+        final Map<Object?, Object?> layout => layout['infoSide'],
         _ => null,
       }),
     );

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cart_ble/cart_ble.dart';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
@@ -191,7 +193,7 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
     void choose(NearbyDevice d) {
       ble.choose(d);
       if (released) {
-        backend.setChargerReleased(false);
+        unawaited(backend.setChargerReleased(false));
       } else {
         backend.retryCharger();
       }

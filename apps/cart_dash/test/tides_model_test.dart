@@ -43,8 +43,8 @@ void main() {
     test('NOAA times are UTC; older HH/LL types still parse', () {
       expect(parseNoaaTime('2026-10-26 04:50'), utc(26, 4, 50));
       expect(parseNoaaTime('2026-10-26T04:50'), isNull);
-      final x = parseHiLo('{"predictions":[{"t":"2026-10-26 04:50",'
-          '"v":"1.5","type":"HH"},{"t":"2026-10-26 12:05","v":"-0.1",'
+      final x = parseHiLo('{"predictions":[{"t":"2026-10-26 04:50", '
+          '"v":"1.5","type":"HH"},{"t":"2026-10-26 12:05","v":"-0.1", '
           '"type":"LL"}]}');
       expect(x.map((e) => e.kind), [TideKind.high, TideKind.low]);
     });

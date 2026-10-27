@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
@@ -139,7 +140,7 @@ class AppRegistry extends ChangeNotifier {
   void _changed() {
     notifyListeners();
     final p = _prefs;
-    if (p != null) p.setString(key, jsonEncode(_toJson()));
+    if (p != null) unawaited(p.setString(key, jsonEncode(_toJson())));
   }
 
   List<Map<String, Object?>> _toJson() => [
@@ -152,7 +153,7 @@ class AppRegistry extends ChangeNotifier {
           },
       ];
 
-  void _fromJson(List rows) {
+  void _fromJson(List<Object?> rows) {
     final stored = [
       for (final r in rows) (r as Map).cast<String, Object?>(),
     ]..sort((a, b) => (a['order'] as int).compareTo(b['order'] as int));

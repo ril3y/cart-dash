@@ -182,7 +182,7 @@ void main() {
         } else if (path == '/alerts/active') {
           if (req.url.queryParameters.containsKey('point')) {
             return http.Response(
-                jsonEncode({'type': 'FeatureCollection', 'features': []}), 200);
+                jsonEncode({'type': 'FeatureCollection', 'features': <Object?>[]}), 200);
           }
           f = 'nws_alerts_keywest_zone.json';
         }
@@ -365,7 +365,7 @@ void main() {
 
     test('not actual, or cancelled: none', () {
       expect(
-          WeatherAlert(
+          const WeatherAlert(
                   id: 'x',
                   event: 'Tornado Warning',
                   headline: '',

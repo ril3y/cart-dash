@@ -11,7 +11,6 @@ import 'package:media_source/media_source.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'src/widgets/home_layout.dart';
 import 'src/app.dart';
 import 'src/backend.dart';
 import 'src/builtins.dart';
@@ -20,19 +19,20 @@ import 'src/control/notice_center.dart';
 import 'src/controller/controller_store.dart';
 import 'src/dash_controller.dart';
 import 'src/faults/fault_log.dart';
-import 'src/log/session_log.dart';
+import 'src/head_unit/audio/sound_sync.dart';
 import 'src/head_unit/resolver.dart';
+import 'src/log/session_log.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
 import 'src/media/album_art.dart';
-import 'src/head_unit/audio/sound_sync.dart';
 import 'src/registry.dart';
-import 'src/wifi/wifi_source.dart';
 import 'src/settings.dart';
 import 'src/sky/sky_context.dart';
 import 'src/trip/trip_tracker.dart';
 import 'src/weather/weather_providers.dart';
 import 'src/weather/weather_service.dart';
+import 'src/widgets/home_layout.dart';
+import 'src/wifi/wifi_source.dart';
 
 /// Sources from --dart-define (CHARGER_SOURCE, EXCAR_SOURCE, SIM_SCENARIO,
 /// EXCAR_BRIDGE); a choice saved in Settings wins.

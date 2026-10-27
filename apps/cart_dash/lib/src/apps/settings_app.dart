@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
@@ -14,10 +16,10 @@ import '../format.dart';
 import '../head_unit/audio/sound_page.dart' show kSoundAppId;
 import '../head_unit/head_unit.dart';
 import '../info_side.dart';
+import '../registry.dart';
 import '../settings.dart';
 import '../shell/car_stage.dart' show sceneLightFor;
 import '../shell/pane.dart';
-import '../registry.dart';
 import '../shell/top_bar_stats.dart';
 import '../system/adb_keeper.dart';
 import '../time/system_time.dart';
@@ -147,7 +149,7 @@ class _Root extends StatelessWidget {
                     : (s.enabled == false ? 'Off' : 'No phone')),
           )
         else
-          _Entry('bluetooth', Icons.bluetooth_rounded, 'Bluetooth'),
+          const _Entry('bluetooth', Icons.bluetooth_rounded, 'Bluetooth'),
         // The theme leads: owners looked for it under "Display".
         _Entry('display', Icons.palette_outlined, kDisplayTitle,
             value: displayEntryValue(dash.settings)),
@@ -176,7 +178,7 @@ class _Root extends StatelessWidget {
             value: c.excar == c.charger
                 ? _mode(c.excar)
                 : '${_mode(c.excar)} · ${_mode(c.charger)}'),
-        _Entry('about', Icons.info_outline_rounded, 'About'),
+        const _Entry('about', Icons.info_outline_rounded, 'About'),
       ])),
     ]);
   }
@@ -803,8 +805,8 @@ class _MediaSection extends StatelessWidget {
       onTap: () => settings.albumArtOnline = !on,
       child: _SwitchRow(
         label: 'Look up album art online',
-        sub: 'Sends the song title and artist to Apple\'s iTunes search to '
-            'find the cover. Only on a network that isn\'t metered; covers are '
+        sub: "Sends the song title and artist to Apple's iTunes search to "
+            "find the cover. Only on a network that isn't metered; covers are "
             'saved on the head unit.',
         toggle: Switch(
           key: const Key('settings.albumArtOnline'),
@@ -1198,7 +1200,7 @@ class _AdbSectionState extends State<_AdbSection> {
   @override
   void initState() {
     super.initState();
-    _refresh();
+    unawaited(_refresh());
   }
 
   Future<void> _refresh() async {

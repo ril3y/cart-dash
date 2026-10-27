@@ -102,7 +102,7 @@ class _HourlyPainter extends CustomPainter {
     final n = points.length;
     if (n < 2) return;
     final labelH = detailed ? 22.0 : 0.0;
-    final topPad = 24.0;
+    const topPad = 24.0;
     final chartH = size.height - labelH;
     final barMax = chartH * (detailed ? .34 : .4);
     final step = size.width / n;

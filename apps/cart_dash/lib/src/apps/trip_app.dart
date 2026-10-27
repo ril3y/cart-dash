@@ -209,7 +209,7 @@ class _ResetRow extends StatelessWidget {
                 ],
               ),
             );
-            if (ok == true && context.mounted) {
+            if ((ok ?? false) && context.mounted) {
               context.dashRead.trip.resetDrive();
             }
           },

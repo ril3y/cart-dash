@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// A fake FTDI port: feed RX with [rx], collect writes in [written]. No
 /// plugin, no hardware — exercises exactly what [UsbSerialLink.raw] wraps.
 class _FakePort {
+  // A per-test fake RX line; dropped with the test.
+  // ignore: close_sinks
   final rx = StreamController<Uint8List>();
   final written = <List<int>>[];
   bool closed = false;

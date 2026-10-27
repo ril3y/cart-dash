@@ -86,7 +86,7 @@ void main() {
           trail.points.any((p) =>
               distanceM(p.latitude, p.longitude, corner.$1, corner.$2) < 2.5),
           isTrue);
-      expectNear(trail.points.first, LatLng(kSimCentreLat, kSimCentreLon));
+      expectNear(trail.points.first, const LatLng(kSimCentreLat, kSimCentreLon));
     });
 
     test('simplify drops the middle of a straight line', () {
