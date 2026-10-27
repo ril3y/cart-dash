@@ -6,9 +6,14 @@ import 'package:flutter/material.dart';
 import 'tokens.dart';
 
 /// Paints the moon at [phase] (0 new, 0.5 full) with [illumination] lit
-/// (0..1) as seen from the north: waxing lit on the right, waning on the
-/// left. The dark part is [dark] (earthshine); the terminator is the
-/// ellipse a lit hemisphere projects to.
+/// (0..1). Without [limbDeg] it is drawn as from mid-northern latitudes
+/// with the moon due south: waxing lit on the right, waning on the left.
+/// With [limbDeg] the lit side faces that way, degrees clockwise from
+/// straight up (package:sky's `MoonPosition.brightLimbScreenDeg`), so the
+/// crescent tilts as it really does for the observer's latitude and time
+/// (a "boat" in the tropics, lit on the left in the southern hemisphere).
+/// The dark part is [dark] (earthshine); the terminator is the ellipse a
+/// lit hemisphere projects to.
 void paintMoon(
   Canvas canvas,
   Offset c,
@@ -17,6 +22,7 @@ void paintMoon(
   required double illumination,
   required Color lit,
   required Color dark,
+  double? limbDeg,
 }) {
   canvas.drawCircle(c, r, Paint()..color = dark);
   final k = illumination.clamp(0.0, 1.0);
@@ -25,7 +31,27 @@ void paintMoon(
     canvas.drawCircle(c, r, Paint()..color = lit);
     return;
   }
-  final waxing = (phase % 1) < .5;
+  if (limbDeg != null) {
+    // Draw it lit on the right (90°), turned to face [limbDeg].
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate((limbDeg - 90) * math.pi / 180);
+    canvas.translate(-c.dx, -c.dy);
+    _paintLit(canvas, c, r, k, waxing: true, lit: lit);
+    canvas.restore();
+    return;
+  }
+  _paintLit(canvas, c, r, k, waxing: (phase % 1) < .5, lit: lit);
+}
+
+void _paintLit(
+  Canvas canvas,
+  Offset c,
+  double r,
+  double k, {
+  required bool waxing,
+  required Color lit,
+}) {
   final top = Offset(c.dx, c.dy - r), bottom = Offset(c.dx, c.dy + r);
   final w = r * (2 * k - 1).abs();
   final gibbous = k > .5;
@@ -49,18 +75,31 @@ void paintMoon(
 }
 
 /// The moon's phase as a small disc ([size] across), in the palette's
-/// moon colour with a faint earthshine.
+/// moon colour with a faint earthshine, tilted to [limbDeg] when given
+/// (see [paintMoon]). The one moon painter for every surface:
+///
+/// TODO(moon): the weather night icon (apps/cart_dash
+/// lib/src/weather/weather_art.dart, `_body`'s crescent) and the Island
+/// scene's moon (island_scene.dart, the `paintMoon` call in the still
+/// layer) should pass the real phase and `limbDeg` from
+/// `DashController.sky.moon` once their owners pick this up; not wired
+/// yet.
 class MoonGlyph extends StatelessWidget {
   const MoonGlyph({
     super.key,
     required this.phase,
     required this.illumination,
     this.size = 32,
+    this.limbDeg,
     this.semanticLabel,
   });
   final double phase;
   final double illumination;
   final double size;
+
+  /// Where the lit side faces, degrees clockwise from up; null for the
+  /// plain northern view.
+  final double? limbDeg;
   final String? semanticLabel;
 
   @override
@@ -74,6 +113,7 @@ class MoonGlyph extends StatelessWidget {
         painter: _MoonPainter(
           phase: phase,
           illumination: illumination,
+          limbDeg: limbDeg,
           // On a light tile a pale moon needs a warmer face and a rim.
           lit: p.isNight ? p.moon : Color.lerp(p.moon, p.sun, .3)!,
           dark: p.isNight
@@ -90,11 +130,13 @@ class _MoonPainter extends CustomPainter {
   _MoonPainter({
     required this.phase,
     required this.illumination,
+    this.limbDeg,
     required this.lit,
     required this.dark,
     this.rim,
   });
   final double phase, illumination;
+  final double? limbDeg;
   final Color lit, dark;
   final Color? rim;
 
@@ -121,6 +163,7 @@ class _MoonPainter extends CustomPainter {
       illumination: illumination,
       lit: lit,
       dark: dark,
+      limbDeg: limbDeg,
     );
     if (rim != null) {
       canvas.drawCircle(
@@ -138,6 +181,7 @@ class _MoonPainter extends CustomPainter {
   bool shouldRepaint(_MoonPainter o) =>
       o.phase != phase ||
       o.illumination != illumination ||
+      o.limbDeg != limbDeg ||
       o.lit != lit ||
       o.dark != dark ||
       o.rim != rim;
@@ -161,6 +205,8 @@ class SunArc extends StatelessWidget {
     this.set,
     this.horizon = .72,
     this.dot = 7,
+    this.color,
+    this.moon,
   }) : progress = progress ?? now ?? 0;
 
   final List<double> samples;
@@ -174,6 +220,12 @@ class SunArc extends StatelessWidget {
 
   /// The sun dot's radius.
   final double dot;
+
+  /// The path's colour (the palette's sun by default).
+  final Color? color;
+
+  /// Ride a moon of this phase instead of the sun ([MoonArc]).
+  final MoonMark? moon;
 
   @override
   Widget build(BuildContext context) {
@@ -189,9 +241,13 @@ class SunArc extends StatelessWidget {
           set: set,
           horizon: horizon,
           dot: dot,
-          sun: p.sun,
+          sun: color ?? p.sun,
           line: p.textFaint,
           night: p.isNight,
+          moon: moon,
+          moonDark: p.isNight
+              ? p.surfaceHigh
+              : Color.lerp(p.surfaceHigh, p.textFaint, .35)!,
         ),
       ),
     );
@@ -210,6 +266,8 @@ class SunArcPainter extends CustomPainter {
     required this.sun,
     required this.line,
     required this.night,
+    this.moon,
+    this.moonDark = const Color(0xFF2A2F38),
   });
 
   final List<double> samples;
@@ -218,6 +276,8 @@ class SunArcPainter extends CustomPainter {
   final double horizon, dot;
   final Color sun, line;
   final bool night;
+  final MoonMark? moon;
+  final Color moonDark;
 
   /// How far under the horizon the bottom edge is, degrees.
   static const double depth = 30;
@@ -352,6 +412,34 @@ class SunArcPainter extends CustomPainter {
     if (n == null) return;
     final e = elevationAt(n);
     final c = Offset(x(n.clamp(0.0, 1.0)), y(e));
+    final m = moon;
+    if (m != null) {
+      // The moon: a soft glow while up, its phase tilted as it is now,
+      // dimmed under the horizon.
+      final up = e >= -0.833;
+      if (up) {
+        final glow = dot * 2.6;
+        canvas.drawCircle(
+          c,
+          glow,
+          Paint()
+            ..shader = RadialGradient(
+              colors: [sun.withValues(alpha: .35), sun.withValues(alpha: 0)],
+            ).createShader(Rect.fromCircle(center: c, radius: glow)),
+        );
+      }
+      paintMoon(
+        canvas,
+        c,
+        dot,
+        phase: m.phase,
+        illumination: m.illumination,
+        limbDeg: m.limbDeg,
+        lit: up ? sun : sun.withValues(alpha: .45),
+        dark: up ? moonDark : moonDark.withValues(alpha: .45),
+      );
+      return;
+    }
     if (e >= -0.833) {
       final glow = dot * 3.2;
       canvas.drawCircle(
@@ -391,5 +479,66 @@ class SunArcPainter extends CustomPainter {
       o.dot != dot ||
       o.sun != sun ||
       o.line != line ||
-      o.night != night;
+      o.night != night ||
+      o.moon != moon ||
+      o.moonDark != moonDark;
+}
+
+/// The moon to ride a [SunArc] (see [MoonArc]).
+@immutable
+class MoonMark {
+  const MoonMark({
+    required this.phase,
+    required this.illumination,
+    this.limbDeg,
+  });
+  final double phase, illumination;
+  final double? limbDeg;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MoonMark &&
+      other.phase == phase &&
+      other.illumination == illumination &&
+      other.limbDeg == limbDeg;
+
+  @override
+  int get hashCode => Object.hash(phase, illumination, limbDeg);
+}
+
+/// The moon's path across the sky: a [SunArc] in the palette's moon
+/// colour with the moon itself, at its phase and tilt, riding it.
+/// [samples] are the moon's altitudes (degrees) across the window drawn.
+class MoonArc extends StatelessWidget {
+  const MoonArc({
+    super.key,
+    required this.samples,
+    required this.moon,
+    this.now,
+    this.rise,
+    this.set,
+    this.horizon = .72,
+    this.dot = 7,
+  });
+
+  final List<double> samples;
+  final MoonMark moon;
+  final double? now, rise, set;
+  final double horizon, dot;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return SunArc(
+      samples: samples,
+      now: now,
+      progress: (now ?? 0).clamp(0.0, 1.0),
+      rise: rise,
+      set: set,
+      horizon: horizon,
+      dot: dot,
+      color: p.isNight ? p.moon : Color.lerp(p.moon, p.sun, .3)!,
+      moon: moon,
+    );
+  }
 }

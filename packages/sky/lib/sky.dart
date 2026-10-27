@@ -4,6 +4,7 @@
 /// Pure Dart: no data, no network, no Flutter. Times in and out are UTC.
 library;
 
+export 'src/lunar.dart';
 export 'src/moon.dart';
 export 'src/sky.dart';
 export 'src/sun.dart';

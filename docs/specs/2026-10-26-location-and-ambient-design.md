@@ -1,7 +1,8 @@
 # Location, sun, tides and themes
 
 **Status:** DESIGN, 2026-10-26. Slices 1 (sun and moon) and 3 (themes) BUILT
-2026-10-26; see [Built](#built-slices-1-and-3). Places, tides and the head-unit
+2026-10-26; see [Built](#built-slices-1-and-3). Full moon tracking (slice 1b) BUILT
+2026-10-26; see [Moon tracking](#moon-tracking-slice-1b). Places, tides and the head-unit
 location capability are not built.
 
 The owner's goal, in their words: make location a first-class citizen ("lots of times the cart is about
@@ -238,9 +239,77 @@ Offered by the Map app (it comes from where the cart is; tapping opens the Map).
 Goldens: `island_day`, `island_golden`, `island_dusk`, `island_night`,
 `island_settings_display_day`, `widget_sun_{small,wide,large}_{day,night}`.
 
+### Moon tracking (slice 1b)
+
+`packages/sky/lib/src/lunar.dart`, Meeus *Astronomical Algorithms* (2nd ed.): ch. 47 in full
+(tables 47.A/47.B, the ELP-2000/82 truncation, about 10" in longitude), ch. 22 nutation (low
+precision), ch. 12 sidereal time, ch. 11/40 topocentric parallax (rectangular, sea level),
+ch. 16 refraction (Saemundsson), ch. 14 parallactic angle, ch. 48 bright limb and phase angle.
+ΔT from Espenak & Meeus's polynomials.
+
+- `moonGeocentric(utc)` / `moonGeocentricJde(jde)` → apparent λ, β, distance, α, δ, parallax.
+- `moonPosition(utc, lat, lon)` → `MoonPosition`: topocentric `altitudeDeg` (with refraction)
+  and `geometricAltitudeDeg`, `azimuthDeg` (from north), `distanceKm` (observer) and
+  `geocentricDistanceKm`, `angularDiameterDeg`, topocentric α/δ and `hourAngleDeg`,
+  `parallacticAngleDeg` (q), `brightLimbAngleDeg` (χ, from celestial north through east),
+  `phaseAngleDeg`, `illumination`, `waxing`, `isUp` (upper limb over the apparent horizon).
+  The drawing angle is `brightLimbScreenDeg` = q − χ: where the lit side faces, degrees
+  clockwise from straight up for the observer (a renderer rotates the crescent by it; it is
+  why a tropical crescent is a "boat" and a southern one is lit on the other side).
+- `MoonDay.around(instant, lat, lon, {utcOffset})`: local midnight to midnight (the zone's
+  offset, else mean solar time), `rise`, `set`, `transit` (+ altitude), each nullable (about
+  once a month there is no moonrise, or no moonset, or no transit that day), `alwaysUp` /
+  `alwaysDown`, `altitudeAt(t)`. USNO's definition: upper limb on the horizon, topocentric,
+  34' refraction. 20-minute samples, then bisection to a second.
+- `nextMoonrise(after, …, {within: 3 days})`, `nextMoonset(…)`: null when none in the window.
+- `nextFullMoon(after)`, `nextNewMoon(after)` → `Syzygy(kind, at, distanceKm, perigeeAt/Km,
+  apogeeAt/Km, perigeeFraction, isSupermoon, isMicromoon)`. The instant is where the apparent
+  elongation is 0°/180° (Newton on the ch. 47 moon and the NOAA sun). **Supermoon definition**
+  (Nolle 1979, as NASA quotes it): the new or full moon is within 90 % of the way from apogee
+  to perigee of its own orbit, `(apogee − d) / (apogee − perigee) ≥ 0.9`, with the perigee and
+  apogee nearest it in time (found on the distance curve); micromoon the mirror, `≤ 0.1`.
+
+Accuracy against published values (`packages/sky/test/lunar_test.dart`):
+
+- Meeus 47.a: λ, β to 1e-7°, Δ to 0.02 km, π to 1e-7°; α, δ to 0.00003° (the low-precision
+  nutation). Meeus 48.a: χ 285.05° (book 285.0°), k 0.6786.
+- USNO one-day data, Tampa (6 days) and Washington DC (4 days): every moonrise, moonset and
+  transit within 40 s (asserted at 2 min), including Tampa 2024-12-22 with no moonrise and
+  DC 2024-10-17 with no transit; Tromsø continuously below (2025-06-11) and above (2025-12-04).
+- USNO phase times (Aug, Oct 2024; Apr 2024 eclipse new moon) within a minute.
+- Perigee 2016-11-14 356,512 km 11:23 UTC (published 356,509 km, 11:23); 2024-10-17 357,172 km
+  00:53 (published 357,175 km, 00:51). Supermoons Aug, Sep, Oct, Nov 2024 (NASA's four in a
+  row); 2024-02-24 a micromoon; 2024-04-23 neither.
+- The bright limb points along the great circle to the sun within 3° (Tampa, DC, Sydney,
+  Tromsø; morning and evening; crescent lit lower right in Tampa, lower left in Sydney).
+
+App side:
+
+- `SkyContext.moon` → `MoonNow`: `position` (altitude, azimuth, illumination,
+  `brightLimbDeg`, `up`), `nextRise`, `nextSet` (within 2 days), `nextFull`, `nextNew`,
+  `nearFull` (a full moon within 36 h), `supermoon`, and `path` (`MoonPath`: tonight's
+  altitudes from the evening's sunset to the next sunrise, 49 samples). The position is
+  recomputed every minute; events, syzygies and the path only when one passes, the fix
+  changes or an hour goes by.
+- `MoonGlyph` (cart_ui) takes `limbDeg`; `paintMoon(…, limbDeg:)` rotates the lit side to it
+  (without it the old northern view). `MoonArc` / `MoonMark`: a `SunArc` in the moon's colour
+  with the moon at its phase and tilt riding it.
+- Sun and moon widget, after dark: the moon at its phase and real tilt (while up), its next
+  event ("Moonset 9:14" / "Moonrise 6:52"), a "Supermoon" pill (1×1: the text "Supermoon");
+  2×2: a small arc of the moon's path tonight with the moon on it, and "Moonset 9:14 · rise
+  7:52".
+- Tides: the spring/neap chip carries the moon's phase glyph, and "· New moon" / "· Full moon"
+  when the trend is spring and a syzygy is within 3 days (`springMoonLabel`, a pure lookup on
+  `moonPhase`).
+- Not wired yet (TODOs at the sites): the weather night icon (`weather_art.dart`) and the
+  Island scene's moon should use `paintMoon` with the real phase and `limbDeg`.
+
+Goldens regenerated: `widget_sun_small_night`, `widget_sun_wide_night`, `widget_sun_large_day`,
+`widget_sun_large_night`, `tides_day`, `tides_night`.
+
 ### Not done
 
 - Places (slice 2), tides (slice 4), the head-unit location capability (slice 5).
 - No "Course" scene, no "follow place" theme choice, no tide-driven shimmer, no headlights hint.
-- The moon is drawn at a fixed spot in the Island sky (its phase is real; its position is not
-  computed).
+- The moon is drawn at a fixed spot in the Island sky (its phase is real; its position is
+  computed by `moonPosition` but not yet used there).

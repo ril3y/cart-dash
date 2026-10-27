@@ -58,7 +58,8 @@ class SunPath {
     return SunPath(day, start, end, [
       for (var i = 0; i <= steps; i++)
         day.elevationAt(
-            start.add(Duration(microseconds: (span * i / steps).round()))),
+          start.add(Duration(microseconds: (span * i / steps).round())),
+        ),
     ]);
   }
 
@@ -69,6 +70,84 @@ class SunPath {
   /// Where [t] falls in the window (0..1; outside it, beyond).
   double fraction(DateTime t) =>
       t.difference(start).inMicroseconds / end.difference(start).inMicroseconds;
+}
+
+/// The moon's path tonight, sampled for drawing: [samples] apparent
+/// altitudes (degrees) at even steps from [start] (the evening's sunset)
+/// to [end] (the next sunrise). Where the sun neither sets nor rises, the
+/// eighteen hours around now.
+@immutable
+class MoonPath {
+  const MoonPath(this.start, this.end, this.samples);
+
+  factory MoonPath.of(
+    DateTime start,
+    DateTime end,
+    double lat,
+    double lon, {
+    int steps = 48,
+  }) {
+    final span = end.difference(start).inMicroseconds;
+    return MoonPath(start, end, [
+      for (var i = 0; i <= steps; i++)
+        moonPosition(
+          start.add(Duration(microseconds: (span * i / steps).round())),
+          lat,
+          lon,
+        ).altitudeDeg,
+    ]);
+  }
+
+  final DateTime start;
+  final DateTime end;
+  final List<double> samples;
+
+  /// Where [t] falls in the window (0..1; outside it, beyond).
+  double fraction(DateTime t) =>
+      t.difference(start).inMicroseconds / end.difference(start).inMicroseconds;
+}
+
+/// The moon now, for a place: where it is (altitude, azimuth, the tilt of
+/// its lit side), its next rise and set, the next new and full moons, and
+/// whether the full moon it is near is a supermoon.
+@immutable
+class MoonNow {
+  const MoonNow({
+    required this.position,
+    required this.nextRise,
+    required this.nextSet,
+    required this.nextFull,
+    required this.nextNew,
+    required this.nearFull,
+    required this.path,
+  });
+
+  final MoonPosition position;
+
+  /// The next moonrise and moonset within two days (null: the moon stays
+  /// up, or down, that long).
+  final DateTime? nextRise;
+  final DateTime? nextSet;
+  final Syzygy nextFull;
+  final Syzygy nextNew;
+
+  /// The full moon within a day and a half of now, if any (the moon looks
+  /// full and almanacs name it).
+  final Syzygy? nearFull;
+
+  /// Tonight's path.
+  final MoonPath path;
+
+  double get altitudeDeg => position.altitudeDeg;
+  double get azimuthDeg => position.azimuthDeg;
+  double get illumination => position.illumination;
+
+  /// Where the lit side faces, degrees clockwise from up, as drawn.
+  double get brightLimbDeg => position.brightLimbScreenDeg;
+  bool get up => position.isUp;
+
+  /// A supermoon (package:sky's 90 %-of-perigee rule) is full tonight.
+  bool get supermoon => nearFull?.isSupermoon ?? false;
 }
 
 /// The sun and moon as app-level context (spec: location-and-ambient
@@ -88,8 +167,8 @@ class SunPath {
 /// never picks a colour.
 class SkyContext extends ChangeNotifier {
   SkyContext({DateTime Function()? clock, SkyFix? saved, this.prefs})
-      : now = clock ?? DateTime.now,
-        _saved = saved {
+    : now = clock ?? DateTime.now,
+      _saved = saved {
     update();
   }
 
@@ -103,15 +182,19 @@ class SkyContext extends ChangeNotifier {
   /// Where the last good fix is saved; null keeps it in memory (tests).
   final SharedPreferencesAsync? prefs;
 
-  static Future<SkyContext> load(SharedPreferencesAsync prefs,
-      {DateTime Function()? clock}) async {
+  static Future<SkyContext> load(
+    SharedPreferencesAsync prefs, {
+    DateTime Function()? clock,
+  }) async {
     SkyFix? saved;
     try {
       final raw = await prefs.getString(key);
       if (raw != null) {
         final j = jsonDecode(raw) as Map<String, dynamic>;
-        saved =
-            SkyFix((j['lat'] as num).toDouble(), (j['lon'] as num).toDouble());
+        saved = SkyFix(
+          (j['lat'] as num).toDouble(),
+          (j['lon'] as num).toDouble(),
+        );
       }
     } on Object catch (e) {
       debugPrint('sky: ignoring unreadable $key: $e');
@@ -123,6 +206,11 @@ class SkyContext extends ChangeNotifier {
   SkyFix? _saved;
   Sky? _sky;
   SunPath? _path;
+  MoonNow? _moon;
+  // Cached moon events: rise/set and the syzygies are recomputed when one
+  // passes, the place changes or an hour goes by, not every minute.
+  DateTime? _moonEventsAt;
+
   BusModel? _bus;
   Signal? _seenLat, _seenLon;
 
@@ -133,6 +221,10 @@ class SkyContext extends ChangeNotifier {
 
   /// The sun and moon now; null without a position.
   Sky? get sky => _sky;
+
+  /// The moon now (position, rise, set, next new and full, tonight's
+  /// path); null without a position.
+  MoonNow? get moon => _moon;
 
   /// The sun path to draw: today's, or tomorrow's once today's window
   /// (sunset plus 75 minutes) has passed.
@@ -196,6 +288,7 @@ class SkyContext extends ChangeNotifier {
       if (_sky == null) return;
       _sky = null;
       _path = null;
+      _moon = null;
     } else {
       final t = now().toUtc();
       final s = Sky.at(t, f.lat, f.lon);
@@ -208,13 +301,73 @@ class SkyContext extends ChangeNotifier {
       }
       if (t.isAfter(path.end)) {
         path = SunPath.of(
-            SunDay.around(t.add(const Duration(hours: 24)), f.lat, f.lon));
+          SunDay.around(t.add(const Duration(hours: 24)), f.lat, f.lon),
+        );
       }
       _path = path;
+      _moon = _moonAt(t, s, f);
       _sky = s;
     }
     civilNight.value = _sky?.phase.isNight;
     notifyListeners();
+  }
+
+  MoonNow _moonAt(DateTime t, Sky s, SkyFix f) {
+    final was = _moon;
+    final pos = moonPosition(t, f.lat, f.lon);
+    final moved = _sky?.lat != f.lat || _sky?.lon != f.lon;
+    final stale =
+        was == null ||
+        moved ||
+        _moonEventsAt == null ||
+        t.difference(_moonEventsAt!) >= const Duration(hours: 1) ||
+        [
+          was.nextRise,
+          was.nextSet,
+          was.nextFull.at,
+          was.nextNew.at,
+        ].any((e) => e != null && !e.isAfter(t)) ||
+        (was.nearFull != null &&
+            t.difference(was.nearFull!.at) > const Duration(hours: 36)) ||
+        !t.isBefore(was.path.end);
+    if (!stale) {
+      return MoonNow(
+        position: pos,
+        nextRise: was.nextRise,
+        nextSet: was.nextSet,
+        nextFull: was.nextFull,
+        nextNew: was.nextNew,
+        nearFull: was.nearFull,
+        path: was.path,
+      );
+    }
+    _moonEventsAt = t;
+    const near = Duration(hours: 36), within = Duration(days: 2);
+    final full = nextFullMoon(t);
+    final recent = nextFullMoon(t.subtract(near));
+    // Tonight: from the latest sunset (this evening's, while the sun is
+    // up) to the sunrise after it.
+    final evening = s.sunUp
+        ? s.nextSunset
+        : nextSunset(t.subtract(const Duration(hours: 24)), f.lat, f.lon);
+    final morning = evening == null ? null : nextSunrise(evening, f.lat, f.lon);
+    final path = evening != null && morning != null
+        ? MoonPath.of(evening, morning, f.lat, f.lon)
+        : MoonPath.of(
+            t.subtract(const Duration(hours: 6)),
+            t.add(const Duration(hours: 12)),
+            f.lat,
+            f.lon,
+          );
+    return MoonNow(
+      position: pos,
+      nextRise: nextMoonrise(t, f.lat, f.lon, within: within),
+      nextSet: nextMoonset(t, f.lat, f.lon, within: within),
+      nextFull: full,
+      nextNew: nextNewMoon(t),
+      nearFull: recent.at.difference(t).abs() <= near ? recent : null,
+      path: path,
+    );
   }
 
   @override

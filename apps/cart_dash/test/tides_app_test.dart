@@ -2,6 +2,7 @@
 // goldens (pane day and night, the empty first run, the chooser, the
 // widgets). Synthetic tide and made-up stations (tide_fixtures.dart).
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/apps/tides_app.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/registry.dart';
@@ -13,6 +14,7 @@ import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sky/sky.dart' show MoonPhase;
 
 import 'helpers.dart';
 import 'tide_fixtures.dart';
@@ -139,6 +141,19 @@ String text(WidgetTester tester, String key) {
 }
 
 void main() {
+  group('spring tides and the moon', () {
+    MoonPhase at(double phase) => MoonPhase(phase: phase, illumination: .5);
+    test('springs within three days of a new or full moon name it', () {
+      expect(springMoonLabel(RangePhase.spring, at(.02)), 'New moon');
+      expect(springMoonLabel(RangePhase.spring, at(.97)), 'New moon');
+      expect(springMoonLabel(RangePhase.spring, at(.55)), 'Full moon');
+      expect(springMoonLabel(RangePhase.spring, at(.25)), isNull);
+      // Neaps at a full moon (it happens with an odd station): no label.
+      expect(springMoonLabel(RangePhase.neap, at(.5)), isNull);
+      expect(springMoonLabel(RangePhase.building, at(0)), isNull);
+    });
+  });
+
   group('pane', () {
     tidesTest('with predictions: the read-out, station and the note',
         (tester) async {
@@ -157,6 +172,7 @@ void main() {
       expect(text(tester, 'tides.distance'), contains('mi'));
       expect(text(tester, 'tides.note'), contains('wind moves'));
       expect(find.byKey(const Key('tides.trend')), findsOneWidget);
+      expect(find.byKey(const Key('tides.moon')), findsOneWidget);
       for (var i = 0; i < 7; i++) {
         expect(find.byKey(Key('tides.week.$i')), findsOneWidget);
       }

@@ -162,6 +162,9 @@ class WeatherPainter extends CustomPainter {
       night ? const Color(0xFF59616C) : const Color(0xFF6E7681);
 
   /// The sun (slowly turning rays) or the moon (a crescent).
+  // TODO(moon): draw the real phase and tilt with cart_ui's `paintMoon`
+  // (phase, illumination, limbDeg from DashController.sky.moon) instead
+  // of this fixed crescent; not wired yet (see MoonGlyph).
   void _body(Canvas c, double s, double t, Offset at, double r) {
     if (!isDay) {
       final moon = Path()..addOval(Rect.fromCircle(center: at, radius: r));
