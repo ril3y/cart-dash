@@ -415,29 +415,55 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('a new box is bound with a hold', (tester) async {
+    testWidgets('a different box: "Use this box" is a tap', (tester) async {
       final b = relayBackend(
-          values: {Keys.relayLink: 'unbound'},
-          status: const RelayStatus(
+          values: {Keys.relayLink: 'wrong_box'},
+          status: RelayStatus(
               mode: 'live',
-              link: 'unbound',
+              link: 'wrong_box',
               transport: 'usb',
+              binding: readyRelay().binding,
               boxNodeId: 'AC276EBC33D40001',
               boxFingerprint: '12345678'));
       final c = await pumpDash(
           tester, controllerFor(b, app: kSettingsAppId, page: kRelayBoxPage));
-      expect(find.byKey(const Key('relay.forget')), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const Key('relay.other'))).data,
+          'A different relay box is attached (12345678)');
       await tester.tap(find.byKey(const Key('relay.bind')));
       await tester.pump();
-      expect(b.admin.calls, isEmpty, reason: 'a tap is not a hold');
-      final g = await tester
-          .startGesture(tester.getCenter(find.byKey(const Key('relay.bind'))));
-      for (var i = 0; i < 17; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      await g.up();
-      await tester.pump();
       expect(b.admin.calls, ['bind']);
+      c.dispose();
+    });
+
+    testWidgets('bound automatically; Forget is a tap and a confirm',
+        (tester) async {
+      final b = relayBackend(
+          status: RelayStatus(
+              mode: 'live',
+              link: 'ready',
+              transport: 'usb',
+              binding: BoxBinding(
+                  nodeId: '731DC481527571B5',
+                  publicKey: '9F' * 32,
+                  automatic: true),
+              boxNodeId: '731DC481527571B5',
+              boxFingerprint: '9F9F9F9F'));
+      final c = await pumpDash(
+          tester, controllerFor(b, app: kSettingsAppId, page: kRelayBoxPage));
+      expect(
+          tester.widget<Text>(find.byKey(const Key('relay.status.bound'))).data,
+          'Bound automatically · 731DC481527571B5 · key 9F9F9F9F');
+      expect(find.byKey(const Key('relay.bind')), findsNothing);
+      await tester.tap(find.byKey(const Key('relay.forget')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('relay.forget.cancel')));
+      await tester.pumpAndSettle();
+      expect(b.admin.calls, isEmpty);
+      await tester.tap(find.byKey(const Key('relay.forget')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('relay.forget.confirm')));
+      await tester.pumpAndSettle();
+      expect(b.admin.calls, ['forget']);
       c.dispose();
     });
 

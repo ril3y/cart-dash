@@ -190,18 +190,40 @@ void main() {
       });
     });
 
-    test('unbound: nothing written until bound with a hold', () {
+    test('no box bound: the first clean USB box is bound on its own', () {
       fakeAsync((fa) {
         final r = Rig(fa, bind: false);
+        expect(r.link(), 'ready');
+        expect(r.store.binding?.nodeId, r.node.nodeId);
+        expect(r.store.binding?.automatic, isTrue);
+        expect(r.box.status.binding?.automatic, isTrue);
+        expect(r.writesSince(0), isEmpty, reason: 'binding writes nothing');
+        r.dispose();
+      });
+    });
+
+    test('a box that declares no relays is not bound on its own', () {
+      fakeAsync((fa) {
+        final r = Rig(fa, bind: false, node: FakeNode(roles: const {}));
         expect(r.link(), 'unbound');
+        expect(r.store.binding, isNull);
         expect(
             r.port.unavailableReason('light.high_beam'), contains('not bound'));
-        final quick = r.box.beginBind();
-        expect(() => r.run(r.box.bind(quick)), throwsA(isA<ConsoleRefused>()));
-        final hold = r.box.beginBind();
-        fa.elapse(const Duration(seconds: 2));
-        r.run(r.box.bind(hold));
-        expect(r.store.binding?.nodeId, r.node.nodeId);
+        r.dispose();
+      });
+    });
+
+    test('Forget (a tap): unbound, and not bound again on its own', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.run(r.box.forget());
+        expect(r.store.binding, isNull);
+        expect(r.link(), 'unbound');
+        unawaited(r.box.reprovision());
+        r.settle();
+        expect(r.link(), 'unbound', reason: 'the forgotten box stays unbound');
+        final b = r.run(r.box.bind());
+        expect((b.nodeId, b.automatic), (r.node.nodeId, false));
         expect(r.link(), 'ready');
         r.dispose();
       });
@@ -219,6 +241,10 @@ void main() {
         expect(res.outcome, AccessoryOutcome.refused);
         expect(res.message, contains("Not this cart's"));
         expect(r.node.commands.skip(from), isEmpty, reason: 'no drain either');
+        // "Use this box": a tap.
+        final bound = r.run(r.box.bind());
+        expect(bound.nodeId, r.node.nodeId);
+        expect(r.link(), 'ready');
         r.dispose();
       });
     });

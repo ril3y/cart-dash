@@ -38,7 +38,7 @@ Repos: Cart Dash `/Volumes/External/projects/binextool/cart-dash`; BattleMesh 2.
   - It reads accessory state keys (`accessory.light.headlights`, …) from the bus.
   - It sends commands for **accessory ids** (`light.headlights`, `light.overhead`, `horn`) through an **`AccessoryCommandPort`**. `DashController` claims that port once and hands it only to built-ins, the same way `ChargerCommandPort` works today (section 3).
 - `cart_core` owns a single BM2 console session to the box. It runs **over USB or BLE**, whichever the owner picks in Settings › Devices (USB preferred when attached, BLE otherwise, or pinned). The apps cannot tell which. **Superseded 2026-10-27: USB-only; there is no BLE link.**
-- The box is **bound** to the cart by its BM2 `nodeId` plus its public-key fingerprint, which the user confirms once with a hold. Any other box is ignored for writes.
+- The box is **bound** to the cart by its BM2 `nodeId` plus its public-key fingerprint, which the user confirms once with a hold. Any other box is ignored for writes. **2026-10-27: no hold; the first box on the cart's USB that provisions cleanly is bound on its own (section 6.1).**
 - An **accessory map** in Settings › Devices (Cart Dash's own settings, nothing stored on the box) says which accessory is which channel: `light.headlights` → `RELAY_1`, `light.overhead` → `RELAY_2`, and so on.
 - The relay box's own readback is the only truth:
   - The readback is the **GPIO pin level** (`digitalRead`, `cli/commands/ControlCommand.h:728-746`). It does not prove that the contact closed or that the load has power. A dead coil or a blown branch fuse still reads "on". For headlights, the head unit's ILL wire is a real load sense (section 3).
@@ -396,8 +396,13 @@ BLE: connect to the bonded box id (first time: scan NUS, OS PIN prompt, bond)
  -> MeshConnector -> MeshNodeSession
  -> line-kill preamble, BOOT_WAIT (\r probe) -> PROVISION(cart profile)
  -> BoxBinding.check(identity.nodeId, identity.publicKey fingerprint):
-      unbound -> relay.link=unbound ("New relay box found" in Settings; nothing written)
-      other   -> relay.link=wrong_box (read-only: no writes, no inbox drain)
+      unbound -> (2026-10-27) if the box declares relay roles (`control gpio list`
+                 provisions cleanly): bind it automatically ("Bound automatically" on the
+                 status card) and go on; else relay.link=unbound (nothing written).
+                 A box the owner forgot is not bound again on its own that session.
+      other   -> relay.link=wrong_box (read-only: no writes, no inbox drain);
+                 Settings says "A different relay box is attached" with a plain
+                 "Use this box" (a tap)
  -> roles from `control gpio list` must cover the accessory map, else relay.link=misconfigured per tile
  -> `ble` must report a PIN set (or BLE off), else red banner "Relay box BLE is open:
       set a PIN over USB on the bench, then pair the head unit"
@@ -625,7 +630,7 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
   - BLE console as a read-only fact: off (expected, grey), on with a PIN (warn: should be off), open without a PIN (red);
   - detach, timeout and box-restart counters since key-on.
 - No transport selector and no BLE pairing (USB-only, 2026-10-27).
-- **Bind / Forget:** hold-to-confirm, plus the app-level owner PIN if one is set (Q7).
+- **Bind / Forget** (owner, 2026-10-27: "why is hold to bind a thing if it's connected to USB"): no hold. The first box that attaches over USB and provisions cleanly is bound on its own, and the status card says "Bound automatically". A different box later gets "A different relay box is attached" and a plain **Use this box** (a tap). **Forget** is a tap and a confirm; the forgotten box is not bound again on its own that session. The identity check against the bound box (node id plus the whole public key) stays.
 - **Accessory map:** accessory id, label, icon, provider (relay channel `RELAY_1..6`, remote node, Android shortcut), kind (latching, momentary with `maxOn`, trigger), tier (comfort or guarded), polarity (active-high or active-low), `lockWhileMoving`, `restore` (never, after box restart, after box restart and key-on; default never), show on home.
 - **Click test:** a 300 ms pulse, parked only.
 - **Remote control:**

@@ -308,10 +308,20 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
   Future<void> _evaluate({required bool fresh}) async {
     final f = _facts;
     if (f == null || !(_session?.ready ?? false)) return;
-    final b = binding;
+    var b = binding;
     if (b == null) {
-      _setLink('unbound');
-      return;
+      // No box bound yet: the first one on the cart's USB that provisions
+      // cleanly (it declares relay roles) is bound on its own (owner,
+      // 2026-10-27). Not one the owner just forgot.
+      final pk = f.publicKey;
+      if (pk == null ||
+          !f.roles.any((r) => r.startsWith('RELAY_')) ||
+          f.nodeId == _forgotten) {
+        _setLink('unbound');
+        return;
+      }
+      _setBinding(
+          b = BoxBinding(nodeId: f.nodeId, publicKey: pk, automatic: true));
     }
     if (!b.matches(f.nodeId, f.publicKey)) {
       _setLink('wrong_box');
@@ -464,12 +474,11 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
     }
   }
 
-  @override
-  AccessoryHold beginBind() => _begin('bind');
+  /// The box the owner forgot this session: not bound again on its own.
+  String? _forgotten;
 
   @override
-  Future<BoxBinding> bind(AccessoryHold hold) async {
-    _release(hold, 'bind');
+  Future<BoxBinding> bind() async {
     final f = _facts;
     final pk = f?.publicKey;
     if (f == null || pk == null || !(_session?.ready ?? false)) {
@@ -482,11 +491,8 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
   }
 
   @override
-  AccessoryHold beginForget() => _begin('forget');
-
-  @override
-  Future<void> forget(AccessoryHold hold) async {
-    _release(hold, 'forget');
+  Future<void> forget() async {
+    _forgotten = binding?.nodeId;
     _setBinding(null);
     accessories.onLost();
     mesh.onLost(off: false);

@@ -1013,17 +1013,13 @@ class FakeAdminPort implements BoxAdminPort {
   }
 
   @override
-  AccessoryHold beginBind() => FakeHold('bind', true);
-  @override
-  Future<BoxBinding> bind(AccessoryHold hold) async {
+  Future<BoxBinding> bind() async {
     calls.add('bind');
     return BoxBinding(nodeId: _current.boxNodeId!, publicKey: 'AB' * 32);
   }
 
   @override
-  AccessoryHold beginForget() => FakeHold('forget', true);
-  @override
-  Future<void> forget(AccessoryHold hold) async => calls.add('forget');
+  Future<void> forget() async => calls.add('forget');
 
   @override
   Future<String> clickTest(String role) async {

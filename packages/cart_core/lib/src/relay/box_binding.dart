@@ -2,9 +2,16 @@
 /// key (docs/specs/relay-box-and-mesh-integration.md §6.1). Any other box
 /// is read-only: no relay writes, no inbox drain.
 class BoxBinding {
-  BoxBinding({required String nodeId, required String publicKey})
+  BoxBinding(
+      {required String nodeId,
+      required String publicKey,
+      this.automatic = false})
       : nodeId = nodeId.toUpperCase(),
         publicKey = publicKey.toUpperCase();
+
+  /// Bound on its own: the first box that attached over USB and provisioned
+  /// cleanly (owner, 2026-10-27: a box on the cart's own USB is enough).
+  final bool automatic;
 
   /// 16 hex (`identity` → `nodeId`).
   final String nodeId;
@@ -28,7 +35,11 @@ class BoxBinding {
       publicKey != null &&
       publicKey.toUpperCase() == this.publicKey;
 
-  Map<String, Object?> toJson() => {'nodeId': nodeId, 'publicKey': publicKey};
+  Map<String, Object?> toJson() => {
+        'nodeId': nodeId,
+        'publicKey': publicKey,
+        if (automatic) 'automatic': true,
+      };
 
   static BoxBinding? fromJson(Object? j) {
     if (j is! Map<String, Object?>) return null;
@@ -38,7 +49,8 @@ class BoxBinding {
         !RegExp(r'^[0-9A-Fa-f]{64}$').hasMatch(pk)) {
       return null;
     }
-    return BoxBinding(nodeId: id, publicKey: pk);
+    return BoxBinding(
+        nodeId: id, publicKey: pk, automatic: j['automatic'] == true);
   }
 
   @override

@@ -333,13 +333,14 @@ abstract interface class BoxAdminPort {
   /// Saves a new map (Cart Dash's own settings; nothing goes to the box).
   Future<void> setAccessoryMap(AccessoryMap map);
 
-  /// Binds the attached box (hold-to-confirm in the UI) ...
-  AccessoryHold beginBind();
-  Future<BoxBinding> bind(AccessoryHold hold);
+  /// Binds the attached box instead of the bound one ("Use this box", a
+  /// tap). With no box bound, the first one that provisions cleanly over
+  /// USB is bound on its own.
+  Future<BoxBinding> bind();
 
-  /// ... or forgets the binding (writes stop until a box is bound again).
-  AccessoryHold beginForget();
-  Future<void> forget(AccessoryHold hold);
+  /// Forgets the binding (a tap and a confirm in the UI); writes stop, and
+  /// the forgotten box is not bound again on its own this session.
+  Future<void> forget();
 
   /// A 300 ms pulse on [role], parked only. Returns the box's reply.
   Future<String> clickTest(String role);

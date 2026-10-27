@@ -127,51 +127,82 @@ class _RelayBoxPageState extends State<RelayBoxPage> {
             style: context.type.label.copyWith(fontWeight: FontWeight.w700)),
       );
 
+  /// No hold to bind (owner, 2026-10-27): the first box on the cart's USB
+  /// is bound on its own. A different box gets a plain "Use this box";
+  /// Forget is a tap and a confirm.
   List<Widget> _binding(
       BuildContext context, BoxAdminPort admin, RelayStatus s) {
+    final t = context.type;
     final attached = s.boxNodeId;
     final bound = s.binding;
     final other = attached != null && bound?.nodeId != attached;
+    Future<void> use() async {
+      try {
+        final b = await admin.bind();
+        _say('Using ${b.nodeId} (key ${b.fingerprint})');
+      } on Object catch (e) {
+        _say('Not bound: $e');
+      }
+    }
+
+    Future<void> forget() async {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Forget this relay box?'),
+          content: const Text('Nothing is switched until a box is bound '
+              'again. This box is not bound again on its own.'),
+          actions: [
+            TextButton(
+                key: const Key('relay.forget.cancel'),
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                key: const Key('relay.forget.confirm'),
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Forget')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      try {
+        await admin.forget();
+        _say('Forgotten. Nothing is switched until a box is bound.');
+      } on Object catch (e) {
+        _say('Not forgotten: $e');
+      }
+    }
+
     return [
-      if (attached != null && (bound == null || other))
-        HoldToConfirmButton(
-          key: const Key('relay.bind'),
-          label: bound == null
-              ? 'Bind this relay box'
-              : 'Bind this box instead (${s.boxFingerprint})',
-          icon: Icons.link_rounded,
-          onHoldStart: () => _hold = admin.beginBind(),
-          onConfirmed: (_) async {
-            final h = _hold;
-            if (h == null) return;
-            try {
-              final b = await admin.bind(h);
-              _say('Bound to ${b.nodeId} (key ${b.fingerprint})');
-            } on Object catch (e) {
-              _say('Not bound: $e');
-            }
-          },
+      if (other) ...[
+        Text(
+            bound == null
+                ? 'A relay box is attached (${s.boxFingerprint})'
+                : 'A different relay box is attached (${s.boxFingerprint})',
+            key: const Key('relay.other'),
+            style: t.body.copyWith(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(
+            key: const Key('relay.bind'),
+            onPressed: use,
+            icon: const Icon(Icons.link_rounded),
+            label: const Text('Use this box'),
+          ),
         ),
-      if (bound != null) ...[
         const SizedBox(height: 10),
-        HoldToConfirmButton(
-          key: const Key('relay.forget'),
-          label: 'Forget this relay box',
-          icon: Icons.link_off_rounded,
-          tone: ChipTone.warn,
-          onHoldStart: () => _hold = admin.beginForget(),
-          onConfirmed: (_) async {
-            final h = _hold;
-            if (h == null) return;
-            try {
-              await admin.forget(h);
-              _say('Forgotten. Nothing is switched until a box is bound.');
-            } on Object catch (e) {
-              _say('Not forgotten: $e');
-            }
-          },
-        ),
       ],
+      if (bound != null)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            key: const Key('relay.forget'),
+            onPressed: forget,
+            icon: const Icon(Icons.link_off_rounded),
+            label: const Text('Forget this relay box'),
+          ),
+        ),
       const SizedBox(height: 16),
     ];
   }
@@ -278,7 +309,13 @@ class _StatusCard extends StatelessWidget {
         if (s.detail != null)
           row('Why', s.detail!,
               color: p.warn, key: const Key('relay.status.detail')),
-        row('Bound to', id(s.binding?.nodeId, s.binding?.fingerprint),
+        row(
+            'Bound to',
+            switch (s.binding) {
+              final b? when b.automatic =>
+                'Bound automatically · ${b.nodeId} · key ${b.fingerprint}',
+              final b => id(b?.nodeId, b?.fingerprint),
+            },
             key: const Key('relay.status.bound')),
         if (s.boxNodeId != null && s.boxNodeId != s.binding?.nodeId)
           row('Attached', id(s.boxNodeId, s.boxFingerprint), color: p.warn),
