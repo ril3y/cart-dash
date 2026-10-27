@@ -1,0 +1,42 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "id": "https://api.weather.gov/stations/KEYW",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/stations/KEYW",
+    "@type": "wx:ObservationStation",
+    "elevation": {
+     "unitCode": "wmoUnit:m",
+     "value": 0.9144
+    },
+    "stationIdentifier": "KEYW",
+    "name": "Key West International Airport",
+    "timeZone": "America/New_York",
+    "provider": "ASOS-HFM",
+    "subProvider": "",
+    "distance": {
+     "unitCode": "wmoUnit:m",
+     "value": 1708.9442495123
+    },
+    "bearing": {
+     "unitCode": "wmoUnit:degree_(angle)",
+     "value": 76
+    },
+    "forecast": "https://api.weather.gov/zones/forecast/FLZ078",
+    "county": "https://api.weather.gov/zones/county/FLC087",
+    "fireWeatherZone": "https://api.weather.gov/zones/fire/FLZ078"
+   }
+  }
+ ],
+ "observationStations": [
+  "https://api.weather.gov/stations/KEYW",
+  "https://api.weather.gov/stations/KNQX",
+  "https://api.weather.gov/stations/KMTH"
+ ],
+ "pagination": {
+  "next": "https://api.weather.gov/stations?id%5B0%5D=KAPF&id%5B1%5D=KEYW&id%5B2%5D=KFLL&id%5B3%5D=KFXE&id%5B4%5D=KHST&id%5B5%5D=KHWO&id%5B6%5D=KMIA&id%5B7%5D=KMTH&id%5B8%5D=KNQX&id%5B9%5D=KOPF&id%5B10%5D=KTMB&cursor=eyJzIjo1MDB9"
+ }
+}

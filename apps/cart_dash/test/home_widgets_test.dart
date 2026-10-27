@@ -738,7 +738,7 @@ void main() {
       // Built-in widgets come first; scroll to the test one.
       await tester.dragUntilVisible(
           find.byKey(const Key('picker.test.extra0.w')),
-          find.byType(ListView),
+          find.byType(ListView).last,
           const Offset(0, -200));
       await tester.pump();
       await tap(tester, 'picker.test.extra0.w');

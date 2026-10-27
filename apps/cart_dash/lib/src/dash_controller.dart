@@ -25,6 +25,7 @@ import 'settings.dart';
 import 'sky/sky_context.dart';
 import 'time/wall_clock.dart';
 import 'trip/trip_tracker.dart';
+import 'weather/weather_service.dart';
 import 'widgets/home_layout.dart';
 
 /// Builds an UNSTARTED backend; the controller starts it once the previous
@@ -65,6 +66,7 @@ class DashController extends ChangeNotifier {
     MapTiles? mapTiles,
     HomeLayout? homeLayout,
     SkyContext? sky,
+    WeatherService? weather,
     this.backendFactory,
     DateTime Function()? clock,
     String? initialApp,
@@ -81,6 +83,7 @@ class DashController extends ChangeNotifier {
         mapTiles = mapTiles ?? MapTiles.network(profile.map),
         homeLayout =
             homeLayout ?? HomeLayout.memory(registry, defaultHomeLayout()),
+        weather = weather ?? WeatherService.none(),
         now = clock ?? DateTime.now,
         sky = sky ?? SkyContext(clock: clock),
         _trip =
@@ -103,6 +106,7 @@ class DashController extends ChangeNotifier {
     backend.start();
     trail.attach(_bus);
     this.sky.attach(_bus);
+    this.weather.attach(_bus);
     _bus.addListener(_watchPlug);
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
@@ -221,6 +225,10 @@ class DashController extends ChangeNotifier {
   /// day/night and the Island sky read it.
   final SkyContext sky;
 
+  /// Forecast and official alerts for where the cart is (Weather app, its
+  /// widgets, the status-bar alert and the alert banner).
+  final WeatherService weather;
+
   DashBackend _backend;
 
   /// Claimed from the backend; only [AppHost] hands it on, and only to the
@@ -332,6 +340,7 @@ class DashController extends ChangeNotifier {
       powerMonitor.attach(_bus, profile);
       trail.attach(_bus);
       sky.attach(_bus);
+      weather.attach(_bus);
       _bus.addListener(_watchPlug);
       _sourceError = null;
       settings.sources = config;
@@ -360,6 +369,7 @@ class DashController extends ChangeNotifier {
     _simTrip?.dispose();
     trail.dispose();
     sky.dispose();
+    weather.dispose();
     _bus.dispose();
     _media.dispose();
     _wifi?.dispose();
