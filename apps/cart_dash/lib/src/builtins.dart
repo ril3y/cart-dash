@@ -25,6 +25,8 @@ import 'widgets/widget_spec.dart';
 /// Trips, Controller, Lighting, Tides, Weather, Apps, Settings, Sound. Home
 /// shows the owner's widgets ([defaultHomeLayout] on first run); Lighting
 /// and Settings have none.
+/// The data-rich apps open full width (`focus: true`, the focus layout);
+/// Home, Lighting and Apps keep the car stage beside them.
 List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.home',
@@ -37,6 +39,7 @@ List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.media',
         label: 'Media',
+        focus: true,
         icon: Icons.play_circle_outline_rounded,
         rail: true,
         pane: (_) => const MediaPane(),
@@ -58,6 +61,7 @@ List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.map',
         label: 'Map',
+        focus: true,
         icon: Icons.map_outlined,
         pane: (_) => const MapPane(),
         widgets: [
@@ -90,6 +94,7 @@ List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.charging',
         label: 'Charging',
+        focus: true,
         icon: Icons.ev_station_rounded,
         pane: (_) => const ChargingPane(),
         widgets: [
@@ -104,6 +109,7 @@ List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.battery',
         label: 'Battery',
+        focus: true,
         icon: Icons.battery_5_bar_rounded,
         pane: (_) => const BatteryPane(),
         widgets: [
@@ -118,6 +124,7 @@ List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.trip',
         label: 'Trips',
+        focus: true,
         icon: Icons.route_rounded,
         pane: (_) => const TripsPane(),
         widgets: [
@@ -132,6 +139,7 @@ List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.controller',
         label: 'Controller',
+        focus: true,
         icon: Icons.developer_board_rounded,
         pane: (_) => const ControllerPane(),
         widgets: [
@@ -152,6 +160,7 @@ List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.tides',
         label: 'Tides',
+        focus: true,
         icon: Icons.waves_rounded,
         pane: (_) => const TidesPane(),
         widgets: [
@@ -167,6 +176,7 @@ List<AppEntry> builtInApps() => [
       AppEntry(
         id: kWeatherAppId,
         label: 'Weather',
+        focus: true,
         icon: Icons.wb_cloudy_outlined,
         pane: (_) => const WeatherPane(),
         widgets: [
@@ -190,6 +200,7 @@ List<AppEntry> builtInApps() => [
       AppEntry(
         id: 'builtin.settings',
         label: 'Settings',
+        focus: true,
         icon: Icons.settings_outlined,
         rail: true,
         locked: true,
@@ -198,14 +209,12 @@ List<AppEntry> builtInApps() => [
       // The head unit's sound (EQ, balance/fader, loudness), last: an
       // owner's saved order puts a new built-in last anyway. Listed only
       // when the unit has `audio()` (Apps hides it otherwise; Media and
-      // Settings link to it the same way).
-      // TODO(focus-layout): declare the full-width flag here once the focus
-      // layout lands on feature/live-data, so Sound opens at ~1000 px with
-      // the stage hidden; SoundPane already switches to its wide layout
-      // from [kSoundWideFrom].
+      // Settings link to it the same way). Full width: SoundPane switches
+      // to its wide layout from [kSoundWideFrom].
       AppEntry(
         id: kSoundAppId,
         label: 'Sound',
+        focus: true,
         icon: Icons.graphic_eq_rounded,
         pane: (_) => const SoundPane(),
       ),

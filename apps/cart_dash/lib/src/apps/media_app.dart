@@ -303,7 +303,7 @@ class MediaPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
-    return _Media(builder: (context, m, s) {
+    return PaneMaxWidth(child: _Media(builder: (context, m, s) {
       final track = s.track;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         PaneHeader(
@@ -402,7 +402,7 @@ class MediaPane extends StatelessWidget {
           ),
         ),
       ]);
-    });
+    }));
   }
 
   static Future<void> _addPhone(BuildContext context, MediaSource m) async {

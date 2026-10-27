@@ -1,5 +1,6 @@
-// Charging › Now (live chart) and History, in the real pane (~512 px wide
-// at 1280x720), and the recorder running from the DashController.
+// Charging › Now (live chart) and History, in the real pane (~960 px full
+// width, ~608 px beside the stage), and the recorder running from the
+// DashController.
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/charging_app.dart';
 import 'package:cart_dash/src/log/session_log.dart';
@@ -10,7 +11,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'helpers.dart';
 
 void main() {
-  testWidgets('the pane is about 512 px wide and the live chart fills it',
+  testWidgets(
+      'full width (focus): the figures beside the live chart; beside the '
+      'stage (focus off) the pane is about 608 px and the chart fills it',
       (tester) async {
     final b = FakeBackend(values: equalizing());
     final c = controllerFor(b,
@@ -18,10 +21,22 @@ void main() {
     c.sessionLog.recorder.tick(kNow);
     await pumpDash(tester, c);
     expect(tester.takeException(), isNull, reason: 'no overflow');
-    final pane = tester.getSize(find.byType(ChargingPane));
-    expect(pane.width, inInclusiveRange(480, 540));
+    var pane = tester.getSize(find.byType(ChargingPane));
+    expect(pane.width, inInclusiveRange(940, 1000));
     final chart = find.byKey(const Key('charging.chart'));
     expect(chart, findsOneWidget);
+    expect(tester.getSize(chart).width, greaterThan(pane.width * .6));
+    expect(tester.getSize(chart).height, greaterThan(220));
+    expect(
+        tester.getTopLeft(chart).dx,
+        greaterThan(
+            tester.getTopRight(find.byKey(const Key('charging.amps'))).dx),
+        reason: 'the figures stack left of the chart');
+    c.registry.setFocus('builtin.charging', false);
+    await tester.pump();
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    pane = tester.getSize(find.byType(ChargingPane));
+    expect(pane.width, inInclusiveRange(590, 630));
     final size = tester.getSize(chart);
     expect(size.width, pane.width);
     expect(size.height, greaterThan(180));
@@ -49,8 +64,8 @@ void main() {
     final log = SessionLog.memory(clock: () => kNow);
     final c = controllerFor(b, app: 'builtin.charging', sessionLog: log);
     await pumpDash(tester, c);
-    TimeSeriesChart chart() => tester
-        .widget<TimeSeriesChart>(find.byKey(const Key('charging.chart')));
+    TimeSeriesChart chart() =>
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('charging.chart')));
     expect(chart().live, isFalse, reason: 'no session yet');
     log.recorder.tick(kNow);
     await tester.pump();
@@ -96,8 +111,8 @@ void main() {
     await tester.tap(row);
     await tester.pump();
     expect(find.byKey(const Key('charging.detail')), findsOneWidget);
-    final chart = tester
-        .widget<TimeSeriesChart>(find.byKey(const Key('charging.chart')));
+    final chart =
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('charging.chart')));
     expect(chart.live, isFalse);
     expect(chart.lines.first.points.length, greaterThan(400));
     expect(find.text('Put in'), findsOneWidget);

@@ -12,6 +12,9 @@ import 'widgets/widget_spec.dart';
 /// - [status]: a small status-bar widget shown while the app itself is not
 ///   on screen (e.g. Media's now-playing glyph); return null to hide it.
 /// - [rail]: has an icon on the right rail (Home, Media, Apps, Settings).
+/// - [focus]: opens full width (the focus layout): the car stage gives way
+///   to the compact cluster while the app is open. The owner can flip it per
+///   app (Apps › Edit); this is the default.
 class AppEntry {
   const AppEntry({
     required this.id,
@@ -21,6 +24,7 @@ class AppEntry {
     this.widgets = const [],
     this.status,
     this.rail = false,
+    this.focus = false,
     this.locked = false,
   });
 
@@ -32,6 +36,7 @@ class AppEntry {
   final List<WidgetSpec> widgets;
   final Widget? Function(BuildContext context)? status;
   final bool rail;
+  final bool focus;
 
   /// Cannot be disabled (Home, Apps and Settings, so the owner can't lock
   /// themselves out; Settings is also always on the rail).
@@ -52,6 +57,9 @@ class AppRegistry extends ChangeNotifier {
   final Map<String, AppEntry> _apps;
   List<String> _order;
   final Set<String> _disabled = {};
+
+  /// The owner's focus choices that differ from the app's default.
+  final Map<String, bool> _focus = {};
 
   factory AppRegistry.memory(List<AppEntry> apps) => AppRegistry._(null, apps);
 
@@ -93,6 +101,21 @@ class AppRegistry extends ChangeNotifier {
     _changed();
   }
 
+  /// Whether [id] opens in the focus layout: the owner's choice, else the
+  /// app's own default ([AppEntry.focus]). Home never does.
+  bool wantsFocus(String id) {
+    final a = _apps[id];
+    if (a == null || id == 'builtin.home') return false;
+    return _focus[id] ?? a.focus;
+  }
+
+  void setFocus(String id, bool on) {
+    final a = _apps[id];
+    if (a == null || id == 'builtin.home') return;
+    on == a.focus ? _focus.remove(id) : _focus[id] = on;
+    _changed();
+  }
+
   /// Moves [id] by [delta] places among the registered apps.
   void move(String id, int delta) {
     final ids = [for (final a in all) a.id];
@@ -118,7 +141,8 @@ class AppRegistry extends ChangeNotifier {
           {
             'id': _order[i],
             'enabled': !_disabled.contains(_order[i]),
-            'order': i
+            'order': i,
+            if (_focus[_order[i]] case final f?) 'focus': f,
           },
       ];
 
@@ -135,5 +159,11 @@ class AppRegistry extends ChangeNotifier {
         for (final r in stored)
           if (r['enabled'] == false) r['id'] as String
       ]);
+    _focus
+      ..clear()
+      ..addAll({
+        for (final r in stored)
+          if (r['focus'] case final bool f) r['id'] as String: f
+      });
   }
 }
