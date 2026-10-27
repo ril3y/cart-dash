@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:excar_driver/excar_driver.dart';
 import 'package:excar_protocol/excar_protocol.dart';
@@ -377,7 +378,11 @@ class CartCore {
             clock: _now);
         // ... or while the controller was being identified.
         if (await src.connect() && _started) await src.run();
-      } on Object {
+      } on Object catch (e, st) {
+        // ctrl.link 'lost' looks the same for a pulled cable and a table
+        // mismatch; the log says which.
+        developer.log('controller link lost',
+            name: 'cart_core', error: e, stackTrace: st);
         if (_started) {
           _writer.put(Keys.ctrlLink, 'lost',
               quality: config.excar.quality, source: source, at: _now());
@@ -402,7 +407,9 @@ class CartCore {
   Future<List<InputMap>> _loadInputMaps() async {
     try {
       return _inputMaps ??= await _assets._tables.inputMaps();
-    } on Object {
+    } on Object catch (e) {
+      developer.log('shipped input maps unreadable; cart profile only',
+          name: 'cart_core', error: e);
       return _inputMaps = const [];
     }
   }
