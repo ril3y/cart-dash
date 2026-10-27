@@ -6,9 +6,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cart_core/cart_core.dart';
-import 'package:cart_dash/src/media/album_art.dart';
 import 'package:cart_dash/src/head_unit/units/qf/qf_media.dart';
 import 'package:cart_dash/src/head_unit/units/qf/qf_volume.dart';
+import 'package:cart_dash/src/media/album_art.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

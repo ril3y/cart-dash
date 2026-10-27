@@ -3,18 +3,18 @@ import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
 import '../../bluetooth/phone_bluetooth.dart';
-import '../../head_unit_frame.dart' show kHeadUnitSize;
-import 'qf/qf_phone_bluetooth.dart';
 import '../../controller/usb_serial_link.dart' show usbSerialConnector;
+import '../../head_unit_frame.dart' show kHeadUnitSize;
 import '../../map/android_location.dart';
-import 'qf/qf_media.dart';
-import 'qf/qf_volume.dart';
 import '../../wifi/android_wifi.dart';
 import '../../wifi/wifi_source.dart';
 import '../audio/head_unit_audio.dart';
 import '../audio/qf_audio.dart';
 import '../head_unit.dart';
 import 'android_system.dart';
+import 'qf/qf_media.dart';
+import 'qf/qf_phone_bluetooth.dart';
+import 'qf/qf_volume.dart';
 
 /// One head-unit model on the QF platform: only what differs between
 /// models (name, screen, harness), never the platform behaviour itself.

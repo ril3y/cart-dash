@@ -1008,8 +1008,7 @@ class _AboutSection extends StatelessWidget {
       Text('Cart: ${dash.profile.name}', style: t.small),
       if (dash.headUnit case final unit?) ...[
         Text('Head unit: ${unit.displayName}', style: t.small),
-        if (unit.identityLine case final line?)
-          Text(line, style: t.small),
+        if (unit.identityLine case final line?) Text(line, style: t.small),
       ],
       const SizedBox(height: 14),
       Text(

@@ -7,9 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../dash_controller.dart';
+import '../shell/status_bar.dart' show StatusBar;
 import 'control_panel.dart';
 import 'panel_brightness.dart';
-import '../shell/status_bar.dart' show StatusBar;
 import 'shade_guard.dart';
 import 'system_bars.dart';
 

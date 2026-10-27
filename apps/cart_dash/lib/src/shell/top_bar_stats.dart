@@ -3,6 +3,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../bus_model.dart';
+import '../charge_stage.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../registry.dart';
@@ -10,7 +11,6 @@ import '../tides/tide_service.dart';
 import '../time/wall_clock.dart';
 import '../weather/weather_art.dart';
 import '../widgets/widget_spec.dart';
-import '../charge_stage.dart';
 
 /// One reading of a text [TopBarStat]: the number (null = unknown, shown as
 /// "—"), its unit, and whether it is stale.

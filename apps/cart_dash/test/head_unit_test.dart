@@ -144,8 +144,8 @@ void main() {
       expect(headUnitFor('generic-android', _k706)!.identityLine,
           'K706 · QF001.20260720.114610 · SDK 29');
       expect(
-          headUnitFor('mac-dev',
-                  const HeadUnitIdentity(host: HostPlatform.macOS))!
+          headUnitFor(
+                  'mac-dev', const HeadUnitIdentity(host: HostPlatform.macOS))!
               .identityLine,
           isNull);
     });
