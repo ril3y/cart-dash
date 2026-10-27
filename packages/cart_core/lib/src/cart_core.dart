@@ -405,6 +405,10 @@ class CartCore {
   /// Hand ONLY to the built-in Messages app.
   MeshMessagePort get meshMessages => _relay.mesh;
 
+  /// The simulated box's mesh traffic (`relay=sim` only, else null): tests
+  /// and the developer, never an app.
+  SimMeshKnobs? get simMesh => _relay.simMesh;
+
   /// Hand ONLY to Settings › Devices › Relay box.
   BoxAdminPort get boxAdmin => _relay;
 

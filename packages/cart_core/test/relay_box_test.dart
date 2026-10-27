@@ -915,4 +915,42 @@ void main() {
       });
     });
   });
+
+  group('sim mesh seam', () {
+    test('only the sim box has one; it drives the scripted box', () {
+      fakeAsync((fa) {
+        final now = fa.getClock(t0).now;
+        final live = Rig(fa);
+        expect(live.box.simMesh, isNull);
+        live.dispose();
+        final bus = VehicleBus();
+        final messages = MemoryMessageStore();
+        final box = RelayBox.create(
+            mode: RelayMode.sim,
+            writer: bus.claimWriter(),
+            bus: bus,
+            store: MemoryRelayBoxStore(),
+            messages: messages,
+            clock: now)
+          ..start();
+        fa.elapse(const Duration(seconds: 5));
+        final sim = box.simMesh!;
+        sim.receive(peer, 'from the sim', dm: true);
+        fa.elapse(const Duration(seconds: 2));
+        expect(
+            messages.thread(dmConversation(peer)).single.body, 'from the sim');
+        sim.queueFor(peer);
+        late int id;
+        unawaited(
+            box.mesh.send(dmConversation(peer), 'queued').then((v) => id = v));
+        fa.elapse(const Duration(seconds: 2));
+        expect(messages.message(id)?.state, SendState.queued);
+        sim.flushPending();
+        fa.elapse(const Duration(seconds: 2));
+        expect(messages.message(id)?.state, SendState.sent);
+        unawaited(box.stop());
+        fa.elapse(const Duration(seconds: 2));
+      });
+    });
+  });
 }

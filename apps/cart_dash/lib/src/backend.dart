@@ -195,6 +195,10 @@ class CoreBackend implements DashBackend {
     return _core.boxAdmin;
   }
 
+  /// The simulated relay box's mesh traffic (`relay=sim` only): for tests
+  /// and the developer. Not on [DashBackend], so no app can reach it.
+  SimMeshKnobs? get simMesh => _core.simMesh;
+
   @override
   RelayStatus get relayStatus => _core.relayStatus;
   @override

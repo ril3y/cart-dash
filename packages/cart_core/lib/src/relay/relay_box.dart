@@ -44,6 +44,28 @@ abstract interface class RelayBoxStore implements LastOnStore {
   bool get unknownSpeedIsParked;
 }
 
+class _SimMesh implements SimMeshKnobs {
+  _SimMesh(this._n);
+  final FakeNode _n;
+  @override
+  void receive(String from, String text, {bool dm = false}) =>
+      _n.receive(from, text, dm: dm);
+  @override
+  void receipt(String peer, int seq, {bool read = false}) =>
+      _n.receipt(peer, seq, read: read);
+  @override
+  void queueFor(String peer) => _n.keyExchangeWith.add(peer.toUpperCase());
+  @override
+  void flushPending({bool dropped = false}) =>
+      _n.flushPending(dropped: dropped);
+  @override
+  void restart() => _n.restart();
+  @override
+  void detach() => _n.detach();
+  @override
+  void attach() => _n.attach();
+}
+
 class MemoryRelayBoxStore implements RelayBoxStore {
   MemoryRelayBoxStore({
     this.binding,
@@ -228,6 +250,12 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
 
   /// The simulated box (sim mode only), for the developer's fault knobs.
   FakeNode? get simNode => _simNode;
+
+  /// Its mesh traffic as a narrow seam for the app (sim mode only).
+  SimMeshKnobs? get simMesh => switch (_simNode) {
+        final n? => _SimMesh(n),
+        null => null,
+      };
 
   static const String _source = 'relay.link';
 

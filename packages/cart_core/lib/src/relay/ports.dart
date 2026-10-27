@@ -250,6 +250,33 @@ abstract interface class MeshMessagePort {
   void setDraft(String conv, String? draft);
 }
 
+/// The simulated box's mesh traffic (`relay=sim` only): what arrives over
+/// the radio and what the box does on its own. Apps cannot depend on
+/// bm2_client (the import fence), so this narrow seam is how the Messages
+/// app's tests (and a developer on the Mac) make the scripted box receive a
+/// message or a receipt, queue a DM for a key exchange, or restart. It sends
+/// nothing anywhere: the box it drives is a script.
+abstract interface class SimMeshKnobs {
+  /// A message arrives from [from] (16 hex): a DM, or a broadcast.
+  void receive(String from, String text, {bool dm = false});
+
+  /// A delivery (or read) receipt for the DM the box sent [seq] to [peer].
+  void receipt(String peer, int seq, {bool read = false});
+
+  /// DMs to [peer] wait on the box for a key exchange ...
+  void queueFor(String peer);
+
+  /// ... until the box sends (or drops) the oldest one.
+  void flushPending({bool dropped = false});
+
+  /// The box restarts (its inbox and queue are RAM: gone).
+  void restart();
+
+  /// The cable is pulled, and back.
+  void detach();
+  void attach();
+}
+
 /// One controller on the box's allowlist (`control auth list`).
 class BoxController {
   const BoxController({
