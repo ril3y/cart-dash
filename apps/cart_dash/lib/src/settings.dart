@@ -26,7 +26,7 @@ bool autoNight(
         {required bool lights, bool? sunNight, required bool scheduleNight}) =>
     lights || (sunNight ?? scheduleNight);
 
-/// Fixed M0 schedule for [ThemeChoice.auto]: night from 19:00 ...
+/// Fixed fallback schedule for [ThemeChoice.auto]: night from 19:00 ...
 const int kNightFrom = 19;
 
 /// ... until 07:00.

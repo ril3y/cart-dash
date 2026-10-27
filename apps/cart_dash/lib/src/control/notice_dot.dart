@@ -2,6 +2,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../dash_controller.dart';
+import '../shell/status_bar.dart' show StatusBar;
 import 'notice_center.dart';
 
 /// The top bar's badge: a small dot while there are unseen notices, red
@@ -27,7 +28,7 @@ class NoticeDot extends StatelessWidget {
         // the Control Center with a pull.)
         return SizedBox(
           width: 0,
-          height: 56,
+          height: StatusBar.height,
           child: OverflowBox(
             maxWidth: 20,
             alignment: Alignment.centerRight,
@@ -36,7 +37,7 @@ class NoticeDot extends StatelessWidget {
               child: SizedBox(
                 key: Key('status.notices.${b.name}'),
                 width: 20,
-                height: 56,
+                height: StatusBar.height,
                 child: Center(
                   child: Container(
                     width: size,

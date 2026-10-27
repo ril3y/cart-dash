@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -21,10 +20,9 @@ abstract class PanelBrightness {
   void dispose();
 }
 
-/// Which brightness the Control Center uses: the channel on Android, none
-/// elsewhere. Tests replace it.
-PanelBrightness? Function() panelBrightnessFactory =
-    () => !kIsWeb && Platform.isAndroid ? ChannelPanelBrightness() : null;
+/// Tests: replaces the head unit's brightness (`HeadUnit.panelBrightness()`,
+/// the channel on Android, none elsewhere) in the Control Center.
+PanelBrightness? Function()? panelBrightnessFactory;
 
 /// Android: `cartdash/screen` `level` / `set`, the choice saved in
 /// `control.brightness` and applied again at start.

@@ -101,20 +101,11 @@ class DashController extends ChangeNotifier {
                 clock: clock, invertPackCurrent: profile.invertPackCurrent),
         controllerStore = controllerStore ?? ControllerStore.memory(),
         powerMonitor = PowerMonitor(clock: clock) {
-    this.trip.attach(_bus, profile);
-    this.faultLog.attach(backend, _bus);
-    // Charges and trips are recorded whichever screen is open.
-    this.sessionLog.attach(backend.bus);
+    _attachRecorders(backend);
     _syncTripKeep();
     settings.addListener(_syncTripKeep);
-    this.controllerStore.attach(backend, _bus);
-    powerMonitor.attach(_bus, profile);
     backend.start();
-    trail.attach(_bus);
-    this.sky.attach(_bus);
-    this.weather.attach(_bus);
-    _attachNotices(); // Control Center: notice producers.
-    _bus.addListener(_watchPlug);
+    _attachViews();
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
     _settingsPage = initialSettingsPage;
@@ -123,6 +114,28 @@ class DashController extends ChangeNotifier {
     _syncClock();
     settings.addListener(_syncClock);
     settings.addListener(notifyListeners);
+  }
+
+  /// What records from the bus (trip, faults, charge/trip log, controller
+  /// store, power): attached to [backend] and [_bus] at start and after
+  /// every source switch, so the two lists cannot drift apart.
+  void _attachRecorders(DashBackend backend) {
+    trip.attach(_bus, profile);
+    faultLog.attach(backend, _bus);
+    // Charges and trips are recorded whichever screen is open.
+    sessionLog.attach(backend.bus);
+    controllerStore.attach(backend, _bus);
+    powerMonitor.attach(_bus, profile);
+  }
+
+  /// What follows the bus for the screens (trail, sky, weather, notices,
+  /// the plug watch); attached once the backend has started.
+  void _attachViews() {
+    trail.attach(_bus);
+    sky.attach(_bus);
+    weather.attach(_bus);
+    _attachNotices(); // Control Center: notice producers.
+    _bus.addListener(_watchPlug);
   }
 
   /// The charger's AC state last seen fresh (stale readings are skipped, so a
@@ -375,6 +388,7 @@ class DashController extends ChangeNotifier {
       return;
     }
     _switching = true;
+    var adopted = false;
     try {
       final old = _backend, oldBus = _bus, oldTrip = trip;
       final released = old.chargerReleased;
@@ -383,24 +397,22 @@ class DashController extends ChangeNotifier {
       if (released) await next.setChargerReleased(true);
       next.start();
       _backend = next;
+      adopted = true;
       _commands = commands;
       _bus = BusModel(next.bus);
       if (!identical(oldTrip, trip)) oldTrip.detach();
-      trip.attach(_bus, profile);
-      faultLog.attach(next, _bus);
-      sessionLog.attach(next.bus);
-      controllerStore.attach(next, _bus);
-      powerMonitor.attach(_bus, profile);
-      trail.attach(_bus);
-      sky.attach(_bus);
-      weather.attach(_bus);
-      _attachNotices(); // Control Center: notice producers.
-      _bus.addListener(_watchPlug);
+      _attachRecorders(next);
+      _attachViews();
       _sourceError = null;
       settings.sources = config;
       notifyListeners();
       // Let dependents rebuild onto the new bus before the old one goes.
       WidgetsBinding.instance.addPostFrameCallback((_) => oldBus.dispose());
+    } on Object {
+      // Failed before the new backend took over: nothing else will ever
+      // dispose it (or the commands it claimed).
+      if (!adopted) unawaited(next.dispose());
+      rethrow;
     } finally {
       _switching = false;
     }

@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../bus_model.dart';
 import '../controller/controller_store.dart';
 import '../controller/session_recorder.dart';
 import '../dash_controller.dart';
+import '../system/export_dir.dart';
 
 /// Opens the file a recording appends to; returns its path and an appender
 /// and a closer.
@@ -21,20 +21,13 @@ class RecordingSink {
   final void Function() close;
 }
 
-/// Default [RecordingSinkOpener]: `<external files>/recordings/<name>` on
-/// Android (`/sdcard/Android/data/<package>/files/recordings`, reachable by
-/// `adb pull`), else the documents dir. Each chunk is appended
-/// synchronously, so a crash loses at most the poll being written.
+/// Default [RecordingSinkOpener]: `<export dir>/recordings/<name>`
+/// ([exportDirectory]; on Android
+/// `/sdcard/Android/data/<package>/files/recordings`, reachable by
+/// `adb pull`). Each chunk is appended synchronously, so a crash loses at
+/// most the poll being written.
 Future<RecordingSink> openRecordingFile(String fileName) async {
-  Directory? base;
-  if (Platform.isAndroid) {
-    try {
-      base = await getExternalStorageDirectory();
-    } on Object {
-      base = null;
-    }
-  }
-  base ??= await getApplicationDocumentsDirectory();
+  final base = await exportDirectory();
   final dir = Directory('${base.path}/recordings');
   await dir.create(recursive: true);
   final f = File('${dir.path}/$fileName');

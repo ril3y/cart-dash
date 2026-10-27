@@ -115,6 +115,9 @@ class ChargerBle extends ChangeNotifier {
   }
 
   /// For cart_core (charger `live`). One transport per [ChargerBle].
+  /// The running [scan]'s wait; null when none is running.
+  Completer<void>? _scanDone;
+
   ChargerConnector get connector =>
       ChargerConnector(() => _transport ??= _DashTransport(this));
 
@@ -125,19 +128,11 @@ class ChargerBle extends ChangeNotifier {
     _scanning = true;
     _nearby = const [];
     _setNote(null);
-    final done = Completer<void>();
+    final done = _scanDone = Completer<void>();
     _scanSub = _scanner.scanAll(timeout: timeout).listen(
           (all) {
             _lastAll = all;
-            _nearby = [
-              for (final a in all)
-                if (!a.isOta)
-                  NearbyDevice(
-                      id: a.deviceId,
-                      name: cleanBleName(a.name),
-                      rssi: a.rssi,
-                      isCharger: a.isCharger),
-            ];
+            _nearby = _nearbyFrom(all);
             _changed();
           },
           onError: (Object e) => _setNote(_describe(e)),
@@ -146,6 +141,10 @@ class ChargerBle extends ChangeNotifier {
           },
         );
     await done.future;
+    // Stopped (stopScan, dispose, or a newer scan): that path already
+    // cleaned up, and the newer scan owns the state now.
+    if (!identical(_scanDone, done)) return;
+    _scanDone = null;
     _scanSub = null;
     _scanning = false;
     // Every advertiser to the log, so a charger that advertises
@@ -165,6 +164,7 @@ class ChargerBle extends ChangeNotifier {
   Future<void> stopScan() async {
     await _scanSub?.cancel();
     _scanSub = null;
+    _endScanWait();
     if (_scanning) {
       _scanning = false;
       _changed();
@@ -194,19 +194,30 @@ class ChargerBle extends ChangeNotifier {
   /// heard (Charging › Connection lists them) and asks the owner to choose.
   void _offer(List<BleAdvert> all) {
     _lastAll = all;
-    _nearby = [
-      for (final a in all)
-        if (!a.isOta)
-          NearbyDevice(
-              id: a.deviceId,
-              name: cleanBleName(a.name),
-              rssi: a.rssi,
-              isCharger: a.isCharger),
-    ];
+    _nearby = _nearbyFrom(all);
     final n = _nearby.where((d) => d.isCharger).length;
     _setNote('Choose your charger in Connection '
         '($n charger${n == 1 ? '' : 's'} nearby)');
   }
+
+  /// A cancelled subscription never calls onDone: release whoever awaits
+  /// [scan] so its future does not hang.
+  void _endScanWait() {
+    final d = _scanDone;
+    _scanDone = null;
+    if (d != null && !d.isCompleted) d.complete();
+  }
+
+  /// What Connection lists from a scan's adverts (OTA bootloaders left out).
+  static List<NearbyDevice> _nearbyFrom(List<BleAdvert> all) => [
+        for (final a in all)
+          if (!a.isOta)
+            NearbyDevice(
+                id: a.deviceId,
+                name: cleanBleName(a.name),
+                rssi: a.rssi,
+                isCharger: a.isCharger),
+      ];
 
   void _setNote(String? n) {
     _note = n;
@@ -241,6 +252,7 @@ class ChargerBle extends ChangeNotifier {
     _disposed = true;
     unawaited(_statusSub?.cancel());
     unawaited(_scanSub?.cancel());
+    _endScanWait();
     super.dispose();
   }
 }

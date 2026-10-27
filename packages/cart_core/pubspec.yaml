@@ -1,9 +1,10 @@
 name: cart_core
 description: >-
-  Cart Dash core: the ONLY package that imports drivers (charger-kit's
-  lester_protocol and the excar_* packages). Picks a source per bus (sim,
-  replay, bridge, live), feeds the vehicle bus, and owns the confirmed
-  charger commands. Pure Dart.
+  Cart Dash core: the only package that drives charger and controller
+  sessions (charger-kit's lester_protocol and the excar_* packages; cart_ble
+  only supplies the BLE transport). Picks a source per bus (sim, replay,
+  bridge, live), feeds the vehicle bus, and owns the confirmed charger
+  commands. Pure Dart.
 version: 0.1.0
 publish_to: none
 

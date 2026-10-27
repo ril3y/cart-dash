@@ -72,7 +72,7 @@ class QfVolumeChannel(private val context: Context, messenger: BinaryMessenger) 
     }
 
     /** The firmware keeps its volume here (absent on any other device). */
-    private val available: Boolean by lazy { prop("sys.media.vol") != null }
+    private val available: Boolean by lazy { SysProps.get("sys.media.vol") != null }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = send(force = false)
@@ -140,16 +140,16 @@ class QfVolumeChannel(private val context: Context, messenger: BinaryMessenger) 
     // ---- reading -------------------------------------------------------
 
     private fun reading(): Map<String, Any?> {
-        val type = prop("sys.current.vol.type") ?: "media_type"
+        val type = SysProps.get("sys.current.vol.type") ?: "media_type"
         val (levelProp, defProp) = TYPE_PROPS[type] ?: TYPE_PROPS.getValue("media_type")
-        val def = prop(defProp)?.toIntOrNull() ?: 12
-        val volume = (prop(levelProp)?.toIntOrNull() ?: def).coerceIn(0, MAX)
+        val def = SysProps.get(defProp)?.toIntOrNull() ?: 12
+        val volume = (SysProps.get(levelProp)?.toIntOrNull() ?: def).coerceIn(0, MAX)
         return mapOf(
             "available" to true,
             "canSet" to (manager != null || (!vendorFailed && state() != null)),
             "volume" to volume,
             "max" to MAX,
-            "muted" to (prop("sys.mute.state") == "true"),
+            "muted" to (SysProps.get("sys.mute.state") == "true"),
             "type" to type,
         )
     }
@@ -199,15 +199,5 @@ class QfVolumeChannel(private val context: Context, messenger: BinaryMessenger) 
             vendorFailed = true
             return null
         }
-    }
-
-    /** android.os.SystemProperties.get (hidden API); null if unset or unreadable. */
-    private fun prop(key: String): String? = try {
-        val v = Class.forName("android.os.SystemProperties")
-            .getMethod("get", String::class.java, String::class.java)
-            .invoke(null, key, "") as String?
-        if (v.isNullOrEmpty()) null else v
-    } catch (_: Throwable) {
-        null
     }
 }

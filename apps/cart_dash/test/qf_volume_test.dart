@@ -2,8 +2,8 @@
 // channel, alone and inside the QF media source the rail reads.
 import 'dart:async';
 
-import 'package:cart_dash/src/media/qf_media.dart';
-import 'package:cart_dash/src/media/qf_volume.dart';
+import 'package:cart_dash/src/head_unit/units/qf/qf_media.dart';
+import 'package:cart_dash/src/head_unit/units/qf/qf_volume.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Fake {

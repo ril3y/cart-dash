@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:excar_driver/excar_driver.dart';
 import 'package:excar_protocol/excar_protocol.dart';
@@ -149,7 +150,7 @@ class CartCore {
   ///   to the FTDI cable on the head unit).
   /// - Charger: `sim` ([simCharger] or a new [SimulatedCharger]), `live`
   ///   (needs [chargerConnector] from `cart_ble`, or [liveChargerTransport]);
-  ///   `replay` / `bridge` throw [UnsupportedError] in M0.
+  ///   `replay` / `bridge` throw [UnsupportedError] (not wired yet).
   /// - [lights]: the `body.lights` input; default a [SimLightsToggle] when
   ///   the controller is simulated, otherwise none ([NoLightsInput]).
   /// - [location]: builds the `gps.*` input (the app passes the head unit's
@@ -245,7 +246,7 @@ class CartCore {
         transport = make();
       case SourceMode.replay || SourceMode.bridge:
         throw UnsupportedError(
-            'charger ${config.charger.name} is not wired in M0');
+            'charger ${config.charger.name} is not wired yet');
     }
 
     final charger = ChargerBusSource(
@@ -377,7 +378,11 @@ class CartCore {
             clock: _now);
         // ... or while the controller was being identified.
         if (await src.connect() && _started) await src.run();
-      } on Object {
+      } on Object catch (e, st) {
+        // ctrl.link 'lost' looks the same for a pulled cable and a table
+        // mismatch; the log says which.
+        developer.log('controller link lost',
+            name: 'cart_core', error: e, stackTrace: st);
         if (_started) {
           _writer.put(Keys.ctrlLink, 'lost',
               quality: config.excar.quality, source: source, at: _now());
@@ -402,7 +407,9 @@ class CartCore {
   Future<List<InputMap>> _loadInputMaps() async {
     try {
       return _inputMaps ??= await _assets._tables.inputMaps();
-    } on Object {
+    } on Object catch (e) {
+      developer.log('shipped input maps unreadable; cart profile only',
+          name: 'cart_core', error: e);
       return _inputMaps = const [];
     }
   }
@@ -475,12 +482,13 @@ class CartCore {
   /// Battery health from the charge history with `charger_health`.
   ///
   /// Sim: demo history from a separate in-memory simulator. Other modes
-  /// need the read-only history sync (M2) and throw [UnsupportedError].
+  /// need the read-only history sync (not built yet) and throw
+  /// [UnsupportedError].
   Future<BatteryHealthView> batteryHealth(
       {List<WateringLog> watering = const []}) async {
     if (config.charger != SourceMode.sim) {
-      throw UnsupportedError('battery health needs the charge-history sync '
-          '(M2); only sim history is wired in M0');
+      throw UnsupportedError('battery health needs the charge-history sync, '
+          'which is not built yet; only sim history is wired');
     }
     final (history, total) = await simulatedChargeHistory();
     return evaluateBatteryHealth(

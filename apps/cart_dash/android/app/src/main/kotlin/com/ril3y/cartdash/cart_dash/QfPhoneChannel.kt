@@ -1,7 +1,6 @@
 package com.ril3y.cartdash.cart_dash
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -65,14 +64,7 @@ class QfPhoneChannel(private val context: Context, messenger: BinaryMessenger) :
         EventChannel(messenger, "cartdash/qfbt/phone/events").setStreamHandler(this)
     }
 
-    private val available: Boolean by lazy {
-        try {
-            context.packageManager.getPackageInfo(VENDOR_PACKAGE, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
-    }
+    private val available: Boolean by lazy { context.hasPackage(VENDOR_PACKAGE) }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -108,8 +100,8 @@ class QfPhoneChannel(private val context: Context, messenger: BinaryMessenger) :
 
     private fun sendProps() {
         val s = sink ?: return
-        val connected = prop("sys.qf.bt.is.connect")?.let { it == "true" }
-        val address = prop("persist.sys.qf.bt.connect.addr")
+        val connected = SysProps.get("sys.qf.bt.is.connect")?.let { it == "true" }
+        val address = SysProps.get("persist.sys.qf.bt.connect.addr")
         if (connected == true && (address != namedAddress || phoneName == null)) {
             namedAddress = address
             phoneName = connectedName()
@@ -120,11 +112,11 @@ class QfPhoneChannel(private val context: Context, messenger: BinaryMessenger) :
         s.success(
             mapOf(
                 "type" to "props",
-                "open" to prop("sys.qf.bt.is.open")?.let { it == "true" },
+                "open" to SysProps.get("sys.qf.bt.is.open")?.let { it == "true" },
                 "connected" to connected,
                 "address" to address,
-                "unitName" to prop("persist.sys.qf.bt.local.name"),
-                "autoConnect" to prop("persist.sys.qf.bt_auto_connect")?.let { it == "true" },
+                "unitName" to SysProps.get("persist.sys.qf.bt.local.name"),
+                "autoConnect" to SysProps.get("persist.sys.qf.bt_auto_connect")?.let { it == "true" },
                 "phoneName" to if (connected == true) phoneName else null,
             )
         )
@@ -132,13 +124,7 @@ class QfPhoneChannel(private val context: Context, messenger: BinaryMessenger) :
 
     /** The connected phone's name from btBinderPool › btSettingBinder (2048). */
     private fun connectedName(): String? {
-        val pool = try {
-            Class.forName("android.os.ServiceManager")
-                .getMethod("getService", String::class.java)
-                .invoke(null, "btBinderPool") as IBinder?
-        } catch (t: Throwable) {
-            null
-        } ?: return null
+        val pool = HiddenServices.get("btBinderPool") ?: return null
         val setting = transact(pool, 512, "com.qf.btsdk.IBTBinderPool") {
             it.writeString("btSettingBinder")
         }?.let { r -> r.use { it.readStrongBinder() } } ?: return null
@@ -204,15 +190,5 @@ class QfPhoneChannel(private val context: Context, messenger: BinaryMessenger) :
         val p = logcat ?: return
         logcat = null
         p.destroy()
-    }
-
-    /** android.os.SystemProperties.get (hidden API); null if unset or unreadable. */
-    private fun prop(key: String): String? = try {
-        val v = Class.forName("android.os.SystemProperties")
-            .getMethod("get", String::class.java, String::class.java)
-            .invoke(null, key, "") as String?
-        if (v.isNullOrEmpty()) null else v
-    } catch (_: Throwable) {
-        null
     }
 }

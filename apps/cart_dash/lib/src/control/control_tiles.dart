@@ -204,7 +204,7 @@ String chargerTileState(BusModel bus) {
     return postChargeLine(stage) ??
         (stage == null || stage.isEmpty || stage == 'idle'
             ? 'Charging'
-            : '${stage[0].toUpperCase()}${stage.substring(1)}');
+            : stageWord(stage));
   }
   if (bus.flag(Keys.chargerOtherClient) ?? false) return 'On phone';
   return switch (bus.text(Keys.chargerLink)) {

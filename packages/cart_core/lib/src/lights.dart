@@ -4,10 +4,10 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 
 /// Where `body.lights` comes from.
 ///
-/// Real source (later, `cart_platform`): the head unit's ILL wire on the
-/// cart's 12 V headlight feed, reported by the QF001 firmware as the
-/// `com.qf.action.headlight_state` broadcast (verify in M1). The motor
-/// controller has no light inputs.
+/// Real source (not wired yet; it would come from the app's HeadUnit layer):
+/// the head unit's ILL wire on the cart's 12 V headlight feed, reported by
+/// the QF001 firmware as the `com.qf.action.headlight_state` broadcast
+/// (unverified). The motor controller has no light inputs.
 abstract interface class LightsInput {
   Stream<bool> get changes;
   bool? get current;

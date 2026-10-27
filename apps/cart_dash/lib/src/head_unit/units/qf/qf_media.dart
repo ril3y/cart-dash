@@ -4,9 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
-import '../bluetooth/phone_bluetooth.dart';
+import '../../../bluetooth/phone_bluetooth.dart';
 
-import 'head_unit_volume.dart';
+import '../../../media/head_unit_volume.dart';
 
 /// The firmware Bluetooth app's music commands (com.qf.action.BT.MUSIC.CONTROL).
 abstract final class QfCommand {

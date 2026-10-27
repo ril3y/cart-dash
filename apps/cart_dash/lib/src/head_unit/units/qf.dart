@@ -3,16 +3,18 @@ import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
 import '../../bluetooth/phone_bluetooth.dart';
-import '../../bluetooth/qf_phone_bluetooth.dart';
 import '../../controller/usb_serial_link.dart' show usbSerialConnector;
+import '../../head_unit_frame.dart' show kHeadUnitSize;
 import '../../map/android_location.dart';
-import '../../media/qf_media.dart';
-import '../../media/qf_volume.dart';
 import '../../wifi/android_wifi.dart';
 import '../../wifi/wifi_source.dart';
 import '../audio/head_unit_audio.dart';
 import '../audio/qf_audio.dart';
 import '../head_unit.dart';
+import 'android_system.dart';
+import 'qf/qf_media.dart';
+import 'qf/qf_phone_bluetooth.dart';
+import 'qf/qf_volume.dart';
 
 /// One head-unit model on the QF platform: only what differs between
 /// models (name, screen, harness), never the platform behaviour itself.
@@ -43,7 +45,7 @@ final List<QfModel> kQfModels = [
   QfModel(
       id: 'k706',
       name: 'ROCO K706',
-      screenSize: const Size(1280, 720),
+      screenSize: kHeadUnitSize,
       matches: (id) =>
           id.model == 'K706' || (id.fingerprint ?? '').contains('/K706')),
 ];
@@ -61,7 +63,7 @@ QfModel qfModelFor(HeadUnitIdentity identity) => kQfModels
 /// QF-generic lives here — the firmware's Bluetooth music and volume,
 /// Wi-Fi, the Unisoc location service's GPS quirk; a [model] only adds
 /// model data. The cart is wired to the unit, so sources default to live.
-class QfHeadUnit extends HeadUnit {
+class QfHeadUnit extends HeadUnit with AndroidSystem {
   QfHeadUnit(super.identity, {QfModel? model})
       : model = model ?? qfModelFor(identity);
 
@@ -83,6 +85,11 @@ class QfHeadUnit extends HeadUnit {
 
   /// Cart Dash is the whole screen: its own 56 px status bar replaces the
   /// firmware's, which a swipe from the edge brings back for a moment.
+  @override
+  List<String> get platformIdentity => [
+        if (identity.prop('ro.qf.platform') case final p?) 'QF $p',
+      ];
+
   @override
   Future<void> takeScreen() =>
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);

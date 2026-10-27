@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'head_unit_volume.dart';
+import '../../../media/head_unit_volume.dart';
 
-export 'head_unit_volume.dart';
+export '../../../media/head_unit_volume.dart';
 
 /// The QF firmware's volume (ROCO K706) through MainActivity's
 /// `cartdash/qfvolume` channels (QfVolumeChannel.kt): the level of the

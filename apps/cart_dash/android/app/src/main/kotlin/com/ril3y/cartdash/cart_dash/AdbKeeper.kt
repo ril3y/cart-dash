@@ -42,9 +42,15 @@ object AdbKeeper {
     /** Re-assert at most this often, so a fight with the vendor can't spin. */
     private const val MIN_GAP_MS = 2000L
 
+    /** The vendor's key-on check runs a little after ACC_ON; look again then. */
+    private const val ACC_SETTLE_MS = 5000L
+
     private val main = Handler(Looper.getMainLooper())
     private var started = false
     private var lastWrite = 0L
+
+    /** A throttled retry is already queued (at most one at a time). */
+    private var retryPending = false
 
     fun granted(ctx: Context): Boolean =
         ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) ==
@@ -67,7 +73,13 @@ object AdbKeeper {
         if (!keepOn(ctx) || !granted(ctx) || adbOn(ctx)) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastWrite < MIN_GAP_MS) {
-            main.postDelayed({ ensure(ctx, reason) }, MIN_GAP_MS)
+            if (!retryPending) {
+                retryPending = true
+                main.postDelayed({
+                    retryPending = false
+                    ensure(ctx, reason)
+                }, MIN_GAP_MS)
+            }
             return
         }
         lastWrite = now
@@ -96,7 +108,7 @@ object AdbKeeper {
         app.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 ensure(app, "acc on")
-                main.postDelayed({ ensure(app, "acc on +5s") }, 5000L)
+                main.postDelayed({ ensure(app, "acc on +5s") }, ACC_SETTLE_MS)
             }
         }, IntentFilter(ACC_ON))
         ensure(app, "start")
@@ -142,13 +154,6 @@ class AdbChannel(private val context: Context, messenger: BinaryMessenger) :
         "tcpPort" to tcpPort(),
     )
 
-    private fun tcpPort(): String? = try {
-        val c = Class.forName("android.os.SystemProperties")
-        val get = c.getMethod("get", String::class.java)
-        (get.invoke(null, "persist.adb.tcp.port") as String).ifEmpty {
-            get.invoke(null, "service.adb.tcp.port") as String
-        }.ifEmpty { null }
-    } catch (e: Exception) {
-        null
-    }
+    private fun tcpPort(): String? =
+        SysProps.get("persist.adb.tcp.port") ?: SysProps.get("service.adb.tcp.port")
 }

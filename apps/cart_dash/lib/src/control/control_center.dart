@@ -1,14 +1,13 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:ui' show ImageFilter;
 
 import 'package:cart_ui/cart_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../dash_controller.dart';
+import '../shell/status_bar.dart' show StatusBar;
 import 'control_panel.dart';
 import 'panel_brightness.dart';
 import 'shade_guard.dart';
@@ -174,9 +173,9 @@ class ControlCenter extends ChangeNotifier {
   }
 }
 
-/// Collapses Android's shade; null off Android. Tests replace it.
-ShadeGuard? Function() shadeGuardFactory =
-    () => !kIsWeb && Platform.isAndroid ? ShadeGuard() : null;
+/// Tests: replaces the head unit's shade guard (`HeadUnit.shadeGuard()`,
+/// collapses Android's shade; none off Android).
+ShadeGuard? Function()? shadeGuardFactory;
 
 /// Provides the [ControlCenter] (and the brightness the panel's slider
 /// uses) to the top bar and the layer.
@@ -220,7 +219,7 @@ class ControlCenterHost extends StatefulWidget {
       required this.child,
       required this.infoWidth,
       this.infoOnRight = false,
-      this.top = 56});
+      this.top = StatusBar.height});
   final Widget child;
   final double infoWidth;
   final bool infoOnRight;
@@ -233,21 +232,26 @@ class ControlCenterHost extends StatefulWidget {
 class _ControlCenterHostState extends State<ControlCenterHost>
     with SingleTickerProviderStateMixin {
   late final ControlCenter _center = ControlCenter(vsync: this);
-  final ShadeGuard? _shade = shadeGuardFactory();
-  final BrightnessDimmer? _brightness = switch (panelBrightnessFactory()) {
-    final b? => BrightnessDimmer(b),
-    null => null,
-  };
-  final StatusBarHider? _statusBar = switch (systemBarsFactory()) {
-    final b? => StatusBarHider(b),
-    null => null,
-  };
+  late final ShadeGuard? _shade;
+  late final BrightnessDimmer? _brightness;
+  late final StatusBarHider? _statusBar;
   DashController? _dash;
   (String, String?)? _page;
 
   @override
   void initState() {
     super.initState();
+    // From the head unit; the test hooks win when set.
+    final unit = DashScope.read(context).headUnit;
+    _shade =
+        shadeGuardFactory != null ? shadeGuardFactory!() : unit?.shadeGuard();
+    final brightness = panelBrightnessFactory != null
+        ? panelBrightnessFactory!()
+        : unit?.panelBrightness();
+    _brightness = brightness == null ? null : BrightnessDimmer(brightness);
+    final bars =
+        systemBarsFactory != null ? systemBarsFactory!() : unit?.systemBars();
+    _statusBar = bars == null ? null : StatusBarHider(bars);
     _shade?.start();
     unawaited(_statusBar?.load());
     unawaited(_brightness?.load());

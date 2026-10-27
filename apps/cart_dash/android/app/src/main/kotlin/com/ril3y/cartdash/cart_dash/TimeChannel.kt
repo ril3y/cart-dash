@@ -47,7 +47,7 @@ class TimeChannel(private val context: Context, messenger: BinaryMessenger) :
     private fun status(): Map<String, Any?> {
         val r = context.contentResolver
         return mapOf(
-            "zone" to (prop(ZONE_PROP) ?: TimeZone.getDefault().id),
+            "zone" to (SysProps.get(ZONE_PROP) ?: TimeZone.getDefault().id),
             "utcMillis" to System.currentTimeMillis(),
             "autoTime" to globalInt(r, Settings.Global.AUTO_TIME),
             "autoTimeZone" to globalInt(r, Settings.Global.AUTO_TIME_ZONE),
@@ -68,10 +68,8 @@ class TimeChannel(private val context: Context, messenger: BinaryMessenger) :
         }
         // 2. The property AlarmManagerService itself writes (and re-applies at boot).
         try {
-            Class.forName("android.os.SystemProperties")
-                .getMethod("set", String::class.java, String::class.java)
-                .invoke(null, ZONE_PROP, id)
-            if (prop(ZONE_PROP) == id) return done(id, "property")
+            SysProps.set(ZONE_PROP, id)
+            if (SysProps.get(ZONE_PROP) == id) return done(id, "property")
         } catch (e: Throwable) {
             errors += "SystemProperties: ${e.javaClass.simpleName}"
         }
@@ -79,14 +77,14 @@ class TimeChannel(private val context: Context, messenger: BinaryMessenger) :
         try {
             val p = ProcessBuilder("setprop", ZONE_PROP, id).redirectErrorStream(true).start()
             p.waitFor(3, TimeUnit.SECONDS)
-            if (prop(ZONE_PROP) == id) return done(id, "setprop")
+            if (SysProps.get(ZONE_PROP) == id) return done(id, "setprop")
             errors += "setprop: exit ${runCatching { p.exitValue() }.getOrNull()}"
         } catch (e: Throwable) {
             errors += "setprop: ${e.javaClass.simpleName}"
         }
         return mapOf(
             "ok" to false,
-            "zone" to prop(ZONE_PROP),
+            "zone" to SysProps.get(ZONE_PROP),
             "error" to "The system refused the change (${errors.joinToString("; ")})",
         )
     }
@@ -94,7 +92,7 @@ class TimeChannel(private val context: Context, messenger: BinaryMessenger) :
     private fun done(id: String, method: String): Map<String, Any?> {
         // This process caches its zone from launch; follow the change here too.
         TimeZone.setDefault(TimeZone.getTimeZone(id))
-        return mapOf("ok" to true, "method" to method, "zone" to (prop(ZONE_PROP) ?: id))
+        return mapOf("ok" to true, "method" to method, "zone" to (SysProps.get(ZONE_PROP) ?: id))
     }
 
     private fun openDateSettings(): Boolean = try {
@@ -108,16 +106,6 @@ class TimeChannel(private val context: Context, messenger: BinaryMessenger) :
 
     private fun globalInt(r: android.content.ContentResolver, key: String): Boolean? = try {
         Settings.Global.getInt(r, key) != 0
-    } catch (_: Throwable) {
-        null
-    }
-
-    /** android.os.SystemProperties.get (hidden API); null if unset or unreadable. */
-    private fun prop(key: String): String? = try {
-        val v = Class.forName("android.os.SystemProperties")
-            .getMethod("get", String::class.java, String::class.java)
-            .invoke(null, key, "") as String?
-        if (v.isNullOrEmpty()) null else v
     } catch (_: Throwable) {
         null
     }

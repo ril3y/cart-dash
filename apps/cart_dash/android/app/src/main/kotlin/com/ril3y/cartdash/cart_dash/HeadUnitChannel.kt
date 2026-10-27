@@ -45,39 +45,13 @@ class HeadUnitChannel(context: Context, messenger: BinaryMessenger) {
                 "identity" -> result.success(
                     mapOf(
                         "sdkInt" to Build.VERSION.SDK_INT,
-                        "props" to PROPS.mapNotNull { k -> prop(k)?.let { k to it } }.toMap(),
-                        "services" to SERVICES.filter(::hasService),
-                        "packages" to PACKAGES.filter(::hasPackage),
+                        "props" to PROPS.mapNotNull { k -> SysProps.get(k)?.let { k to it } }.toMap(),
+                        "services" to SERVICES.filter(HiddenServices::has),
+                        "packages" to PACKAGES.filter(app::hasPackage),
                     )
                 )
                 else -> result.notImplemented()
             }
         }
-    }
-
-    /** android.os.SystemProperties.get (hidden API); null if unset or unreadable. */
-    private fun prop(key: String): String? = try {
-        val v = Class.forName("android.os.SystemProperties")
-            .getMethod("get", String::class.java, String::class.java)
-            .invoke(null, key, "") as String?
-        if (v.isNullOrEmpty()) null else v
-    } catch (_: Throwable) {
-        null
-    }
-
-    /** android.os.ServiceManager.checkService (hidden API): looks, never binds. */
-    private fun hasService(name: String): Boolean = try {
-        Class.forName("android.os.ServiceManager")
-            .getMethod("checkService", String::class.java)
-            .invoke(null, name) != null
-    } catch (_: Throwable) {
-        false
-    }
-
-    private fun hasPackage(name: String): Boolean = try {
-        app.packageManager.getPackageInfo(name, 0)
-        true
-    } catch (_: Throwable) {
-        false
     }
 }

@@ -124,7 +124,7 @@ in the UI.
 | # | Where | What | Class |
 |---|---|---|---|
 | 46 | `apps/cart_dash/android/app/src/main/kotlin/com/ril3y/cartdash/cart_dash/QfBluetoothChannel.kt:44-47,148-155` | `com.qf.bluetooth`, `com.qf.action.BT.MUSIC.CONTROL/INFO`, `BT_STATE`, props `sys.qf.bt.*`, `persist.sys.qf.bt.connect.addr` | HU (data in `media.qf`; Kotlin reads names from a map passed at channel init) |
-| 47 | `apps/cart_dash/lib/src/media/qf_media.dart:40-41` | `cartdash/qfbt` channels | HU (code; capability `mediaSource()`) |
+| 47 | `apps/cart_dash/lib/src/head_unit/units/qf/qf_media.dart:40-41` | `cartdash/qfbt` channels | HU (code; capability `mediaSource()`) |
 | 48 | `apps/cart_dash/lib/src/wifi/android_wifi.dart:17-18`; `android/app/build.gradle.kts:32` `targetSdk = 28` | Legacy WifiManager join | HU (capability) + build constraint |
 | 49 | `packages/cart_core/lib/src/lights.dart:7-10` | Says ILL is "`com.qf.action.headlight_state` broadcast". **Wrong**: the verified source is the prop `sys.qf.vehicle.headlight_state` (k706.md "Illumination") | HU (`illumination.prop`) — fix the comment when the ILL input lands |
 | 50 | `android/.../AndroidManifest.xml:45-49` | HOME intent filter | HU build (all units); the K706 also needs `persist.sys.qf.launcher` (HU `launcher`) |

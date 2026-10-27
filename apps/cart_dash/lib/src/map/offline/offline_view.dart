@@ -26,6 +26,7 @@ class _OfflineMapsViewState extends State<OfflineMapsView> {
   final _zip = TextEditingController();
   double _radius = OfflineMaps.defaultRadiusMiles;
   ZipCodes? _zips;
+  bool _loadingZips = false;
 
   @override
   void initState() {
@@ -38,10 +39,15 @@ class _OfflineMapsViewState extends State<OfflineMapsView> {
     super.didChangeDependencies();
     final maps = context.dash.offlineMaps;
     _zips = maps.zips;
-    if (_zips == null) {
+    // Once per page: didChangeDependencies runs again on every inherited
+    // change, and each run used to start another load of the 784 KB CSV.
+    if (_zips == null && !_loadingZips) {
+      _loadingZips = true;
       unawaited(rootBundle.loadString('assets/map/us_zip.csv').then((s) {
         maps.zips ??= ZipCodes.parse(s);
         if (mounted) setState(() => _zips = maps.zips);
+      }, onError: (Object e) {
+        debugPrint('offline maps: ZIP table unreadable ($e)');
       }));
     }
   }

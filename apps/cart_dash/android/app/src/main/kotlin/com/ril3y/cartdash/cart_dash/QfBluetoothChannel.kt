@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
@@ -70,14 +69,7 @@ class QfBluetoothChannel(private val context: Context, messenger: BinaryMessenge
         EventChannel(messenger, "cartdash/qfbt/events").setStreamHandler(this)
     }
 
-    private val available: Boolean by lazy {
-        try {
-            context.packageManager.getPackageInfo(VENDOR_PACKAGE, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
-    }
+    private val available: Boolean by lazy { context.hasPackage(VENDOR_PACKAGE) }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -91,7 +83,7 @@ class QfBluetoothChannel(private val context: Context, messenger: BinaryMessenge
                         .putString("title", title)
                         .putString("artist", artist)
                         .putString("album", album)
-                        .putString("address", prop("persist.sys.qf.bt.connect.addr"))
+                        .putString("address", SysProps.get("persist.sys.qf.bt.connect.addr"))
                         .remove("durationMs")
                         .apply()
                     pendingLength = true
@@ -168,10 +160,10 @@ class QfBluetoothChannel(private val context: Context, messenger: BinaryMessenge
 
     private fun sendProps() {
         val s = sink ?: return
-        val connected = prop("sys.qf.bt.is.connect")
-        val progress = prop("sys.qf.bt.music.progress")?.split(",")
+        val connected = SysProps.get("sys.qf.bt.is.connect")
+        val progress = SysProps.get("sys.qf.bt.music.progress")?.split(",")
         val durationMs = progress?.getOrNull(1)?.trim()?.toIntOrNull()
-        val address = prop("persist.sys.qf.bt.connect.addr")
+        val address = SysProps.get("persist.sys.qf.bt.connect.addr")
         if (pendingLength && durationMs != null && durationMs > 0) {
             prefs.edit().putInt("durationMs", durationMs).apply()
             pendingLength = false
@@ -196,20 +188,10 @@ class QfBluetoothChannel(private val context: Context, messenger: BinaryMessenge
                 "type" to "props",
                 "connected" to connected?.let { it == "true" },
                 "address" to address,
-                "playState" to prop("sys.qf.bt.music.state")?.toIntOrNull(),
+                "playState" to SysProps.get("sys.qf.bt.music.state")?.toIntOrNull(),
                 "positionMs" to progress?.getOrNull(0)?.trim()?.toIntOrNull(),
                 "durationMs" to durationMs,
             )
         )
-    }
-
-    /** android.os.SystemProperties.get (hidden API); null if unset or unreadable. */
-    private fun prop(key: String): String? = try {
-        val v = Class.forName("android.os.SystemProperties")
-            .getMethod("get", String::class.java, String::class.java)
-            .invoke(null, key, "") as String?
-        if (v.isNullOrEmpty()) null else v
-    } catch (_: Throwable) {
-        null
     }
 }

@@ -32,7 +32,8 @@ class DashApp extends StatelessWidget {
     return DashScope(
       controller: controller,
       child: ListenableBuilder(
-        listenable: Listenable.merge([controller, controller.settings]),
+        // The controller forwards every settings change already.
+        listenable: controller,
         builder: (context, _) => _Schedule(
           now: controller.now,
           onMinute: controller.sky.update,
