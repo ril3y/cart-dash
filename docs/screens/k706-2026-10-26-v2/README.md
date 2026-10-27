@@ -26,4 +26,14 @@ The cart was parked and plugged in, with the Lester charger in its post-charge b
 | 13-settings.png | Settings |
 | 14-sound.png | Sound: presets, 10-band neutral EQ over the unit's 16 bands, balance/fader pad, loudness |
 
+Added later the same evening, one per build (see the setup guide's change log):
+
+| File | Screen |
+|---|---|
+| 15-home-tide-marks.png | Home: Tides widget with high/low marks |
+| 16-home-less-padding.png | Home: stage with less padding and a wider arch |
+| 17-media-v2.png | Media rework: big cover, "+" for Add phone, read-only progress |
+| 18-bluetooth.png | Settings › Bluetooth: unit name, PIN, connected phone, charger link |
+| 19-control-center.png | Control Center (pull down on the top bar) |
+
 Set 1 (before these changes) is in `../k706-2026-10-26/`.
