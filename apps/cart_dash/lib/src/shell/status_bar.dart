@@ -390,13 +390,20 @@ class _Bluetooth extends StatelessWidget {
       builder: (context, s, _) {
         final phone = s.source;
         return Semantics(
+          button: true,
           label: phone == null
               ? 'Bluetooth: no phone'
               : 'Bluetooth: ${phone.name}',
-          child: Icon(Icons.bluetooth_rounded,
-              key: const Key('status.bluetooth'),
-              size: 26,
-              color: phone == null ? p.textFaint : p.text),
+          // Cart Dash's own Settings › Bluetooth, never Android's.
+          child: GestureDetector(
+            key: const Key('status.bluetooth.tap'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => context.dashRead.openSettings('bluetooth'),
+            child: Icon(Icons.bluetooth_rounded,
+                key: const Key('status.bluetooth'),
+                size: 26,
+                color: phone == null ? p.textFaint : p.text),
+          ),
         );
       },
     );

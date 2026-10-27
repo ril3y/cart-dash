@@ -390,7 +390,7 @@ class MediaPane extends StatelessWidget {
         CartTile(
           key: const Key('media.addPhone'),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 0),
-          onTap: () => _addPhone(context, m),
+          onTap: () => context.dashRead.openSettings('addphone', kMediaAppId),
           child: SizedBox(
             height: 64,
             child: Row(children: [
@@ -403,25 +403,6 @@ class MediaPane extends StatelessWidget {
         ),
       ]);
     }));
-  }
-
-  static Future<void> _addPhone(BuildContext context, MediaSource m) async {
-    final note = await m.addPhone();
-    if (!context.mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (c) => AlertDialog(
-        key: const Key('media.addPhone.sheet'),
-        title: const Text('Add phone'),
-        content: SizedBox(width: 420, child: Text(note)),
-        actions: [
-          FilledButton(
-              key: const Key('media.addPhone.ok'),
-              onPressed: () => Navigator.pop(c),
-              child: const Text('OK')),
-        ],
-      ),
-    );
   }
 }
 

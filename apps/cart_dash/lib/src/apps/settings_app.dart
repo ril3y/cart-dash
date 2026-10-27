@@ -2,6 +2,9 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../bluetooth/add_phone_page.dart';
+import '../bluetooth/bluetooth_page.dart';
+import '../bluetooth/phone_bluetooth.dart';
 import '../bus_model.dart';
 import '../cart_profile.dart';
 import '../dash_controller.dart';
@@ -19,6 +22,7 @@ import '../time/time_page.dart';
 import '../time/wall_clock.dart';
 import '../wifi/wifi_page.dart';
 import '../wifi/wifi_source.dart';
+import 'charger_connection.dart' show ChargerConnectionView;
 import 'faults_page.dart';
 
 /// Body colours offered by the picker (white = the render as-is).
@@ -50,6 +54,19 @@ class SettingsPane extends StatelessWidget {
         'faults' => FaultsPage(onBack: back),
         'wifi' when dash.wifi != null =>
           WifiPage(wifi: dash.wifi!, onBack: back),
+        'bluetooth' => BluetoothPage(
+            onBack: back,
+            onAddPhone: () => dash.openSettings('addphone'),
+            onCharger: () => dash.openSettings('chargerlink')),
+        // From Media's Phones too; Back returns where it came from.
+        'addphone' => AddPhonePage(
+            phone: dash.phoneBluetooth,
+            onBack: switch (dash.settingsBackApp) {
+              final app? => () => dash.open(app),
+              null => () => dash.openSettings('bluetooth'),
+            }),
+        'chargerlink' =>
+          ChargerConnectionView(onBack: () => dash.openSettings('bluetooth')),
         'display' =>
           _Page(title: 'Display', onBack: back, child: const _DisplaySection()),
         'topbar' => _Page(
@@ -116,6 +133,17 @@ class _Root extends StatelessWidget {
                 'wifi', Icons.wifi_rounded, 'Wi-Fi',
                 value: !w.enabled ? 'Off' : (w.ssid ?? 'Not connected')),
           ),
+        if (dash.phoneBluetooth case final bt?)
+          ValueListenableBuilder<PhoneBtState>(
+            valueListenable: bt.state,
+            builder: (context, s, _) => _Entry(
+                'bluetooth', Icons.bluetooth_rounded, 'Bluetooth',
+                value: s.connected
+                    ? s.phoneLabel
+                    : (s.enabled == false ? 'Off' : 'No phone')),
+          )
+        else
+          _Entry('bluetooth', Icons.bluetooth_rounded, 'Bluetooth'),
         _Entry('display', Icons.contrast_rounded, 'Display',
             value: switch (dash.settings.theme) {
               ThemeChoice.auto => 'Auto',
@@ -517,7 +545,9 @@ class _Swatch extends StatelessWidget {
         height: 14,
         margin: const EdgeInsets.only(left: 6),
         decoration: BoxDecoration(
-            color: c, shape: BoxShape.circle, border: Border.all(color: p.line)));
+            color: c,
+            shape: BoxShape.circle,
+            border: Border.all(color: p.line)));
     return ColoredBox(
       color: p.surface,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -682,22 +712,21 @@ class _ChargerSectionState extends State<_ChargerSection> {
         padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
         child: Row(children: [
           Expanded(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Charger command notice',
-                      style: context.type.body
-                          .copyWith(fontWeight: FontWeight.w600)),
-                  Text(
-                      key: const Key('settings.chargerNotice.status'),
-                      acceptedAt != null
-                          ? 'Accepted ${shortDateText(acceptedAt, dash.now())}'
-                              ' · not shown again'
-                          : accepted
-                              ? 'Accepted until the dash restarts'
-                              : 'Shown before the first Start or Stop',
-                      style: context.type.caption),
-                ]),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Charger command notice',
+                  style:
+                      context.type.body.copyWith(fontWeight: FontWeight.w600)),
+              Text(
+                  key: const Key('settings.chargerNotice.status'),
+                  acceptedAt != null
+                      ? 'Accepted ${shortDateText(acceptedAt, dash.now())}'
+                          ' · not shown again'
+                      : accepted
+                          ? 'Accepted until the dash restarts'
+                          : 'Shown before the first Start or Stop',
+                  style: context.type.caption),
+            ]),
           ),
           const SizedBox(width: 12),
           TextButton(

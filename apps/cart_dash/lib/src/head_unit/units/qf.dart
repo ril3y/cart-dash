@@ -2,6 +2,8 @@ import 'package:cart_core/cart_core.dart' show LocationSource, SerialConnector;
 import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
+import '../../bluetooth/phone_bluetooth.dart';
+import '../../bluetooth/qf_phone_bluetooth.dart';
 import '../../controller/usb_serial_link.dart' show usbSerialConnector;
 import '../../map/android_location.dart';
 import '../../media/qf_media.dart';
@@ -105,6 +107,11 @@ class QfHeadUnit extends HeadUnit {
 
   @override
   HeadUnitVolume? volume() => QfVolume();
+
+  /// The phone is on the external module the vendor app runs: its name,
+  /// PIN and link from that app's props and logs.
+  @override
+  PhoneBluetooth? phoneBluetooth() => QfPhoneBluetooth();
 
   /// WifiManager joins: the APK targets API 28 for this (a build-time
   /// constraint, not something the unit can switch).

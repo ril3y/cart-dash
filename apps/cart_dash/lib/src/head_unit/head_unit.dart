@@ -2,6 +2,7 @@ import 'package:cart_core/cart_core.dart'
     show LocationSource, SerialConnector, SourceConfig, SourceMode;
 import 'package:media_source/media_source.dart';
 
+import '../bluetooth/phone_bluetooth.dart';
 import '../media/head_unit_volume.dart';
 import '../wifi/wifi_source.dart';
 import 'audio/head_unit_audio.dart';
@@ -58,6 +59,11 @@ abstract class HeadUnit {
 
   /// Wi-Fi Cart Dash can manage; null = no Wi-Fi page.
   WifiSource? wifi() => null;
+
+  /// The phone's Bluetooth as Settings › Bluetooth and the Add phone guide
+  /// read it (the unit's name, the PIN, the connected phone); null = those
+  /// pages say the unit does not share it.
+  PhoneBluetooth? phoneBluetooth() => null;
 
   /// Sound shaping (EQ, balance/fader, loudness); null = no Sound page.
   /// One instance per call, so take it once (main.dart hands it to

@@ -2,6 +2,7 @@
 // the trip detail, what a controller without some keys gets, and the
 // minimum-length setting.
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/apps/settings_app.dart' show SettingsPane;
 import 'package:cart_dash/src/apps/trips_app.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
@@ -154,6 +155,11 @@ void main() {
     final c =
         controllerFor(FakeBackend(values: parked()), app: 'builtin.settings');
     await pumpDash(tester, c);
+    // Below the fold since Settings › Bluetooth.
+    await tester.scrollUntilVisible(
+        find.byKey(const Key('settings.page.trips')), 200,
+        scrollable: find.descendant(
+            of: find.byType(SettingsPane), matching: find.byType(Scrollable)));
     expect(find.text('Kept past 500 yd'), findsOneWidget);
     await tapKey(tester, 'settings.page.trips');
     await tester.tap(find.text('1 mi'));
