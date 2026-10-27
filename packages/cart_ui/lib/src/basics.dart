@@ -4,33 +4,6 @@ import 'package:flutter/material.dart';
 
 import 'tokens.dart';
 
-/// A borderless soft panel (sheets and dialogs). Not for stats: stats are
-/// plain text.
-class CartPanel extends StatelessWidget {
-  const CartPanel({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(20),
-    this.color,
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ?? context.palette.surface,
-        borderRadius: BorderRadius.circular(CartMetrics.tileRadius),
-      ),
-      child: child,
-    );
-  }
-}
-
 /// The soft rounded tile for tappable things (home tiles, app tiles, list
 /// rows that open something). Darkens while pressed; a faint top highlight
 /// and a soft drop shadow in the light theme, flat at night.

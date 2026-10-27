@@ -284,37 +284,6 @@ class _GlowPainter extends CustomPainter {
       o.color != color;
 }
 
-/// Soft coloured glow along the bottom of the art (charging = green,
-/// fault = red).
-class UnderGlow extends StatelessWidget {
-  const UnderGlow({super.key, required this.color, required this.on});
-  final Color color;
-  final bool on;
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: AnimatedOpacity(
-        opacity: on ? 1 : 0,
-        duration: const Duration(milliseconds: 400),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: const Alignment(0, 1.05),
-              radius: .9,
-              colors: [
-                color.withValues(alpha: .45),
-                color.withValues(alpha: 0)
-              ],
-            ),
-          ),
-          child: const SizedBox.expand(),
-        ),
-      ),
-    );
-  }
-}
-
 /// Vector stand-in for the cart render: a side view (6 seats in 3 rows,
 /// roof on posts, lifted knobby tyres). Used when no render is bundled.
 class CartSilhouette extends StatelessWidget {

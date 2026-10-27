@@ -19,7 +19,7 @@ vehicle bus or imports a driver.
 - Values: `ValueText` (stale = greyed, null = em dash), `SmoothNumber`
   (eases 10 Hz bus values), `PhaseTrack`, `Sparkline` (fl_chart).
 - Art: `CartArtFrame`, `RecolorableImage` (mask x colour, multiply),
-  `HeadlightGlow`, `UnderGlow`, `PackSlab`, `ChargePortGlow`,
+  `HeadlightGlow`, `PackSlab`,
   `CartSilhouette` (vector fallback).
 
 `flutter test` includes a component sheet golden in day and night.
