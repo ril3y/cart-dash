@@ -44,7 +44,7 @@ Repos: Cart Dash `/Volumes/External/projects/binextool/cart-dash`; BattleMesh 2.
 - A new **Messages** app uses the same console session (USB or BLE): `inbox since`, `send`, `dm send`, live `[DM]`/`[BC]` lines, and delivery/read receipts.
 - The box is on ACC, so **the cart is off the mesh while parked**. Messages meant for the owner arrive on the phone's own BM2 node. The head unit keeps the cart's history.
 - History is stored on the head unit, because the box inbox is RAM-only (32 records) and is lost on reboot and at key-off.
-- While the cart is moving, the keyboard is replaced by quick replies and "tap to hear".
+- No driving lockout for Messages (owner, 2026-10-27): typing and message text work the same parked or moving. Design of record: `2026-10-27-messages-app.md`.
 - Message text is restricted to printable ASCII, up to 120 bytes. This is a safety rule: a stray CR in a message would run a second console command (section 5).
 
 **4. "USB: BM2 supports USB and commands, so we could run the whole thing wired, right?"**
@@ -607,20 +607,8 @@ It backs `relay=sim`, the unit tests and the golden screenshots.
 - **Home widget:** a Lighting widget (2–3 favourite comfort toggles plus a box status dot), which `home-widgets-design.md` deferred until real control existed. Guarded accessories do not appear on it.
 
 **Messages (new, `builtin.messages`)**
-- **Views:** conversations (a Broadcast channel plus one per DM peer, named by `fav` petname) and a thread view.
-- **Composer:**
-  - 120-byte counter and an ASCII-only warning;
-  - quick-reply chips, editable by the owner;
-  - keyboard only when parked.
-- **Moving** means `drive.speed_mph` above 2 for at least 2 s, falling back to `gps.speed_mph`. If neither key is live (EXCAR not connected yet, no GPS fix), the cart counts as **moving**, so the keyboard stays locked until a speed source reads under 2 mph. The owner can override this in Settings, which is the escape hatch while EXCAR has not landed (Q4). While moving:
-  - the banner shows the sender, "Tap to hear" (TTS) and 4 quick replies;
-  - text preview is off by default.
-- **Notifications** (shell-level banner fed by `MeshService`):
-  - DM: chime and banner.
-  - Broadcast: silent badge.
-  - Unknown broadcasters are collapsed into one row and never read aloud.
-  - At most one banner every 5 s.
-- **Optional auto-reply "Driving, will reply":** off by default, DMs only, at most once per peer every 10 minutes, and never in reply to another auto-reply.
+- **Superseded 2026-10-27** by `2026-10-27-messages-app.md` (the design of record for the app). The owner's answers removed the driving rules this section used to carry: no keyboard lock and no moving definition for Messages, message text always shown (banner and widget included), quick replies are ordinary chips, and no auto-reply. "Tap to hear" stays as an extra action.
+- Still true here: conversations are a Broadcast channel plus one per DM peer, named by petname; 120-byte printable-ASCII text (section 5); a shell-level banner fed by `MeshService` (DM: chime and banner; broadcast: badge; at most one banner every 5 s).
 
 **Settings › Devices › Relay box**
 - **Status card:**
@@ -705,7 +693,7 @@ Port 9876 (wireless ADB) is already a release blocker in the main design.
 | 11 | Binding | nodeId / nodeId / nodeId + key fingerprint | **nodeId + public-key fingerprint.** `identity` emits both (`IdentityCommand.h:42-43`). |
 | 12 | Text safety | none / sanitizer / sanitizer + fuzz | **Sanitizer + fuzz, narrowed to printable ASCII**, because receivers turn non-ASCII into `.` (`DmSerialCallback.cpp:133`). |
 | 13 | Key-off | app key-off policy / keyed feed / loads on ACC 12 V | **Box and loads on ACC 12 V, loads on NO contacts** (2026-10-24). |
-| 14 | Typing while moving | owner's call / off above 3 mph / off above 2 mph for 2 s + TTS | **D3 default**, tunable; owner question Q4. |
+| 14 | Typing while moving | owner's call / off above 3 mph / off above 2 mph for 2 s + TTS | **D3 default**, tunable; owner question Q4. Superseded 2026-10-27: no lockout for Messages (Q4 closed). |
 | 15 | Enrolment mask | relay + EXT noted / — / relay only | **Always explicit.** All six relays are one category (`CtrlAuthStore.cpp:121`), so the mask cannot exclude the horn; enrolment for relays is refused while a momentary channel is mapped unless the owner overrides. The firmware defaults to `CTRL_CAT_ALL` if no mask is given (`ControlCommand.h:414`). |
 | 16 | Device filter | "next to the FTDI entry" / — / new filter | **Create `res/xml/device_filter.xml`.** `apps/cart_dash/android/app/src/main/res` has no `xml/` directory yet. |
 | 17 | Polling cadence and `maxAge` | 2 s / 10 s / 3× poll / event-driven, no `maxAge` / 5 s, 15 s | **2 s visible / 5 s background, `maxAge` 15 s.** No event-driven mode, since BM2 emits no change events. |
@@ -733,14 +721,14 @@ Closed in the 2026-10-24 revision: box power (ACC), the ACC source for the resto
 1. **Free USB-A ports: closed (2026-10-24).** A USB hub is acceptable if the QF001 runs out of ports once ZLink, DVR and EXCAR are connected; the box can still use BLE instead.
 2. **Module marking.** BM2's board leg assumes the WROOM-1U-N16 with no PSRAM (`board.cpp:45-47`). If the can says N*R8 (octal PSRAM), GPIO35–37 are used internally and clash with the hat's SPI.
 3. **Headlights: closed (2026-10-24).** Yes in v1, on a relay wired in parallel with the factory switch, with the ILL wire as load sense.
-4. **Driving lockout.** Is "over 2 mph for 2 s" right? Text preview off by default? Is auto-reply wanted? With no live speed source (before EXCAR lands, or with no GPS fix), the design counts the cart as moving and locks the keyboard. Is that acceptable, or should "unknown" count as parked?
+4. **Driving lockout: closed (2026-10-27).** None for Messages: typing and message text work the same parked or moving, text preview is always on, no auto-reply (`2026-10-27-messages-app.md` section 13). Lighting's `lockWhileMoving` rules are unchanged. The question was: Is "over 2 mph for 2 s" right? Text preview off by default? Is auto-reply wanted? With no live speed source (before EXCAR lands, or with no GPS fix), the design counts the cart as moving and locks the keyboard. Is that acceptable, or should "unknown" count as parked?
 5. **Strip type: closed (2026-10-24).** Plain on/off on one relay channel; no controller, no colour.
 6. **Phone path: closed (2026-10-24).** Relays are driven from Cart Dash over USB or BLE (and a PIN-bonded phone over BLE when the head unit is not holding it). The mesh is for messaging, not everyday control.
 7. **App-level owner PIN.** BLE access is now settled by the box PIN. Is a separate Cart Dash PIN wanted for bind, enrolment and other admin actions on the head unit, or is physical cart access enough?
 8. **Sign-off.** Accessory control would be the first command surface outside the charger, through new claim-once ports.
 9. **Which channels may a remote touch? Default closed (2026-10-24): none.** The owner does not enrol any mesh controller in v1, so the box ignores every mesh CTRL directive (empty allowlist). The rest of this item applies only if the owner later authorizes a controller (a "master"): all six relays are one category, so enrolling a controller for relays lets it switch the horn too. Options: no remote relay control while a horn is mapped (default); allow it and rely on the head-unit `maxOn` watchdog; or keep the horn off the box. Should headlights be excluded from remote control entirely (only possible by not enrolling the relay category)? CH5/CH6 are the strap pins, so a horn there waits for P3's click test.
 10. **Reflash access.** BM2 leaves the USB auto-reset on, so a laptop on the box's USB-C can reflash it, with BOOT+RESET as the fallback. Should the enclosure expose the USB-C and the buttons, or are firmware updates OTA-only once installed?
-11. **Messages while the box is offline.** The design disables Send and keeps the draft. Is a head-unit outbox that sends on reconnect wanted, accepting late delivery?
+11. **Messages while the box is offline: closed (2026-10-27).** No outbox: Send stays disabled offline and the draft is kept. The question was: The design disables Send and keeps the draft. Is a head-unit outbox that sends on reconnect wanted, accepting late delivery?
 12. **Automations: closed for v1 (2026-10-24).** None in v1. When they come, they live in Cart Dash (head-unit-issued commands over the same USB/BLE session), never in BM2.
 
 ---
@@ -766,7 +754,7 @@ Closed in the 2026-10-24 revision: box power (ACC), the ACC source for the resto
 | USB line handling resets the box | 1200 baud or the DTR/RTS dance reboots into the ROM loader | `dtrHighRtsLow` discipline; never 1200 baud | P1b 200-open test |
 | Relay state at boot | Pins float until `parkRelaysDeenergized` runs (after the up-to-3 s USB wait); GPIO45/46 are straps; flashing leaves pins undriven | 100k pull-downs hold coils off; loads on NO; flash with the key off; CH5/CH6 only after the click test | P3 scope and click test |
 | A load wired to NC | It is on whenever the box is off | Install rule: NO only; P4 checks every load is off at key-off | P4 |
-| Driving safety | Typing, reading or switching headlights off while moving | Messaging lockout; headlight hold-to-off and remote re-assert; no speed source counts as moving | Unit tests: driving lockout |
+| Driving safety | Switching headlights off while moving | Headlight hold-to-off and remote re-assert; no speed source counts as moving (Messages has no lockout, owner 2026-10-27) | Unit tests: driving lockout |
 | Readback says on but the load is dead | GPIO level is not contact or load state | ILL load sense on headlights; otherwise documented as a limit | P3 |
 
 ---

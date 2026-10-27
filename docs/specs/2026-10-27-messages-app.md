@@ -4,6 +4,11 @@
 (`relay-box-and-mesh-integration.md`, "the relay spec"): the box is the cart's BM2 node, `MeshService`
 drains it into a `MessageStore`, and `builtin.messages` is the only holder of `MeshMessagePort`.
 Section 10 lists every place this spec amends the relay spec or the shell specs, with the reason.
+
+**Revision 2026-10-27 (owner decisions, section 13).** No driving lockout of any kind: typing, quick
+replies and message text work the same parked or moving, and banners and the widget always show the
+text. The earlier moving-mode design (keyboard lock, unknown-speed rule, "I'm parked" hold, moving
+quick-reply tiles with undo, text hidden while moving) and the auto-reply are removed.
 **(verify)** marks things only the head unit or the bench can settle.
 
 Owner's words: *"a chat like ui — look at the ui for the iphone app as inspiration"*, *"we want to
@@ -60,7 +65,7 @@ All mockups are 1280×720 at one character = 10 px and one line = 20 px, info si
 cart's default). With the info side left, everything mirrors: the conversation list moves to the
 left under the HUD and the thread to the right. Rail labels are abbreviated.
 
-### 2.1 Full width, parked
+### 2.1 Full width
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -114,53 +119,13 @@ left under the HUD and the thread to the right. Rail labels are abbreviated.
 - **Opening the app** opens the conversation with the newest unread DM, else the last one viewed,
   else Everyone.
 
-### 2.2 Full width, moving
+### 2.2 While moving
 
-```
-┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ 9:41   82%   [chat 2]                                   CART DASH                                                        (N) │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-                                                                             :                                        │
-   < Maria  89E23971                                              [lock] DM  : Messages        ┌───────────────────┐  │ [Home]
-     89E23971AB44CC01 . encrypted                                            :                 │         12        │  │
-  --------------------------------- TODAY ---------------------------------- : This cart       │        MPH        │  │
-    ┌────────────────────────────────────────┐                               : 4C1D..77A0      │  -------|-------  │  │
-    │ Heading to the dock?                   │                               :                 │                   │  │ [Media]
-    │                                   9:32 │                               : [ + New ]       │   driving HUD     │  │
-    └────────────────────────────────────────┘                               :                 │                   │  │
-                                  ┌────────────────────────────────────────┐ :                 └───────────────────┘  │
-                                  │ On my way                              │ :┌────────────────────────────────────┐  │ >Msgs<
-                                  │                   [vv] Delivered  9:33 │ :│ [@] Everyone                  9:40 │  │   (2)
-                                  └────────────────────────────────────────┘ :│                                    │  │
-    ┌────────────────────────────────────────┐                               :│    3E11A0C2: Ferry runs la..   (5) │  │
-    │ Bring the cooler pls                   │                               :└────────────────────────────────────┘  │ [Apps]
-    │                                   9:38 │                               :┌────────────────────────────────────┐  │
-    └────────────────────────────────────────┘                               :│ [M] Maria  89E23971           9:38 │  │
-    ┌────────────────────────────────────────┐                               :│                                    │  │
-    │ and ice                                │                               :│    Bring the cooler pls        (2) │  │ [Setup]
-    │                                   9:38 │                               :└────────────────────────────────────┘  │
-    └────────────────────────────────────────┘                               :┌────────────────────────────────────┐  │
-                                  ┌────────────────────────────────────────┐ :│ [G] Garage  0A7710FF           Tue │  │
-                                  │ Will do                                │ :│                                    │  │
-                                  │                         [v] Sent  9:39 │ :│    you: Door is shut               │  │
-                                  └────────────────────────────────────────┘ :└────────────────────────────────────┘  │
-                                                                             :┌────────────────────────────────────┐  │
-  ┌───────────────┐ ┌────────────────┐ ┌────────────────┐ ┌────────────────┐ :│ [?] 5B20C4D1                   Mon │  │
-  │               │ │                │ │                │ │                │ :│                                    │  │
-  │  > Hear       │ │ On my way      │ │ Be there       │ │ OK             │ :│    ok see you there                │  │
-  │    latest     │ │                │ │ in 5           │ │                │ :└────────────────────────────────────┘  │
-  │               │ │                │ │                │ │                │ :                                        │ [vol]
-  └───────────────┘ └────────────────┘ └────────────────┘ └────────────────┘ :                                        │
-                                                                             :                                        │
-                                                                             :                                        │
-```
+Nothing changes. The layout, the keyboard, the quick-reply chips and the message text are the same
+parked or moving (owner, 2026-10-27). The driving HUD keeps the speed in view over the list column, as
+on every full-width app.
 
-- The keyboard and the text field are gone. In their place: **Hear latest** plus the first three
-  quick replies, as four tiles 120 px tall (section 6).
-- The thread stays readable (open decision 2). New conversation, petname editing and the quick-reply
-  editor are dimmed with "Parked only", as the Control Center does.
-
-### 2.3 Composing, parked (the dash's own keyboard)
+### 2.3 Composing (the dash's own keyboard)
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -201,13 +166,13 @@ left under the HUD and the thread to the right. Rail labels are abbreviated.
                                                                              :                                        │
 ```
 
-- **A Cart Dash keyboard, not Android's** (open decision 3). It sits under the thread column only, so
+- **A Cart Dash keyboard, not Android's** (owner decision 3). It sits under the thread column only, so
   the list, the HUD and the rail stay where they are. Keys are 70 px apart (≥ 64 px targets); rows
   80 px; layers `abc` / `123` / symbols; shift and caps; no autocorrect, no emoji, no smart quotes.
   It can only type printable ASCII, which is the mesh's whole alphabet (relay spec section 5), so
   nothing the owner types can turn into dots on the far end.
 - While it is up the thread keeps its last bubbles visible above the field. Tapping the thread or the
-  hide key closes it. Starting to move closes it and keeps the draft.
+  hide key closes it; the draft is kept.
 
 ### 2.4 Beside the stage (the owner turned full width off)
 
@@ -325,12 +290,11 @@ left under the HUD and the thread to the right. Rail labels are abbreviated.
 | Span | Shows |
 |---|---|
 | 1x1 | `MESSAGES`; unread DMs as the one figure ("2 new", or "No new"); the newest DM sender (petname + short id) and time; `[@] (5)` for unread broadcasts |
-| 2x1 | Header with the count; the newest unread DM row (sender, time, 1-line preview); an Everyone row; **Hear** when there is an unread DM and speech works |
+| 2x1 | Header with the count; the newest unread DM row (sender, time, 1 line of text); an Everyone row; **Hear** when there is an unread DM and speech works |
 | 1x2, 2x2 | Up to 3 or 5 conversation rows with previews; **Hear latest** |
 
-- **Preview policy:** parked, 1 line of text (setting "Show text on Home", on). Moving: rows read
-  "New message", never the text (same rule as the banner, section 7.2).
-- **Tap** opens Messages at the newest unread conversation. **Hear** speaks it (section 6.3).
+- **Text is always shown**, parked or moving (owner decision 12): one line per row.
+- **Tap** opens Messages at the newest unread conversation. **Hear** speaks it (section 6.2), as an extra, not instead of the text.
 - **No send controls** on the widget. Home-widget rule 5 allows only harmless, instant controls;
   a message is neither. Hear is both.
 - Offline: counts and rows stay (they are the dash's history), drawn stale, with "Relay box offline".
@@ -353,18 +317,18 @@ left under the HUD and the thread to the right. Rail labels are abbreviated.
 - With a petname: **`Maria`** + `89E23971` (8-hex short id, tabular figures, `textDim`). The thread
   header shows the full id `89E23971AB44CC01`. The petname never appears alone (BM2 D16).
 - Without one: the short id alone with `?` avatar, e.g. **`5B20C4D1`**, and an **Add name** action in
-  the thread header (parked only).
+  the thread header.
 - Petnames are the owner's, 1–19 printable ASCII characters (BM2's `FAVORITE_NAME_CAP` is 20 with the
   NUL, `FavoritesStore.h:50`). A **star** marks people whose broadcasts may banner (section 7.2).
 - **Unknown broadcasters** are never named, never read aloud, never banner; in the Everyone thread
   their bubbles carry the short id and "(no name)".
 
 **This cart's identity.** The list header shows "This cart" and the box's id grouped in fours. Tap
-(parked) opens a sheet: full 16-hex id, key fingerprint, "On the mesh only while the key is on", and
+opens a sheet: full 16-hex id, key fingerprint, "On the mesh only while the key is on", and
 how to add the cart on the phone's node (`fav add 4C1D9A0251EE77A0 Cart`). If the bound box changes
 (a new identity), every thread gets a divider "New relay box: this cart is now 7E2A…"; history stays.
 
-**New conversation** (**+ New**, parked only) opens a sheet with three sections:
+**New conversation** (**+ New**) opens a sheet with three sections:
 1. **Named:** petnames, starred first.
 2. **Heard recently:** nodes from `peers` (Session port, polled every 30 s; relay spec 4.2
    `mesh.peers`), with last-heard time; unnamed ones by short id.
@@ -397,7 +361,7 @@ Opening a DM with a node never heard is allowed; the first send starts the key e
   either side).
 - **Gap divider** where the box dropped records the dash never saw (section 8.3): "Some messages may be
   missing here (the relay box keeps only its last 32)".
-- **Long-press** (parked) a bubble: Copy is pointless on a dash, so the sheet offers only Hear and,
+- **Long-press** a bubble: Copy is pointless on a dash, so the sheet offers only Hear and,
   for outbound Not sent / Unknown, Send again / Delete.
 
 ### 4.2 Key exchange
@@ -439,18 +403,18 @@ A DM to a node this box has no session with parks on the box while the two excha
   prefix) also ends at Sent and is never tracked (`protocol/receipts.dart` `kSeqNone`).
 - Receipts only upgrade (Read is never demoted by a late Delivered), are accepted however late, and
   are held 30 s when they beat their own ack (`receipt_tracker.dart:29-38`).
-- Long-press a state word (parked) for the honest long form, as the phone's tooltips do.
+- Long-press a state word for the honest long form, as the phone's tooltips do.
 
 ---
 
 ## 5. Composer
 
-- **Keyboard only when parked** (section 6.1), and it is the dash's own (section 2.3).
-- **Quick replies:** owner-editable chips, parked row shows the first five plus **edit**. Defaults:
+- **The dash's own keyboard** (section 2.3), available parked or moving (section 6.1).
+- **Quick replies:** owner-editable chips, the row shows the first five plus **edit**. Defaults:
   "On my way", "Be there in 5", "Can't talk, driving", "OK", "Yes", "No", "Call me later",
   "Where are you?". Up to 12, each 1–60 printable ASCII bytes, in `settings.v1` as
-  `messages.quickReplies`. The first three are the driving tiles. Editing is parked only.
-  Parked, a chip **fills the field** (the owner can add to it); moving, a tile **sends** (section 6.2).
+  `messages.quickReplies`. A chip **fills the field** (the owner can add to it, then Send); there
+  is no separate moving mode.
 - **Counter:** hidden under 90 bytes; `96/120` in `textDim` from 90, `warn` from 105; at 120 the
   letter keys dim and stop typing. Send is disabled on an empty field.
 - **ASCII:** the keyboard cannot produce anything else. Text from anywhere else (quick replies and
@@ -460,44 +424,25 @@ A DM to a node this box has no session with parks on the box while the two excha
   offers to replace them. It never drops characters silently.
 - **Drafts** are kept per conversation in the store, survive restarts, and are never sent on their own.
 - **Offline or yielded:** Send is disabled with "Relay box offline, not sent" (or "Another device has
-  the relay box"); the draft stays. No outbox in v1 (relay spec Q11; open decision 6).
+  the relay box"); the draft stays. No outbox (relay spec Q11, closed 2026-10-27; owner decision 6).
 
 ---
 
-## 6. Driving
+## 6. Driving and Hear
 
-### 6.1 The rule (relay spec Q4, recommended answer)
+### 6.1 No driving lockout (owner, 2026-10-27)
 
-Two predicates, both from the bus:
+Owner: "dont lock this down at all this is not a thing." Messages behaves the same parked or moving:
 
-- **`moving`** is `BusModel.moving`, the dash's one moving rule (`bus_model.dart:6-11`, `:92-98`:
-  over 1.0 mph, stopped after 1 s under 0.3 mph). Banners, the widget and the quick-reply tiles follow
-  it. This replaces the relay spec's separate "over 2 mph for 2 s" (section 10).
-- **`parkedKnown`** is positive evidence of a standstill: a fresh `drive.speed_mph` (else a fresh
-  `gps.speed_mph` with a fix) under 0.3 mph for 2 s; or the charger plugged in; or the owner's
-  **I'm parked** hold (below).
-- **The keyboard needs `parkedKnown` and not `moving`.** So with no live speed source (no EXCAR yet,
-  no GPS fix in the garage), the cart counts as moving for typing, as the relay spec recommends.
-- **Escape hatch, per stop:** while speed is unknown, the composer shows "Speed unknown" and an
-  **I'm parked** hold-to-confirm chip. It unlocks the keyboard until any speed source reads moving,
-  the key goes off, or 15 minutes pass. The relay spec's Settings override ("Treat unknown speed as
-  parked", off) stays for the months before EXCAR lands.
+- The keyboard, quick replies, new conversation, petnames and settings all work while moving.
+- Message text shows everywhere it shows parked: the thread, the banner, the widget.
+- Messages does not read `BusModel.moving`, has no unknown-speed rule and no "I'm parked" hold.
+- No auto-reply.
 
-Recommendation: yes, unknown counts as moving, with the hold above. The hold is a deliberate
-two-second act that a driver will not do by accident, and it expires.
+This closes the relay spec's Q4 for Messages. Lighting's `lockWhileMoving` rules are a separate
+matter and unchanged.
 
-### 6.2 What changes while moving
-
-| | Parked | Moving |
-|---|---|---|
-| Composer | field, keyboard, chips | Hear latest + 3 quick-reply tiles, 120 px tall |
-| Quick reply | fills the field | sends after a 3 s "Sending… Undo" on the tile (open decision 4) |
-| Thread text | shown | shown (open decision 2) |
-| Banner text | shown | "New message" only (setting "Show text while moving", off) |
-| New conversation, names, editor, settings | yes | "Parked only" |
-| Auto-reply "Driving, will reply" | — | optional, off by default (relay spec 8): DMs only, once per peer per 10 min, never to a message starting `[auto]`, and it sends `[auto] Driving, will reply` |
-
-### 6.3 Hear (text to speech)
+### 6.2 Hear (text to speech)
 
 - **Hear** speaks one conversation's unread messages in order, at most five: "Maria says: Bring the
   cooler please." A node with no petname is "a node ending 5B20". Never automatic in v1.
@@ -506,7 +451,7 @@ two-second act that a driver will not do by accident, and it expires.
   Engine: the K706 ships Google TTS (`com.google.android.tts`, the only `TTS_SERVICE`; no default
   set, so Android falls back to it; checked 2026-10-27). Whether an offline English voice is
   installed is still **(verify)**; without a working voice, Hear is absent (never
-  a dead button) and the moving banner adds "Open Messages when parked".
+  a dead button).
 
 ---
 
@@ -534,12 +479,12 @@ layer, the chime, the screen wake and one Control Center notice per conversation
 - **Quiet:** Messages › Settings › Chime: DMs (default) or Off. No separate night mode: the chime is
   the same day and night, at a fixed fraction of the current media volume with a floor **(verify** how
   the QF001 routes a notification stream, `head-unit-audio-eq.md`**)**.
-- **Lifetime:** 8 s parked, 12 s moving; a touch on the banner pauses it. Dismiss: × or swipe up.
+- **Lifetime:** 10 s; a touch on the banner pauses it. Dismiss: × or swipe up.
   **Dismissing or timing out is not reading**; the message stays unread, its notice stays.
 
 ### 7.3 Banner
 
-Parked, over Home (preview on):
+Over Home:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -580,7 +525,7 @@ Parked, over Home (preview on):
                                                                 :                                                     │
 ```
 
-Moving, over a full-width app (here the Map), preview off:
+Over a full-width app (here the Map, while moving: the same banner):
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -588,11 +533,11 @@ Moving, over a full-width app (here the Map), preview off:
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
                                                                                                                       │
   ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓  ┌───────────────────┐  │ [Home]
-  ┃ [M]  Maria  89E23971  .  DM                                                             ┃  │         12        │  │
-  ┃                                     ┌─────────────┐ ┌─────────────┐ ┌───────────┐ ┌────┐┃  │        MPH        │  │
-  ┃ New message                         │ > Hear      │ │ On my way   │ │ OK        │ │ x  │┃  │  -------|-------  │  │
-  ┃                                     │             │ │             │ │           │ │    │┃  │                   │  │ [Media]
-  ┃                                     └─────────────┘ └─────────────┘ └───────────┘ └────┘┃  │   driving HUD     │  │
+  ┃ [M]  Maria  89E23971  .  DM                                       9:41                  ┃  │         12        │  │
+  ┃                                                                                         ┃  │        MPH        │  │
+  ┃ Bring the cooler pls                                                                    ┃  │  -------|-------  │  │
+  ┃                                                                                         ┃  │                   │  │ [Media]
+  ┃ [ Reply ]   [ > Hear ]                                        [ x ]                     ┃  │   driving HUD     │  │
   ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛  │                   │  │
                                                                                                └───────────────────┘  │
                                                                                                                       │ [Msgs]
@@ -624,13 +569,10 @@ Moving, over a full-width app (here the Map), preview off:
 - **Where:** a `MessageBannerLayer` in `ShellScaffold`'s stack, over the content pane only, 20 px
   inside it. It never covers the stage (Home) or the driving HUD: on a focused pane it stops 20 px
   short of the HUD rect (`HudArea.sideInset`). Over the rail and the top bar: never.
-- **Look:** `surfaceHigh`, a 2 px `accent` border, radius 20, the weather banner's shadow. 140 px tall,
-  80 px buttons; every text while moving at least 24 px
-  (`weather_alert_layer.dart:7-11` rule).
-- **Parked:** sender, time, two lines of text, **Reply** (opens the thread with the keyboard),
-  **Hear**, ×.
-- **Moving:** sender and "New message", **Hear**, two quick-reply buttons (first two, with the 3 s
-  undo), ×.
+- **Look:** `surfaceHigh`, a 2 px `accent` border, radius 20, the weather banner's shadow. 140 px tall;
+  sender and text at least 24 px, the size the weather banner uses (`weather_alert_layer.dart:7-11`).
+- **Content, always:** sender, time, two lines of the message text, **Reply** (opens the thread with
+  the keyboard), **Hear**, ×. Text is never hidden, parked or moving (owner decision 12).
 - **Order with other overlays:**
   - A weather warning (banner or takeover) always wins. A message banner never shows while one is up;
     afterwards one summary banner shows if the messages are still unread and under 2 minutes old.
@@ -715,7 +657,7 @@ Moving, over a full-width app (here the Map), preview off:
   receipt on the box (`battlemesh2/docs/dm-receipts-plan.md:701-711`), and only if read receipts are on.
 - **Read receipts** are the box's setting, off by default in BM2. Messages › Settings shows the box's
   real value (unknown firmware says so, never a comfortable "off") and writes `dm receipts` only on the
-  owner's tap (`state/receipt_settings.dart:9-17`). Open decision 5.
+  owner's tap (`state/receipt_settings.dart:9-17`). Owner decision 5.
 
 ### 8.5 The port
 
@@ -743,7 +685,7 @@ Moving, over a full-width app (here the Map), preview off:
 ### 8.7 Retention
 
 DMs kept 1 year, broadcasts 30 days, at most 20 000 rows (oldest broadcasts pruned first), pruned at
-start-up. Messages › Settings › Clear history (hold to confirm). Open decision 7.
+start-up. Messages › Settings › Clear history (hold to confirm). Owner decision 7.
 
 ---
 
@@ -769,7 +711,9 @@ start-up. Messages › Settings › Clear history (hold to confirm). Open decisi
 
 | Spec | It says | This spec | Why |
 |---|---|---|---|
-| Relay spec 8, "Moving means `drive.speed_mph` above 2 for 2 s, falling back to `gps.speed_mph`" | its own threshold | `BusModel.moving` for moving; a separate `parkedKnown` for the keyboard (6.1) | `bus_model.dart:92` is "the one moving rule for the whole dash"; two rules would disagree between 1 and 2 mph. The relay spec's real intent (unknown speed locks typing) is kept by `parkedKnown` |
+| Relay spec 8 "Messages": keyboard only when parked; the moving definition (over 2 mph for 2 s, unknown speed = moving); while moving, sender + Tap to hear + 4 quick replies, text preview off; auto-reply | a driving lockout | **Superseded.** No lockout of any kind; text always shown; Hear is an extra action; no auto-reply (6.1) | Owner decisions 1, 2, 4, 11, 12 (2026-10-27) |
+| Relay spec 12 Q4 (driving lockout) | open | **Closed 2026-10-27:** no lockout for Messages | Owner decision 1 |
+| Relay spec 12 Q11 (outbox) | open | **Closed 2026-10-27:** no outbox; Send disabled offline, draft kept | Owner decision 6 |
 | Relay spec 4.2 `mesh.*` keys | `mesh.unread` (int), `mesh.last_sender` | `mesh.unread` = unread DMs; new `mesh.unread_broadcast`; `last_sender` = DMs only | Badges and widgets must tell a DM from chatter; still no bodies on the bus |
 | Relay spec 5, Messages allowlist | `fav add\|del` | add bare `fav` (read-only list) | Import of petnames already on the box at first bind |
 | Relay spec 6.5 states | Queued → Sent → Delivered/Read; Unknown | adds transient Sending and Not sent (node-reported failures only) | A refused send, a dropped queued DM and a restart while queued are real failures with a reason; a missing receipt still never is |
@@ -778,6 +722,7 @@ start-up. Messages › Settings › Clear history (hold to confirm). Open decisi
 | Home widgets, "Toasts and the notification service (separate spec; Mesh needs it)" | | Defines the message banner only, not a general toast service | Keep the scope honest |
 | Registry (`registry.dart`) | `AppEntry` has no badge | add `badge` (a listenable count or dot) for the rail | Rail unread badge |
 | BM2 phone spec D37 "no ticks" | | earned checks, as the phone app itself does since 2026-08-26/27 | `status_chip.dart:1-18` |
+| Relay spec 13, "Driving safety" row (messaging lockout) | lockout | Not for Messages (Lighting's headlight hold-to-off is unchanged) | Owner decision 1 |
 
 ---
 
@@ -794,7 +739,7 @@ start-up. Messages › Settings › Clear history (hold to confirm). Open decisi
   to Not sent**.
 - Read sync: `inbox read <rec>` per record, current epoch only, never bare `inbox read`.
 - Bus: every `mesh.*` write is a count, an enum or a name (a scan asserts no body ever reaches the bus).
-- `parkedKnown` truth table (drive speed, GPS, charger, hold, expiry); rate limiter; unread maths.
+- Rate limiter; unread maths.
 
 **Widget tests, driven by `FakeNode`** (`apps/cart_dash/test/messages_*_test.dart`)
 - Inbound DM → list row, rail badge, banner, chime call (fake audio), notice, screen wake from dim.
@@ -802,18 +747,19 @@ start-up. Messages › Settings › Clear history (hold to confirm). Open decisi
 - Open thread → `inbox read <rec>` on the wire; notice removed; badge cleared.
 - Send to Delivered and Read; key-exchange lines drive the strip and stall copy; detach mid-send →
   Unknown and the hold to resend; `[BLE] client connected` → yielded copy, draft kept.
-- Moving: keyboard gone, tiles, 3 s undo; unknown speed → locked, **I'm parked** hold and expiry.
+- Moving changes nothing: with the bus moving (and with speed unknown) the keyboard, chips and every
+  text surface (thread, banner, widget) behave exactly as parked.
 - Overlays: Control Center open suppresses the banner; a weather warning outranks it; the banner never
   intersects the HUD rect (Messages joins `driving_hud_test.dart`'s walk, both sides, day and night).
 
 **Goldens, 1280×720, day and night** (`test/goldens/messages_*`)
-- Full width parked (2.1), moving (2.2), composing (2.3); beside the stage, list and thread (2.4).
+- Full width (2.1), composing (2.3); beside the stage, list and thread (2.4).
 - One thread holding every send state; Everyone with sender runs, an unknown sender, a gap divider and
   `~` times; key exchange running and stalled.
 - Every row of section 9.
 - New conversation sheet, this cart's identity sheet, quick-reply editor, Unknown sheet.
-- Banners: parked over Home; moving over the Map, info side left and right.
-- Widget at 1x1, 2x1, 1x2, 2x2: with data, empty, offline, moving (no text).
+- Banners: over Home; over the Map with the HUD, info side left and right.
+- Widget at 1x1, 2x1, 1x2, 2x2: with data, empty, offline.
 
 ---
 
@@ -826,34 +772,33 @@ P1's scope); hardware checks ride P1b and P4.
 |---|---|---|
 | **MA0** | Agree the port and store shapes (8.5, 8.1) with the relay worktree; `FakeNode` scripts for inbox records, acks, receipts, key-exchange lines | Contract tests compile against both |
 | **MA1** Read path | `SqliteMessageStore`, drain/cursor/epoch/gap, list and thread read-only, naming, states (9) | FakeNode inbound reaches list and thread; restart and gap tests; goldens of section 9 |
-| **MA2** Send path | Composer, the dash keyboard, quick replies and editor, state machine, key-exchange strip, Unknown / Not sent, driving rules (6) | State-machine table green; moving and unknown-speed tests |
+| **MA2** Send path | Composer, the dash keyboard, quick replies and editor, state machine, key-exchange strip, Unknown / Not sent | State-machine table green; moving-changes-nothing test |
 | **MA3** Notifications | `MessageAlerts`, banner layer, chime and TTS channels, rail badge, notices, wake, rate limits | Overlay-order and HUD tests; banner goldens |
 | **MA4** Home widget | `builtin.messages.summary` at four spans | Widget goldens |
-| **MA5** Contacts | Petnames and stars, `fav` mirror and import, new conversation and peers, identity sheet, auto-reply if wanted | Sheet goldens; `fav` wire tests |
+| **MA5** Contacts | Petnames and stars, `fav` mirror and import, new conversation and peers, identity sheet | Sheet goldens; `fav` wire tests |
 | **On hardware** (relay P1b, P4) | End-to-end with a handheld over USB and BLE; receipt timing; TTS engine and chime routing on the QF001; banner while driving | Messages both ways while driving; no missed record across 20 key cycles |
 
 ---
 
-## 13. Open decisions for the owner
+## 13. Owner decisions (2026-10-27)
 
-1. **Unknown speed (relay Q4).** Recommend: counts as moving for typing; the charger plugged in counts
-   as parked; a per-stop **I'm parked** hold unlocks the keyboard until moving, key-off or 15 minutes.
-2. **Thread text while moving.** Recommend: shown (the dash's rule is that no app hides while moving),
-   with the banner and widget still hiding text by default. Alternative: bodies replaced by Hear while
-   moving.
-3. **Keyboard.** Recommend: Cart Dash's own ASCII keyboard (big keys, only sendable characters, no
-   dependence on whatever IME the QF001 ROM ships). Alternative: Android's keyboard, with the
-   sanitizer catching what it produces.
-4. **Quick reply while moving.** Recommend: one tap, then a 3 s "Sending… Undo". Alternative:
-   hold-to-send.
-5. **Read receipts from the cart.** Recommend: off (BM2's default; the dash reads the box's value and
-   writes it only on your tap).
-6. **Outbox (relay Q11).** Recommend: none in v1; Send is disabled offline and the draft is kept.
-7. **Retention.** Recommend: DMs 1 year, broadcasts 30 days, 20 000 rows at most.
-8. **Petnames' home.** Recommend: the dash is canonical and mirrors up to 16 names to the box's `fav`
-   table (so the box, and a phone on its BLE console, see them too); import the box's list at bind.
-9. **Starred broadcasters.** Recommend: their broadcasts show a silent banner; everyone else's
-   broadcasts are badge-only.
-10. **Rail.** Recommend: Messages joins the rail (with its badge) once a relay box is bound.
-11. **Auto-reply.** Recommend: build it, off by default (relay spec 8 limits).
-12. **Text in banners while parked.** Recommend: on (two lines); while moving off.
+All twelve were answered on 2026-10-27; this spec follows them.
+
+1. **Driving lockout: none.** Typing is always allowed; no unknown-speed rule, no "I'm parked" hold,
+   no keyboard lock while moving. Owner: "dont lock this down at all this is not a thing." Closes
+   relay Q4 for Messages.
+2. **Thread text while moving: shown**, with no moving-specific hiding anywhere. Owner: "not a thing,
+   it would be too hard to do."
+3. **Keyboard:** Cart Dash's own ASCII-only keyboard.
+4. **Quick replies:** ordinary owner-editable chips only; no moving mode (no 120 px tiles, no undo).
+5. **Read receipts from the cart:** off by default; the dash shows the box's value and writes it only
+   on the owner's tap.
+6. **Outbox:** none. Send is disabled while offline and the draft is kept. Closes relay Q11.
+7. **Retention:** DMs 1 year, broadcasts 30 days, 20 000 rows at most.
+8. **Petnames:** the dash holds the master list, syncs up to 16 to the box's `fav` table, and imports
+   the box's list on first bind.
+9. **Starred broadcasters:** silent banner; other broadcasts badge only.
+10. **Rail:** Messages on the rail, with its badge, once a relay box is bound.
+11. **Auto-reply:** not built.
+12. **Text in banners and the widget:** always shown, parked or moving. Owner: "do not hide." Hear
+    stays as an extra action, never a replacement for the text.
