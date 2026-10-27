@@ -90,7 +90,7 @@ Legend:
 | 6 | Controller tables from the manifest, not `kKnownTables` | 🛠 |
 | 7 | Speed cap, gear ratio and tire size read from the controller | 🧑 needs the variable names verified on the cart |
 | 8 | Headlights from the ILL wire | 🧑 wire not connected |
-| 9 | Relay box channels in the profile | 🛠 board flashed with BM2 (bench, 2026-10-27); next: the USB transport in Cart Dash |
+| 9 | Relay box channels in the profile | 🛠 board flashed with BM2 (bench, 2026-10-27); Cart Dash side built in sim on `feature/relay-box` (accessory map in Settings › Relay box, not yet in the cart profile) |
 | 10 | Battery health from the profile's chemistry | ✅ `7b90124` |
 
 Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
@@ -111,6 +111,15 @@ Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
   - First apps: trip computer, watering reminder.
   - To do: write its own spec (repo layout, manifest schema, signing, host runtime), then build the
     host.
+- 🛠 **Relay box, next** ([spec](specs/relay-box-and-mesh-integration.md) §14; built in sim on
+  `feature/relay-box`):
+  - 🧑 P1b on the QF001 with the relay board over USB: enumeration and permission, output with
+    DTR high/RTS low, zero resets over 200 opens (the plugin raises DTR+RTS together on open),
+    a torn `send` not completed on reconnect;
+  - the BLE (NUS) transport, once BM2's BLE console bugs are fixed;
+  - the Messages app UI and a persistent message store
+    ([spec](specs/2026-10-27-messages-app.md), in design);
+  - `tools/bm2_tcp_bridge.py` (relay `bridge` mode); close the USB port before head-unit sleep.
 - 📐 **Control Center:** optional tide and supermoon notices.
 - 📐 **Location and ambient:** the slices not yet built.
   [spec](specs/2026-10-26-location-and-ambient-design.md)
@@ -138,6 +147,10 @@ Each needs a check on the cart:
 
 | When | What | Commit |
 |---|---|---|
+| 2026-10-27 | Relay box in the app (sim): Lighting accessory grid with every tile state and a Home widget, Settings › Relay box, Data sources row, status glyph, notices, 303A:1001 device filter | `71cc4ee` |
+| 2026-10-27 | `cart_mesh`: USB transport to the relay box (DTR high, RTS low, always draining) | `9ded0d6` |
+| 2026-10-27 | Relay box core: `accessory.*`/`relay.*`/`mesh.*` keys, ConsoleGuard, AccessoryService, MeshService, claim-once ports | `4924bb6` |
+| 2026-10-27 | `bm2_client`: BM2's console client ported at `c63d0f1` with parity tests, plus FakeNode | `e7a8666` |
 | 2026-10-27 | Waveshare relay board flashed with BM2 `waveshare_s3_relay_6ch` (worktree `a8da661`); node `731DC481527571B5`, RELAY_1–6 listed, synced with bench node `F125F31E…` over LoRa. Factory image backed up to `/Volumes/External/projects/firmware-backups/` | bench |
 | 2026-10-27 | HUD inside the app card + power bar (green draw / red regen) | `bbcda19` |
 | 2026-10-27 | Home key = the rail's Home icon (also closes Control Center, wakes the screen); physical key to confirm | `4d90590` |

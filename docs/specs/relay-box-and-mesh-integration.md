@@ -13,6 +13,14 @@ Revised the same day after a completeness review against both repos. That pass c
 - **CH5/CH6 are `RELAY_5`/`RELAY_6`**, added by the board port. The `EXT_0`/`EXT_1` workaround is gone.
 - **New section 3, Accessory service.** Apps address semantic accessories, never relay roles or transports. Sections 3–12 of the previous revision are renumbered 4–13.
 
+**Revision 2026-10-27 (bench facts and the first build).** The relay board is on the bench with BM2 flashed, and P0 plus the relay half of P1 are built on `feature/relay-box` (section 14). Bench facts settle several **(verify)** items; each is marked "settled 2026-10-27" where it stands:
+- The box enumerates as 0x303A:0x1001 with product string "Heltec WiFi LoRa 32 (V3)" (inherited from the core variant) and serial = its Wi-Fi MAC in hex. In ROM download mode it is "USB JTAG/serial debug unit" instead; Cart Dash never opens that.
+- `control gpio list` returns `RELAY_1..6` on pins 1, 2, 41, 42, 45, 46. All six relays click on USB power alone, one at a time, with `control gpio pulse RELAY_n 1 <ms>` (reply `RELAY_n (pin P): 0 -> 1 (pulse 1000ms)` then `Will auto-revert to 0 after 1000ms`); `control gpio read RELAY_n` answers `RELAY_n (pin P): 0|1` in text mode.
+- `identity` answers `publicKey: <64 hex>` / `nodeId: <16 hex>` (text mode).
+- `send <text>` answers `[INF][DM] Broadcast sent (N bytes, TTL=4, counter=…)`; the receiving node logs `[EVT] DM.BC_RX seq=… src=<16hex> len=… hex=…`, `[BC] From <16hex>: <text>` and `[EVT] INBOX.RX rec=1 src=<8hex> len=… unread=1`. Cart Dash drains the inbox on `[DM]`/`[BC]` and on `INBOX.RX`.
+- DTR high with RTS low gives console output and does not reset the box.
+- Known BM2 bugs, being fixed separately: `ble mode off` reboots the box, and OTA download fails while BLE advertises. So the ConsoleGuard never sends `ble mode` (it was already on the never-sent list), and Cart Dash does not depend on the BLE console yet: the NUS transport is deferred (section 14).
+
 Repos: Cart Dash `/Volumes/External/projects/binextool/cart-dash`; BattleMesh 2.0 (BM2) `/Volumes/External/projects/battlemesh2`, board port in the worktree `/Volumes/External/projects/battlemesh2-wt-relay6ch` (branch `feat/board-waveshare-relay6ch`). BM2 file:line citations refer to that branch at `74f92b6` unless stated otherwise.
 
 ---
@@ -160,9 +168,9 @@ Cart Dash asks BM2 for nothing. This section lists the BM2 behaviour the design 
 
 **Board leg `waveshare_s3_relay_6ch`** (board-port branch, `fc38a0b`)
 - Env `[env:waveshare_s3_relay_6ch]` (`platformio.ini:834`): `ARDUINO_USB_MODE=0`, `ARDUINO_USB_CDC_ON_BOOT=1`, `BM_FREQUENCY=915.0f`, `SX126X_DIO3_TCXO_VOLTAGE=1.8f` (assumed; 1.7 V is the fallback) **(verify)**.
-- Enumerates as 0x303A:0x1001, inherited from the `heltec_wifi_lora_32_V3` core variant (`platformio.ini:820-823`). That VID:PID is shared with the Wireless Tracker and other S3 boards, and there is no product string, so Cart Dash identifies the box by `identity`, not by USB descriptors.
+- Enumerates as 0x303A:0x1001, inherited from the `heltec_wifi_lora_32_V3` core variant (`platformio.ini:820-823`). That VID:PID is shared with the Wireless Tracker and other S3 boards, and the product string is the core variant's ("Heltec WiFi LoRa 32 (V3)", serial = Wi-Fi MAC hex; settled 2026-10-27), so Cart Dash identifies the box by `identity`, not by USB descriptors.
 - Radio on the hat: SCK 35, MOSI 36, MISO 37, NSS 14, BUSY 13, RST 12, DIO1 4 (`boards/waveshare_s3_relay_6ch/variant.h`).
-- `userGpio` = `RELAY_1..6` on GPIO 1, 2, 41, 42, 45, 46, each flagged `unverified` (`board.cpp:153-163`). Active-high through a transistor with a 100k base pull-down, per the schematic **(verify)**.
+- `userGpio` = `RELAY_1..6` on GPIO 1, 2, 41, 42, 45, 46, each flagged `unverified` (`board.cpp:153-163`). Active-high through a transistor with a 100k base pull-down, per the schematic. Settled 2026-10-27: `control gpio list` declares those six, and a pulse to 1 clicks each relay (active-high). Which terminal is CH1 is still to meter (P3).
 - Power source `FORCE_MAINS` (`board.cpp:207`), no battery, `canLightSleep = false` (`board.cpp:198`).
 - Module ESP32-S3-WROOM-1U-N16, no PSRAM, which keeps GPIO35–37 free for the radio (`board.cpp:45-47`). Checked on the can (Q2).
 
@@ -192,7 +200,7 @@ Cart Dash asks BM2 for nothing. This section lists the BM2 behaviour the design 
 
 **Console facts**
 - Boot output reaches USB only if the head unit has the port open (DTR high) during the up-to-3 s boot wait (`platform.cpp:294`). Anything printed while DTR is low is dropped (`USBCDC.cpp:377`).
-- With RTS low, `Serial` stays false (it needs DTR and RTS high, `USBCDC.cpp:236`, `:441-446`), so the boot wait always runs its full 3 s; output still flows because `write` checks TinyUSB's DTR state **(verify)**.
+- With RTS low, `Serial` stays false (it needs DTR and RTS high, `USBCDC.cpp:236`, `:441-446`), so the boot wait always runs its full 3 s; output still flows because `write` checks TinyUSB's DTR state. Settled 2026-10-27: DTR high with RTS low gives output and does not reset the box.
 - The CLI task polls its input every 100 ms (`tasks/CliTaskImpl.cpp:118`).
 - Max line 576 bytes (`cli/ConsoleLineReader.h:60`). `docs/serial-api.md:41` still says 127; the code wins.
 - The BLE console asks for an ATT MTU of 247 and notifies in chunks of `min(mtu-3, 180)` bytes (`platform/esp32s3/BleConsole.cpp:37`, `:169-170`). Its TX ring drops output when no one reads; it never blocks.
@@ -401,7 +409,7 @@ BLE: connect to the bonded box id (first time: scan NUS, OS PIN prompt, bond)
     No relay is written at READY (section 6.4).
 ```
 
-The exact `ble` status fields for "PIN set" depend on the PIN work in progress **(verify when it lands)**.
+The exact `ble` status fields for "PIN set" depend on the PIN work in progress **(verify when it lands)**. As built (2026-10-27) Cart Dash reads the prose `ble` reply: `State: down` or `Mode: off` is off, `Pairing: passkey (set)` is PIN set, anything else advertising is open (BM2's `BleCommand.h` on the board branch).
 
 ### 6.2 Tap on a latching accessory
 
@@ -768,6 +776,38 @@ Closed in the 2026-10-24 revision: box power (ACC), the ACC source for the resto
 | A load wired to NC | It is on whenever the box is off | Install rule: NO only; P4 checks every load is off at key-off | P4 |
 | Driving safety | Typing, reading or switching headlights off while moving | Messaging lockout; headlight hold-to-off and remote re-assert; no speed source counts as moving | Unit tests: driving lockout |
 | Readback says on but the load is dead | GPIO level is not contact or load state | ILL load sense on headlights; otherwise documented as a limit | P3 |
+
+---
+
+## 14. Implementation status (2026-10-27)
+
+Built on `feature/relay-box` (P0 and the relay half of P1); everything is sim- and FakeNode-tested, nothing has run against the board from Cart Dash yet.
+
+**Built**
+- `packages/bm2_client`: the port of BM2's console client (commit `c63d0f1`), `ProvisionProfile`, the open-preamble hook for the line-kill, and `FakeNode`. BM2's own framer, classifier, parser, runner, session and transport tests run as parity tests over its real-node transcripts.
+- `vehicle_bus`: `accessory.<id>` and `accessory.<id>_src` for the catalog, `relay.link`, `relay.transport`, `mesh.*`; scopes `vehicle.accessory.read` and `mesh.summary.read`.
+- `cart_core`: `ConsoleGuard`, `BoxBinding`, `MeshNodeSession`, `AccessoryService` (with the restore, watchdog and lockout rules), `MeshService` and the `MessageStore` interface, `AccessoryMap`, `MotionRule`, the three claim-once ports, `SourceConfig.relay`. Import fence and leak walker cover `bm2_*`.
+- `cart_mesh`: `UsbNodeTransport` (`dtrHighRtsLow`, always draining) and `usbMeshConnector`.
+- App: Lighting's accessory grid and Home widget, Settings › Relay box, the Data sources row, the status-bar glyph, relay notices, `device_filter.xml` with 303A:1001.
+
+**Differences from the text above**
+- `vehicle.accessory.read` also grants `relay.transport` (built-ins need some scope to read it; it only says USB or BLE).
+- `relay.link` never takes `sim` or `bridge`: the link states are the same in sim, and the signal quality says it is simulated. There is no bridge mode yet (`tools/bm2_tcp_bridge.py` is not written).
+- "Settings › Devices" does not exist in the app; the page is a top-level Settings entry, "Relay box", shown while the relay box source is on or a box is bound.
+- Hold times: 0.8 s on a Lighting tile (guarded, and lock-while-moving off while moving), 1.5 s for bind, forget and disabling a controller.
+- The click test is an admin command (`control gpio pulse <ROLE> 1 300`, parked only) and so may pulse a latching channel; the accessory port still never pulses one.
+- `MeshRemoteNode` and `AndroidShortcut` are in the map model but not wired (P5), so no tile shows "Sent" yet.
+- Enrolling a controller has guard support (`control auth add` with an explicit mask) but no UI, per Q9's default (none in v1). Unknown controllers are flagged and can be disabled by hold.
+- The status card has no firmware version: `status` does not report one in JSON.
+- The default map keeps the horn off the GPIO45/46 strap pins (CH5/CH6) until the P3 power-up click test: CH1 headlights, CH2 overhead LEDs, CH3 underglow, CH4 horn, CH5 fan, CH6 aux 1.
+
+**New (verify)**
+- The `usb_serial` plugin (felHR85 UsbSerial 6.1.0) raises DTR and RTS together when it opens a CDC port and drops both on close. Neither step is DTR low with RTS high, the first step of the arduino-esp32 reset dance, so neither should reset the box **(verify on the QF001: zero resets over 200 open/close cycles, P1b)**.
+
+**Deferred**
+- `NusNodeTransport` (BLE) and the Auto / USB only / BLE only transport choice: the box's BLE console has open firmware bugs.
+- The Messages app UI (another design is in progress: `docs/specs/2026-10-27-messages-app.md`) and a persistent `MessageStore`; the app uses an in-memory store until then.
+- `tools/bm2_tcp_bridge.py` (bridge mode), automations (Q12), closing the USB port before head-unit sleep (the transport closes with the session; no sleep hook yet).
 
 ---
 
