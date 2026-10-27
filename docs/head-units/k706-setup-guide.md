@@ -239,6 +239,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~08:20 (unit clock) | Cart Dash build: Weather app (NWS forecast + alerts, status-bar weather icon), Sound as its own app (always applied, no switch; handle-only drags) | adb install -r | reinstall older build |
 | ~08:30 (unit clock) | Cart Dash build: post-charge stages read Equalizing / Balancing (blue) instead of "Full in 0 m" | adb install -r | reinstall older build |
 | ~08:30 (unit clock) | Cart Dash build: post-charge stage blue throughout (arch, fill animation, stage bar, chart band) | adb install -r | reinstall older build |
+| ~08:36 (unit clock) | Cart Dash build: focus layout (apps full width beside a compact cluster), gear and park brake in the status bar, stage narrowed to 544 px | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
