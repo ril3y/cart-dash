@@ -264,12 +264,12 @@ void main() {
       }
     });
 
-    tidesTest('2x2: curve, water and trend', (tester) async {
+    tidesTest('2x2: curve and trend, no separate water staff', (tester) async {
       installTides(table: sampleTable(), stations: sampleStations());
       await openBoard(tester, large: true);
       expect(find.byKey(const Key('widget.tides.height')), findsOneWidget);
       expect(find.byKey(const Key('widget.tides.curve')), findsOneWidget);
-      expect(find.byKey(const Key('widget.tides.water')), findsOneWidget);
+      expect(find.byKey(const Key('widget.tides.water')), findsNothing);
       expect(find.byKey(const Key('widget.tides.trend')), findsOneWidget);
       expect(find.byKey(const Key('widget.tides.other')), findsOneWidget);
     });
