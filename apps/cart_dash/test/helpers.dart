@@ -14,6 +14,7 @@ import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
+import 'package:cart_dash/src/bluetooth/phone_bluetooth.dart';
 import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:cart_dash/src/weather/weather_service.dart';
@@ -361,6 +362,7 @@ DashController controllerFor(
   TripMeter? trip,
   DateTime Function()? clock,
   WifiSource? wifi,
+  PhoneBluetooth? phoneBluetooth,
   OfflineMaps? offlineMaps,
   MediaSource? media,
   AlbumArtService? albumArt,
@@ -384,6 +386,7 @@ DashController controllerFor(
       media: media ?? SimMediaSource(),
       albumArt: albumArt,
       wifi: wifi,
+      phoneBluetooth: phoneBluetooth,
       offlineMaps: offlineMaps,
       sessionLog: sessionLog,
       sound: sound,
@@ -526,10 +529,17 @@ List<SampleRow> sampleChargeRows(DateTime start, int minutes) {
     final (stage, v, a) = f < .45
         ? ('bulk', 48.6 + 9.0 * (f / .45), 18.0 - 1.0 * (f / .45))
         : f < .78
-            ? ('absorb', 57.6 + 1.2 * ((f - .45) / .33),
-                13.8 * (1 - (f - .45) / .33) + 3.2)
+            ? (
+                'absorb',
+                57.6 + 1.2 * ((f - .45) / .33),
+                13.8 * (1 - (f - .45) / .33) + 3.2
+              )
             : f < .9
-                ? ('finish', 58.8 + 1.0 * ((f - .78) / .12), 3.2 - .3 * ((f - .78) / .12))
+                ? (
+                    'finish',
+                    58.8 + 1.0 * ((f - .78) / .12),
+                    3.2 - .3 * ((f - .78) / .12)
+                  )
                 : ('equalize', 62.4, 2.8);
     ah += a / 60;
     rows
@@ -538,7 +548,8 @@ List<SampleRow> sampleChargeRows(DateTime start, int minutes) {
       ..add(SampleRow(Keys.chargerAmpHours, at, value: ah));
     if (m % 10 == 0) {
       rows
-        ..add(SampleRow(Keys.chargerSocPct, at, value: (35 + 65 * f).clamp(0, 100).roundToDouble()))
+        ..add(SampleRow(Keys.chargerSocPct, at,
+            value: (35 + 65 * f).clamp(0, 100).roundToDouble()))
         ..add(SampleRow(Keys.chargerAcVolts, at, value: 238.0 - (m % 30) / 10))
         ..add(SampleRow(Keys.chargerBatteryTempC, at, value: 21.0 + 6 * f));
     }
@@ -568,8 +579,7 @@ SessionLog sampleChargeLog({bool open = true, bool sim = true}) {
         endReason: EndReasons.complete,
         startSoc: 35));
     const a = ChargeAnalyzer();
-    store.putMetrics(
-        s.id!, a.summarize(s, store.samples(a.inputs, start, end)),
+    store.putMetrics(s.id!, a.summarize(s, store.samples(a.inputs, start, end)),
         version: a.version);
   }
   if (open) {
@@ -667,14 +677,13 @@ SessionLog sampleTripLog(
         endedAt: end,
         endReason: EndReasons.keyOff,
         startSoc: 90));
-    store.putMetrics(
-        s.id!, a.summarize(s, store.samples(a.inputs, start, end)),
+    store.putMetrics(s.id!, a.summarize(s, store.samples(a.inputs, start, end)),
         version: a.version);
   }
   if (open) {
     final start = kNow.subtract(const Duration(minutes: 22));
-    store.addSamples(sampleTripRows(start, 22,
-        current: current, odometer: odometer));
+    store.addSamples(
+        sampleTripRows(start, 22, current: current, odometer: odometer));
     store.insertSession(SessionRecord(
         type: SessionTypes.trip,
         sim: sim,

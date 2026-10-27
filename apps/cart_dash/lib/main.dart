@@ -177,6 +177,7 @@ Future<void> main() async {
       albumArt: albumArt,
       chargerBle: chargerBle,
       wifi: unit.wifi(),
+      phoneBluetooth: unit.phoneBluetooth(),
       simWifi: SimWifiSource(),
       faultLog: faultLog,
       sessionLog: sessionLog,

@@ -19,6 +19,12 @@
          never gets it. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Settings › Bluetooth on a QF unit (QfPhoneChannel.kt): the pairing
+         code the vendor Bluetooth app logs. Only once granted over adb
+         (`pm grant … READ_LOGS`); without it the page shows the PIN. -->
+    <uses-permission android:name="android.permission.READ_LOGS"/>
+    <!-- AndroidBtChannel.kt (Settings › Bluetooth on other units) needs
+         BLUETOOTH, which reactive_ble_mobile already declares. -->
     <application
         android:label="Cart Dash"
         android:name="${applicationName}"

@@ -11,6 +11,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         WifiChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         QfBluetoothChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        QfPhoneChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        AndroidBtChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         QfVolumeChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         QfAudioChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         NetChannel(this, flutterEngine.dartExecutor.binaryMessenger)

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../bluetooth/phone_bluetooth.dart';
 import '../../head_unit_frame.dart';
 import '../audio/head_unit_audio.dart';
 import '../audio/sim_audio.dart';
@@ -24,6 +25,10 @@ class MacDevHeadUnit extends HeadUnit {
   /// Simulated: the Sound page works, nothing is sent anywhere.
   @override
   HeadUnitAudio? audio() => SimHeadUnitAudio();
+
+  /// Simulated: a unit with a PIN and a phone connected.
+  @override
+  PhoneBluetooth? phoneBluetooth() => SimPhoneBluetooth();
 
   @override
   Future<void> takeScreen() async {

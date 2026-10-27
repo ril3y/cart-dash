@@ -1303,6 +1303,9 @@ void main() {
       await tap(tester, 'rail.builtin.media');
       expect(find.byKey(const Key('media.phone.sim-iphone')), findsOneWidget);
       expect(find.text('Connected'), findsOneWidget);
+      // Paired phones only on demand.
+      expect(find.text('Paired'), findsNothing);
+      await tap(tester, 'media.phones.more');
       expect(find.text('Paired'), findsOneWidget);
       c.dispose();
     });
@@ -1316,15 +1319,18 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('"Add phone" only shows the simulator sheet', (tester) async {
+    testWidgets('"Add phone" opens the Add phone guide; Back returns',
+        (tester) async {
       final c = await pumpDash(tester,
           controllerFor(FakeBackend(values: parked()), app: 'builtin.media'));
       final before = c.media.state.value.phones;
       await tap(tester, 'media.addPhone');
-      expect(find.byKey(const Key('media.addPhone.sheet')), findsOneWidget);
-      expect(find.textContaining('simulated'), findsOneWidget);
-      await tap(tester, 'media.addPhone.ok');
-      expect(find.byKey(const Key('media.addPhone.sheet')), findsNothing);
+      expect(c.currentApp, 'builtin.settings');
+      expect(c.settingsPage, 'addphone');
+      // No phone Bluetooth in this controller: the short note.
+      expect(find.byKey(const Key('addphone.none')), findsOneWidget);
+      await tap(tester, 'pane.back');
+      expect(c.currentApp, 'builtin.media');
       expect(c.media.state.value.phones, before);
       c.dispose();
     });

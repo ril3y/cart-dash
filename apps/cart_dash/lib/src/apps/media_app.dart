@@ -295,133 +295,226 @@ class MediaLargeWidget extends StatelessWidget {
   }
 }
 
-/// Media, parked: now playing, transport, and the phones.
+/// Media, parked: now playing, transport, and the phones. In the focus
+/// layout (wider than [kWidePane]) the cover is the hero, about 400 px,
+/// beside the title, progress and transport; beside the car stage it is
+/// 168 px above them. The phone list shows the connected phone (others on
+/// demand); "+" in the header opens Add phone.
+///
+/// The progress bar is read-only: the head unit's Bluetooth app takes only
+/// previous / next / play / pause (docs/head-units/k706.md, "Phone
+/// Bluetooth: seeking"), so seeking stays on the phone.
 class MediaPane extends StatelessWidget {
   const MediaPane({super.key});
+
+  /// The largest cover in the focus layout.
+  static const double heroArt = 420;
+
+  @override
+  Widget build(BuildContext context) {
+    return PaneMaxWidth(
+        maxWidth: 1040,
+        child: _Media(builder: (context, m, s) {
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PaneHeader(
+                  title: 'Media',
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Semantics(
+                      button: true,
+                      label: 'Add phone',
+                      child: IconButton(
+                        key: const Key('media.addPhone'),
+                        iconSize: 30,
+                        constraints:
+                            const BoxConstraints(minWidth: 64, minHeight: 56),
+                        onPressed: () => context.dashRead
+                            .openSettings('addphone', kMediaAppId),
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ),
+                    // The head unit's EQ and balance, where it has them.
+                    if (context.dash.sound != null)
+                      TextButton.icon(
+                        key: const Key('media.sound'),
+                        style: TextButton.styleFrom(
+                            minimumSize: const Size(64, 56)),
+                        onPressed: () => context.dashRead.open(kSoundAppId),
+                        icon: const Icon(Icons.graphic_eq_rounded, size: 26),
+                        label: const Text('Sound'),
+                      ),
+                  ]),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: LayoutBuilder(
+                      builder: (context, box) => box.maxWidth >= kWidePane
+                          ? _wide(context, m, s, box)
+                          : _narrow(context, m, s)),
+                ),
+              ]);
+        }));
+  }
+
+  Widget _wide(
+      BuildContext context, MediaSource m, MediaState s, BoxConstraints box) {
+    final art = [heroArt, box.maxHeight, box.maxWidth * .45]
+        .reduce((a, b) => a < b ? a : b);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      AlbumArt(track: s.track, size: art),
+      const SizedBox(width: 36),
+      Expanded(
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _titles(context, s, titleSize: 34),
+          const Spacer(),
+          _progress(context, s),
+          const SizedBox(height: 8),
+          Center(child: Transport(media: m, state: s, size: 80)),
+          const Spacer(),
+          _Phones(phones: s.phones),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _narrow(BuildContext context, MediaSource m, MediaState s) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          AlbumArt(track: s.track, size: 168),
+          const SizedBox(width: 24),
+          Expanded(child: _titles(context, s, titleSize: 26)),
+        ]),
+        const SizedBox(height: 22),
+        _progress(context, s),
+        const SizedBox(height: 4),
+        Center(child: Transport(media: m, state: s, size: 72)),
+        const Spacer(),
+        _Phones(phones: s.phones),
+      ]);
+
+  Widget _titles(BuildContext context, MediaState s,
+      {required double titleSize}) {
+    final p = context.palette;
+    final t = context.type;
+    final track = s.track;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(
+          track?.title ??
+              (s.source != null && s.playing
+                  ? 'Bluetooth audio'
+                  : 'Nothing playing'),
+          key: const Key('media.title'),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: t.title.copyWith(fontSize: titleSize)),
+      const SizedBox(height: 6),
+      if (track != null && track.artist.isNotEmpty)
+        Text(track.artist,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.body.copyWith(color: p.textDim)),
+      if (track?.album case final album? when album.isNotEmpty)
+        Text(album,
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.small),
+      if (s.source != null) ...[
+        const SizedBox(height: 4),
+        Text('From ${s.source!.name}', style: t.small),
+      ],
+    ]);
+  }
+
+  /// The bar and its times, kept in place while hidden; read-only.
+  Widget _progress(BuildContext context, MediaState s) {
+    final t = context.type;
+    return Visibility.maintain(
+      visible: _timed(s),
+      child: Semantics(
+        label: 'Track progress; skip within a track on the phone',
+        child: Column(children: [
+          _Progress(value: s.progress),
+          const SizedBox(height: 6),
+          Row(children: [
+            Text(formatTrackTime(s.position),
+                key: const Key('media.position'), style: t.caption),
+            Expanded(
+              child: Text('Seek on the phone',
+                  key: const Key('media.seekNote'),
+                  textAlign: TextAlign.center,
+                  style: t.caption.copyWith(
+                      fontSize: 13, color: context.palette.textFaint)),
+            ),
+            Text(formatTrackTime(s.track?.duration ?? Duration.zero),
+                style: t.caption),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The phones: the connected one, the paired others behind "N more".
+class _Phones extends StatefulWidget {
+  const _Phones({required this.phones});
+  final List<MediaPhone> phones;
+
+  @override
+  State<_Phones> createState() => _PhonesState();
+}
+
+class _PhonesState extends State<_Phones> {
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
-    return PaneMaxWidth(child: _Media(builder: (context, m, s) {
-      final track = s.track;
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        PaneHeader(
-          title: 'Media',
-          // The head unit's EQ and balance, where it has them.
-          trailing: context.dash.sound == null
+    final connected = [
+      for (final ph in widget.phones)
+        if (ph.connected) ph
+    ];
+    final others = widget.phones.length - connected.length;
+    final shown = _all ? widget.phones : connected;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionLabel('Phones',
+          trailing: others == 0
               ? null
-              : TextButton.icon(
-                  key: const Key('media.sound'),
-                  style: TextButton.styleFrom(minimumSize: const Size(64, 56)),
-                  onPressed: () => context.dashRead.open(kSoundAppId),
-                  icon: const Icon(Icons.graphic_eq_rounded, size: 26),
-                  label: const Text('Sound'),
-                ),
-        ),
-        const SizedBox(height: 8),
-        Row(children: [
-          AlbumArt(track: track, size: 168),
-          const SizedBox(width: 24),
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(
-                  track?.title ??
-                      (s.source != null && s.playing
-                          ? 'Bluetooth audio'
-                          : 'Nothing playing'),
-                  key: const Key('media.title'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.title.copyWith(fontSize: 26)),
-              const SizedBox(height: 6),
-              if (track != null && track.artist.isNotEmpty)
-                Text(track.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.body.copyWith(color: p.textDim)),
-              if (s.source != null) ...[
-                const SizedBox(height: 4),
-                Text('From ${s.source!.name}', style: t.small),
-              ],
-            ]),
+              : TextButton(
+                  key: const Key('media.phones.more'),
+                  onPressed: () => setState(() => _all = !_all),
+                  child: Text(_all ? 'Less' : '$others more'))),
+      if (shown.isEmpty)
+        SizedBox(
+          height: 44,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text('No phone connected',
+                key: const Key('media.phones.none'), style: t.small),
           ),
-        ]),
-        const SizedBox(height: 22),
-        Visibility.maintain(
-          visible: _timed(s),
-          child: Column(children: [
-            _Progress(value: s.progress),
-            const SizedBox(height: 6),
-            Row(children: [
-              Text(formatTrackTime(s.position),
-                  key: const Key('media.position'), style: t.caption),
-              const Spacer(),
-              Text(formatTrackTime(track?.duration ?? Duration.zero),
-                  style: t.caption),
-            ]),
+        ),
+      for (final phone in shown)
+        SizedBox(
+          key: Key('media.phone.${phone.id}'),
+          height: 48,
+          child: Row(children: [
+            Icon(Icons.smartphone_rounded,
+                size: 26, color: phone.connected ? p.text : p.textDim),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(phone.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.body
+                      .copyWith(color: phone.connected ? p.text : p.textDim)),
+            ),
+            Text(phone.connected ? 'Connected' : 'Paired',
+                style: t.small.copyWith(
+                    color: phone.connected ? p.accent : p.textFaint,
+                    fontWeight: FontWeight.w600)),
           ]),
         ),
-        const SizedBox(height: 4),
-        Center(child: Transport(media: m, state: s, size: 72)),
-        const Spacer(),
-        const SectionLabel('Phones'),
-        for (final phone in s.phones)
-          SizedBox(
-            key: Key('media.phone.${phone.id}'),
-            height: 52,
-            child: Row(children: [
-              Icon(Icons.smartphone_rounded,
-                  size: 26, color: phone.connected ? p.text : p.textDim),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(phone.name,
-                    style: t.body
-                        .copyWith(color: phone.connected ? p.text : p.textDim)),
-              ),
-              Text(phone.connected ? 'Connected' : 'Paired',
-                  style: t.small.copyWith(
-                      color: phone.connected ? p.accent : p.textFaint,
-                      fontWeight: FontWeight.w600)),
-            ]),
-          ),
-        const SizedBox(height: 8),
-        CartTile(
-          key: const Key('media.addPhone'),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 0),
-          onTap: () => _addPhone(context, m),
-          child: SizedBox(
-            height: 64,
-            child: Row(children: [
-              Icon(Icons.add_rounded, size: 28, color: p.text),
-              const SizedBox(width: 12),
-              Text('Add phone',
-                  style: t.body.copyWith(fontWeight: FontWeight.w600)),
-            ]),
-          ),
-        ),
-      ]);
-    }));
-  }
-
-  static Future<void> _addPhone(BuildContext context, MediaSource m) async {
-    final note = await m.addPhone();
-    if (!context.mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (c) => AlertDialog(
-        key: const Key('media.addPhone.sheet'),
-        title: const Text('Add phone'),
-        content: SizedBox(width: 420, child: Text(note)),
-        actions: [
-          FilledButton(
-              key: const Key('media.addPhone.ok'),
-              onPressed: () => Navigator.pop(c),
-              child: const Text('OK')),
-        ],
-      ),
-    );
+    ]);
   }
 }
 

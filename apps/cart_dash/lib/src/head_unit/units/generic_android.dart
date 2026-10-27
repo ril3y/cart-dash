@@ -1,6 +1,8 @@
 import 'package:cart_core/cart_core.dart' show LocationSource, SerialConnector;
 import 'package:flutter/services.dart';
 
+import '../../bluetooth/android_phone_bluetooth.dart';
+import '../../bluetooth/phone_bluetooth.dart';
 import '../../controller/usb_serial_link.dart' show usbSerialConnector;
 import '../../map/android_location.dart';
 import '../head_unit.dart';
@@ -36,4 +38,8 @@ class GenericAndroidHeadUnit extends HeadUnit {
   @override
   LocationSource Function()? locationSourceFactory() =>
       AndroidLocationSource.new;
+
+  /// Android's own Bluetooth: its name, and the system's pairing dialog.
+  @override
+  PhoneBluetooth? phoneBluetooth() => AndroidPhoneBluetooth();
 }

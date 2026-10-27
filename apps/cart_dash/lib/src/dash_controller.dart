@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:media_source/media_source.dart';
 
 import 'backend.dart';
+import 'bluetooth/phone_bluetooth.dart';
 import 'builtins.dart';
 import 'bus_model.dart';
 import 'cart_profile.dart';
@@ -63,6 +64,7 @@ class DashController extends ChangeNotifier {
     OfflineMaps? offlineMaps,
     WifiSource? simWifi,
     this.chargerBle,
+    this.phoneBluetooth,
     MapTiles? mapTiles,
     HomeLayout? homeLayout,
     SkyContext? sky,
@@ -142,8 +144,7 @@ class DashController extends ChangeNotifier {
   }
 
   /// Settings › Trips: how far a trip must go to be kept.
-  void _syncTripKeep() =>
-      sessionLog.tripKeepMeters = settings.tripKeepMeters;
+  void _syncTripKeep() => sessionLog.tripKeepMeters = settings.tripKeepMeters;
 
   /// Points every wall-clock label at the owner's zone and 12/24 h choice.
   void _syncClock() => displayClock =
@@ -195,6 +196,10 @@ class DashController extends ChangeNotifier {
   /// when the charger is simulated from the start.
   final ChargerBle? chargerBle;
 
+  /// The head unit's phone Bluetooth as Settings › Bluetooth reads it
+  /// (HeadUnit.phoneBluetooth()); null = the unit does not share it.
+  final PhoneBluetooth? phoneBluetooth;
+
   /// The cart data is simulated (controller source `sim`). Simulated data
   /// never reaches the persisted trip or the real media source.
   bool get simulated => _backend.config.excar == SourceMode.sim;
@@ -238,6 +243,7 @@ class DashController extends ChangeNotifier {
   bool _switching = false;
   late String _current;
   String? _settingsPage;
+  String? _settingsBackApp;
   String? _sourceError;
   bool _editingHome = false;
 
@@ -248,6 +254,11 @@ class DashController extends ChangeNotifier {
 
   /// The open Settings page (`faults`, `display`, ...), null = the list.
   String? get settingsPage => _settingsPage;
+
+  /// The app the open Settings page was reached from, when its Back goes
+  /// there instead of up (Media's Add phone); null = Back stays in
+  /// Settings.
+  String? get settingsBackApp => _settingsBackApp;
 
   /// Home is in edit mode (long-press a widget, or Settings › Home).
   bool get editingHome => _editingHome;
@@ -280,16 +291,18 @@ class DashController extends ChangeNotifier {
     if (id == _current && page == _settingsPage) return;
     _current = id;
     _settingsPage = page;
+    _settingsBackApp = null;
     notifyListeners();
   }
 
   void goHome() => open(kHomeAppId);
 
   /// Opens Settings, on [page] when given (the status-bar fault icon opens
-  /// `faults`).
-  void openSettings([String? page]) {
+  /// `faults`); [backTo] is the app the page's Back returns to.
+  void openSettings([String? page, String? backTo]) {
     _current = kSettingsAppId;
     _settingsPage = page;
+    _settingsBackApp = backTo;
     _editingHome = false;
     notifyListeners();
   }
@@ -373,6 +386,7 @@ class DashController extends ChangeNotifier {
     _bus.dispose();
     _media.dispose();
     _wifi?.dispose();
+    phoneBluetooth?.dispose();
     offlineMaps.dispose();
     _simWifi?.dispose();
     _simMedia?.dispose();
