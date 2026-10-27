@@ -27,6 +27,7 @@ import 'src/media/album_art.dart';
 import 'src/registry.dart';
 import 'src/wifi/wifi_source.dart';
 import 'src/settings.dart';
+import 'src/sky/sky_context.dart';
 import 'src/trip/trip_tracker.dart';
 
 /// Sources from --dart-define (CHARGER_SOURCE, EXCAR_SOURCE, SIM_SCENARIO,
@@ -62,6 +63,8 @@ Future<void> main() async {
   final trip = await TripTracker.load(prefs, tripConfigFor(profile));
   final faultLog = await FaultLog.load(prefs);
   final controllerStore = await ControllerStore.load(prefs);
+  // The sun's last good position (rounded), for when there is no fix.
+  final sky = await SkyContext.load(prefs);
 
   // Tiles cached under app support (the OS may clear the cache dir), and
   // the offline map areas next to them.
@@ -137,6 +140,7 @@ Future<void> main() async {
       settings: settings,
       registry: registry,
       homeLayout: homeLayout,
+      sky: sky,
       profile: profile,
       trip: trip,
       // Simulated data gets its own throwaway trip and the media simulator.

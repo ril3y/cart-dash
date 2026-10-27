@@ -2,14 +2,16 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:sky/sky.dart';
 
 import '../bus_model.dart';
 import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 
-/// The persistent car stage (left 640 px): the cart on a wireframe ground
-/// grid inside the arch frame. Each fact appears here once:
+/// The persistent car stage (left 640 px): the cart inside the arch frame,
+/// in front of the theme's scene (Classic: the wireframe ground grid;
+/// Island: sky, sea and sand lit by the sun). Each fact appears here once:
 ///
 /// - SOC on top of the arch (inside it, big, while charging), and beside
 ///   it the range estimate from the Trip meter (not while charging, and
@@ -81,7 +83,7 @@ class CarStage extends StatelessWidget {
 
     return ClipRect(
       child: Stack(clipBehavior: Clip.none, children: [
-        const Positioned.fill(child: GroundGrid(horizon: .6)),
+        const Positioned.fill(child: StageScenery()),
         Positioned(
           left: archLeft,
           top: archTop,
@@ -200,6 +202,37 @@ class CarStage extends StatelessWidget {
               height: 48,
               child: Center(child: _OdoReadout())),
       ]),
+    );
+  }
+}
+
+/// The light for a scene from the sun context (null without sun data: the
+/// scene then stands in a light that matches the palette).
+SceneLight? sceneLightFor(Sky? s) => s == null
+    ? null
+    : SceneLight(
+        sunElevationDeg: s.sun.elevationDeg,
+        sunAzimuthDeg: s.sun.azimuthDeg,
+        rising: s.at.isBefore(s.day.solarNoon),
+        moonPhase: s.moon.phase,
+        moonIllumination: s.moon.illumination);
+
+/// What is behind the cart: the theme's scene ([StageBackdrop]). Classic's
+/// grid takes no context; the Island scene is lit by the sun context and
+/// only this layer rebuilds when the sun moves (once a minute), never with
+/// the bus.
+class StageScenery extends StatelessWidget {
+  const StageScenery({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.themePack.scene == StageScene.grid) {
+      return const StageBackdrop();
+    }
+    final sky = context.dash.sky;
+    return ListenableBuilder(
+      listenable: sky,
+      builder: (context, _) => StageBackdrop(light: sceneLightFor(sky.sky)),
     );
   }
 }

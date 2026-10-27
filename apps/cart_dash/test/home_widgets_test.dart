@@ -316,6 +316,9 @@ void main() {
                 registry: AppRegistry.memory([...builtInApps(), ...extra])));
 
     Future<void> tap(WidgetTester tester, String key) async {
+      // The picker scrolls once there are more widgets than fit.
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.pump();
       await tester.tap(find.byKey(Key(key)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));

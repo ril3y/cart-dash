@@ -40,6 +40,9 @@ dependencies:
     path: ../../packages/media_source
   path_provider: ^2.1.5
   shared_preferences: ^2.5.3
+  # Sun and moon (sun arc, real day/night, the Island sky): pure Dart.
+  sky:
+    path: ../../packages/sky
   # Bundles libsqlite3 for cart_log's store (package:sqlite3) on Android;
   # pinned exact. macOS uses the system library.
   sqlite3_flutter_libs: 0.5.42
