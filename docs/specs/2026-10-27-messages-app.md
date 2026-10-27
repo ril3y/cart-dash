@@ -503,7 +503,9 @@ two-second act that a driver will not do by accident, and it expires.
   cooler please." A node with no petname is "a node ending 5B20". Never automatic in v1.
 - Unknown broadcasters are never read aloud. Hearing a message marks it read (section 8.4).
 - Android `TextToSpeech` through a new `cart_platform` channel, ducking media while it speaks.
-  Whether the QF001 ships a TTS engine and voice is **(verify)**; without one, Hear is absent (never
+  Engine: the K706 ships Google TTS (`com.google.android.tts`, the only `TTS_SERVICE`; no default
+  set, so Android falls back to it; checked 2026-10-27). Whether an offline English voice is
+  installed is still **(verify)**; without a working voice, Hear is absent (never
   a dead button) and the moving banner adds "Open Messages when parked".
 
 ---
