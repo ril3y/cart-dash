@@ -37,6 +37,9 @@ class MainActivity : FlutterActivity() {
         NetChannel(app, messenger)
         TimeChannel(this, messenger)
         AdbChannel(app, messenger)
+        // Needs the Activity: it starts the launcher chooser (QF picker or
+        // the Home-role dialog) for the owner.
+        LauncherChannel(this, messenger)
         screen = ScreenChannel(this, messenger)
         location = LocationChannel(app, messenger)
         HeadUnitChannel(app, messenger)

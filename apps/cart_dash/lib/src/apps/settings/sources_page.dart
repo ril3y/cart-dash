@@ -169,3 +169,78 @@ class _AdbSectionState extends State<_AdbSection> {
     );
   }
 }
+
+/// Make Cart Dash the home screen, without adb (LauncherChannel.kt). Opens
+/// the firmware's own launcher picker on QF (which keeps the choice across a
+/// reboot) or Android's default-home chooser; the app cannot set it itself.
+/// Hidden once Cart Dash is the home, where the unit offers no chooser, or
+/// off Android (no [LauncherSetup]).
+class _LauncherSection extends StatefulWidget {
+  const _LauncherSection();
+
+  @override
+  State<_LauncherSection> createState() => _LauncherSectionState();
+}
+
+class _LauncherSectionState extends State<_LauncherSection> {
+  late final LauncherSetup? _launcher =
+      DashScope.read(context).headUnit?.launcherSetup();
+  LauncherState? _state;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final s = await _launcher?.status();
+    if (mounted) setState(() => _state = s);
+  }
+
+  Future<void> _prompt() async {
+    setState(() => _busy = true);
+    try {
+      await _launcher?.prompt();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+      await _refresh();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _state;
+    // Nothing to show off Android, before the first status, once Cart Dash is
+    // the home, or where the unit has no chooser to open.
+    if (_launcher == null || s == null || s.isDefault || !s.canPrompt) {
+      return const SizedBox.shrink();
+    }
+    final t = context.type;
+    final sub = s.mechanism == 'qf'
+        ? "Opens the head unit's launcher picker — choose Cart Dash. The "
+            'choice is kept, so it stays after a reboot.'
+        : "Opens Android's default-home chooser — pick Cart Dash.";
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: CartTile(
+        padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+        onTap: _busy ? null : _prompt,
+        semanticLabel: 'Use Cart Dash as the home screen',
+        child: Row(children: [
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Use Cart Dash as the home screen',
+                  style: t.body.copyWith(fontWeight: FontWeight.w600)),
+              Text(sub, style: t.caption),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          const Icon(Icons.chevron_right),
+        ]),
+      ),
+    );
+  }
+}

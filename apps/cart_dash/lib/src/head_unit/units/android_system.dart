@@ -3,6 +3,7 @@ import '../../control/shade_guard.dart';
 import '../../control/system_bars.dart';
 import '../../display/screen_brightness.dart';
 import '../../system/adb_keeper.dart';
+import '../../system/launcher_setup.dart';
 import '../../time/system_time.dart';
 import '../head_unit.dart';
 
@@ -29,4 +30,7 @@ mixin AndroidSystem on HeadUnit {
 
   @override
   AdbKeeper? adbKeeper() => const AdbKeeper();
+
+  @override
+  LauncherSetup? launcherSetup() => const LauncherSetup();
 }

@@ -9,6 +9,7 @@ import '../control/system_bars.dart';
 import '../display/screen_brightness.dart';
 import '../media/head_unit_volume.dart';
 import '../system/adb_keeper.dart';
+import '../system/launcher_setup.dart';
 import '../time/system_time.dart';
 import '../wifi/wifi_source.dart';
 import 'audio/head_unit_audio.dart';
@@ -115,6 +116,11 @@ abstract class HeadUnit {
 
   /// Developer: keeps adb on (Settings › Data sources); null = hidden.
   AdbKeeper? adbKeeper() => null;
+
+  /// Lets the owner make Cart Dash the home screen — the firmware's own
+  /// launcher picker on QF, the Home-role prompt on stock Android (Settings ›
+  /// Data sources); null off Android, where there is no launcher to set.
+  LauncherSetup? launcherSetup() => null;
 
   @override
   String toString() => 'HeadUnit($id)';

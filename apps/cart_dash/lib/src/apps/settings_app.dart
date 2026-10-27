@@ -21,6 +21,7 @@ import '../shell/car_stage.dart' show sceneLightFor;
 import '../shell/pane.dart';
 import '../shell/top_bar_stats.dart';
 import '../system/adb_keeper.dart';
+import '../system/launcher_setup.dart';
 import '../time/time_page.dart';
 import '../time/wall_clock.dart';
 import '../wifi/wifi_page.dart';
@@ -87,6 +88,7 @@ class SettingsPane extends StatelessWidget {
             child: const Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  _LauncherSection(),
                   _SourcesSection(),
                   SizedBox(height: 24),
                   _AdbSection()
