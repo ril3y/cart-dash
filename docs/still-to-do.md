@@ -136,7 +136,7 @@ Each needs a check on the cart:
 
 | When | What | Commit |
 |---|---|---|
-| 2026-10-27 | Idle dim wakes on any roll (> 0.3 mph), a pedal press, a gear change and key-on; a manual Dim stays dim | (this commit) |
+| 2026-10-27 | Idle dim wakes on any roll (> 0.3 mph), a pedal press, a gear change and key-on; a manual Dim stays dim | `2e431bc` |
 | 2026-10-27 | Controller cable back: the USB port was in device mode after a reboot (`persist.sys.qf.usb.debug` true); flag back to false, port to host | on the unit |
 | 2026-10-27 | Specs: one pack data model; battery sources (estimate / BMS / shunt) | `905029c`, `47699f1` |
 | 2026-10-27 | Battery SOC estimate (no monitor) + profile chemistry/monitor; battery health from the profile | `7b90124` |
