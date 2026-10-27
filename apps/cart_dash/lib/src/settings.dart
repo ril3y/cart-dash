@@ -77,6 +77,9 @@ class DashSettings extends ChangeNotifier {
   String _themePack = ThemePack.classic.id;
   Color? _cartColor;
   SourceConfig? _sources;
+
+  /// The saved sources predate the relay box (no `relay` in the file).
+  bool _relayUnsaved = false;
   List<WateringLog> _watering = const [];
   String? _chargerId;
   String? _chargerName;
@@ -172,6 +175,12 @@ class DashSettings extends ChangeNotifier {
 
   /// Saved source choice, or null = use the --dart-define defaults.
   SourceConfig? get sources => _sources;
+
+  /// [sources] over [defaults]: a choice saved before the relay box existed
+  /// has no relay entry, so the relay keeps [defaults]' (live on a wired
+  /// cart) rather than reading as off.
+  SourceConfig? sourcesOver(SourceConfig defaults) =>
+      _relayUnsaved ? _sources?.copyWith(relay: defaults.relay) : _sources;
   List<WateringLog> get watering => _watering;
 
   /// The owner's name for the cart (status-bar title); null = the
@@ -312,6 +321,7 @@ class DashSettings extends ChangeNotifier {
 
   set sources(SourceConfig? c) {
     _sources = c;
+    _relayUnsaved = false;
     _changed();
   }
 
@@ -379,6 +389,7 @@ class DashSettings extends ChangeNotifier {
           scenario: SimScenario.parse(s['scenario'] as String),
           relay: RelayMode.parse(s['relay'] as String? ?? 'off'),
         );
+        _relayUnsaved = s['relay'] == null;
       } on Object catch (e) {
         debugPrint('settings: ignoring saved sources: $e');
       }

@@ -164,11 +164,12 @@ Future<void> main() async {
   // still win over this.
   final fromEnv =
       SourceConfig.fromEnvironment(_env, defaults: unit.defaultSources);
+  final sources = settings.sourcesOver(fromEnv) ?? fromEnv;
   DashBackend backend;
   try {
-    backend = make(settings.sources ?? fromEnv);
+    backend = make(sources);
   } on Object catch (e) {
-    debugPrint('sources ${settings.sources ?? fromEnv} failed ($e); '
+    debugPrint('sources $sources failed ($e); '
         'falling back to simulators');
     backend = make(const SourceConfig());
   }

@@ -146,6 +146,33 @@ void main() {
     expect(s.cartName, isNull);
   });
 
+  test("sources saved before the relay box keep the unit's relay default",
+      () async {
+    // The K706 saved charger/excar before the relay box existed.
+    const wired = SourceConfig(
+        excar: SourceMode.live,
+        charger: SourceMode.live,
+        relay: RelayMode.live);
+    final old = await loadRaw({
+      'sources': {'charger': 'live', 'excar': 'live', 'scenario': 'drive'},
+    });
+    expect(old.sourcesOver(wired)!.relay, RelayMode.live);
+    expect(old.sourcesOver(wired)!.excar, SourceMode.live);
+    // A relay choice the owner saved wins, off included.
+    final off = await loadRaw({
+      'sources': {
+        'charger': 'live',
+        'excar': 'live',
+        'scenario': 'drive',
+        'relay': 'off'
+      },
+    });
+    expect(off.sourcesOver(wired)!.relay, RelayMode.off);
+    // Choosing again in Settings saves the relay too.
+    old.sources = old.sourcesOver(wired);
+    expect(old.sourcesOver(const SourceConfig())!.relay, RelayMode.live);
+  });
+
   test('a source mode this build does not know drops only the source choice',
       () async {
     // E.g. written by a newer build, then the owner side-loads an older one.
