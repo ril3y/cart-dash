@@ -4,6 +4,7 @@ import 'package:cart_ble/cart_ble.dart';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart' show tcpBridgeConnector;
 import 'package:cart_log/sqlite.dart';
+import 'package:cart_mesh/cart_mesh.dart' show usbMeshConnector;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -27,6 +28,7 @@ import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
 import 'src/media/album_art.dart';
 import 'src/registry.dart';
+import 'src/relay/relay_store.dart';
 import 'src/settings.dart';
 import 'src/sky/sky_context.dart';
 import 'src/system/home_key.dart';
@@ -37,11 +39,12 @@ import 'src/widgets/home_layout.dart';
 import 'src/wifi/wifi_source.dart';
 
 /// Sources from --dart-define (CHARGER_SOURCE, EXCAR_SOURCE, SIM_SCENARIO,
-/// EXCAR_BRIDGE); a choice saved in Settings wins.
+/// RELAY_SOURCE, EXCAR_BRIDGE); a choice saved in Settings wins.
 const _env = {
   'CHARGER_SOURCE': String.fromEnvironment('CHARGER_SOURCE'),
   'EXCAR_SOURCE': String.fromEnvironment('EXCAR_SOURCE'),
   'SIM_SCENARIO': String.fromEnvironment('SIM_SCENARIO'),
+  'RELAY_SOURCE': String.fromEnvironment('RELAY_SOURCE'),
   'EXCAR_BRIDGE': String.fromEnvironment('EXCAR_BRIDGE'),
 };
 
@@ -73,6 +76,11 @@ Future<void> main() async {
   final sky = await SkyContext.load(prefs);
   // Control Center: Cart Dash's own notifications (a saved ring).
   final notices = await NoticeCenter.load(prefs);
+  // The relay box: binding, accessory map, last-on channels.
+  final relayStore = await PrefsRelayStore.load(prefs);
+  // Message history. In memory until the Messages app brings its store
+  // (docs/specs/2026-10-27-messages-app.md).
+  final messages = MemoryMessageStore();
 
   // Everything kept on the unit lives under app support (the OS may clear
   // the cache dir). Without it the dash still runs, keeping all in memory.
@@ -146,7 +154,10 @@ Future<void> main() async {
       chargerNoticeAccepted: () => settings.chargerNoticeAccepted,
       pack: profile.battery.model(invertCurrent: profile.invertPackCurrent),
       batteryMonitor: profile.battery.monitor.running,
-      batteryStore: PrefsBatteryStore(prefs));
+      batteryStore: PrefsBatteryStore(prefs),
+      mesh: usbMeshConnector,
+      relayStore: relayStore,
+      messages: messages);
   // Where the cart is wired to the unit (QF), default to live
   // hardware (the controller over USB, the charger over BLE); elsewhere the
   // simulator. A saved choice in Settings and any --dart-define source
@@ -193,6 +204,7 @@ Future<void> main() async {
     mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
     weather: weather,
     notices: notices,
+    relayStore: relayStore,
     // The head unit's Home key does what the rail's Home icon does.
     homeKey: (HomeKey.instance..attach()).presses,
   );
@@ -212,13 +224,20 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
     bool Function()? chargerNoticeAccepted,
     PackModel pack = const PackModel(),
     String batteryMonitor = 'none',
-    BatteryEstimateStore? batteryStore}) {
+    BatteryEstimateStore? batteryStore,
+    MeshConnector? mesh,
+    RelayBoxStore? relayStore,
+    MessageStore? messages}) {
   if (c.excar == SourceMode.replay) {
     throw UnsupportedError('Controller replay: captures are not bundled '
         'in the app yet (use dart run tool/watch_bus.dart for replay)');
   }
   if (c.charger != SourceMode.sim && c.charger != SourceMode.live) {
     throw UnsupportedError('Charger ${c.charger.name} is not wired yet');
+  }
+  if (c.relay == RelayMode.live && mesh == null) {
+    throw UnsupportedError('Relay box live needs the USB transport '
+        '(cart_mesh), which this build does not have');
   }
   return CoreBackend.create(c, assets,
       bridgeConnector: tcpBridgeConnector,
@@ -230,5 +249,8 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
       pack: pack,
       batteryMonitor: batteryMonitor,
       // Only the real cart's estimate is kept between runs.
-      batteryStore: c.excar == SourceMode.live ? batteryStore : null);
+      batteryStore: c.excar == SourceMode.live ? batteryStore : null,
+      meshConnector: mesh,
+      relayStore: relayStore,
+      messageStore: messages);
 }

@@ -336,6 +336,7 @@ class DashSettings extends ChangeNotifier {
             'charger': _sources!.charger.name,
             'excar': _sources!.excar.name,
             'scenario': _sources!.scenario.name,
+            'relay': _sources!.relay.name,
           },
         if (_cartName != null) 'cartName': _cartName,
         'topBar': _topBar,
@@ -376,6 +377,7 @@ class DashSettings extends ChangeNotifier {
           charger: SourceMode.parse(s['charger'] as String),
           excar: SourceMode.parse(s['excar'] as String),
           scenario: SimScenario.parse(s['scenario'] as String),
+          relay: RelayMode.parse(s['relay'] as String? ?? 'off'),
         );
       } on Object catch (e) {
         debugPrint('settings: ignoring saved sources: $e');

@@ -180,9 +180,15 @@ class HeadlightGlow extends StatelessWidget {
     this.beams,
     this.beamTo,
     this.color = const Color(0xFFFFF1C9),
+    this.high = false,
   });
 
   final bool on;
+
+  /// High beams: the cones reach [highReach] times further out, aimed a
+  /// little higher, and burn brighter.
+  final bool high;
+  static const double highReach = 1.7;
   final List<Offset> lamps;
   final List<Offset>? beams;
   final Offset? beamTo;
@@ -200,9 +206,19 @@ class HeadlightGlow extends StatelessWidget {
               lamps,
               [
                 for (var i = 0; i < lamps.length; i++)
-                  (beams != null && i < beams!.length) ? beams![i] : beamTo,
+                  switch ((beams != null && i < beams!.length)
+                      ? beams![i]
+                      : beamTo) {
+                    // Further out, but aimed higher: the end point never
+                    // drops below the low beam's (the art box ends there).
+                    final b? when high => Offset(
+                        lamps[i].dx + (b.dx - lamps[i].dx) * highReach,
+                        b.dy - .04),
+                    final b => b,
+                  },
               ],
-              color),
+              color,
+              high ? 1.6 : 1),
         ),
       ),
     );
@@ -210,10 +226,13 @@ class HeadlightGlow extends StatelessWidget {
 }
 
 class _GlowPainter extends CustomPainter {
-  _GlowPainter(this.lamps, this.beams, this.color);
+  _GlowPainter(this.lamps, this.beams, this.color, [this.gain = 1]);
   final List<Offset> lamps;
   final List<Offset?> beams;
   final Color color;
+
+  /// Brightness multiplier on the beam (high beams burn brighter).
+  final double gain;
 
   /// Blur of the beam cone, as a fraction of the box's short side.
   static const double beamBlur = .045;
@@ -247,8 +266,8 @@ class _GlowPainter extends CustomPainter {
               path,
               Paint()
                 ..shader = ui.Gradient.radial(c, len * 1.1, [
-                  color.withValues(alpha: .26),
-                  color.withValues(alpha: .10),
+                  color.withValues(alpha: (.26 * gain).clamp(0, 1)),
+                  color.withValues(alpha: (.10 * gain).clamp(0, 1)),
                   color.withValues(alpha: 0),
                 ], [
                   0,
@@ -281,7 +300,139 @@ class _GlowPainter extends CustomPainter {
   bool shouldRepaint(_GlowPainter o) =>
       !listEquals(o.lamps, lamps) ||
       !listEquals(o.beams, beams) ||
-      o.color != color;
+      o.color != color ||
+      o.gain != gain;
+}
+
+/// The cart's other lights, drawn over the hero day and night from the
+/// relay box's readback: running lights (small amber lamps under the
+/// headlights), a high-beam flare on each lens and the overhead strip (a
+/// glow under the roof's front edge). Fractions are of the art box, like
+/// [HeadlightGlow]'s [lamps]. The rope lights and underglow light the
+/// ground instead ([CartGroundGlow]).
+class CartAccentLights extends StatelessWidget {
+  const CartAccentLights({
+    super.key,
+    required this.lamps,
+    this.running = false,
+    this.high = false,
+    this.overhead = false,
+  });
+
+  final List<Offset> lamps;
+  final bool running, high, overhead;
+
+  static const Color amber = Color(0xFFFFB020);
+  static const Color highWhite = Color(0xFFE6F0FF);
+  static const Color ropeWarm = Color(0xFFFFD27A);
+  static const Color underglowBlue = Color(0xFF3FA9FF);
+  static const Color overheadWhite = Color(0xFFFFE2A0);
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _AccentPainter(lamps, running, high, overhead),
+        ),
+      );
+}
+
+class _AccentPainter extends CustomPainter {
+  _AccentPainter(this.lamps, this.running, this.high, this.overhead);
+  final List<Offset> lamps;
+  final bool running, high, overhead;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    Offset at(Offset f) => Offset(f.dx * size.width, f.dy * size.height);
+    final s = size.shortestSide;
+    void halo(Offset c, double r, Color color, double alpha) =>
+        canvas.drawCircle(
+            c,
+            r,
+            Paint()
+              ..shader = ui.Gradient.radial(c, r, [
+                color.withValues(alpha: alpha),
+                color.withValues(alpha: alpha * .35),
+                color.withValues(alpha: 0),
+              ], [
+                0,
+                .3,
+                1
+              ]));
+    if (overhead) {
+      // Under the roof's front edge, where the strip hangs.
+      final roof = Rect.fromLTWH(
+          size.width * .16, size.height * .165, size.width * .5, s * .045);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(roof, Radius.circular(s * .04)),
+          Paint()
+            ..color = CartAccentLights.overheadWhite.withValues(alpha: .9)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * .025));
+    }
+    for (final l in lamps) {
+      if (running) {
+        halo(at(l + const Offset(-.02, .06)), s * .045, CartAccentLights.amber,
+            .95);
+      }
+      if (high) halo(at(l), s * .085, CartAccentLights.highWhite, .95);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_AccentPainter o) =>
+      !listEquals(o.lamps, lamps) ||
+      o.running != running ||
+      o.high != high ||
+      o.overhead != overhead;
+}
+
+/// The LED rope lights (warm) and underglow (blue) as a pool of light on
+/// the ground under the cart; drawn behind the cart, filling its box.
+class CartGroundGlow extends StatelessWidget {
+  const CartGroundGlow({super.key, this.rope = false, this.underglow = false});
+  final bool rope, underglow;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: CustomPaint(
+            size: Size.infinite, painter: _GroundPainter(rope, underglow)),
+      );
+}
+
+class _GroundPainter extends CustomPainter {
+  _GroundPainter(this.rope, this.underglow);
+  final bool rope, underglow;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void pool(Color color, double alpha, double grow) {
+      final c = size.center(Offset.zero);
+      final rect = Rect.fromCenter(
+          center: c, width: size.width * grow, height: size.height * grow);
+      canvas.drawOval(
+          rect,
+          Paint()
+            ..shader = ui.Gradient.radial(c, rect.width / 2, [
+              color.withValues(alpha: alpha),
+              color.withValues(alpha: alpha * .4),
+              color.withValues(alpha: 0),
+            ], [
+              0,
+              .45,
+              1
+            ])
+            ..maskFilter =
+                MaskFilter.blur(BlurStyle.normal, size.shortestSide * .08));
+    }
+
+    if (underglow) pool(CartAccentLights.underglowBlue, .8, 1);
+    if (rope) pool(CartAccentLights.ropeWarm, .75, .85);
+  }
+
+  @override
+  bool shouldRepaint(_GroundPainter o) =>
+      o.rope != rope || o.underglow != underglow;
 }
 
 /// Vector stand-in for the cart render: a side view (6 seats in 3 rows,

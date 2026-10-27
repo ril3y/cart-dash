@@ -55,6 +55,20 @@ class _SourcesSectionState extends State<_SourcesSection> {
             (v) => _draft = d.copyWith(charger: v)),
       ),
       _Row(
+        label: 'Relay box',
+        sub: 'Accessories and the mesh radio. Live = the box on the head '
+            "unit's USB; Sim = a scripted box with six relays",
+        child: seg<RelayMode>(
+            'settings.relay',
+            const [
+              (RelayMode.off, 'Off'),
+              (RelayMode.sim, 'Sim'),
+              (RelayMode.live, 'Live'),
+            ],
+            d.relay,
+            (v) => _draft = d.copyWith(relay: v)),
+      ),
+      _Row(
         label: 'Simulator scenario',
         child: seg<SimScenario>(
             'settings.scenario',
@@ -90,7 +104,7 @@ class _SourcesSectionState extends State<_SourcesSection> {
 
   static String _describe(SourceConfig c) =>
       'controller ${c.excar.name}, charger ${c.charger.name}, '
-      'scenario ${c.scenario.name}';
+      'scenario ${c.scenario.name}, relay box ${c.relay.name}';
 }
 
 String _sourceWord(SourceMode m) => switch (m) {

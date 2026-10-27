@@ -3,6 +3,7 @@
 // the same moving; only the stage or HUD differs), day and night,
 // plus charging, a fault, and a red cart.
 // Night comes from body.lights (theme Auto), as in the car.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
@@ -316,6 +317,150 @@ void main() {
     await pumpDash(tester, c);
     await expectLater(find.byType(MaterialApp),
         matchesGoldenFile('goldens/home_fault_complete_day.png'));
+    c.dispose();
+  });
+
+  // Lighting with the relay box (sim): every tile state on one screen
+  // (docs/specs/relay-box-and-mesh-integration.md §8). Headlights On with
+  // the ILL wire's "Lamps on", High beams Pending, Underglow On with the
+  // "Changed remotely" chip, the horn's hold-to-sound, the fan's "Didn't
+  // switch", and Aux 1 Unavailable. (Sent belongs to trigger accessories,
+  // none of which is wired in v1.) Restore is on offer.
+  for (final night in [false, true]) {
+    final mode = night ? 'night' : 'day';
+    testWidgets('lighting_relay ($mode)', (tester) async {
+      final b = FakeBackend(
+          config: const SourceConfig(relay: RelayMode.sim),
+          values: {
+            ...parked(lights: night),
+            ...relayReady(on: {'light.low_beam': true, 'light.running': true}),
+            Keys.bodyLights: true,
+          });
+      b.admin.setStatus(readyRelay());
+      b.accessories
+        ..unavailable['light.overhead'] = 'RELAY_6 is not on this box'
+        ..chips['light.running'] = 'Changed remotely'
+        ..restorableIds = ['light.rope'];
+      final c = controllerFor(b,
+          app: 'builtin.lighting',
+          theme: night ? ThemeChoice.auto : ThemeChoice.day);
+      await pumpDash(tester, c);
+      b.accessories.outcome = AccessoryOutcome.notConfirmed;
+      await tester.tap(find.byKey(const Key('lighting.tile.light.rope')));
+      await tester.pump();
+      b.accessories
+        ..outcome = AccessoryOutcome.confirmed
+        ..pending = Completer<void>();
+      await tester.tap(find.byKey(const Key('lighting.tile.light.high_beam')));
+      await tester.pump();
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/lighting_relay_$mode.png'));
+      b.accessories.pending!.complete();
+      await tester.pump();
+      c.dispose();
+    });
+  }
+
+  // Home with each light function the relay box reads back on: the cart
+  // art draws it and the status bar shows its telltale (running lights and
+  // low beams green, high beams blue). Night, where the beams show; and
+  // one day shot with every function on.
+  for (final (name, ids, night) in const [
+    ('low_beam', ['light.low_beam'], true),
+    ('high_beam', ['light.low_beam', 'light.high_beam'], true),
+    ('running', ['light.running'], true),
+    ('rope', ['light.rope'], true),
+    ('underglow', ['light.underglow'], true),
+    ('overhead', ['light.overhead'], true),
+    (
+      'all',
+      [
+        'light.low_beam',
+        'light.high_beam',
+        'light.running',
+        'light.rope',
+        'light.overhead',
+      ],
+      false
+    ),
+  ]) {
+    final mode = night ? 'night' : 'day';
+    testWidgets('home_light_$name ($mode)', (tester) async {
+      final b = FakeBackend(
+          config: const SourceConfig(relay: RelayMode.sim),
+          values: {
+            ...parked(lights: night),
+            ...relayReady(on: {for (final id in ids) id: true}),
+            // Not in the default map; on for its own shot only.
+            if (ids.contains('light.underglow'))
+              Keys.accessory('light.underglow'): true,
+          });
+      b.admin.setStatus(readyRelay());
+      final c =
+          controllerFor(b, theme: night ? ThemeChoice.auto : ThemeChoice.day);
+      await pumpDash(tester, c);
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/home_light_${name}_$mode.png'));
+      c.dispose();
+    });
+  }
+
+  // All lights off with the dash headlight switch still on: the relays
+  // go off, the ILL input still reads the lamps lit, and the header says
+  // to turn the cart's own switch off (they are wired in parallel).
+  testWidgets('lighting_relay_dashswitch (day)', (tester) async {
+    final b =
+        FakeBackend(config: const SourceConfig(relay: RelayMode.sim), values: {
+      ...parked(),
+      ...relayReady(on: {'light.low_beam': true, 'light.rope': true}),
+      Keys.bodyLights: true,
+    });
+    b.admin.setStatus(readyRelay());
+    b.accessories.illStillOn = true;
+    final c = controllerFor(b, app: 'builtin.lighting', theme: ThemeChoice.day);
+    await pumpDash(tester, c);
+    await tester.tap(find.byKey(const Key('lighting.allOff')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/lighting_relay_dashswitch_day.png'));
+    c.dispose();
+  });
+
+  // The box offline: every tile Stale (hatched, with its age), the header
+  // says the dash switch still works.
+  testWidgets('lighting_relay_offline (day)', (tester) async {
+    final b =
+        FakeBackend(config: const SourceConfig(relay: RelayMode.sim), values: {
+      ...parked(),
+      ...relayReady(on: {'light.low_beam': true}),
+    }, stale: {
+      for (final a in AccessoryMap.defaults.accessories) Keys.accessory(a.id)
+    });
+    b
+      ..put({Keys.relayLink: 'offline'})
+      ..admin.setStatus(readyRelay());
+    final c = controllerFor(b,
+        app: 'builtin.lighting',
+        theme: ThemeChoice.day,
+        clock: () => kNow.add(const Duration(seconds: 12)));
+    await pumpDash(tester, c);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/lighting_relay_offline_day.png'));
+    c.dispose();
+  });
+
+  // Settings › Relay box: the status card and the channel list.
+  testWidgets('settings_relaybox (day)', (tester) async {
+    final b = FakeBackend(
+        config: const SourceConfig(relay: RelayMode.sim),
+        values: {...parked(), ...relayReady()});
+    b.admin.setStatus(readyRelay());
+    final c = controllerFor(b,
+        app: 'builtin.settings', page: kRelayBoxPage, theme: ThemeChoice.day);
+    await pumpDash(tester, c);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_relaybox_day.png'));
     c.dispose();
   });
 

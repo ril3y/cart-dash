@@ -18,6 +18,10 @@ dependencies:
   # Charge sessions: recorder, detectors, analyzers and the SQLite store.
   cart_log:
     path: ../../packages/cart_log
+  # Relay box `live`: the USB transport to its BM2 console (usb_serial,
+  # the plugin below) and the opaque MeshConnector.
+  cart_mesh:
+    path: ../../packages/cart_mesh
   cart_ui:
     path: ../../packages/cart_ui
   # Controller `live`: the read-only SerialLink over the FTDI cable

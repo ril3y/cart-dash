@@ -1,4 +1,6 @@
-import 'package:cart_core/cart_core.dart' show Keys;
+import 'dart:async';
+
+import 'package:cart_core/cart_core.dart' show AccessoryHold, Keys;
 import 'package:cart_ui/cart_ui.dart' show ThemePack;
 import 'package:flutter/material.dart';
 import 'package:media_source/media_source.dart';
@@ -24,6 +26,8 @@ class ControlTile {
     this.onTap,
     this.page,
     this.whileMoving = false,
+    this.onHoldStart,
+    this.onHoldEnd,
   });
 
   /// `wifi`, `phone`, `daynight`, `theme`, `dim`, `sound`, `mute`,
@@ -46,8 +50,14 @@ class ControlTile {
   /// the tap does).
   final String? page;
 
-  /// Works while moving (only Mute; every other tile is parked only).
+  /// Works while moving (Dim, Mute, All lights off; every other tile is
+  /// parked only).
   final bool whileMoving;
+
+  /// While moving, a hold instead of a tap ([onHoldEnd] gets whether the
+  /// finger slid off): All lights off.
+  final VoidCallback? onHoldStart;
+  final void Function({required bool cancelled})? onHoldEnd;
 }
 
 /// The tiles this unit has, in the spec's order. A capability the unit
@@ -187,6 +197,8 @@ List<ControlTile> controlTiles({
         active: gpsFix && !bus.stale(Keys.gpsFix),
         page: NoticeRoute.app('builtin.map'),
       ),
+    // All lights off (relay spec §8): a tap parked, a hold moving.
+    if (dash.relayStatus.mode != 'off') _lightsOffTile(dash),
     ControlTile(
       id: 'settings',
       icon: Icons.settings_rounded,
@@ -195,6 +207,29 @@ List<ControlTile> controlTiles({
       page: NoticeRoute.settings(),
     ),
   ];
+}
+
+ControlTile _lightsOffTile(DashController dash) {
+  final action = dash.lightsOff;
+  final blocked = action.blockedReason;
+  final hold = action.needsHold;
+  AccessoryHold? pending;
+  return ControlTile(
+    id: 'lightsoff',
+    icon: Icons.lightbulb_outline_rounded,
+    label: 'All lights off',
+    state: blocked ?? action.lastMessage ?? (hold ? 'Hold' : 'Tap'),
+    onTap: blocked != null || hold ? null : () => unawaited(action.tap()),
+    onHoldStart:
+        blocked != null || !hold ? null : () => pending = action.beginHold(),
+    onHoldEnd: ({required bool cancelled}) {
+      final h = pending;
+      pending = null;
+      if (h != null && !cancelled) unawaited(action.releaseHold(h));
+    },
+    page: NoticeRoute.app(kLightingAppId),
+    whileMoving: true,
+  );
 }
 
 /// The charger tile's line: the stage while charging, else the link.

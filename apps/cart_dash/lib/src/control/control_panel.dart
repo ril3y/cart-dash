@@ -5,6 +5,7 @@ import 'package:media_source/media_source.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
+import '../relay/relay_ui.dart' show kRelayBoxIcon;
 import '../time/wall_clock.dart';
 import '../weather/weather_alerts.dart';
 import '../weather/weather_art.dart';
@@ -267,8 +268,58 @@ class _TileView extends StatelessWidget {
       onClose();
     }
 
+    final lit = tile.active && !locked;
+    final fg = lit ? p.background : p.text;
+    final face = AnimatedOpacity(
+      opacity: locked ? .38 : 1,
+      duration: const Duration(milliseconds: 200),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 8),
+        decoration: BoxDecoration(
+          color: lit ? p.accent : p.surfaceHigh,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(tile.icon, size: 28, color: lit ? fg : p.accent),
+            const Spacer(),
+            Text(tile.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.caption.copyWith(
+                    color: fg, fontWeight: FontWeight.w700, height: 1.1)),
+            const SizedBox(height: 2),
+            Text(locked ? 'Parked only' : tile.state,
+                key: Key('control.tile.${tile.id}.state'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.caption.copyWith(
+                    fontSize: 14,
+                    height: 1.1,
+                    color: lit ? fg.withValues(alpha: .8) : p.textDim)),
+          ],
+        ),
+      ),
+    );
     VoidCallback? tap;
     VoidCallback? long;
+    final holdStart = moving && !locked ? tile.onHoldStart : null;
+    if (holdStart != null) {
+      // A hold while moving (All lights off): down starts it, up ends it.
+      return Semantics(
+        button: true,
+        label: '${tile.label}: hold',
+        child: GestureDetector(
+          key: Key('control.tile.${tile.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => holdStart(),
+          onTapUp: (_) => tile.onHoldEnd?.call(cancelled: false),
+          onTapCancel: () => tile.onHoldEnd?.call(cancelled: true),
+          child: face,
+        ),
+      );
+    }
     if (!locked) {
       final action = tile.onTap;
       final page = tile.page;
@@ -276,8 +327,6 @@ class _TileView extends StatelessWidget {
       // Pages are parked only, even from a tile that works while moving.
       long = moving ? null : (page != null ? () => open(page) : tap);
     }
-    final lit = tile.active && !locked;
-    final fg = lit ? p.background : p.text;
     return Semantics(
       button: true,
       enabled: !locked,
@@ -287,38 +336,7 @@ class _TileView extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: tap,
         onLongPress: long,
-        child: AnimatedOpacity(
-          opacity: locked ? .38 : 1,
-          duration: const Duration(milliseconds: 200),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 10, 8),
-            decoration: BoxDecoration(
-              color: lit ? p.accent : p.surfaceHigh,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(tile.icon, size: 28, color: lit ? fg : p.accent),
-                const Spacer(),
-                Text(tile.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.caption.copyWith(
-                        color: fg, fontWeight: FontWeight.w700, height: 1.1)),
-                const SizedBox(height: 2),
-                Text(locked ? 'Parked only' : tile.state,
-                    key: Key('control.tile.${tile.id}.state'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.caption.copyWith(
-                        fontSize: 14,
-                        height: 1.1,
-                        color: lit ? fg.withValues(alpha: .8) : p.textDim)),
-              ],
-            ),
-          ),
-        ),
+        child: face,
       ),
     );
   }
@@ -542,6 +560,7 @@ class _NoticeRow extends StatelessWidget {
         'trip' => Icons.route_rounded,
         'phone' => Icons.smartphone_rounded,
         'wifi' => Icons.wifi_rounded,
+        'relay' => kRelayBoxIcon,
         _ => Icons.notifications_rounded,
       };
 

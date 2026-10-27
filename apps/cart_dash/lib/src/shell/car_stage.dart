@@ -88,6 +88,13 @@ class CarStage extends StatelessWidget {
     final stage = bus.text(Keys.chargerStage);
     final pulse = charging && isPostCharge(stage);
     final lights = bus.flag(Keys.bodyLights) ?? false;
+    // The relay box's light functions, from its readback (fresh only).
+    bool lit(String id) {
+      final s = bus[Keys.accessory(id)];
+      return s != null && s.isFresh && (s.asBool ?? false);
+    }
+
+    final high = lit('light.high_beam');
     // Post-charge (equalize / balance) is blue: the pack is full.
     final chargeColor = pulse ? p.accent : p.charge;
     final archColor = chargeMode ? chargeColor : p.accent;
@@ -116,6 +123,17 @@ class CarStage extends StatelessWidget {
         ),
         // The cart, seated on the grid by a soft contact shadow; the
         // render's cropped bottom edge fades into the ground.
+        // Rope lights and underglow: a pool of light on the ground the
+        // cart sits on.
+        Positioned(
+            left: centre - 230,
+            top: cartBottom - 66,
+            width: 460,
+            height: 84,
+            child: CartGroundGlow(
+                key: const Key('stage.ground'),
+                rope: lit('light.rope'),
+                underglow: lit('light.underglow'))),
         Positioned(
             left: centre - 162,
             top: cartBottom - 30,
@@ -143,10 +161,25 @@ class CarStage extends StatelessWidget {
                   if (p.isNight)
                     HeadlightGlow(
                         key: const Key('stage.glow'),
-                        on: lights,
+                        on: lights || lit('light.low_beam'),
                         lamps: art.headlights,
                         beams: art.beams,
                         beamTo: art.beamTo),
+                  if (p.isNight)
+                    HeadlightGlow(
+                        key: const Key('stage.highbeam'),
+                        on: high,
+                        high: true,
+                        color: CartAccentLights.highWhite,
+                        lamps: art.headlights,
+                        beams: art.beams,
+                        beamTo: art.beamTo),
+                  CartAccentLights(
+                      key: const Key('stage.accents'),
+                      lamps: art.headlights,
+                      running: lit('light.running'),
+                      high: high,
+                      overhead: lit('light.overhead')),
                 ]),
               ),
             ),

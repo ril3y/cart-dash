@@ -10,6 +10,9 @@
 ///   ILL broadcast later).
 /// - `gps.*` from a [LocationSource] (sim loop on the Mac; the head unit's
 ///   receiver from the app on Android).
+/// - The relay box (accessories and the mesh radio) behind three
+///   claim-once ports: [AccessoryCommandPort], [MeshMessagePort] and
+///   [BoxAdminPort]; `accessory.*`, `relay.*` and `mesh.*` on the bus.
 ///
 /// Re-exports `vehicle_bus` so apps need only this import plus the bus;
 /// it does NOT re-export any driver package.
@@ -58,4 +61,20 @@ export 'src/fault_views.dart'
         runtimeHms;
 export 'src/gps.dart';
 export 'src/lights.dart';
+export 'src/relay/accessory_map.dart';
+export 'src/relay/box_binding.dart';
+export 'src/relay/console_guard.dart'
+    show
+        ConsoleRefused,
+        SanitizedText,
+        kMaxMessageBytes,
+        kMaxPetnameLength,
+        sanitizeMessage;
+export 'src/relay/mesh_node_session.dart'
+    show BlePosture, ConsoleLogLine, OpenErrorReporter;
+export 'src/relay/message_store.dart';
+export 'src/relay/motion.dart';
+export 'src/relay/ports.dart';
+export 'src/relay/relay_box.dart'
+    show MeshConnector, MemoryRelayBoxStore, RelayBoxStore;
 export 'src/source_mode.dart';

@@ -9,7 +9,8 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Controller `live`: read the FTDI FT232 (VID 0403 / PID 6001) cable
-         through the USB host API (UsbManager) in userspace. Runtime USB
+         through the USB host API (UsbManager) in userspace; relay box
+         `live`: the BM2 console on 303A:1001 the same way. Runtime USB
          permission is requested by the plugin; no manifest permission is
          needed. required=false so the dash still installs on units without
          a USB host port. -->
@@ -61,8 +62,9 @@
                 <category android:name="android.intent.category.HOME"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
-            <!-- Controller `live`: let Android offer to open the dash (and
-                 pre-grant USB permission) when the FTDI cable is attached. -->
+            <!-- Controller and relay box `live`: let Android offer to open
+                 the dash (and pre-grant USB permission) when the FTDI cable
+                 or the relay box (res/xml/device_filter.xml) is attached. -->
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"/>
             </intent-filter>

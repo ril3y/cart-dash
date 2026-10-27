@@ -1,16 +1,41 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../bus_model.dart';
 import '../dash_controller.dart';
+import '../format.dart';
+import '../relay/relay_ui.dart';
 import '../shell/pane.dart';
+import '../widgets/widget_spec.dart' show GridSpan;
 
-/// Lighting: the headlight state (`body.lights`) and, on the Mac, the
-/// simulator toggle that stands in for the head unit's ILL input. One big
-/// tile; its switch is the state (the stage shows a lamp icon while on).
+/// Lighting. With a relay box (Settings › Data sources): a 2 × 3 grid of
+/// accessory tiles (docs/specs/relay-box-and-mesh-integration.md §8), the
+/// headlights first, each showing the box's readback and every state a
+/// command can be in; All lights off (parked) and Restore in the header.
+/// Without one: the headlight state from the head unit's ILL input, and on
+/// the Mac the simulator toggle standing in for it.
 class LightingPane extends StatelessWidget {
   const LightingPane({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final port = AccessoryCommandScope.of(context);
+    final link = context.bus.text(Keys.relayLink);
+    if (port == null || link == null || link == 'off') {
+      return const _IllOnly();
+    }
+    return _AccessoryGrid(port: port);
+  }
+}
+
+/// No relay box: the headlights as the ILL input (or its simulator) says.
+class _IllOnly extends StatelessWidget {
+  const _IllOnly();
 
   @override
   Widget build(BuildContext context) {
@@ -61,5 +86,732 @@ class LightingPane extends StatelessWidget {
           'headlights are on.',
           style: t.small),
     ]);
+  }
+}
+
+class _AccessoryGrid extends StatefulWidget {
+  const _AccessoryGrid({required this.port});
+  final AccessoryCommandPort port;
+
+  @override
+  State<_AccessoryGrid> createState() => _AccessoryGridState();
+}
+
+class _AccessoryGridState extends State<_AccessoryGrid> {
+  late AccessoryWatch _watch;
+  StreamSubscription<void>? _changes;
+  StreamSubscription<String>? _toasts;
+  String? _toast;
+  Timer? _toastTimer;
+
+  /// Repaints chips and stale ages once a second.
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _follow();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _follow() {
+    _watch = widget.port.watch();
+    _changes = widget.port.changes.listen((_) {
+      if (mounted) setState(() {});
+    });
+    _toasts = widget.port.toasts.listen(_showToast);
+  }
+
+  void _unfollow() {
+    _watch.cancel();
+    unawaited(_changes?.cancel());
+    unawaited(_toasts?.cancel());
+  }
+
+  @override
+  void didUpdateWidget(_AccessoryGrid old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.port, widget.port)) {
+      _unfollow();
+      _follow();
+    }
+  }
+
+  void _showToast(String text) {
+    if (!mounted) return;
+    setState(() => _toast = text);
+    _toastTimer?.cancel();
+    _toastTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _toast = null);
+    });
+  }
+
+  @override
+  void dispose() {
+    _unfollow();
+    _tick?.cancel();
+    _toastTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _restore() async {
+    final done = await widget.port.restore();
+    if (done.isEmpty) _showToast("Didn't restore");
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final port = widget.port;
+    final bus = context.bus;
+    final headline = relayHeadline(bus.text(Keys.relayLink),
+        detail: context.dash.relayStatus.detail);
+    final restorable = port.restorable;
+    final tiles = port.accessories.take(6).toList();
+    final ill = bus[Keys.bodyLights];
+    final illLive = ill != null && ill.isFresh && ill.source != 'relay';
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      PaneHeader(
+        title: 'Lighting',
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (restorable.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: OutlinedButton.icon(
+                key: const Key('lighting.restore'),
+                onPressed: _restore,
+                icon: const Icon(Icons.restore_rounded),
+                label: const Text('Restore'),
+              ),
+            ),
+          AllLightsOffButton(
+              key: const Key('lighting.allOff'), onResult: _showToast),
+        ]),
+      ),
+      SizedBox(
+        height: 30,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            _toast ?? headline ?? '',
+            key: const Key('lighting.headline'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.small.copyWith(
+                color: _toast == kDashSwitchHint
+                    ? p.warn
+                    : _toast != null
+                        ? p.text
+                        : headline != null
+                            ? p.warn
+                            : p.textDim,
+                fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+      const SizedBox(height: 6),
+      Expanded(
+        child: LayoutBuilder(builder: (context, c) {
+          const gap = 12.0;
+          final cols = c.maxWidth < 520 ? 2 : 3;
+          final rows = (tiles.length / cols).ceil().clamp(1, 3);
+          final w = (c.maxWidth - gap * (cols - 1)) / cols;
+          final h = math.max(
+              120.0, math.min(170.0, (c.maxHeight - gap * (rows - 1)) / rows));
+          return SingleChildScrollView(
+            child: Wrap(spacing: gap, runSpacing: gap, children: [
+              for (final a in tiles)
+                SizedBox(
+                  width: w,
+                  height: h,
+                  child: AccessoryTile(
+                    key: Key('lighting.tile.${a.id}'),
+                    config: a,
+                    port: port,
+                    lampsOn:
+                        a.id == 'light.low_beam' && illLive ? ill.asBool : null,
+                  ),
+                ),
+            ]),
+          );
+        }),
+      ),
+      const SizedBox(height: 8),
+      Text(
+          illLive
+              ? 'Headlights: the tile shows the relay; Lamps on comes from '
+                  "the head unit's ILL input."
+              : 'With Theme on Auto the dash turns to night while the '
+                  'headlights are on.',
+          style: t.small),
+    ]);
+  }
+}
+
+/// One accessory tile (spec §8 "Tile states"): On (filled), Off (outlined),
+/// Pending (spinner, at most 1 s), Didn't switch (amber, tap to retry),
+/// Changed remotely (4 s chip), Stale (hatched, with age), Unavailable
+/// (grey, with a reason) and Sent (trigger accessories). Guarded
+/// accessories (and a lock-while-moving one turned off while moving) are
+/// hold-to-confirm; momentary ones are hold to sound.
+class AccessoryTile extends StatefulWidget {
+  const AccessoryTile({
+    super.key,
+    required this.config,
+    required this.port,
+    this.lampsOn,
+    this.compact = false,
+  });
+
+  final AccessoryConfig config;
+  final AccessoryCommandPort port;
+
+  /// Headlights only: the ILL wire's load sense while it is live.
+  final bool? lampsOn;
+
+  /// The Home widget's smaller tile.
+  final bool compact;
+
+  @override
+  State<AccessoryTile> createState() => _AccessoryTileState();
+}
+
+enum _Phase { idle, pending, failed, sent }
+
+class _AccessoryTileState extends State<AccessoryTile>
+    with SingleTickerProviderStateMixin {
+  _Phase _phase = _Phase.idle;
+  String? _note;
+  late final Ticker _ticker = createTicker(_onTick);
+  AccessoryHold? _hold;
+  Duration _held = Duration.zero;
+  bool _pressing = false;
+
+  String get _id => widget.config.id;
+
+  void _onTick(Duration d) => setState(() => _held = d);
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<AccessoryResult> Function() command) async {
+    setState(() {
+      _phase = _Phase.pending;
+      _note = null;
+    });
+    final r = await command();
+    if (!mounted) return;
+    setState(() {
+      switch (r.outcome) {
+        case AccessoryOutcome.confirmed:
+          _phase = widget.config.kind == AccessoryKind.trigger
+              ? _Phase.sent
+              : _Phase.idle;
+        case AccessoryOutcome.notConfirmed:
+          _phase = _Phase.failed;
+          _note = r.message ?? "Didn't switch, tap to retry";
+        case AccessoryOutcome.interrupted:
+          // The tile goes Stale on the bus; nothing is replayed.
+          _phase = _Phase.idle;
+        case AccessoryOutcome.refused:
+          _phase = _Phase.idle;
+          _note = r.message;
+      }
+    });
+  }
+
+  void _tap(bool target) {
+    if (widget.port.needsHold(_id, on: target)) {
+      setState(() => _note =
+          target ? 'Hold to confirm' : 'Hold to turn off while driving');
+      return;
+    }
+    unawaited(_run(() => widget.port.set(_id, on: target)));
+  }
+
+  void _holdDown(bool target) {
+    _hold = widget.port.beginHold(_id, on: target);
+    _held = Duration.zero;
+    unawaited(_ticker.start());
+  }
+
+  void _holdUp() {
+    final hold = _hold;
+    _hold = null;
+    _ticker.stop();
+    final enough = _held >= widget.port.holdTime;
+    setState(() => _held = Duration.zero);
+    if (hold == null) return;
+    if (!enough) {
+      final a = widget.config;
+      setState(() => _note =
+          a.tier == AccessoryTier.comfort && a.lockWhileMoving && !hold.on
+              ? 'Hold to turn off while driving'
+              : 'Hold to confirm');
+      return;
+    }
+    unawaited(_run(() => widget.port.releaseHold(hold)));
+  }
+
+  void _holdCancel() {
+    _hold = null;
+    _ticker.stop();
+    setState(() => _held = Duration.zero);
+  }
+
+  void _pressDown() {
+    setState(() => _pressing = true);
+    unawaited(_run(() => widget.port.press(_id)));
+  }
+
+  void _pressUp() {
+    if (!_pressing) return;
+    setState(() => _pressing = false);
+    unawaited(widget.port.release(_id));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final bus = context.bus;
+    final a = widget.config;
+    final sig = bus[Keys.accessory(_id)];
+    final on = sig?.asBool;
+    final link = bus.text(Keys.relayLink);
+    final offline = link == 'offline' || link == 'yielded';
+    final stale = sig != null && (sig.isStale || offline);
+    final why = widget.port.unavailableReason(_id);
+    final unavailable = why != null && !offline;
+    final chip = widget.port.chip(_id);
+    final showChip =
+        !widget.compact && (chip != null || widget.lampsOn != null);
+    final momentary = a.kind == AccessoryKind.momentary;
+    final target = !(on ?? false);
+    final hold = !momentary && widget.port.needsHold(_id, on: target);
+    final enabled = !unavailable && !stale && _phase != _Phase.pending;
+    final lit = (on ?? false) && !stale && !unavailable;
+
+    final String status;
+    var statusColor = p.textDim;
+    if (unavailable) {
+      status = why;
+    } else if (stale) {
+      final age = context.dash.now().difference(sig.timestamp);
+      status = '${on ?? false ? 'On' : 'Off'} · ${_age(age)} ago';
+    } else if (offline) {
+      status = 'Offline';
+    } else if (_phase == _Phase.pending) {
+      status = 'Switching…';
+    } else if (_phase == _Phase.failed) {
+      status = _note ?? "Didn't switch, tap to retry";
+      statusColor = p.warn;
+    } else if (_phase == _Phase.sent) {
+      status = 'Sent';
+    } else if (_hold != null) {
+      status = _held >= widget.port.holdTime ? 'Release' : 'Keep holding…';
+    } else if (_note != null) {
+      status = _note!;
+    } else if (momentary) {
+      status = _pressing ? 'Sounding' : 'Hold to sound';
+    } else if (on == null) {
+      status = '—';
+    } else {
+      status = on ? 'On' : 'Off';
+      if (hold) statusColor = p.textDim;
+    }
+    final fg = lit ? p.background : (unavailable ? p.textFaint : p.text);
+    final progress = _hold == null || widget.port.holdTime == Duration.zero
+        ? 0.0
+        : (_held.inMicroseconds / widget.port.holdTime.inMicroseconds)
+            .clamp(0.0, 1.0);
+
+    Widget body = Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: lit ? p.text : (unavailable ? p.surface : p.surface),
+        borderRadius: BorderRadius.circular(CartMetrics.tileRadius),
+        border: Border.all(
+            color: _phase == _Phase.failed
+                ? p.warn
+                : lit
+                    ? p.text
+                    : p.line,
+            width: _phase == _Phase.failed ? 3 : 2),
+      ),
+      child: Stack(children: [
+        if (stale)
+          Positioned.fill(
+              child: CustomPaint(
+                  key: Key('lighting.stale.$_id'),
+                  painter: _Hatch(p.textFaint.withValues(alpha: .25)))),
+        if (progress > 0)
+          Positioned.fill(
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: progress,
+              child: ColoredBox(color: p.accent.withValues(alpha: .28)),
+            ),
+          ),
+        Padding(
+          padding: EdgeInsets.all(widget.compact ? 12 : 16),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              accessoryIcon(a.icon,
+                  size: widget.compact ? 26 : 34,
+                  color: stale ? p.textDim : fg),
+              const Spacer(),
+              if (_phase == _Phase.pending)
+                SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                      key: Key('lighting.pending.$_id'),
+                      strokeWidth: 3,
+                      color: fg),
+                )
+              else if (hold && enabled)
+                Icon(Icons.touch_app_rounded,
+                    size: 22, color: lit ? fg : p.textDim),
+            ]),
+            const Spacer(),
+            Text(a.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.label.copyWith(
+                    color: stale ? p.textDim : fg,
+                    fontWeight: FontWeight.w700,
+                    fontSize: widget.compact ? 18 : 22)),
+            Text(status,
+                key: Key('lighting.status.$_id'),
+                // Two lines fit only without a chip under them.
+                maxLines: widget.compact || showChip ? 1 : 2,
+                overflow: TextOverflow.ellipsis,
+                style: t.small.copyWith(
+                    color: lit && statusColor == p.textDim
+                        ? p.background.withValues(alpha: .8)
+                        : statusColor,
+                    fontWeight: FontWeight.w600)),
+            if (showChip)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: _Chip(
+                    key: Key('lighting.chip.$_id'),
+                    text: chip ?? (widget.lampsOn! ? 'Lamps on' : 'Lamps off'),
+                    warn: chip != null && chip.contains('driving'),
+                    onLit: lit),
+              ),
+          ]),
+        ),
+      ]),
+    );
+
+    if (!enabled) {
+      return Semantics(
+          label: '${a.label}: $status', enabled: false, child: body);
+    }
+    if (momentary) {
+      body = Listener(
+        onPointerDown: (_) => _pressDown(),
+        onPointerUp: (_) => _pressUp(),
+        onPointerCancel: (_) => _pressUp(),
+        child: body,
+      );
+    } else if (hold) {
+      body = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _holdDown(target),
+        onTapUp: (_) => _holdUp(),
+        onTapCancel: _holdCancel,
+        child: body,
+      );
+    } else {
+      body = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _tap(target),
+        child: body,
+      );
+    }
+    return Semantics(
+      button: true,
+      label: '${a.label}: $status',
+      hint: momentary
+          ? 'Hold to sound'
+          : hold
+              ? 'Hold to confirm'
+              : null,
+      child: body,
+    );
+  }
+
+  static String _age(Duration d) => d.inSeconds < 60
+      ? '${d.inSeconds} s'
+      : d.inMinutes < 60
+          ? '${d.inMinutes} min'
+          : '${fixed(d.inMinutes / 60, 1)} h';
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip(
+      {super.key, required this.text, this.warn = false, this.onLit = false});
+  final String text;
+  final bool warn;
+
+  /// On a filled (On) tile: light text on a light wash.
+  final bool onLit;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: (warn ? p.warn : (onLit ? p.background : p.accent))
+            .withValues(alpha: onLit ? .22 : .18),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: context.type.caption.copyWith(
+              color: warn ? p.warn : (onLit ? p.background : p.text),
+              fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+/// Diagonal hatching for a stale tile (its last known state, greyed).
+class _Hatch extends CustomPainter {
+  _Hatch(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 3;
+    for (var x = -size.height; x < size.width; x += 14) {
+      canvas.drawLine(
+          Offset(x, size.height), Offset(x + size.height, 0), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Hatch old) => old.color != color;
+}
+
+/// Lighting's Home widget: up to three comfort accessories marked "show on
+/// home" and the box's status dot. Guarded accessories never appear here.
+class LightingWidget extends StatefulWidget {
+  const LightingWidget({super.key, required this.span});
+  final GridSpan span;
+
+  @override
+  State<LightingWidget> createState() => _LightingWidgetState();
+}
+
+class _LightingWidgetState extends State<LightingWidget> {
+  AccessoryWatch? _watch;
+  AccessoryCommandPort? _port;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final port = AccessoryCommandScope.of(context);
+    if (!identical(port, _port)) {
+      _watch?.cancel();
+      _port = port;
+      _watch = port?.watch();
+    }
+  }
+
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final port = _port;
+    final link = context.bus.text(Keys.relayLink);
+    if (port == null || link == null || link == 'off') {
+      return Center(
+          child: Text('No relay box',
+              key: const Key('widget.lighting.none'), style: t.small));
+    }
+    final picks = [
+      for (final a in port.accessories)
+        if (a.showOnHome &&
+            a.tier == AccessoryTier.comfort &&
+            a.kind == AccessoryKind.latching)
+          a
+    ].take(widget.span.cols >= 2 ? 3 : 2).toList();
+    final dot = switch (link) {
+      'ready' => p.charge,
+      'offline' || 'yielded' => p.warn,
+      _ => p.fault,
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Text('Lighting', style: t.label.copyWith(fontWeight: FontWeight.w700)),
+        const Spacer(),
+        Container(
+            key: const Key('widget.lighting.dot'),
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+      ]),
+      const SizedBox(height: 10),
+      Expanded(
+        child: picks.isEmpty
+            ? Center(
+                child: Text('Pick toggles in Settings › Relay box',
+                    style: t.small))
+            : Row(children: [
+                for (final (i, a) in picks.indexed) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(
+                    child: AccessoryTile(
+                        key: Key('widget.lighting.${a.id}'),
+                        config: a,
+                        port: port,
+                        compact: true),
+                  ),
+                ],
+              ]),
+      ),
+    ]);
+  }
+}
+
+/// "All lights off" (relay spec §8): every light function off, whenever
+/// the box is connected. A tap when parked; a hold when moving or with no
+/// live speed (the same rule as headlights off). Reports the result (or
+/// "Turn the dash headlight switch off too") through [onResult].
+class AllLightsOffButton extends StatefulWidget {
+  const AllLightsOffButton({super.key, required this.onResult});
+  final void Function(String text) onResult;
+
+  @override
+  State<AllLightsOffButton> createState() => _AllLightsOffButtonState();
+}
+
+class _AllLightsOffButtonState extends State<AllLightsOffButton>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker(_tick);
+  AccessoryHold? _hold;
+  Duration _held = Duration.zero;
+  bool _busy = false;
+
+  void _tick(Duration d) => setState(() => _held = d);
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  Future<void> _finish(Future<AccessoryResult> f) async {
+    setState(() => _busy = true);
+    final r = await f;
+    if (!mounted) return;
+    setState(() => _busy = false);
+    widget
+        .onResult(r.message ?? (r.ok ? 'Lights off' : "Lights didn't switch"));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final action = context.dash.lightsOff;
+    final blocked = action.blockedReason;
+    final hold = action.needsHold;
+    final ready = _hold != null && _held >= action.holdTime;
+    final progress = _hold == null
+        ? 0.0
+        : (_held.inMicroseconds / action.holdTime.inMicroseconds)
+            .clamp(0.0, 1.0);
+    final enabled = blocked == null && !_busy;
+    final fg = enabled ? p.text : p.textFaint;
+    Widget body = Container(
+      height: 52,
+      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      decoration: BoxDecoration(
+        color: p.surfaceHigh,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Stack(alignment: Alignment.centerLeft, children: [
+        Positioned.fill(
+          left: -18,
+          right: -18,
+          child: FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: progress,
+            child: ColoredBox(color: p.accent.withValues(alpha: .28)),
+          ),
+        ),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.lightbulb_outline_rounded, color: fg),
+          const SizedBox(width: 8),
+          Text(
+              hold
+                  ? (ready ? 'Release: all lights off' : 'Hold: all lights off')
+                  : 'All lights off',
+              key: const Key('lighting.allOff.label'),
+              style: t.label.copyWith(
+                  color: fg, fontSize: 18, fontWeight: FontWeight.w700)),
+        ]),
+      ]),
+    );
+    if (!enabled) {
+      return Semantics(
+          label: 'All lights off: ${blocked ?? 'working'}', child: body);
+    }
+    if (hold) {
+      body = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) {
+          _hold = action.beginHold();
+          _held = Duration.zero;
+          unawaited(_ticker.start());
+        },
+        onTapUp: (_) {
+          final h = _hold;
+          _hold = null;
+          _ticker.stop();
+          setState(() => _held = Duration.zero);
+          if (h != null) unawaited(_finish(action.releaseHold(h)));
+        },
+        onTapCancel: () {
+          _hold = null;
+          _ticker.stop();
+          setState(() => _held = Duration.zero);
+        },
+        child: body,
+      );
+    } else {
+      body = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => unawaited(_finish(action.tap())),
+        child: body,
+      );
+    }
+    return Semantics(
+        button: true,
+        label: 'All lights off',
+        hint: hold ? 'Hold to confirm' : null,
+        child: body);
   }
 }

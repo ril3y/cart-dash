@@ -128,6 +128,40 @@ void main() {
     });
   });
 
+  group('accessory, relay and mesh keys', () {
+    test('every catalog id has a readback and a source key', () {
+      for (final id in Keys.accessoryIds) {
+        expect(Keys.spec(Keys.accessory(id))?.kind, ValueKind.boolean);
+        expect(Keys.spec(Keys.accessorySource(id))?.kind, ValueKind.text);
+        expect(
+            Keys.spec(Keys.accessory(id))?.maxAge, const Duration(seconds: 15));
+      }
+      expect(Keys.accessory('light.high_beam'), 'accessory.light.high_beam');
+    });
+
+    test('the read scopes grant state and summary, never bodies', () {
+      final acc = ScopeSet([Scope.accessoryRead]);
+      expect(
+          acc.resolve('accessory.*'), hasLength(2 * Keys.accessoryIds.length));
+      expect(acc.allows(Keys.relayLink), isTrue);
+      expect(acc.allows(Keys.meshUnread), isFalse);
+      expect(acc.rateCapFor(Keys.accessory('horn')), 2);
+      final mesh = ScopeSet.parse(['mesh.summary.read']);
+      expect(mesh.resolve('mesh.*'), [
+        Keys.meshLink,
+        Keys.meshUnread,
+        Keys.meshUnreadBroadcast,
+        Keys.meshLastSender,
+        Keys.meshPeers,
+      ]);
+      expect(mesh.allows(Keys.accessory('horn')), isFalse);
+      // A summary only: nothing that could carry a message body.
+      for (final k in Keys.matching('mesh.*')) {
+        expect(k, isNot(matches(RegExp('body|text|message'))));
+      }
+    });
+  });
+
   group('VehicleBus', () {
     test('one writer only', () {
       final bus = VehicleBus();

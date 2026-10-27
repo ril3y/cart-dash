@@ -63,8 +63,9 @@ Future<DashController> pumpSpec(WidgetTester tester, String id, GridSpan span,
 }
 
 void main() {
-  test('built-in widgets: unique ids, defaults supported, Lighting has none',
-      () {
+  test(
+      'built-in widgets: unique ids, defaults supported, Lighting offers its '
+      'toggles (not on Home by default)', () {
     final apps = builtInApps();
     final all = apps.expand((a) => a.widgets).toList();
     expect(all.map((w) => w.id).toSet().length, all.length);
@@ -75,7 +76,14 @@ void main() {
             reason: '${w.id} $s');
       }
     }
-    expect(apps.firstWhere((a) => a.id == 'builtin.lighting').widgets, isEmpty);
+    // Real control exists now (the relay box): the widget deferred by the
+    // home-widgets design, with comfort toggles only.
+    expect(
+        apps
+            .firstWhere((a) => a.id == 'builtin.lighting')
+            .widgets
+            .map((w) => w.id),
+        ['builtin.lighting.toggles']);
     expect(defaultHomeLayout().map((p) => p.widgetId), [
       'builtin.media.nowplaying',
       'builtin.map.mini',

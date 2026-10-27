@@ -1,0 +1,299 @@
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x1 (POWERON),boot:0x28 (SPI_FAST_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce3808,len:0x4bc
+load:0x403c9700,len:0xbd8
+load:0x403cc700,len:0x2a0c
+entry 0x403c98d0
+E (235) esp_core_dump_flash: No core dump partition found!
+E (235) esp_core_dump_flash: No core dump partition found!
+
+=== BattleMesh ESP32-S3 Platform ===
+Board: Heltec WiFi LoRa 32 V3
+WiFi/BT disabled for power savings
+CPU frequency: 240 MHz
+[BM2-NVS] Initialized, free entries: 421
+=================================
+ BattleMesh 2.0
+ Version: 2.0.0-alpha
+ Build:   v0.16.0-135-g2e86d89-dirty
+ Built:   2026-08-17T18:35Z
+ Platform: ESP32S3
+=================================
+Log level: DEBUG
+SPI configured
+Resetting SX1262 via hardware reset pin...
+setSyncWord OK (0x4242)
+Radio initialized with BattleMesh parameters
+  Freq: 915.0 MHz, SF10, BW125 kHz
+TCXO configuration via DIO3...
+  Using RadioLib TCXO parameter
+ESP32S3: DIO1 ISR registered on pin 14 (with callback)
+[OK] Radio initialized
+[Identity] Loaded keypair from storage, node_id=56979EDBCF94AF44
+[NetworkKey] Loaded from storage - mesh is SECURED
+[NetworkKey] Protocol keys derived from network key
+[OK] Identity initialized
+[Identity] Public key: 8E9B5EE8C319C55106FEDC546AE63BB83B32187B22F742FED11649A1FBF713B2
+[Identity] Node ID: 56979EDBCF94AF44
+Mode: Gateway
+[Protocol] Capabilities: clock=CRYSTAL, rf=17dBm, mem=3
+[Protocol] Node ID: 56979EDBCF94AF44, Network: 0
+[Protocol] Peer capacity: 32
+[Protocol] DM handler registered (DM, KEY_REQUEST, KEY_RESPONSE)
+[Protocol] Observation consensus handler registered (W1-2/W1-3)
+[Protocol] Tier control handlers registered (T5/T6)
+[Protocol] Remote GPIO handler registered (CTRL 0x1E, 0 controllers enrolled)
+[OK] Protocol layer initialized
+[DynamicNode] Epoch callback registered for partition healing
+[CLUSTER] Id synced to BeaconHandler: 233 (persisted)
+[DynamicNode] Cluster id restored: 233
+[DynamicNode] TimeConsensus enabled (PRD 2.3)
+[DynamicNode] State: ORPHAN, Score: 15
+[OK] DynamicNode initialized
+[OK] GR-TDMA: Group 1 of 4
+[OK] EventBus initialized
+[OK] GPIO Registry initialized (8 roles)
+[OK] PowerModeManager initialized
+[INF][DISP] SSD1306 initialized
+[OK] Display initialized
+[OK] CLI commands registered
+[INF][WiFi] Initializing WiFi subsystem
+[INF][WiFi] WiFi manager task started
+[INF][WiFi] WiFi subsystem initialized
+[OK] WiFi subsystem initialized
+[INF][WiFiCred] Initializing credential store
+[WRN][WiFiCred] No stored credentials found
+[WDT] Task 'RadioTask' subscribed to watchdog
+[RadioTask] Registered with watchdog
+[RadioTask] Started
+[OK] RadioTask created
+[WDT] Task 'NodeTask' subscribed to watchdog
+[RadioTask] irqPending() fallback
+[NodeTask] Registered with watchdog
+[NodeTask] Started
+[OK] NodeTask created
+[OK] CLITask created
+[CLITask] Started
+Type 'help' for available commands
+> 
+[OK] BattleMesh 2.0 started
+=================================
+[Power] Initial state: MAINS (config: MAINS)
+[Display] Timeout timer started
+[INF][BEACON] New authority: F1A9EF6F522D9DB8 score=86
+[EVT] SYNC.ACQUIRED src=F1A9EF6F522D9DB8 offset=4377
+[INF][BEACON] Adopted authority scale: SMALL (groups=4)
+[DBG][BEACON] RX beacon from F1A9EF6F522D9DB8 seq=43 offset=4377ms score=86
+[EVT] BEACON.RX type=AUTHORITY rssi=-41 snr=9 src=F1A9EF6F522D9DB8
+[DBG][PROTO]   -> OK
+[DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 15 ms
+[DBG][RADIO] LBT: Channel busy, retry 2/5, backoff 23 ms
+[DBG][RADIO] LBT: Channel busy, retry 3/5, backoff 40 ms
+[DBG][RADIO] LBT: Channel clear after 3 retries, 250 ms backoff
+[EVT] 5102 PACKET_RX RSSI=-41 SNR=18 len=39
+[EVT] 5124 PEER_DISCOVERED count=1
+[EVT] 5124 STATE_CHANGED 1->2
+[EVT] 0 SYNC_ACHIEVED
+[EVT] 6058 PACKET_TX RSSI=0 SNR=0 len=34
+[INF][BEACON] Authority switch: F1A9EF6F522D9DB8 -> 89E23971C06E3B42 (score 86 -> 89)
+[DBG][BEACON] Outlier offset 120132828 (smoothed: 15020433, dev: 120128451)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=59 offset=120132828ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[MERGE] Epoch synced to BeaconHandler: 9133
+[NetworkKey] Epoch changed to 9133 - keys re-derived
+[EVT] 7544 PACKET_RX RSSI=-37 SNR=16 len=39
+[EVT] 7576 PEER_DISCOVERED count=2
+[PWR] Boot grace period ended
+[DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 19 ms
+[DBG][RADIO] LBT: Channel clear after 1 retries, 101 ms backoff
+[DBG][RADIO] Loop 500, ISR count: 4
+[DBG][PROTO] TX AUTHORITY_BEACON seq=0 score=80 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=0 score=80
+[EVT] 11013 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][BEACON] Outlier offset 120132772 (smoothed: 28159475, dev: 105112339)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=60 offset=120132772ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 12571 PACKET_RX RSSI=-37 SNR=17 len=39
+[DBG][PROTO] Observation from 89E23971C06E3B42 about F1A9EF6F522D9DB8: RSSI=-30
+[DBG][PROTO]   -> OK
+[EVT] 14738 PACKET_RX RSSI=-38 SNR=17 len=37
+json on
+{"mode":"json","status":"enabled"}
+> [DBG][PROTO] TX AUTHORITY_BEACON seq=1 score=78 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=1 score=78
+[DBG][RADIO] Loop 1000, ISR count: 10
+[EVT] 16126 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][BEACON] Outlier offset 120132780 (smoothed: 39656138, dev: 91973305)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=61 offset=120132780ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-38 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 17681 PACKET_RX RSSI=-38 SNR=16 len=39
+log debug
+{"level":"DEBUG","levelNum":4,"saved":true}
+> peers
+{"active":2,"capacity":32,"rxQuality":100,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":100}]}
+> [DBG][RADIO] Loop 1500, ISR count: 13
+[DBG][PROTO] TX AUTHORITY_BEACON seq=2 score=80 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=2 score=80
+[EVT] 21948 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][BEACON] Outlier offset 120132820 (smoothed: 49715723, dev: 80476682)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=62 offset=120132820ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 22796 PACKET_RX RSSI=-37 SNR=16 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":100,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":100}]}
+> [DBG][RADIO] Loop 2000, ISR count: 16
+peers
+{"active":2,"capacity":32,"rxQuality":100,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":100}]}
+> [DBG][PROTO] TX AUTHORITY_BEACON seq=3 score=78 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=3 score=78
+[EVT] 27669 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][BEACON] Outlier offset 120132799 (smoothed: 58517857, dev: 70417076)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=63 offset=120132799ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 28517 PACKET_RX RSSI=-37 SNR=16 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":100,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":100}]}
+> [DBG][RADIO] Loop 2500, ISR count: 19
+[DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 19 ms
+[DBG][RADIO] LBT: Channel busy, retry 2/5, backoff 25 ms
+[DBG][RADIO] LBT: Channel busy, retry 3/5, backoff 78 ms
+[DBG][RADIO] LBT: Channel busy, retry 4/5, backoff 139 ms
+[DBG][RADIO] LBT: Channel busy, retry 5/5, backoff 310 ms
+[WRN][RADIO] LBT: Max retries exceeded, forcing TX (total wait: 833 ms)
+peers
+{"active":2,"capacity":32,"rxQuality":100,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":100}]}
+> [DBG][PROTO] TX AUTHORITY_BEACON seq=4 score=80 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=4 score=80
+[EVT] 33775 PACKET_TX RSSI=0 SNR=0 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":100,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":100}]}
+> [DBG][RADIO] Loop 3000, ISR count: 22
+[DBG][BEACON] Outlier offset 120132813 (smoothed: 66219726, dev: 61614956)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=65 offset=120132813ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[DBG][PROTO] TX AUTHORITY_BEACON seq=5 score=80 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=5 score=80
+[EVT] 37888 PACKET_RX RSSI=-37 SNR=17 len=39
+[EVT] 38646 PACKET_TX RSSI=0 SNR=0 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":93,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":86}]}
+> peers
+{"active":2,"capacity":32,"rxQuality":93,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":86}]}
+> [DBG][RADIO] Loop 3500, ISR count: 26
+[DBG][BEACON] Outlier offset 120132851 (smoothed: 72958866, dev: 53913125)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=66 offset=120132851ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 43097 PACKET_RX RSSI=-37 SNR=17 len=39
+[DBG][PROTO] TX AUTHORITY_BEACON seq=6 score=80 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=6 score=80
+[EVT] 44595 PACKET_TX RSSI=0 SNR=0 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":94,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":88}]}
+> [DBG][BEACON] Outlier offset 120132802 (smoothed: 78855608, dev: 47173936)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=67 offset=120132802ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 48204 PACKET_RX RSSI=-37 SNR=16 len=39
+[DBG][RADIO] Loop 4000, ISR count: 29
+peers
+{"active":2,"capacity":32,"rxQuality":94,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":89}]}
+> [DBG][PROTO] TX AUTHORITY_BEACON seq=7 score=78 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=7 score=78
+[EVT] 50417 PACKET_TX RSSI=0 SNR=0 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":94,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":89}]}
+> [DBG][BEACON] Outlier offset 120132808 (smoothed: 84015258, dev: 41277200)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=68 offset=120132808ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 53287 PACKET_RX RSSI=-37 SNR=17 len=39
+[DBG][RADIO] Loop 4500, ISR count: 32
+peers
+{"active":2,"capacity":32,"rxQuality":95,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":90}]}
+> [DBG][PROTO] TX AUTHORITY_BEACON seq=8 score=78 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=8 score=78
+[EVT] 56207 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][BEACON] Outlier offset 120132840 (smoothed: 88529955, dev: 36117582)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=69 offset=120132840ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-38 snr=7 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 57057 PACKET_RX RSSI=-38 SNR=15 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":95,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":91}]}
+> [DBG][RADIO] Loop 5000, ISR count: 35
+peers
+{"active":2,"capacity":32,"rxQuality":95,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":91}]}
+> [DBG][PROTO] TX AUTHORITY_BEACON seq=9 score=80 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=9 score=80
+[EVT] 61492 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][BEACON] Outlier offset 120132809 (smoothed: 92480311, dev: 31602854)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=70 offset=120132809ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-38 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 62342 PACKET_RX RSSI=-38 SNR=16 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":96,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":79,"rssi":-41,"delivery":100},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":92}]}
+> [DBG][BEACON] RX beacon from F1A9EF6F522D9DB8 seq=45 offset=63110ms score=84
+[EVT] BEACON.RX type=AUTHORITY rssi=-41 snr=7 src=F1A9EF6F522D9DB8
+[DBG][PROTO]   -> OK
+[EVT] 63801 PACKET_RX RSSI=-41 SNR=14 len=39
+[DBG][RADIO] Loop 5500, ISR count: 41
+peers
+{"active":2,"capacity":32,"rxQuality":79,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":74,"rssi":-41,"delivery":67},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":92}]}
+> [DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 16 ms
+[DBG][RADIO] LBT: Channel busy, retry 2/5, backoff 25 ms
+[DBG][RADIO] LBT: Channel busy, retry 3/5, backoff 61 ms
+[DBG][RADIO] LBT: Channel busy, retry 4/5, backoff 98 ms
+[DBG][RADIO] LBT: Channel clear after 4 retries, 425 ms backoff
+[DBG][PROTO] TX AUTHORITY_BEACON seq=10 score=80 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=10 score=80
+[EVT] 67843 PACKET_TX RSSI=0 SNR=0 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":79,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":74,"rssi":-41,"delivery":67},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":92}]}
+> [DBG][RADIO] Loop 6000, ISR count: 43
+[DBG][BEACON] Outlier offset 120132772 (smoothed: 95936868, dev: 27652461)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=72 offset=120132772ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-38 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 72166 PACKET_RX RSSI=-38 SNR=16 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":76,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":74,"rssi":-41,"delivery":67},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":86}]}
+> [DBG][PROTO] TX AUTHORITY_BEACON seq=11 score=80 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=11 score=80
+[EVT] 73060 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][PROTO] [PKT] CAPABILITY_ANNOUNCE from 89E23971
+[DBG][PROTO] [PKT]   Caps: GPS=0 TCXO=0 Batt=0 Solar=0 Mains=0
+[DBG][PROTO] [PKT]   Scores: P=40 T=50 R=50 U=10 (composite=40)
+[DBG][PROTO] [PKT]   -> Updated NodeDB entry
+[DBG][PROTO] Capability from 89E23971C06E3B42: caps=0x3600 score=40
+[DBG][PROTO]   -> OK
+[EVT] 74008 PACKET_RX RSSI=-37 SNR=15 len=34
+[DBG][RADIO] Loop 6500, ISR count: 49
+peers
+{"active":2,"capacity":32,"rxQuality":76,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":74,"rssi":-41,"delivery":67},{"nodeId":"89E23971C06E3B42","score":40,"rssi":-37,"delivery":86}]}
+> [DBG][BEACON] Outlier offset 120132813 (smoothed: 98961361, dev: 24195945)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=73 offset=120132813ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 77229 PACKET_RX RSSI=-37 SNR=17 len=39
+peers
+{"active":2,"capacity":32,"rxQuality":77,"peers":[{"nodeId":"F1A9EF6F522D9DB8","score":74,"rssi":-41,"delivery":67},{"nodeId":"89E23971C06E3B42","score":79,"rssi":-37,"delivery":87}]}
+> [DBG][PROTO] TX AUTHORITY_BEACON seq=12 score=78 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=12 score=78
+[EVT] 78929 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][RADIO] Loop 7000, ISR count: 52
+[DBG][BEACON] Outlier offset 120132772 (smoothed: 101607787, dev: 21171411)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=74 offset=120132772ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-38 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 82136 PACKET_RX RSSI=-38 SNR=16 len=39

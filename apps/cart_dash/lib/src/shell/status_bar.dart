@@ -12,6 +12,7 @@ import '../dash_controller.dart';
 import '../faults/expected_alarms.dart';
 import '../format.dart';
 import '../info_side.dart';
+import '../relay/relay_ui.dart';
 import '../time/wall_clock.dart';
 import '../weather/weather_alerts.dart';
 import 'car_stage.dart';
@@ -284,20 +285,56 @@ class StatusBar extends StatelessWidget {
         add('status.controller', board, Icons.close_rounded, 'No controller',
             p.textFaint);
     }
+    // The relay box, only once one is bound (spec §8): green when ready
+    // (with its USB mark), amber while reconnecting or yielded, red
+    // after 10 s away, on a wrong or misconfigured box, or an open console.
+    final relay = dash.relayStatus;
+    final tone = relayGlyphTone(relay, bus[Keys.relayLink], dash.now());
+    if (tone != null) {
+      final (badge, label) = switch (tone) {
+        RelayGlyphTone.ok => (Icons.usb_rounded, 'Relay box ready'),
+        RelayGlyphTone.wait => (Icons.sync_rounded, 'Relay box reconnecting'),
+        RelayGlyphTone.alarm => (
+            Icons.priority_high_rounded,
+            'Relay box needs attention'
+          ),
+      };
+      out.add(StatusTap(
+        key: const Key('status.relay.tap'),
+        label: 'Relay box',
+        onTap: () => dash.openSettings(kRelayBoxPage),
+        child: Semantics(
+          label: label,
+          child: LinkIcon(
+              key: Key('status.relay.${tone.name}'),
+              app: kRelayBoxIcon,
+              badge: badge,
+              color: switch (tone) {
+                RelayGlyphTone.ok => p.charge,
+                RelayGlyphTone.wait => p.warn,
+                RelayGlyphTone.alarm => p.fault,
+              }),
+        ),
+      ));
+    }
     return out;
   }
 }
 
 /// The gear letter in its circle, then only while on: the parking brake
-/// (red), the brake pedal and the headlights. The brakes show only while
+/// (red), the brake pedal and the lights. The brakes show only while
 /// fresh and only when the active input map has checked that input on a
 /// real cart (`ctrl.inputs_verified`): unknown, stale, unverified or not
-/// sensed shows nothing. The headlight icon steps aside while the Lighting
-/// pane (whose switch shows it) is open.
+/// sensed shows nothing. The lights come from the relay box's readback of
+/// each light function (running lights and low beams green, high beams
+/// blue, as on a car cluster), shown only when the function is bound and
+/// on; without a low-beam relay, the headlight icon follows `body.lights`
+/// (the ILL input). Light telltales step aside while the Lighting pane
+/// (which shows them) is open.
 ///
 /// The gear sits at the bar's outer edge on the info [side], the
 /// telltales running inwards from it. A tap on the gear or a brake opens
-/// Controller (Live), on the headlights Lighting.
+/// Controller (Live), on a light Lighting.
 class DriveTelltales extends StatelessWidget {
   const DriveTelltales({super.key, this.side = InfoSide.left});
   final InfoSide side;
@@ -316,8 +353,21 @@ class DriveTelltales extends StatelessWidget {
         verified.contains(input) && (bus.flag(key) ?? false) && !bus.stale(key);
     final park = telltale(Keys.parkBrake, 'park_brake');
     final pedal = telltale(Keys.brakePedal, 'brake_pedal');
-    final lamp = (bus.flag(Keys.bodyLights) ?? false) &&
-        dash.currentApp != 'builtin.lighting';
+    // Light telltales step aside while Lighting (which shows them) is open.
+    final lighting = dash.currentApp == 'builtin.lighting';
+    // The relay box's light functions, from its readback: shown only when
+    // the function is bound (its key exists), fresh and on.
+    bool relay(String id) {
+      final s = bus[Keys.accessory(id)];
+      return !lighting && s != null && s.isFresh && (s.asBool ?? false);
+    }
+
+    final low = relay('light.low_beam');
+    final high = relay('light.high_beam');
+    final running = relay('light.running');
+    // The ILL input's headlights, unless the low-beam relay already says.
+    final lamp = !low && !lighting && (bus.flag(Keys.bodyLights) ?? false);
+    void lights() => context.dashRead.open('builtin.lighting');
     void controller() => context.dashRead.open('builtin.controller');
     final items = [
       StatusTap(
@@ -350,11 +400,40 @@ class DriveTelltales extends StatelessWidget {
         StatusTap(
             key: const Key('status.headlights.tap'),
             label: 'Lighting',
-            onTap: () => context.dashRead.open('builtin.lighting'),
+            onTap: lights,
             child: const HeadlampIcon(
                 key: Key('status.headlights'),
                 size: iconSize,
                 label: 'Headlights on')),
+      if (running)
+        StatusTap(
+            key: const Key('status.running.tap'),
+            label: 'Lighting',
+            onTap: lights,
+            child: const RunningLightsIcon(
+                key: Key('status.running'),
+                size: iconSize * .8,
+                color: kLampGreen,
+                label: 'Running lights on')),
+      if (low)
+        StatusTap(
+            key: const Key('status.low_beam.tap'),
+            label: 'Lighting',
+            onTap: lights,
+            child: const HeadlampIcon(
+                key: Key('status.low_beam'),
+                size: iconSize,
+                color: kLampGreen,
+                label: 'Low beams on')),
+      if (high)
+        StatusTap(
+            key: const Key('status.high_beam.tap'),
+            label: 'Lighting',
+            onTap: lights,
+            child: const HighBeamIcon(
+                key: Key('status.high_beam'),
+                size: iconSize,
+                label: 'High beams on')),
     ];
     return Row(
         mainAxisSize: MainAxisSize.min,

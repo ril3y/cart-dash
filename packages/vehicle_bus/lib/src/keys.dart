@@ -23,7 +23,18 @@ enum Namespace {
 
   /// The pack as the dash understands it: the one state of charge, from
   /// a BMS, a shunt or the estimate (docs/specs/2026-10-27-battery-sources.md).
-  battery;
+  battery,
+
+  /// Switched accessories (lights, fan, horn): the relay box's readback
+  /// (docs/specs/relay-box-and-mesh-integration.md §3).
+  accessory,
+
+  /// The relay box link.
+  relay,
+
+  /// The cart's mesh radio (the relay box's BattleMesh node): a summary
+  /// only, never message bodies.
+  mesh;
 
   static Namespace? of(String key) {
     final dot = key.indexOf('.');
@@ -89,6 +100,12 @@ const _battery = Duration(seconds: 30);
 
 /// GPS fixes arrive at 1-2 Hz; a few missed ones mean the fix is gone.
 const _gps = Duration(seconds: 5);
+
+/// The relay box is polled every 2 s (5 s in the background).
+const _accessory = Duration(seconds: 15);
+
+/// `peers` is polled every 10 s.
+const _meshPeers = Duration(seconds: 30);
 
 // Recording hints (cart_log): the charge curve every 5 s, slow figures
 // every minute, both sooner on a real change.
@@ -190,229 +207,297 @@ abstract final class Keys {
   static const batterySocAnchor = 'battery.soc_anchor';
   static const batteryAhSinceFull = 'battery.ah_since_full';
 
-  static const List<KeySpec> specs = [
-    KeySpec(speedMph, ValueKind.number,
+  // accessory.*  (the relay box readback; one pair per catalog id)
+  /// The closed accessory catalog: the FUNCTIONS a relay can be given
+  /// (owner, 2026-10-27: "running lights, low beams, high beams, LED rope
+  /// lights"). An id is `<group>.<name>` or a bare name; its keys are
+  /// `accessory.<id>` and `accessory.<id>_src`, published from the relay
+  /// box's readback only, never from a tap. The launcher draws the lights
+  /// and telltales from them; mini apps read them with
+  /// `vehicle.accessory.read`.
+  static const List<String> accessoryIds = [
+    'light.low_beam',
+    'light.high_beam',
+    'light.running',
+    'light.rope',
+    'light.overhead',
+    'light.underglow',
+    'aux.fan',
+    'aux.1',
+    'aux.2',
+    'aux.3',
+    'aux.4',
+    'horn',
+    'garage.door',
+  ];
+
+  /// `accessory.<id>`: on/off as the box reads it back.
+  static String accessory(String id) => 'accessory.$id';
+
+  /// `accessory.<id>_src`: who changed it last, as far as the dash can
+  /// tell (`self | remote | unknown`).
+  static String accessorySource(String id) => 'accessory.${id}_src';
+
+  // relay.*
+  static const relayLink = 'relay.link';
+  static const relayTransport = 'relay.transport';
+
+  // mesh.*  (a summary; message bodies never go on the bus)
+  static const meshLink = 'mesh.link';
+  static const meshUnread = 'mesh.unread';
+  static const meshUnreadBroadcast = 'mesh.unread_broadcast';
+  static const meshLastSender = 'mesh.last_sender';
+  static const meshPeers = 'mesh.peers';
+
+  static final List<KeySpec> specs = List.unmodifiable(<KeySpec>[
+    const KeySpec(speedMph, ValueKind.number,
         unit: 'mph',
         maxAge: _fast,
         record: _speedRec,
         description: 'Vehicle speed'),
-    KeySpec(speedKmh, ValueKind.number,
+    const KeySpec(speedKmh, ValueKind.number,
         unit: 'km/h',
         maxAge: _fast,
         description: 'Vehicle speed (VehSpeedKmh)'),
-    KeySpec(speedFromRpmMph, ValueKind.number,
+    const KeySpec(speedFromRpmMph, ValueKind.number,
         unit: 'mph',
         maxAge: _fast,
         description: 'Speed derived from motor rpm (cross-check only)'),
-    KeySpec(motorRpm, ValueKind.number,
+    const KeySpec(motorRpm, ValueKind.number,
         unit: 'rpm', maxAge: _fast, description: 'Motor speed'),
-    KeySpec(throttlePct, ValueKind.number,
+    const KeySpec(throttlePct, ValueKind.number,
         unit: '%', maxAge: _fast, description: 'Throttle opening'),
-    KeySpec(gear, ValueKind.text,
+    const KeySpec(gear, ValueKind.text,
         maxAge: _slow, description: 'F, N or R from the direction inputs'),
-    KeySpec(powerKw, ValueKind.number,
+    const KeySpec(powerKw, ValueKind.number,
         unit: 'kW',
         maxAge: _fast,
         record: _kwRec,
         description: 'Pack power; positive = draw, negative = regen'),
-    KeySpec(parkBrake, ValueKind.boolean,
+    const KeySpec(parkBrake, ValueKind.boolean,
         maxAge: _slow,
         description: 'Parking brake set, per the active input map '
             '(ctrl.input_map). Absent where the map has no source for it; '
             'trust it only when ctrl.inputs_verified lists park_brake'),
-    KeySpec(brakePedal, ValueKind.boolean,
+    const KeySpec(brakePedal, ValueKind.boolean,
         maxAge: _slow,
         description: 'Foot brake pressed, per the active input map. Absent '
             'where the cart does not sense the pedal; trust it only when '
             'ctrl.inputs_verified lists brake_pedal'),
-    KeySpec(packVoltage, ValueKind.number,
+    const KeySpec(packVoltage, ValueKind.number,
         unit: 'V',
         maxAge: _fast,
         record: _curveRec,
         description: 'Pack voltage (DCVoltage)'),
-    KeySpec(packCurrent, ValueKind.number,
+    const KeySpec(packCurrent, ValueKind.number,
         unit: 'A',
         maxAge: _fast,
         record: _ampsRec,
         description: 'Pack current (DCCurrent); negative = regen'),
-    KeySpec(packSocPct, ValueKind.number,
+    const KeySpec(packSocPct, ValueKind.number,
         unit: '%',
         maxAge: _slow,
         record: _slowRec,
         description: 'SOC (BatBdiPercentage)'),
-    KeySpec(ctrlLink, ValueKind.text,
+    const KeySpec(ctrlLink, ValueKind.text,
         description: 'off | connecting | connected | lost'),
-    KeySpec(ctrlMotorCurrent, ValueKind.number,
+    const KeySpec(ctrlMotorCurrent, ValueKind.number,
         unit: 'A', maxAge: _fast, description: 'Motor current'),
-    KeySpec(ctrlKsiVoltage, ValueKind.number,
+    const KeySpec(ctrlKsiVoltage, ValueKind.number,
         unit: 'V', maxAge: _slow, description: 'Key switch input voltage'),
-    KeySpec(ctrlSupplyVoltage, ValueKind.number,
+    const KeySpec(ctrlSupplyVoltage, ValueKind.number,
         unit: 'V', maxAge: _slow, description: 'Controller 12 V supply'),
-    KeySpec(ctrlIgbtTempC, ValueKind.number,
+    const KeySpec(ctrlIgbtTempC, ValueKind.number,
         unit: '°C',
         maxAge: _slow,
         record: _tempRec,
         description: 'Controller (MCU) temperature'),
-    KeySpec(ctrlMotorTempC, ValueKind.number,
+    const KeySpec(ctrlMotorTempC, ValueKind.number,
         unit: '°C',
         maxAge: _slow,
         record: _tempRec,
         description: 'Motor temperature'),
-    KeySpec(ctrlBoardTempC, ValueKind.number,
+    const KeySpec(ctrlBoardTempC, ValueKind.number,
         unit: '°C',
         maxAge: _slow,
         record: _tempRec,
         description: 'Control board temperature'),
-    KeySpec(ctrlOdometerKm, ValueKind.number,
+    const KeySpec(ctrlOdometerKm, ValueKind.number,
         unit: 'km',
         maxAge: _slow,
         record: _odoRec,
         description: 'Odometer (TotalMeater)'),
-    KeySpec(ctrlOperatingHours, ValueKind.number,
+    const KeySpec(ctrlOperatingHours, ValueKind.number,
         unit: 'h', maxAge: _slow, description: 'Controller operating time'),
-    KeySpec(ctrlActiveFaultCode, ValueKind.number,
+    const KeySpec(ctrlActiveFaultCode, ValueKind.number,
         maxAge: _slow, description: 'ActiveFault (0 = none)'),
-    KeySpec(ctrlUvDeratePct, ValueKind.number,
+    const KeySpec(ctrlUvDeratePct, ValueKind.number,
         unit: '%',
         maxAge: _fast,
         description: 'Under-voltage power allowance from the derate table'),
-    KeySpec(ctrlLimitReason, ValueKind.text,
+    const KeySpec(ctrlLimitReason, ValueKind.text,
         maxAge: _fast,
         description: 'Active limit label, or null when nothing limits'),
-    KeySpec(ctrlInputMap, ValueKind.text,
+    const KeySpec(ctrlInputMap, ValueKind.text,
         description: 'Id of the active controller input map (by identity '
             "or the owner's pick); null when none fits"),
-    KeySpec(ctrlInputsVerified, ValueKind.list,
+    const KeySpec(ctrlInputsVerified, ValueKind.list,
         description: 'Inputs of the active map checked on a real cart '
             '(e.g. [park_brake, gear_forward]); the rest are vendor logic'),
-    KeySpec(faultCodes, ValueKind.list,
+    const KeySpec(faultCodes, ValueKind.list,
         maxAge: _slow, description: 'Active fault codes'),
-    KeySpec(faultNames, ValueKind.list,
+    const KeySpec(faultNames, ValueKind.list,
         maxAge: _slow, description: 'Active fault names'),
-    KeySpec(alarmCodes, ValueKind.list,
+    const KeySpec(alarmCodes, ValueKind.list,
         maxAge: _slow, description: 'Active alarm codes'),
-    KeySpec(alarmNames, ValueKind.list,
+    const KeySpec(alarmNames, ValueKind.list,
         maxAge: _slow, description: 'Active alarm names'),
-    KeySpec(chargerLink, ValueKind.text,
+    const KeySpec(chargerLink, ValueKind.text,
         description: 'idle | connecting | ready | reconnecting | released'),
-    KeySpec(chargerReleased, ValueKind.boolean,
+    const KeySpec(chargerReleased, ValueKind.boolean,
         description: 'Head unit released the charger link for the phone'),
-    KeySpec(chargerOtherClient, ValueKind.boolean,
+    const KeySpec(chargerOtherClient, ValueKind.boolean,
         description: 'Another phone/tablet seems connected to the charger'),
-    KeySpec(chargerCharging, ValueKind.boolean,
+    const KeySpec(chargerCharging, ValueKind.boolean,
         maxAge: _charger,
         record: _eventRec,
         description: 'A charge cycle is running'),
-    KeySpec(chargerPhase, ValueKind.number,
+    const KeySpec(chargerPhase, ValueKind.number,
         maxAge: _charger,
         record: _eventRec,
         description: 'Raw charge phase (-1 = idle)'),
-    KeySpec(chargerStage, ValueKind.text,
+    const KeySpec(chargerStage, ValueKind.text,
         maxAge: _charger,
         record: _eventRec,
         description: 'idle | bulk | absorb | finish | equalize | balance | '
             'phase N'),
-    KeySpec(chargerSocPct, ValueKind.number,
+    const KeySpec(chargerSocPct, ValueKind.number,
         unit: '%',
         maxAge: _charger,
         record: _slowRec,
         description: 'Charger SOC estimate'),
-    KeySpec(chargerMinutesLeft, ValueKind.number,
+    const KeySpec(chargerMinutesLeft, ValueKind.number,
         unit: 'min',
         maxAge: _charger,
         record: _minutesRec,
         description: 'Charge time remaining'),
-    KeySpec(chargerMinutesCharging, ValueKind.number,
+    const KeySpec(chargerMinutesCharging, ValueKind.number,
         unit: 'min',
         maxAge: _charger,
         description: "Minutes since this charge started, by the charger's "
             'own count (dates a charge first seen mid-way)'),
-    KeySpec(chargerAmpHours, ValueKind.number,
+    const KeySpec(chargerAmpHours, ValueKind.number,
         unit: 'Ah',
         maxAge: _charger,
         record: _ahRec,
         description: 'Ah into this charge'),
-    KeySpec(chargerAcVolts, ValueKind.number,
+    const KeySpec(chargerAcVolts, ValueKind.number,
         unit: 'V',
         maxAge: _charger,
         record: _acRec,
         description: 'AC line voltage'),
-    KeySpec(chargerAcPresent, ValueKind.boolean,
+    const KeySpec(chargerAcPresent, ValueKind.boolean,
         maxAge: _charger,
         record: _eventRec,
         description: 'AC present (heartbeat)'),
-    KeySpec(chargerVolts, ValueKind.number,
+    const KeySpec(chargerVolts, ValueKind.number,
         unit: 'V',
         maxAge: _charger,
         record: _curveRec,
         description: 'Output voltage (heartbeat)'),
-    KeySpec(chargerAmps, ValueKind.number,
+    const KeySpec(chargerAmps, ValueKind.number,
         unit: 'A',
         maxAge: _charger,
         record: _ampsRec,
         description: 'Output current (heartbeat)'),
-    KeySpec(chargerBatteryTempC, ValueKind.number,
+    const KeySpec(chargerBatteryTempC, ValueKind.number,
         unit: '°C',
         maxAge: _charger,
         record: _slowRec,
         description: 'Battery probe temperature'),
-    KeySpec(chargerLedFault, ValueKind.text,
+    const KeySpec(chargerLedFault, ValueKind.text,
         maxAge: _charger, description: 'Fault inferred from the LEDs'),
-    KeySpec(chargerProfile, ValueKind.number,
+    const KeySpec(chargerProfile, ValueKind.number,
         maxAge: _charger, description: 'Active profile number'),
-    KeySpec(bodyLights, ValueKind.boolean,
+    const KeySpec(bodyLights, ValueKind.boolean,
         description: 'Headlights on (head unit ILL input)'),
-    KeySpec(bodyAcc, ValueKind.boolean,
+    const KeySpec(bodyAcc, ValueKind.boolean,
         record: _eventRec,
         description: 'Key on, as the head unit sees its ACC input. The '
             "trip detector's fallback when the controller gives no key "
             'state; not published yet (the QF ACC_ON/ACC_OFF broadcasts are '
             'not wired to the bus)'),
-    KeySpec(gpsFix, ValueKind.boolean,
+    const KeySpec(gpsFix, ValueKind.boolean,
         description: 'The receiver has a position fix. Published on each '
             'change, so its timestamp is when the fix came or went'),
-    KeySpec(gpsLat, ValueKind.number,
+    const KeySpec(gpsLat, ValueKind.number,
         unit: '°',
         maxAge: _gps,
         record: _gpsRec,
         description: 'Latitude (WGS84)'),
-    KeySpec(gpsLon, ValueKind.number,
+    const KeySpec(gpsLon, ValueKind.number,
         unit: '°',
         maxAge: _gps,
         record: _gpsRec,
         description: 'Longitude (WGS84)'),
-    KeySpec(gpsHeadingDeg, ValueKind.number,
+    const KeySpec(gpsHeadingDeg, ValueKind.number,
         unit: '°',
         maxAge: _gps,
         description: 'Course over ground, clockwise from north; null when '
             'the receiver reports none (standing still)'),
-    KeySpec(gpsSpeedMph, ValueKind.number,
+    const KeySpec(gpsSpeedMph, ValueKind.number,
         unit: 'mph',
         maxAge: _gps,
         description: 'Ground speed from GPS (cross-check; the dash shows '
             'drive.speed_mph)'),
-    KeySpec(gpsAccuracyM, ValueKind.number,
+    const KeySpec(gpsAccuracyM, ValueKind.number,
         unit: 'm', maxAge: _gps, description: 'Horizontal accuracy'),
-    KeySpec(batterySocPct, ValueKind.number,
+    const KeySpec(batterySocPct, ValueKind.number,
         unit: '%',
         maxAge: _battery,
         record: _slowRec,
         description: "The dash's state of charge (0 % = the usable floor)"),
-    KeySpec(batterySocSource, ValueKind.text,
+    const KeySpec(batterySocSource, ValueKind.text,
         maxAge: _battery,
         record: _eventRec,
         description: 'bms | shunt | estimate'),
-    KeySpec(batterySocAnchor, ValueKind.text,
+    const KeySpec(batterySocAnchor, ValueKind.text,
         maxAge: _battery,
         record: _eventRec,
         description: 'Estimate pinned to: full | rest_voltage | controller | '
             'charger'),
-    KeySpec(batteryAhSinceFull, ValueKind.number,
+    const KeySpec(batteryAhSinceFull, ValueKind.number,
         unit: 'Ah',
         maxAge: _battery,
         record: _ahRec,
         description: 'Net Ah out since the last full charge (estimate)'),
-  ];
+    for (final id in accessoryIds) ...[
+      KeySpec('accessory.$id', ValueKind.boolean,
+          maxAge: _accessory,
+          description: 'On as the relay box reads its pin back (GPIO level, '
+              'not proof the load has power)'),
+      KeySpec('accessory.${id}_src', ValueKind.text,
+          maxAge: _accessory,
+          description: 'self | remote | unknown: who changed it last'),
+    ],
+    const KeySpec(relayLink, ValueKind.text,
+        description: 'off | sim | bridge | ready | yielded | unbound | '
+            'wrong_box | misconfigured | offline'),
+    const KeySpec(relayTransport, ValueKind.text,
+        description: 'usb | none: the box is wired to a head-unit USB '
+            'port (USB-only)'),
+    const KeySpec(meshLink, ValueKind.text,
+        description: 'off | ready | offline: the mesh radio (the relay box)'),
+    const KeySpec(meshUnread, ValueKind.number,
+        description: 'Unread direct messages in the head-unit history'),
+    const KeySpec(meshUnreadBroadcast, ValueKind.number,
+        description: 'Unread broadcasts (Everyone) in the head-unit history'),
+    const KeySpec(meshLastSender, ValueKind.text,
+        description: 'Petname or short id of the newest DM sender '
+            '(broadcasts never set it); null when none'),
+    const KeySpec(meshPeers, ValueKind.number,
+        maxAge: _meshPeers, description: 'Mesh peers the box can hear'),
+  ]);
 
   static final Map<String, KeySpec> byKey = {for (final s in specs) s.key: s};
 

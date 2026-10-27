@@ -286,9 +286,87 @@ class HeadlampIcon extends StatelessWidget {
       );
 }
 
-class _HeadlampPainter extends CustomPainter {
-  _HeadlampPainter(this.color);
+/// The high-beam telltale (the lamp with four straight beams), drawn blue
+/// by convention ([kHighBeamBlue]).
+class HighBeamIcon extends StatelessWidget {
+  const HighBeamIcon({super.key, this.size = 32, this.color, this.label});
+  final double size;
+  final Color? color;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: CustomPaint(
+          size: Size(size * 1.2, size),
+          painter: _HeadlampPainter(color ?? kHighBeamBlue, high: true),
+        ),
+      );
+}
+
+/// The cluster's high-beam blue.
+const Color kHighBeamBlue = Color(0xFF1E6BFF);
+
+/// The cluster's lamp-on green (low beams, running lights).
+const Color kLampGreen = Color(0xFF1FA84F);
+
+/// The position (running) lights telltale: two small lamps back to back,
+/// each with three short rays.
+class RunningLightsIcon extends StatelessWidget {
+  const RunningLightsIcon({super.key, this.size = 32, this.color, this.label});
+  final double size;
+  final Color? color;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: CustomPaint(
+          size: Size(size * 1.4, size),
+          painter: _RunningPainter(color ?? context.palette.text),
+        ),
+      );
+}
+
+class _RunningPainter extends CustomPainter {
+  _RunningPainter(this.color);
   final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height, w = size.width, c = w / 2;
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = h * .085
+      ..strokeCap = StrokeCap.round;
+    final r = h * .2;
+    // Two half-discs, flat sides facing out, round sides touching.
+    for (final dir in [-1.0, 1.0]) {
+      final flat = c + dir * r * 1.1;
+      final lamp = Path()
+        ..moveTo(flat, h / 2 - r)
+        ..arcToPoint(Offset(flat, h / 2 + r),
+            radius: Radius.circular(r), clockwise: dir < 0)
+        ..close();
+      canvas.drawPath(lamp, pen);
+      for (final y in [-.22, 0.0, .22]) {
+        canvas.drawLine(Offset(flat + dir * h * .1, h / 2 + h * y),
+            Offset(flat + dir * h * .3, h / 2 + h * y * 1.4), pen);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RunningPainter o) => o.color != color;
+}
+
+class _HeadlampPainter extends CustomPainter {
+  _HeadlampPainter(this.color, {this.high = false});
+  final Color color;
+
+  /// Straight beams (high) instead of angled down (low).
+  final bool high;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -308,6 +386,13 @@ class _HeadlampPainter extends CustomPainter {
       ..lineTo(left, bottom)
       ..close();
     canvas.drawPath(lamp, pen);
+    if (high) {
+      // High beams, straight out.
+      for (final y in [.24, .41, .59, .76]) {
+        canvas.drawLine(Offset(w * .06, h * y), Offset(w * .36, h * y), pen);
+      }
+      return;
+    }
     // Low beams, angled down.
     for (final y in [.3, .5, .7]) {
       canvas.drawLine(
@@ -316,7 +401,7 @@ class _HeadlampPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_HeadlampPainter o) => o.color != color;
+  bool shouldRepaint(_HeadlampPainter o) => o.color != color || o.high != high;
 }
 
 /// The brake telltale: a "!" in a circle between two arcs, as on a car

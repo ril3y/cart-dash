@@ -1,0 +1,30 @@
+name: cart_mesh
+description: >-
+  Cart Dash's Flutter side of the relay box: the USB transport to the BM2
+  console (usb_serial, fixed DTR-high/RTS-low line discipline, always
+  draining) and the opaque MeshConnector it hands to cart_core for
+  relay `live`. The only mesh package that bears plugins; it hands the app
+  only plain values and the connector.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  bm2_client:
+    path: ../bm2_client
+  cart_core:
+    path: ../cart_core
+  flutter:
+    sdk: flutter
+  # The same pinned plugin the app uses for the EXCAR FTDI cable (never two
+  # Android USB-serial plugins in one build; spec §4.4).
+  usb_serial: 0.5.2
+
+dev_dependencies:
+  fake_async: ^1.3.1
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter

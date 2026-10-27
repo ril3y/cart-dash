@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:cart_core/cart_core.dart' show Keys;
+import 'package:cart_core/cart_core.dart' show Keys, RelayStatus;
 import 'package:cart_log/cart_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:media_source/media_source.dart';
@@ -30,6 +30,9 @@ import 'notice_route.dart';
 /// - **Trips:** a trip saved (distance, Wh/mi).
 /// - **Phone:** connected / disconnected (the media source's link).
 /// - **Wi-Fi:** joined, switched to another network, dropped.
+/// - **Relay box:** offline (sticky while it lasts) and back, another
+///   device holding it, a box that is not this cart's, BLE open without a
+///   PIN and an unknown remote controller on its allowlist (both sticky).
 ///
 /// Everything posts on a change, never on the first value seen (an app
 /// start is not news), except faults and weather alerts in force at start,
@@ -66,6 +69,7 @@ class NoticeProducers {
       _alarms = null;
       _alarmCodes = null;
       _link = null;
+      _relay = null;
       bus.addListener(_onBus);
       _onBus();
     }
@@ -107,6 +111,7 @@ class NoticeProducers {
   Set<int>? _alarms;
   Set<int>? _alarmCodes;
   String? _link;
+  String? _relay;
 
   void _onBus() {
     final bus = _bus;
@@ -190,6 +195,119 @@ class NoticeProducers {
             body: 'The phone app can connect to the charger now.',
             route: NoticeRoute.app('builtin.charging'),
             dedupeKey: 'charge.released');
+      }
+    }
+    _onRelayLink(bus);
+  }
+
+  // --- The relay box (bus: relay.link; status: BLE and allowlist) -------
+
+  static const _relayRoute = 'settings:relaybox';
+
+  void _onRelayLink(BusModel bus) {
+    final link = bus.text(Keys.relayLink);
+    if (link == null) return;
+    final was = _relay;
+    _relay = link;
+    if (was == link) return;
+    final up = link == 'ready' || link == 'misconfigured';
+    if (up) {
+      center.unstick('relay.offline');
+      center.removeKey('relay.offline');
+      if (was == 'offline' || was == 'yielded') {
+        center.post(
+            kind: 'relay',
+            title: 'Relay box back',
+            route: NoticeRoute.app('builtin.lighting'),
+            dedupeKey: 'relay.back');
+      }
+    }
+    // An app start (or a box not yet seen) is not news.
+    if (was == null || was == 'off') return;
+    switch (link) {
+      case 'offline' when was == 'ready' || was == 'misconfigured':
+        center.post(
+            kind: 'relay',
+            severity: NoticeSeverity.attention,
+            title: 'Relay box offline',
+            body: 'Accessories are paused. The dash switch still works for '
+                'headlights.',
+            route: _relayRoute,
+            sticky: true,
+            dedupeKey: 'relay.offline');
+      case 'yielded':
+        center.post(
+            kind: 'relay',
+            title: 'Another device has the relay box',
+            body: 'Lighting resumes when it disconnects.',
+            route: NoticeRoute.app('builtin.lighting'),
+            dedupeKey: 'relay.yielded');
+      case 'wrong_box':
+        center.post(
+            kind: 'relay',
+            severity: NoticeSeverity.attention,
+            title: "Not this cart's relay box",
+            body: 'Nothing is switched. Settings › Relay box to bind it.',
+            route: _relayRoute,
+            dedupeKey: 'relay.wrongbox');
+    }
+  }
+
+  bool _bleOpen = false;
+  Set<String> _unknownControllers = const {};
+
+  /// The relay box's status changed (DashController follows the backend).
+  void onRelayStatus(RelayStatus s) {
+    if (_disposed) return;
+    // USB is the only link, shared with the EXCAR cable through the hub: a
+    // port flipped to device mode takes the box (and the cable) down.
+    final noHost = s.detail?.startsWith('No USB host') ?? false;
+    if (noHost) {
+      center.post(
+          kind: 'relay',
+          severity: NoticeSeverity.attention,
+          title: 'No USB host',
+          body: "The head unit's USB port lists no devices, so the relay box "
+              'and the controller cable are both unreachable. Check the USB '
+              'debug setting (persist.sys.qf.usb.debug) and the hub.',
+          route: _relayRoute,
+          sticky: true,
+          dedupeKey: 'relay.nousbhost');
+    } else {
+      center.unstick('relay.nousbhost');
+    }
+    if (s.bleOpen != _bleOpen) {
+      _bleOpen = s.bleOpen;
+      if (s.bleOpen) {
+        center.post(
+            kind: 'relay',
+            severity: NoticeSeverity.safety,
+            title: 'Relay box BLE is open',
+            body: 'Anyone nearby can reach its console. Turn its BLE console '
+                'off over USB on the bench (the box is USB-only).',
+            route: _relayRoute,
+            sticky: true,
+            dedupeKey: 'relay.bleopen');
+      } else {
+        center.unstick('relay.bleopen');
+      }
+    }
+    final unknown = {for (final c in s.unknownControllers) c.id};
+    if (unknown.length != _unknownControllers.length ||
+        !unknown.containsAll(_unknownControllers)) {
+      _unknownControllers = unknown;
+      if (unknown.isEmpty) {
+        center.unstick('relay.controller');
+      } else {
+        center.post(
+            kind: 'relay',
+            severity: NoticeSeverity.safety,
+            title: 'Unknown remote controller on the relay box',
+            body: 'It can switch the relays over the mesh. Settings › Relay '
+                'box to disable it.',
+            route: _relayRoute,
+            sticky: true,
+            dedupeKey: 'relay.controller');
       }
     }
   }

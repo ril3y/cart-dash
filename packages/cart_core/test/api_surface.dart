@@ -1,6 +1,6 @@
 // Walks a library's public API with the analyzer element model and reports
 // every place where a type declared in a driver package (lester_*, excar_*,
-// serial_link*) would reach the caller: return types, field / getter types,
+// serial_link*, bm2_*) would reach the caller: return types, field / getter types,
 // typedefs, supertypes, and the arguments a public callback receives.
 // Parameter types are inputs (cart_core may be *given* a driver object) and
 // are allowed.
@@ -11,7 +11,8 @@ import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
-final _driverLib = RegExp(r'^package:(lester_\w*|excar_\w*|serial_link\w*)/');
+final _driverLib =
+    RegExp(r'^package:(lester_\w*|excar_\w*|serial_link\w*|bm2_\w*)/');
 
 AnalysisContextCollection? _collection;
 

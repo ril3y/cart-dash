@@ -53,12 +53,34 @@ enum SimScenario {
   }
 }
 
+/// Where the relay box comes from (`RELAY_SOURCE`, Settings › Data
+/// sources).
+enum RelayMode {
+  /// No relay box: Lighting shows the head unit's ILL input only.
+  off,
+
+  /// A scripted box (`FakeNode`) with six relays.
+  sim,
+
+  /// The real box on the head unit's USB (BLE later).
+  live;
+
+  static RelayMode parse(String s) {
+    final v = s.trim().toLowerCase();
+    for (final m in values) {
+      if (m.name == v) return m;
+    }
+    throw FormatException('unknown relay source "$s" (off, sim or live)');
+  }
+}
+
 /// Source per bus, e.g. live BLE charger + simulated controller on the Mac.
 class SourceConfig {
   const SourceConfig({
     this.charger = SourceMode.sim,
     this.excar = SourceMode.sim,
     this.scenario = SimScenario.drive,
+    this.relay = RelayMode.off,
     this.bridgeHost = '127.0.0.1',
     this.bridgePort = 5331,
   });
@@ -66,11 +88,14 @@ class SourceConfig {
   final SourceMode charger;
   final SourceMode excar;
   final SimScenario scenario;
+
+  /// The relay box (accessories and the mesh radio).
+  final RelayMode relay;
   final String bridgeHost;
   final int bridgePort;
 
   /// From `--dart-define`s / environment: `CHARGER_SOURCE`, `EXCAR_SOURCE`,
-  /// `SIM_SCENARIO`, `EXCAR_BRIDGE` (`host:port`). A missing or empty value
+  /// `SIM_SCENARIO`, `RELAY_SOURCE`, `EXCAR_BRIDGE` (`host:port`). A missing or empty value
   /// falls back to [defaults] (the all-sim [SourceConfig] unless the caller
   /// passes another, e.g. live on the head unit).
   factory SourceConfig.fromEnvironment(Map<String, String> env,
@@ -98,21 +123,27 @@ class SourceConfig {
       excar: SourceMode.parse(get('EXCAR_SOURCE') ?? defaults.excar.name),
       scenario:
           SimScenario.parse(get('SIM_SCENARIO') ?? defaults.scenario.name),
+      relay: RelayMode.parse(get('RELAY_SOURCE') ?? defaults.relay.name),
       bridgeHost: host,
       bridgePort: port,
     );
   }
 
   SourceConfig copyWith(
-          {SourceMode? charger, SourceMode? excar, SimScenario? scenario}) =>
+          {SourceMode? charger,
+          SourceMode? excar,
+          SimScenario? scenario,
+          RelayMode? relay}) =>
       SourceConfig(
           charger: charger ?? this.charger,
           excar: excar ?? this.excar,
           scenario: scenario ?? this.scenario,
+          relay: relay ?? this.relay,
           bridgeHost: bridgeHost,
           bridgePort: bridgePort);
 
   @override
   String toString() => 'SourceConfig(charger: ${charger.name}, '
-      'excar: ${excar.name}, scenario: ${scenario.name})';
+      'excar: ${excar.name}, scenario: ${scenario.name}, '
+      'relay: ${relay.name})';
 }

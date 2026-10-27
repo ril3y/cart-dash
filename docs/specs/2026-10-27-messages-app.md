@@ -632,10 +632,14 @@ Over a full-width app (here the Map, while moving: the same banner):
 - **One source for inbound:** a live `[DM]`/`[BC]` line only triggers `inbox since <cursor>`
   (relay spec 6.5); rows are stored from the drain, so a line and its record are never stored twice.
 - **Cursor** per bound box, moved to `highWater` after each drain, saved in `sync`.
-- **Box restart or key-on** (`highWater < cursor`, `PortGone`, BLE disconnect): `epoch` + 1, cursor 0.
+- **Box restart or key-on** (the box reports `highWater < cursor`): `epoch` + 1, cursor 0.
   Any of our DMs still Queued go Not sent ("relay box restarted"). A wrong restart guess would re-drain
   old records under the new epoch, so records matching an earlier one (same peer, kind and body within
   2 minutes) are skipped, as the phone's `session/dedup_window.dart` does.
+- **A detach alone is not a restart** (amended 2026-10-27, agreed with the relay build). `PortGone`
+  does not start an epoch: native USB re-enumerates on a cable glitch while the box keeps its inbox and
+  its record numbers, so a new epoch would re-drain records still on the box, and the 2-minute dedup
+  would store any older than that twice. The box is USB-only, so there is no BLE disconnect either.
 - **Gaps:** if a drain's first `rec` is past `cursor + 1`, the box evicted records the dash never saw
   (yielded or offline while the key was on). A gap row goes into Everyone and a line into the list
   header: "Up to N messages were missed at 9:12".
@@ -663,7 +667,7 @@ Over a full-width app (here the Map, while moving: the same banner):
 
 | `MeshMessagePort` member | Does |
 |---|---|
-| `link` | `ready`, `offline`, `yielded`, `unbound`, `wrong_box`, `pairing_lost`, `sim` (from `relay.link`) |
+| `link` | `ready`, `offline`, `yielded`, `unbound`, `wrong_box`, `misconfigured`, `off`, `sim` (from `relay.link`; no `pairing_lost`: the box is USB-only, 2026-10-27) |
 | `self` | the bound box's node id and key fingerprint |
 | `view` | the read-only `MessageView`: conversations, a thread page, unread counts, petnames, peers, a change stream |
 | `inbound` | `MeshInbound` events (section 7.1) |
@@ -699,7 +703,6 @@ start-up. Messages › Settings › Clear history (hold to confirm). Owner decis
 | `offline` | history, with a strip "Relay box offline. Messages can't be sent or received." | history | Send disabled, "Relay box offline, not sent", draft kept | stale + "Relay box offline" | none (nothing arrives) |
 | `yielded` | strip "Another device has the relay box" | history | disabled, same copy | stale | none |
 | `wrong_box` / misconfigured | strip "This isn't the cart's relay box", **Open Devices** | history | disabled | stale | none |
-| `pairing_lost` (BLE) | relay spec copy: "Pairing lost: forget the relay box in Android Bluetooth settings, then pair again" | history | disabled | stale | none |
 | Key exchange pending | row preview "you: …" with "Queued" | strip (4.2), bubble Queued | live | — | — |
 | Empty DM thread | — | "No messages yet. The first message sets up encryption with this node, which can take a minute." | live | — | — |
 | Empty Everyone | — | "No broadcasts yet. Anything sent here can be read by every node in range." | live | — | — |
