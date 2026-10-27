@@ -216,8 +216,8 @@ void main() {
       await tester.pump();
       expect(b.simLights, isTrue);
       expect(shellPalette(tester).isNight, isTrue);
-      // The switch shows the state here; the stage lamp steps aside.
-      expect(find.byKey(const Key('status.headlights')), findsNothing);
+      // Top-level like the parking brake: shown in Lighting too.
+      expect(find.byKey(const Key('status.headlights')), findsOneWidget);
       c.goHome();
       await tester.pump();
       expect(find.byKey(const Key('status.headlights')), findsOneWidget);

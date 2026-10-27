@@ -502,7 +502,7 @@ void main() {
   group('light functions as signals', () {
     testWidgets(
         'telltales from the readback: running and low green, high blue; '
-        'only bound, fresh and on; aside while Lighting is open',
+        'only bound, fresh and on; shown with Lighting open too',
         (tester) async {
       final b = relayBackend(
           values: relayReady(on: {
@@ -536,7 +536,8 @@ void main() {
           reason: 'stale readback is not on');
       c.open(kLightingAppId);
       await tester.pump();
-      expect(find.byKey(const Key('status.low_beam')), findsNothing);
+      expect(find.byKey(const Key('status.low_beam')), findsOneWidget,
+          reason: 'shown on every screen, like the parking brake');
       c.dispose();
     });
 

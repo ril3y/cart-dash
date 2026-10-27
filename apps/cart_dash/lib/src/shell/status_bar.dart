@@ -329,8 +329,7 @@ class StatusBar extends StatelessWidget {
 /// each light function (running lights and low beams green, high beams
 /// blue, as on a car cluster), shown only when the function is bound and
 /// on; without a low-beam relay, the headlight icon follows `body.lights`
-/// (the ILL input). Light telltales step aside while the Lighting pane
-/// (which shows them) is open.
+/// (the ILL input). Like the parking brake, they show on every screen.
 ///
 /// The gear sits at the bar's outer edge on the info [side], the
 /// telltales running inwards from it. A tap on the gear or a brake opens
@@ -347,26 +346,24 @@ class DriveTelltales extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final bus = context.bus;
-    final dash = context.dash;
     final verified = bus.list(Keys.ctrlInputsVerified);
     bool telltale(String key, String input) =>
         verified.contains(input) && (bus.flag(key) ?? false) && !bus.stale(key);
     final park = telltale(Keys.parkBrake, 'park_brake');
     final pedal = telltale(Keys.brakePedal, 'brake_pedal');
-    // Light telltales step aside while Lighting (which shows them) is open.
-    final lighting = dash.currentApp == 'builtin.lighting';
     // The relay box's light functions, from its readback: shown only when
-    // the function is bound (its key exists), fresh and on.
+    // the function is bound (its key exists), fresh and on. Top-level like
+    // the parking brake: shown on every screen, Lighting included.
     bool relay(String id) {
       final s = bus[Keys.accessory(id)];
-      return !lighting && s != null && s.isFresh && (s.asBool ?? false);
+      return s != null && s.isFresh && (s.asBool ?? false);
     }
 
     final low = relay('light.low_beam');
     final high = relay('light.high_beam');
     final running = relay('light.running');
     // The ILL input's headlights, unless the low-beam relay already says.
-    final lamp = !low && !lighting && (bus.flag(Keys.bodyLights) ?? false);
+    final lamp = !low && (bus.flag(Keys.bodyLights) ?? false);
     void lights() => context.dashRead.open('builtin.lighting');
     void controller() => context.dashRead.open('builtin.controller');
     final items = [
