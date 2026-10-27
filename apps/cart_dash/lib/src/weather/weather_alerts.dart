@@ -293,6 +293,7 @@ List<WeatherAlert> activeAlerts(Iterable<WeatherAlert> all, DateTime now) {
     final l = b.level.index.compareTo(a.level.index);
     if (l != 0) return l;
     final ua = a.until, ub = b.until;
+    if (ua == null && ub == null) return 0;
     if (ua == null || ub == null) return ua == null ? 1 : -1;
     return ua.compareTo(ub);
   });
