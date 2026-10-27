@@ -76,7 +76,9 @@ class CarStage extends StatelessWidget {
         verified.contains(input) && (bus.flag(key) ?? false) && !bus.stale(key);
     final park = telltale(Keys.parkBrake, 'park_brake');
     final pedal = telltale(Keys.brakePedal, 'brake_pedal');
-    final archColor = chargeMode ? p.charge : p.accent;
+    // Post-charge (equalize / balance) is blue: the pack is full.
+    final chargeColor = pulse ? p.accent : p.charge;
+    final archColor = chargeMode ? chargeColor : p.accent;
     // The rising charge animation: only on a fresh "charging".
     final surge = chargeMode && charging && !bus.stale(Keys.chargerCharging);
     final range =
@@ -145,7 +147,7 @@ class CarStage extends StatelessWidget {
           height: 46,
           child: Center(
               child: chargeMode
-                  ? _ChargeGlyph(color: p.charge)
+                  ? _ChargeGlyph(color: chargeColor)
                   : _ArchSoc(soc: soc, rangeMiles: range)),
         ),
         Positioned(

@@ -214,6 +214,7 @@ class _ChargingPaneState extends State<ChargingPane> {
           key: const Key('charging.phases'),
           steps: [..._phases, postChargeStep(stage)],
           active: charging ? idx : null,
+          activeColor: charging && isPostCharge(stage) ? p.accent : null,
           complete: complete),
       const SizedBox(height: 16),
       Row(children: [

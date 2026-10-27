@@ -14,12 +14,17 @@ class StageBar extends StatefulWidget {
     required this.active,
     this.complete = false,
     this.height = 14,
+    this.activeColor,
   });
 
   final List<String> steps;
   final int? active;
   final bool complete;
   final double height;
+
+  /// The lit step's colour (default: the palette's charge green). The
+  /// charger's post-charge stage uses the accent blue.
+  final Color? activeColor;
 
   @override
   State<StageBar> createState() => _StageBarState();
@@ -64,6 +69,7 @@ class _StageBarState extends State<StageBar>
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final lit = widget.activeColor ?? p.charge;
     final animate = !MediaQuery.disableAnimationsOf(context);
     final children = <Widget>[];
     for (var i = 0; i < widget.steps.length; i++) {
@@ -75,13 +81,13 @@ class _StageBarState extends State<StageBar>
         height: widget.height,
         decoration: BoxDecoration(
           color: on
-              ? p.charge
+              ? lit
               : (done ? p.charge.withValues(alpha: .55) : p.line),
           borderRadius: radius,
           boxShadow: on
               ? [
                   BoxShadow(
-                    color: p.charge.withValues(alpha: p.isNight ? .55 : .35),
+                    color: lit.withValues(alpha: p.isNight ? .55 : .35),
                     blurRadius: 14,
                     spreadRadius: 1,
                   ),
@@ -123,7 +129,7 @@ class _StageBarState extends State<StageBar>
                 overflow: TextOverflow.fade,
                 softWrap: false,
                 style: context.type.small.copyWith(
-                  color: on ? p.charge : (done ? p.textDim : p.textFaint),
+                  color: on ? lit : (done ? p.textDim : p.textFaint),
                   fontWeight: on ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),

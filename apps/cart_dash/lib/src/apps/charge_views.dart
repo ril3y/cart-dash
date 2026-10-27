@@ -23,7 +23,9 @@ Color stageTint(CartPalette p, String stage) {
     'equalize' || 'balance' => .21,
     _ => .10,
   };
-  return p.charge.withValues(alpha: p.isNight ? a * 1.4 : a);
+  // Post-charge stages in the accent blue, like the stage bar.
+  final base = stage == 'equalize' || stage == 'balance' ? p.accent : p.charge;
+  return base.withValues(alpha: p.isNight ? a * 1.4 : a);
 }
 
 String stageName(String s) => switch (s) {
