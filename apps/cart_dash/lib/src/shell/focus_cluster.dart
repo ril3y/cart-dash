@@ -8,11 +8,10 @@ import '../format.dart';
 
 /// The compact cluster: the narrow column left of a focused app (the focus
 /// layout, see ShellScaffold) standing in for the car stage. Only what must
-/// always be in view, each once (the stage is gone), top to bottom:
+/// always be in view, each once (the stage is gone), top to bottom (the
+/// gear letter and the red parking brake are in the status bar, for both
+/// layouts):
 ///
-/// - the circled gear letter and, beside it in red, the parking-brake
-///   telltale (the stage's rule: only while `drive.park_brake` is on and
-///   fresh and the input map has verified it, `ctrl.inputs_verified`);
 /// - the speed, big (the stage's size class, so it reads the same parked or
 ///   moving and nothing jumps when the cart sets off), MPH under it, and
 ///   the limit reason in up to two lines only while something limits;
@@ -33,10 +32,6 @@ class FocusCluster extends StatelessWidget {
     final t = context.type;
     final bus = context.bus;
     final dash = context.dash;
-    final verified = bus.list(Keys.ctrlInputsVerified);
-    final park = verified.contains('park_brake') &&
-        (bus.flag(Keys.parkBrake) ?? false) &&
-        !bus.stale(Keys.parkBrake);
     final on = bus.flag(Keys.chargerCharging) ?? false;
     final charging = on && !bus.stale(Keys.chargerCharging);
     final plugged = bus.flag(Keys.chargerAcPresent) ?? false;
@@ -53,25 +48,8 @@ class FocusCluster extends StatelessWidget {
       key: const Key('cluster'),
       decoration:
           BoxDecoration(border: Border(right: BorderSide(color: p.line))),
-      padding: const EdgeInsets.fromLTRB(14, 22, 14, 20),
+      padding: const EdgeInsets.fromLTRB(14, 20, 14, 20),
       child: Column(children: [
-        SizedBox(
-          height: 58,
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            GearCircle(
-                key: const Key('cluster.gear'),
-                gear: bus.text(Keys.gear),
-                stale: bus.stale(Keys.gear)),
-            if (park) ...[
-              const SizedBox(width: 12),
-              ParkingBrakeIcon(
-                  key: const Key('cluster.park_brake'),
-                  size: 32,
-                  color: p.fault,
-                  label: 'Parking brake'),
-            ],
-          ]),
-        ),
         Expanded(
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             SmoothNumber(

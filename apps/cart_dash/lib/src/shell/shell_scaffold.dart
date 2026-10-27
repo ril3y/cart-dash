@@ -10,21 +10,21 @@ import 'weather_alert_layer.dart';
 
 /// 1280x720 shell (brief 2026-10-17, focus layout 2026-10-26):
 ///
-///     StatusBar 56
-///     [ CarStage 640    | ContentPane 544  | Rail 96 ]   Home, and apps
+///     StatusBar 56 (gear and telltales at its left)
+///     [ CarStage 544  | ContentPane 640    | Rail 96 ]   Home, and apps
 ///                                                         without focus
 ///     [ Cluster 176 | ContentPane 1008     | Rail 96 ]   a focused app
 ///
 /// Home keeps the car stage beside its widgets. An app that wants focus
 /// ([AppRegistry.wantsFocus]: Trips, Charging, Map...) takes the width
 /// instead: the stage and its animation leave (unmounted, so nothing ticks)
-/// and the [FocusCluster] keeps speed, gear, the parking brake and SOC in
-/// view. The left slot's new content eases in on a switch; reduced motion
+/// and the [FocusCluster] keeps speed and SOC in view (gear and the
+/// parking brake are in the status bar in both layouts). The left slot's new content eases in on a switch; reduced motion
 /// (`MediaQuery.disableAnimations`) switches at once. No bottom dock.
 class ShellScaffold extends StatelessWidget {
   const ShellScaffold({super.key});
 
-  static const double stageWidth = 640;
+  static const double stageWidth = CarStage.width;
 
   /// Left-slot entrance (the stage or the cluster) on a layout switch.
   static const Duration switchDuration = Duration(milliseconds: 280);

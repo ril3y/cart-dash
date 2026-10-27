@@ -10,7 +10,8 @@ import '../cart_profile.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 
-/// The persistent car stage (left 640 px): the cart inside the arch frame,
+/// The car stage (left 544 px; it gives way to the compact cluster while an
+/// app has focus): the cart inside the arch frame,
 /// in front of the theme's scene (Classic: the wireframe ground grid;
 /// Island: sky, sea and sand lit by the sun). Each fact appears here once:
 ///
@@ -19,16 +20,13 @@ import '../format.dart';
 ///   only while the SOC is known and fresh);
 /// - speed + MPH inside the arch, and the limit reason as one quiet line
 ///   under MPH only while something limits;
-/// - the circled gear letter top right and, in a column under it, the
-///   parking-brake telltale while
-///   `drive.park_brake` is on and a brake telltale while `drive.brake_pedal`
-///   is on (each only while fresh and only when the active input map has
-///   checked that input on a real cart, `ctrl.inputs_verified`; unknown,
-///   stale, unverified or not sensed shows nothing), then a headlight icon
-///   only while the lights are on;
 /// - kW (left) with a thin centre-zero power line inside the arch (draw up,
 ///   regen down in green);
 /// - ODO, small, under the cart while parked.
+///
+/// The gear letter and the telltales (parking brake, brake pedal,
+/// headlights) are in the status bar ([DriveTelltales]), so the stage is
+/// 15 % narrower than it was (640 px) and Home's widgets get the width.
 ///
 /// Driving: blue arch. Charging or plugged in (and not moving): green arch,
 /// rising fill, SOC in the arch and time to full under it; while the
@@ -38,15 +36,15 @@ import '../format.dart';
 class CarStage extends StatelessWidget {
   const CarStage({super.key});
 
-  static const double width = 640;
-  static const double archLeft = 150, archTop = 52, archWidth = 390;
+  static const double width = 544;
+  static const double archLeft = 140, archTop = 52, archWidth = 364;
   static const double archHeight = 560;
 
   /// The arch's (and the cart's) centre line.
   static const double centre = archLeft + archWidth / 2;
 
   /// The cart render's box (aspect 0.8), bottom at [cartBottom].
-  static const double cartWidth = 304, cartHeight = 380, cartBottom = 604;
+  static const double cartWidth = 280, cartHeight = 350, cartBottom = 604;
 
   /// The kW column left of the arch.
   static const double side = archLeft;
@@ -69,13 +67,6 @@ class CarStage extends StatelessWidget {
     final stage = bus.text(Keys.chargerStage);
     final pulse = charging && (stage == 'equalize' || stage == 'balance');
     final lights = bus.flag(Keys.bodyLights) ?? false;
-    // The Lighting pane's switch shows the state while it is open.
-    final lamp = lights && dash.currentApp != 'builtin.lighting';
-    final verified = bus.list(Keys.ctrlInputsVerified);
-    bool telltale(String key, String input) =>
-        verified.contains(input) && (bus.flag(key) ?? false) && !bus.stale(key);
-    final park = telltale(Keys.parkBrake, 'park_brake');
-    final pedal = telltale(Keys.brakePedal, 'brake_pedal');
     // Post-charge (equalize / balance) is blue: the pack is full.
     final chargeColor = pulse ? p.accent : p.charge;
     final archColor = chargeMode ? chargeColor : p.accent;
@@ -104,9 +95,9 @@ class CarStage extends StatelessWidget {
         // The cart, seated on the grid by a soft contact shadow; the
         // render's cropped bottom edge fades into the ground.
         const Positioned(
-            left: centre - 175,
+            left: centre - 162,
             top: cartBottom - 30,
-            width: 350,
+            width: 324,
             height: 58,
             child: ContactShadow()),
         Positioned(
@@ -157,37 +148,6 @@ class CarStage extends StatelessWidget {
           child: chargeMode
               ? _ChargeReadout(soc: soc, charging: charging)
               : const _SpeedReadout(),
-        ),
-        Positioned(
-          top: 22,
-          right: 28,
-          // Telltales stack under the gear, clear of the wide arch.
-          child: Column(children: [
-            GearCircle(
-                key: const Key('stage.gear'),
-                gear: bus.text(Keys.gear),
-                stale: bus.stale(Keys.gear)),
-            if (park) ...[
-              const SizedBox(height: 16),
-              ParkingBrakeIcon(
-                  key: const Key('stage.park_brake'),
-                  size: 32,
-                  color: context.palette.fault,
-                  label: 'Parking brake'),
-            ],
-            if (pedal) ...[
-              const SizedBox(height: 16),
-              const BrakeIcon(
-                  key: Key('stage.brake'), size: 32, label: 'Brake on'),
-            ],
-            if (lamp) ...[
-              const SizedBox(height: 16),
-              const HeadlampIcon(
-                  key: Key('stage.headlights'),
-                  size: 32,
-                  label: 'Headlights on'),
-            ],
-          ]),
         ),
         if (!chargeMode)
           const Positioned(
@@ -500,7 +460,7 @@ class _ChargeReadout extends StatelessWidget {
         builder: (context, v) => SizedBox(
           width: CarStage.archWidth - 56,
           // Sized so the "Full in" line below stays clear of the cart's
-          // roof (the render's top edge sits about 90 px under this box).
+          // roof (the render's top edge sits about 120 px under this box).
           height: 128,
           child: FittedBox(
             fit: BoxFit.scaleDown,

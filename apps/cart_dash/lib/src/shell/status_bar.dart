@@ -13,13 +13,18 @@ import '../time/wall_clock.dart';
 import '../weather/weather_alerts.dart';
 import 'top_bar_stats.dart';
 
-/// 56 px status bar: battery glyph (the SOC number lives on the arch) and
+/// 56 px status bar: the drive telltales first ([DriveTelltales]: the
+/// circled gear letter, the red parking brake, the brake pedal and the
+/// headlights; here, not on the stage, so they serve Home and focused apps
+/// alike and the stage stays narrow), then
 /// the owner's pinned figures (Settings › Top bar, up to [kTopBarMax], each
 /// stepping aside while a pane or widget showing it is open), the wordmark
 /// in the middle, then one alert slot (only while a fault or alarm
 /// is active; tap -> Settings > Faults; a weather watch or warning adds its
 /// own icon there, tap -> Weather), link icons only while a link is
-/// down, apps' status widgets, Bluetooth and the clock. The SIM/REPLAY
+/// down, apps' status widgets, Bluetooth, the battery glyph (the SOC number
+/// lives on the arch or in the cluster; it moved here, beside the clock,
+/// to leave the figures their room) and the clock. The SIM/REPLAY
 /// marker is a faint dev note. Figures that do not fit beside the
 /// wordmark (a long cart name) drop whole, from the end.
 ///
@@ -49,12 +54,8 @@ class StatusBar extends StatelessWidget {
         child: Row(children: [
           Expanded(
             child: Row(children: [
-              BatteryGlyph(
-                  key: const Key('status.battery'),
-                  level: soc.value,
-                  charging: charging,
-                  color: soc.stale ? p.textFaint : null),
-              const SizedBox(width: 18),
+              const DriveTelltales(),
+              const SizedBox(width: 20),
               // One run, StatusBar.height tall: what wraps is clipped away,
               // and nothing runs into the wordmark.
               Expanded(
@@ -109,7 +110,13 @@ class StatusBar extends StatelessWidget {
                     KeyedSubtree(key: Key('status.app.${a.id}'), child: w),
               const SizedBox(width: 6),
               _Bluetooth(media: dash.media),
-              const SizedBox(width: 22),
+              const SizedBox(width: 20),
+              BatteryGlyph(
+                  key: const Key('status.battery'),
+                  level: soc.value,
+                  charging: charging,
+                  color: soc.stale ? p.textFaint : null),
+              const SizedBox(width: 20),
               _Clock(now: dash.now),
             ]),
           ),
@@ -177,6 +184,61 @@ class StatusBar extends StatelessWidget {
             p.textFaint);
     }
     return out;
+  }
+}
+
+/// The gear letter in its circle, then only while on: the parking brake
+/// (red), the brake pedal and the headlights. The brakes show only while
+/// fresh and only when the active input map has checked that input on a
+/// real cart (`ctrl.inputs_verified`): unknown, stale, unverified or not
+/// sensed shows nothing. The headlight icon steps aside while the Lighting
+/// pane (whose switch shows it) is open.
+class DriveTelltales extends StatelessWidget {
+  const DriveTelltales({super.key});
+
+  /// The gear circle: as large as the bar allows.
+  static const double gearSize = 46;
+  static const double iconSize = 34;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final bus = context.bus;
+    final dash = context.dash;
+    final verified = bus.list(Keys.ctrlInputsVerified);
+    bool telltale(String key, String input) =>
+        verified.contains(input) && (bus.flag(key) ?? false) && !bus.stale(key);
+    final park = telltale(Keys.parkBrake, 'park_brake');
+    final pedal = telltale(Keys.brakePedal, 'brake_pedal');
+    final lamp = (bus.flag(Keys.bodyLights) ?? false) &&
+        dash.currentApp != 'builtin.lighting';
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      GearCircle(
+          key: const Key('status.gear'),
+          size: gearSize,
+          gear: bus.text(Keys.gear),
+          stale: bus.stale(Keys.gear)),
+      if (park) ...[
+        const SizedBox(width: 14),
+        ParkingBrakeIcon(
+            key: const Key('status.park_brake'),
+            size: iconSize,
+            color: p.fault,
+            label: 'Parking brake'),
+      ],
+      if (pedal) ...[
+        const SizedBox(width: 14),
+        const BrakeIcon(
+            key: Key('status.brake'), size: iconSize, label: 'Brake on'),
+      ],
+      if (lamp) ...[
+        const SizedBox(width: 14),
+        const HeadlampIcon(
+            key: Key('status.headlights'),
+            size: iconSize,
+            label: 'Headlights on'),
+      ],
+    ]);
   }
 }
 

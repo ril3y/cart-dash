@@ -50,31 +50,36 @@ class _Grid extends StatelessWidget {
             (a.id != kSoundAppId || dash.sound != null))
           a
     ];
-    return GridView.count(
-      crossAxisCount: 3,
-      mainAxisSpacing: 16,
-      crossAxisSpacing: 16,
-      childAspectRatio: 1.05,
-      children: [
-        for (final a in apps)
-          CartTile(
-            key: Key('apps.open.${a.id}'),
-            semanticLabel: a.label,
-            onTap: () => a.id == kSettingsAppId
-                ? context.dashRead.openSettings()
-                : context.dashRead.open(a.id),
-            child:
-                Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(a.icon, size: 38, color: p.text),
-              const SizedBox(height: 12),
-              Text(a.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.body.copyWith(fontWeight: FontWeight.w600)),
-            ]),
-          ),
-      ],
-    );
+    // Tiles about 150 px across: 3 columns at 512 px, 4 beside the
+    // narrower stage (~608 px).
+    return LayoutBuilder(
+        builder: (context, box) => GridView.count(
+              crossAxisCount: (box.maxWidth / 150).floor().clamp(3, 6),
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 16,
+              childAspectRatio: 1.05,
+              children: [
+                for (final a in apps)
+                  CartTile(
+                    key: Key('apps.open.${a.id}'),
+                    semanticLabel: a.label,
+                    onTap: () => a.id == kSettingsAppId
+                        ? context.dashRead.openSettings()
+                        : context.dashRead.open(a.id),
+                    child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(a.icon, size: 38, color: p.text),
+                          const SizedBox(height: 12),
+                          Text(a.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  t.body.copyWith(fontWeight: FontWeight.w600)),
+                        ]),
+                  ),
+              ],
+            ));
   }
 }
 

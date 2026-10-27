@@ -246,7 +246,7 @@ void main() {
         (tester) async {
       final b = FakeBackend(values: parked());
       final c = await pumpDash(tester, controllerFor(b));
-      final park = find.byKey(const Key('stage.park_brake'));
+      final park = find.byKey(const Key('status.park_brake'));
       expect(park, findsNothing, reason: 'unknown');
       b.put({Keys.parkBrake: true});
       await tick(tester);
@@ -257,7 +257,7 @@ void main() {
       await tick(tester);
       expect(park, findsOneWidget);
       expect(find.bySemanticsLabel('Parking brake'), findsOneWidget);
-      expect(find.byKey(const Key('stage.brake')), findsNothing);
+      expect(find.byKey(const Key('status.brake')), findsNothing);
       b.put({Keys.parkBrake: true}, stale: {Keys.parkBrake});
       await tick(tester);
       expect(park, findsNothing, reason: 'stale');
@@ -278,7 +278,7 @@ void main() {
         Keys.brakePedal: true,
       });
       final c = await pumpDash(tester, controllerFor(b));
-      final pedal = find.byKey(const Key('stage.brake'));
+      final pedal = find.byKey(const Key('status.brake'));
       expect(pedal, findsNothing, reason: 'vendor logic only');
       b.put({
         Keys.ctrlInputsVerified: ['park_brake', 'brake_pedal']

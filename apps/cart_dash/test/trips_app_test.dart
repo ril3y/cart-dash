@@ -1,4 +1,4 @@
-// Trips › Now / History / Trends in the real pane (~512 px at 1280x720),
+// Trips › Now / History / Trends in the real pane (~960 px full width, ~608 px beside the stage),
 // the trip detail, what a controller without some keys gets, and the
 // minimum-length setting.
 import 'package:cart_core/cart_core.dart';
@@ -36,7 +36,7 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull, reason: 'no overflow');
     final pane = tester.getSize(find.byType(TripsPane));
-    expect(pane.width, inInclusiveRange(480, 540));
+    expect(pane.width, inInclusiveRange(590, 630));
     expect(
         tester.getTopLeft(chartBox()).dy,
         greaterThan(tester

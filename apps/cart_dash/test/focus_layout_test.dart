@@ -36,6 +36,9 @@ const focused = {
   'builtin.trip',
   'builtin.controller',
   'builtin.settings',
+  'builtin.tides',
+  'builtin.weather',
+  'builtin.sound',
 };
 
 void main() {
@@ -71,7 +74,7 @@ void main() {
 
   testWidgets(
       'focus on: the cluster, no stage, the pane ~1000 px wide; '
-      'focus off: the stage and the ~512 px pane', (tester) async {
+      'focus off: the stage and the ~608 px pane', (tester) async {
     final c =
         await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
     for (final a in c.registry.enabled) {
@@ -83,7 +86,7 @@ void main() {
       expect(find.byType(CarStage), on ? findsNothing : findsOneWidget,
           reason: a.id);
       final w = tester.getSize(find.byKey(ValueKey('pane.${a.id}'))).width;
-      expect(w, on ? inInclusiveRange(940, 1000) : inInclusiveRange(480, 540),
+      expect(w, on ? inInclusiveRange(940, 1000) : inInclusiveRange(590, 630),
           reason: a.id);
     }
     // Home is never focused, and the stage comes back.
@@ -123,8 +126,9 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('the cluster: speed, gear, parking brake in red, SOC, range',
-      (tester) async {
+  testWidgets(
+      'the cluster: speed, SOC, range; gear and the red parking brake in '
+      'the status bar, in both layouts', (tester) async {
     final b = FakeBackend(values: {
       ...parked(),
       Keys.ctrlInputsVerified: ['park_brake'],
@@ -133,23 +137,31 @@ void main() {
     final c = await pumpDash(
         tester, controllerFor(b, app: 'builtin.trip', trip: sampleTrip()));
     expect(clusterText(tester, 'cluster.speed'), '0');
-    expect(
-        tester
-            .widget<Text>(find.descendant(
-                of: find.byKey(const Key('cluster.gear')),
-                matching: find.byType(Text)))
-            .data,
-        'N');
-    final brake = tester
-        .widget<ParkingBrakeIcon>(find.byKey(const Key('cluster.park_brake')));
-    expect(brake.color, CartPalette.day.fault);
     expect(clusterValue(tester, 'cluster.soc'), '96');
     expect(find.byKey(const Key('cluster.range')), findsOneWidget);
     expect(find.byKey(const Key('cluster.charging')), findsNothing);
+    for (final app in ['builtin.trip', kHomeAppId]) {
+      c.open(app);
+      await tick(tester);
+      expect(
+          tester
+              .widget<Text>(find.descendant(
+                  of: find.byKey(const Key('status.gear')),
+                  matching: find.byType(Text)))
+              .data,
+          'N',
+          reason: app);
+      final brake = tester
+          .widget<ParkingBrakeIcon>(find.byKey(const Key('status.park_brake')));
+      expect(brake.color, CartPalette.day.fault, reason: app);
+      expect(tester.getSize(find.byKey(const Key('status.gear'))).height,
+          greaterThanOrEqualTo(44),
+          reason: 'large and glanceable');
+    }
     // Off, or not verified: no telltale.
     b.put({Keys.parkBrake: false});
     await tick(tester);
-    expect(find.byKey(const Key('cluster.park_brake')), findsNothing);
+    expect(find.byKey(const Key('status.park_brake')), findsNothing);
     c.dispose();
   });
 

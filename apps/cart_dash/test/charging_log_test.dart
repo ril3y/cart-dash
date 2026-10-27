@@ -1,5 +1,6 @@
-// Charging › Now (live chart) and History, in the real pane (~512 px wide
-// at 1280x720), and the recorder running from the DashController.
+// Charging › Now (live chart) and History, in the real pane (~960 px full
+// width, ~608 px beside the stage), and the recorder running from the
+// DashController.
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/charging_app.dart';
 import 'package:cart_dash/src/log/session_log.dart';
@@ -12,7 +13,7 @@ import 'helpers.dart';
 void main() {
   testWidgets(
       'full width (focus): the figures beside the live chart; beside the '
-      'stage (focus off) the pane is about 512 px and the chart fills it',
+      'stage (focus off) the pane is about 608 px and the chart fills it',
       (tester) async {
     final b = FakeBackend(values: equalizing());
     final c = controllerFor(b,
@@ -35,7 +36,7 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull, reason: 'no overflow');
     pane = tester.getSize(find.byType(ChargingPane));
-    expect(pane.width, inInclusiveRange(480, 540));
+    expect(pane.width, inInclusiveRange(590, 630));
     final size = tester.getSize(chart);
     expect(size.width, pane.width);
     expect(size.height, greaterThan(180));

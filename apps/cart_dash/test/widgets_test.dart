@@ -75,14 +75,14 @@ String text(WidgetTester tester, String key) =>
 
 void main() {
   group('status bar', () {
-    testWidgets('clock, dev marker; headlamp on the stage only while lit',
+    testWidgets('clock, dev marker; headlamp in the bar only while lit',
         (tester) async {
       final b = FakeBackend(values: parked());
       final c = await pumpDash(tester, controllerFor(b));
-      expect(find.byKey(const Key('stage.headlights')), findsNothing);
+      expect(find.byKey(const Key('status.headlights')), findsNothing);
       b.put({Keys.bodyLights: true});
       await tick(tester);
-      expect(find.byKey(const Key('stage.headlights')), findsOneWidget);
+      expect(find.byKey(const Key('status.headlights')), findsOneWidget);
       expect(find.text('2:41'), findsOneWidget);
       expect(find.text('SIM'), findsOneWidget);
       c.dispose();
@@ -209,10 +209,10 @@ void main() {
       expect(b.simLights, isTrue);
       expect(shellPalette(tester).isNight, isTrue);
       // The switch shows the state here; the stage lamp steps aside.
-      expect(find.byKey(const Key('stage.headlights')), findsNothing);
+      expect(find.byKey(const Key('status.headlights')), findsNothing);
       c.goHome();
       await tester.pump();
-      expect(find.byKey(const Key('stage.headlights')), findsOneWidget);
+      expect(find.byKey(const Key('status.headlights')), findsOneWidget);
       c.dispose();
     });
   });
@@ -501,7 +501,7 @@ void main() {
       final c = await pumpDash(tester, controllerFor(b));
       String gear() => tester
           .widget<Text>(find.descendant(
-              of: find.byKey(const Key('stage.gear')),
+              of: find.byKey(const Key('status.gear')),
               matching: find.byType(Text)))
           .data!;
       expect(text(tester, 'stage.speed'), '10');
