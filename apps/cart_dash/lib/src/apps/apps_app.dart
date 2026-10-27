@@ -71,11 +71,18 @@ class _Grid extends StatelessWidget {
                         children: [
                           Icon(a.icon, size: 38, color: p.text),
                           const SizedBox(height: 12),
-                          Text(a.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  t.body.copyWith(fontWeight: FontWeight.w600)),
+                          // Shrinks a long name ("Controller") to fit the
+                          // tile rather than cutting it off.
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(a.label,
+                                  maxLines: 1,
+                                  style: t.body
+                                      .copyWith(fontWeight: FontWeight.w600)),
+                            ),
+                          ),
                         ]),
                   ),
               ],

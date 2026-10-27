@@ -70,8 +70,10 @@ class BatteryPane extends StatelessWidget {
                           .copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
                   Text(
-                      'History sync is wired in M2; in M0 only the simulated '
-                      'charger has history.',
+                      'It comes from the charger’s own stored charge records, '
+                      'which Cart Dash doesn’t read from the live charger yet. '
+                      'Every charge and trip is being recorded meanwhile '
+                      '(Charging › History, Trips).',
                       textAlign: TextAlign.center,
                       style: context.type.small),
                 ]),

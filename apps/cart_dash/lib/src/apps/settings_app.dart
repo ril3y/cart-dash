@@ -803,6 +803,13 @@ class _SourcesSectionState extends State<_SourcesSection> {
       'scenario ${c.scenario.name}';
 }
 
+String _sourceWord(SourceMode m) => switch (m) {
+      SourceMode.live => 'live',
+      SourceMode.bridge => 'live (bridge)',
+      SourceMode.sim => 'simulated',
+      SourceMode.replay => 'replay',
+    };
+
 class _AboutSection extends StatelessWidget {
   const _AboutSection();
 
@@ -811,8 +818,13 @@ class _AboutSection extends StatelessWidget {
     final t = context.type;
     final dash = context.dash;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Cart Dash 0.1.0 · M0 (simulators, no hardware)',
+      Text('Cart Dash 0.1.0',
           style: t.body.copyWith(fontWeight: FontWeight.w600)),
+      Text(
+          'Data: controller ${_sourceWord(dash.backend.config.excar)}, '
+          'charger ${_sourceWord(dash.backend.config.charger)}',
+          key: const Key('about.sources'),
+          style: t.small),
       Text('Cart: ${dash.profile.name}', style: t.small),
       if (dash.headUnit case final unit?) ...[
         Text('Head unit: ${unit.displayName}', style: t.small),

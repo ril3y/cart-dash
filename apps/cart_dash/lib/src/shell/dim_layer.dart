@@ -180,7 +180,11 @@ class _SaverBlock extends StatelessWidget {
     final p = context.palette;
     final soc = bus.displaySoc;
     final charging = bus.flag(Keys.chargerCharging) ?? false;
-    final charge = p.charge.withValues(alpha: .75);
+    // Post-charge (equalize / balance) is blue, like the stage.
+    final charge = (charging && isPostCharge(bus.text(Keys.chargerStage))
+            ? p.accent
+            : p.charge)
+        .withValues(alpha: .75);
     TextStyle t(double size, FontWeight w, Color c, {double spacing = 0}) =>
         TextStyle(
             fontFamily: CartType.family,

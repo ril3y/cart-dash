@@ -300,6 +300,68 @@ class TideHero extends StatelessWidget {
 }
 
 /// Dashed marks across the hero where the next high and low will reach.
+/// The widget's narrow staff: a tick across it at the next high and low,
+/// each with a small label pill.
+class _StaffMarksPainter extends CustomPainter {
+  _StaffMarksPainter({
+    required this.high,
+    required this.low,
+    required this.highLabel,
+    required this.lowLabel,
+    required this.color,
+    required this.pill,
+    required this.style,
+  });
+
+  final double? high;
+  final double? low;
+  final String? highLabel;
+  final String? lowLabel;
+  final Color color;
+  final Color pill;
+  final TextStyle style;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void mark(double level, String label, {required bool above}) {
+      final y = size.height * (1 - level);
+      canvas.drawLine(
+          Offset(0, y),
+          Offset(size.width, y),
+          Paint()
+            ..color = color.withValues(alpha: .7)
+            ..strokeWidth = 1.5);
+      final tp = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textDirection: TextDirection.ltr)
+        ..layout(maxWidth: size.width - 8);
+      // The label sits just above the high mark and just below the low one,
+      // kept inside the staff.
+      final ly = (above ? y - tp.height - 5 : y + 5)
+          .clamp(2.0, size.height - tp.height - 2);
+      final at = Offset((size.width - tp.width) / 2, ly);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              (at & tp.size).inflate(3), const Radius.circular(6)),
+          Paint()..color = pill);
+      tp.paint(canvas, at);
+    }
+
+    if (high != null && highLabel != null) {
+      mark(high!, highLabel!, above: true);
+    }
+    if (low != null && lowLabel != null) mark(low!, lowLabel!, above: false);
+  }
+
+  @override
+  bool shouldRepaint(_StaffMarksPainter old) =>
+      old.high != high ||
+      old.low != low ||
+      old.highLabel != highLabel ||
+      old.lowLabel != lowLabel ||
+      old.color != color;
+}
+
 class _MarksPainter extends CustomPainter {
   _MarksPainter({
     required this.high,
@@ -850,22 +912,50 @@ class _TidesWidgetState extends State<TidesWidget>
                         ClipRRect(
                           borderRadius: BorderRadius.circular(16),
                           child: SizedBox(
-                            width: 56,
+                            width: 72,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                   color: context.palette.background),
-                              child: RepaintBoundary(
-                                child: CustomPaint(
-                                  key: const Key('widget.tides.water'),
-                                  painter: WaterPainter(
-                                    level: .1 + .8 * lv.level,
-                                    colors: WaterColors.of(context.palette),
-                                    phase: phase,
-                                    rising: tn.rising,
-                                    swell: .6,
+                              child: Stack(fit: StackFit.expand, children: [
+                                RepaintBoundary(
+                                  child: CustomPaint(
+                                    key: const Key('widget.tides.water'),
+                                    painter: WaterPainter(
+                                      level: .1 + .8 * lv.level,
+                                      colors: WaterColors.of(context.palette),
+                                      phase: phase,
+                                      rising: tn.rising,
+                                      swell: .6,
+                                    ),
                                   ),
                                 ),
-                              ),
+                                // The next high and low as marks on the
+                                // staff, for a glance at how far it goes.
+                                CustomPaint(
+                                  key: const Key('widget.tides.marks'),
+                                  painter: _StaffMarksPainter(
+                                    high: lv.high == null
+                                        ? null
+                                        : .1 + .8 * lv.high!,
+                                    low: lv.low == null
+                                        ? null
+                                        : .1 + .8 * lv.low!,
+                                    highLabel: tn.nextHigh == null
+                                        ? null
+                                        : 'H ${ftText(tn.nextHigh!.ft, unit: false)}',
+                                    lowLabel: tn.nextLow == null
+                                        ? null
+                                        : 'L ${ftText(tn.nextLow!.ft, unit: false)}',
+                                    color: context.palette.text,
+                                    pill: context.palette.surface
+                                        .withValues(alpha: .85),
+                                    style: context.type.caption.copyWith(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: context.palette.text),
+                                  ),
+                                ),
+                              ]),
                             ),
                           ),
                         ),
