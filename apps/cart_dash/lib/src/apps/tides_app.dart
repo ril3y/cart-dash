@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:sky/sky.dart' show MoonPhase, kSynodicMonthDays, moonPhase;
 
 import '../dash_controller.dart';
 import '../shell/pane.dart';
@@ -158,6 +159,23 @@ class _TidesPaneState extends State<TidesPane>
   );
 }
 
+/// "New moon" or "Full moon" when spring tides coincide with one: the
+/// trend is [RangePhase.spring] and a new or full moon is within three days
+/// of [t] (springs follow the syzygy by a day or two, the "age of the
+/// tide"). A pure lookup on the moon's phase at [t]; null otherwise.
+String? springMoonLabel(RangePhase phase, MoonPhase moon) {
+  if (phase != RangePhase.spring) return null;
+  final p = moon.phase % 1;
+  double days(double target) {
+    final d = (p - target).abs();
+    return math.min(d, 1 - d) * kSynodicMonthDays;
+  }
+
+  if (days(0) <= 3) return 'New moon';
+  if (days(.5) <= 3) return 'Full moon';
+  return null;
+}
+
 /// The hero: water at today's level with the read-out over it.
 class TideHero extends StatelessWidget {
   const TideHero(
@@ -179,6 +197,8 @@ class TideHero extends StatelessWidget {
     final colors = WaterColors.of(p);
     final lv = tideLevels(table, now);
     final trend = table.trend(now.at);
+    final moon = moonPhase(now.at);
+    final syzygy = trend == null ? null : springMoonLabel(trend.phase, moon);
     final arrow = now.slack
         ? Icons.sync_alt_rounded
         : now.rising
@@ -259,11 +279,25 @@ class TideHero extends StatelessWidget {
                       color: p.background.withValues(alpha: .7),
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: Text(trend.label,
-                        style: t.caption.copyWith(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: p.textDim)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      MoonGlyph(
+                        key: const Key('tides.moon'),
+                        phase: moon.phase,
+                        illumination: moon.illumination,
+                        size: 15,
+                        semanticLabel: moon.name.label,
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                          syzygy == null
+                              ? trend.label
+                              : '${trend.label} · $syzygy',
+                          key: const Key('tides.trendText'),
+                          style: t.caption.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: p.textDim)),
+                    ]),
                   ),
               ]),
               const SizedBox(height: 2),

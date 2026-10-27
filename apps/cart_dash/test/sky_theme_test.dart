@@ -100,6 +100,41 @@ void main() {
       s.dispose();
     });
 
+    test('the moon: place, tilt, rise and set, next full and new', () {
+      // USNO for Tampa (tz=-5, no DST): 26 Oct 2026 full moon 04:11 UTC
+      // (the 25th's, 99 % lit on the 26th); moonset 08:14 and moonrise
+      // 18:52 EST on the 27th.
+      final s =
+          SkyContext(clock: () => kNight, saved: const SkyFix(kLat, kLon));
+      final m = s.moon!;
+      expect(m.up, isTrue);
+      expect(m.altitudeDeg, greaterThan(20));
+      expect(m.azimuthDeg, inInclusiveRange(60, 180)); // up in the east
+      expect(m.illumination, greaterThan(.95));
+      expect(m.brightLimbDeg, inInclusiveRange(0, 360));
+      expect(m.nextSet!.difference(DateTime.utc(2026, 10, 27, 13, 14)).abs(),
+          lessThan(const Duration(minutes: 2)));
+      expect(m.nextRise!.difference(DateTime.utc(2026, 10, 27, 23, 52)).abs(),
+          lessThan(const Duration(minutes: 2)));
+      expect(m.nearFull!.at.difference(DateTime.utc(2026, 10, 26, 4, 12)).abs(),
+          lessThan(const Duration(minutes: 3)));
+      expect(m.supermoon, isFalse);
+      expect(m.nextFull.at.isAfter(kNight), isTrue);
+      expect(m.nextNew.at.difference(DateTime.utc(2026, 11, 9, 7, 2)).abs(),
+          lessThan(const Duration(minutes: 3)));
+      // Tonight's path: sunset on the 26th to sunrise on the 27th.
+      expect(m.path.start.difference(kSunset).abs(),
+          lessThan(const Duration(minutes: 2)));
+      expect(m.path.samples, hasLength(49));
+      s.dispose();
+    });
+
+    test('the moon needs a position too', () {
+      final s = SkyContext(clock: () => kNight);
+      expect(s.moon, isNull);
+      s.dispose();
+    });
+
     test('the saved fix stands in until GPS has one', () {
       final s = SkyContext(clock: () => kNoon, saved: const SkyFix(kLat, kLon));
       expect(s.source, SkyFixSource.saved);
@@ -115,9 +150,9 @@ void main() {
       final bus = VehicleBus();
       final w = bus.claimWriter();
       final model = BusModel(bus);
-      final s = SkyContext(
-          clock: clock ?? () => kNoon, saved: saved, prefs: prefs)
-        ..attach(model);
+      final s =
+          SkyContext(clock: clock ?? () => kNoon, saved: saved, prefs: prefs)
+            ..attach(model);
       return (s, w, model);
     }
 
@@ -144,8 +179,8 @@ void main() {
       publish(w, {Keys.gpsLat: kLat + .0003, Keys.gpsLon: kLon - .0004},
           SignalQuality.live);
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(await prefs.getString(SkyContext.key),
-          '{"lat":27.95,"lon":-82.46}');
+      expect(
+          await prefs.getString(SkyContext.key), '{"lat":27.95,"lon":-82.46}');
       final again = await SkyContext.load(prefs, clock: () => kNoon);
       expect(again.source, SkyFixSource.saved);
       expect(again.fix!.lat, 27.95);
@@ -260,8 +295,8 @@ void main() {
               child: CartTheme(
                   palette: ThemePack.islandDay,
                   pack: ThemePack.island,
-                  child:
-                      const IslandScene(light: SceneLight(sunElevationDeg: 20))),
+                  child: const IslandScene(
+                      light: SceneLight(sunElevationDeg: 20))),
             ),
           );
       bool running() =>
@@ -273,13 +308,14 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('Island: auto-dim and the saver still work, and the saver '
+    testWidgets(
+        'Island: auto-dim and the saver still work, and the saver '
         'stops the motion', (tester) async {
-      final c = await pumpDash(tester, controllerAt(() => kNoon, pack: 'island'));
+      final c =
+          await pumpDash(tester, controllerAt(() => kNoon, pack: 'island'));
       bool running() =>
           (tester.state(find.byType(IslandScene)) as dynamic).running as bool;
-      IdleDim idle() =>
-          tester.state<DimLayerState>(find.byType(DimLayer)).idle;
+      IdleDim idle() => tester.state<DimLayerState>(find.byType(DimLayer)).idle;
       expect(running(), isTrue);
       await tester.pump(const Duration(minutes: 5, seconds: 5));
       expect(idle().state, DimState.dim);
@@ -331,8 +367,8 @@ void main() {
 
     test('countdown text', () {
       final t = DateTime.utc(2026, 1, 1, 18);
-      expect(untilText(t, t.subtract(const Duration(minutes: 72))),
-          'in 1 h 12 m');
+      expect(
+          untilText(t, t.subtract(const Duration(minutes: 72))), 'in 1 h 12 m');
       expect(untilText(t, t.subtract(const Duration(minutes: 5))), 'in 5 m');
       expect(untilText(t, t.subtract(const Duration(seconds: 20))), 'now');
     });
@@ -356,6 +392,49 @@ void main() {
       expect(find.byKey(const Key('widget.sun.arc')), findsNothing);
       c.dispose();
     });
+
+    testWidgets('night 2x2: the moon arc, its rise and set', (tester) async {
+      final c = await pumpSun(tester, GridSpan.large, at: kNight, night: true);
+      expect(find.byKey(const Key('widget.sun.moonArc')), findsOneWidget);
+      expect(text(tester, 'widget.sun.moonEvent'), 'Moonset 9:14 · rise 7:52');
+      expect(find.byKey(const Key('widget.sun.supermoon')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('by day no moon arc, the plain glyph', (tester) async {
+      final c = await pumpSun(tester, GridSpan.large, at: kGolden);
+      expect(find.byKey(const Key('widget.sun.moonArc')), findsNothing);
+      expect(find.byKey(const Key('widget.sun.moon')), findsOneWidget);
+      c.dispose();
+    });
+
+    // The supermoon of 17 Oct 2024 (NASA), the evening before; and a
+    // night with the moon down (new moon 9 Nov 2026).
+    final kSuper = DateTime.utc(2024, 10, 17, 2); // 22:00 EDT on the 16th
+    final kMoonDown = DateTime.utc(2026, 11, 10, 2); // 21:00 EST
+    for (final (name, span) in [
+      ('small', GridSpan.small),
+      ('wide', GridSpan.wide),
+      ('large', GridSpan.large),
+    ]) {
+      testWidgets('$name supermoon', (tester) async {
+        final c = await pumpSun(tester, span, at: kSuper, night: true);
+        expect(tester.takeException(), isNull);
+        if (span == GridSpan.small) {
+          expect(text(tester, 'widget.sun.moonText'), 'Supermoon');
+        } else {
+          expect(find.byKey(const Key('widget.sun.supermoon')), findsOneWidget);
+        }
+        c.dispose();
+      });
+      testWidgets('$name moon down', (tester) async {
+        final c = await pumpSun(tester, span, at: kMoonDown, night: true);
+        expect(tester.takeException(), isNull);
+        expect(text(tester, 'widget.sun.moonEvent'), startsWith('Moonrise '));
+        expect(find.byKey(const Key('widget.sun.supermoon')), findsNothing);
+        c.dispose();
+      });
+    }
 
     testWidgets('no position: says so, no made-up times', (tester) async {
       final c = await pumpSun(tester, GridSpan.wide, at: kNoon, gps: false);
@@ -399,8 +478,8 @@ void main() {
       ('night', kNight),
     ]) {
       testWidgets('island $name', (tester) async {
-        final c = await pumpDash(
-            tester, controllerAt(() => at, pack: 'island'));
+        final c =
+            await pumpDash(tester, controllerAt(() => at, pack: 'island'));
         await expectLater(find.byType(MaterialApp),
             matchesGoldenFile('goldens/island_$name.png'));
         c.dispose();
