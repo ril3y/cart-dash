@@ -90,7 +90,7 @@ Legend:
 | 6 | Controller tables from the manifest, not `kKnownTables` | 🛠 |
 | 7 | Speed cap, gear ratio and tire size read from the controller | 🧑 needs the variable names verified on the cart |
 | 8 | Headlights from the ILL wire | 🧑 wire not connected |
-| 9 | Relay box channels in the profile | waiting on hardware |
+| 9 | Relay box channels in the profile | 🛠 board flashed with BM2 (bench, 2026-10-27); next: the USB transport in Cart Dash |
 | 10 | Battery health from the profile's chemistry | ✅ `7b90124` |
 
 Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
@@ -138,6 +138,7 @@ Each needs a check on the cart:
 
 | When | What | Commit |
 |---|---|---|
+| 2026-10-27 | Waveshare relay board flashed with BM2 `waveshare_s3_relay_6ch` (worktree `a8da661`); node `731DC481527571B5`, RELAY_1–6 listed, synced with bench node `F125F31E…` over LoRa. Factory image backed up to `/Volumes/External/projects/firmware-backups/` | bench |
 | 2026-10-27 | HUD inside the app card + power bar (green draw / red regen) | `bbcda19` |
 | 2026-10-27 | Home key = the rail's Home icon (also closes Control Center, wakes the screen); physical key to confirm | `4d90590` |
 | 2026-10-27 | Settings › Data sources: "Use Cart Dash as the home screen" (from another session) | `1f9a6f1` |
