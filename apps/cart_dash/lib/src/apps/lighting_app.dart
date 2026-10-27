@@ -9,8 +9,10 @@ import 'package:flutter/scheduler.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
+import '../lighting/lighting_automation.dart';
 import '../relay/relay_ui.dart';
 import '../shell/pane.dart';
+import '../time/wall_clock.dart';
 import '../widgets/widget_spec.dart' show GridSpan;
 
 /// Lighting. With a relay box (Settings › Data sources): a 2 × 3 grid of
@@ -187,6 +189,13 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
                 label: const Text('Restore'),
               ),
             ),
+          IconButton(
+            key: const Key('lighting.auto.settings'),
+            tooltip: 'Automatic',
+            onPressed: () => showLightingAutoSettings(context),
+            icon: const Icon(Icons.tune_rounded),
+          ),
+          const SizedBox(width: 6),
           AllLightsOffButton(
               key: const Key('lighting.allOff'), onResult: _showToast),
         ]),
@@ -240,15 +249,145 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
         }),
       ),
       const SizedBox(height: 8),
-      Text(
-          illLive
-              ? 'Headlights: the tile shows the relay; Lamps on comes from '
-                  "the head unit's ILL input."
-              : 'With Theme on Auto the dash turns to night while the '
-                  'headlights are on.',
-          style: t.small),
+      ListenableBuilder(
+        listenable: Listenable.merge(
+            [context.dash.lightingAuto, context.dash.lightingAutoSettings]),
+        builder: (context, _) {
+          final auto = automationLines(context.dash.lightingAuto);
+          if (auto.isNotEmpty) {
+            return Text(auto.join('\n'),
+                key: const Key('lighting.auto.status'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: t.small);
+          }
+          return Text(
+              illLive
+                  ? 'Headlights: the tile shows the relay; Lamps on comes '
+                      "from the head unit's ILL input."
+                  : 'With Theme on Auto the dash turns to night while the '
+                      'headlights are on.',
+              style: t.small);
+        },
+      ),
     ]);
   }
+}
+
+/// What Lighting's automations are doing, in words ("Auto: headlights on at
+/// 6:41 PM", "Headlights paused until sunrise: you turned them off");
+/// nothing for an automation that is off or whose function is not mapped.
+List<String> automationLines(LightingAutomation a) {
+  String at(DateTime? t) {
+    if (t == null) return '';
+    final c = displayClock;
+    if (c.use24h) return c.time(t);
+    return '${c.time(t)} ${c.wall(t).hour < 12 ? 'am' : 'pm'}';
+  }
+
+  final dark = a.dark;
+  return [
+    if (a.autoHeadlightsOn && a.mapped(kLowBeams))
+      if (a.paused(kLowBeams))
+        (dark ?? false)
+            ? 'Headlights paused until sunrise: you turned them off'
+            : 'Headlights paused until sunset: you changed them'
+      else if (a.dawnOffPending)
+        'Headlights go off at sunrise once you stop'
+      else if (dark == null)
+        'Auto headlights: waiting for a position'
+      else if (dark)
+        'Auto: headlights on until ${at(a.nextChange)}'
+      else
+        'Auto: headlights on at ${at(a.nextChange)}',
+    if (a.runningLightsOn && a.mapped(kRunningLights))
+      a.paused(kRunningLights)
+          ? 'Running lights paused until the next key-on'
+          : 'Auto: running lights on with the key',
+  ];
+}
+
+/// Lighting › Automatic: daytime running lights, auto headlights and
+/// "off at sunrise".
+Future<void> showLightingAutoSettings(BuildContext context) {
+  final dash = context.dashRead;
+  final s = dash.lightingAutoSettings;
+  final a = dash.lightingAuto;
+  // The dialog's route sits above the dash's theme: take the type here.
+  final t = context.type;
+  return showDialog<void>(
+    context: context,
+    builder: (context) => ListenableBuilder(
+      listenable: s,
+      builder: (context, _) {
+        Widget row(String key, String title, String sub, bool value,
+                ValueChanged<bool>? set) =>
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(children: [
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title,
+                            style:
+                                t.body.copyWith(fontWeight: FontWeight.w600)),
+                        Text(sub, style: t.caption),
+                      ]),
+                ),
+                const SizedBox(width: 12),
+                Switch(key: Key(key), value: value, onChanged: set),
+              ]),
+            );
+        final drlMapped = a.mapped(kRunningLights);
+        final lowMapped = a.mapped(kLowBeams);
+        return AlertDialog(
+          title: const Text('Automatic'),
+          content: SizedBox(
+            width: 560,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              row(
+                  'lighting.auto.drl',
+                  'Daytime running lights',
+                  drlMapped
+                      ? 'Running lights on while the key is on.'
+                      : 'Give a relay the running lights function first.',
+                  a.runningLightsOn,
+                  drlMapped ? (v) => s.runningLights = v : null),
+              row(
+                  'lighting.auto.headlights',
+                  'Auto headlights',
+                  lowMapped
+                      ? 'Low beams on from dusk to dawn, from where the cart '
+                          'is. Never turned off while moving.'
+                      : 'Give a relay the low beams function first.',
+                  a.autoHeadlightsOn,
+                  lowMapped ? (v) => s.autoHeadlights = v : null),
+              row(
+                  'lighting.auto.sunrise',
+                  'Turn them off at sunrise',
+                  'Once the cart is stopped.',
+                  s.offAtSunrise,
+                  lowMapped && a.autoHeadlightsOn
+                      ? (v) => s.offAtSunrise = v
+                      : null),
+              const SizedBox(height: 8),
+              Text(
+                  'A light you switch yourself (or All lights off) stays as '
+                  'you left it until the next dusk, dawn or key-on.',
+                  style: t.caption),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                key: const Key('lighting.auto.done'),
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done')),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 /// One accessory tile (spec §8 "Tile states"): On (filled), Off (outlined),

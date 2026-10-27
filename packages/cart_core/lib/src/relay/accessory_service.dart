@@ -621,6 +621,9 @@ class AccessoryService implements AccessoryCommandPort {
   bool get allLightsOffNeedsHold => _motion.moving;
 
   @override
+  bool get moving => _motion.moving;
+
+  @override
   Future<AccessoryResult> allLightsOff() async {
     final why = allLightsOffBlocked;
     if (why != null) return AccessoryResult(AccessoryOutcome.refused, why);

@@ -12,6 +12,8 @@ import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/controller/power_monitor.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
+import 'package:cart_dash/src/lighting/darkness.dart';
+import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -427,6 +429,32 @@ void main() {
     c.dispose();
   });
 
+  // Lighting's automations: the status line (daytime running lights on,
+  // auto headlights waiting for dusk), and the Automatic settings.
+  for (final dialog in [false, true]) {
+    final name = dialog ? 'lighting_auto_settings_day' : 'lighting_auto_day';
+    testWidgets(name, (tester) async {
+      final b = FakeBackend(
+          config: const SourceConfig(relay: RelayMode.sim),
+          values: {...parked(), ...relayReady()});
+      b.admin.setStatus(readyRelay());
+      final c = controllerFor(b,
+          app: 'builtin.lighting',
+          theme: ThemeChoice.day,
+          lightingAuto: LightingAutoSettings.memory(),
+          darkness: GoldenDark());
+      await pumpDash(tester, c);
+      await tester.pump(const Duration(milliseconds: 600));
+      if (dialog) {
+        await tester.tap(find.byKey(const Key('lighting.auto.settings')));
+        await tester.pumpAndSettle();
+      }
+      await expectLater(
+          find.byType(MaterialApp), matchesGoldenFile('goldens/$name.png'));
+      c.dispose();
+    });
+  }
+
   // The box offline: every tile Stale (hatched, with its age), the header
   // says the dash switch still works.
   testWidgets('lighting_relay_offline (day)', (tester) async {
@@ -661,4 +689,12 @@ Future<void> settleTiles(WidgetTester tester,
     last = frame;
   }
   fail('the map tiles did not settle within $max');
+}
+
+/// Daylight, dusk at 6:41 pm.
+class GoldenDark implements DarknessSource {
+  @override
+  bool? isDark(DateTime now) => false;
+  @override
+  DateTime? nextChange(DateTime now) => DateTime(2026, 10, 17, 18, 41);
 }

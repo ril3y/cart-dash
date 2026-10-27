@@ -18,7 +18,7 @@ class Rail extends StatelessWidget {
     final dash = context.dash;
     final apps = [
       for (final a in dash.registry.enabled)
-        if (a.rail) a
+        if (a.rail || (a.railIf?.call(context) ?? false)) a
     ];
     return Container(
       width: width,
@@ -44,7 +44,9 @@ class Rail extends StatelessWidget {
         const SizedBox(height: 4),
         Container(width: 48, height: 1.5, color: p.line),
         const Spacer(),
-        _Volume(media: dash.media),
+        // A fifth rail app (Lighting, once a relay box is bound) takes room
+        // from the volume track.
+        _Volume(media: dash.media, track: apps.length > 4 ? 140 : 170),
       ]),
     );
   }
@@ -89,8 +91,9 @@ class _RailButton extends StatelessWidget {
 }
 
 class _Volume extends StatelessWidget {
-  const _Volume({required this.media});
+  const _Volume({required this.media, this.track = 170});
   final MediaSource media;
+  final double track;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +106,7 @@ class _Volume extends StatelessWidget {
           value: s.volume,
           max: media.maxVolume,
           muted: s.muted,
-          trackHeight: 170,
+          trackHeight: track,
           onChanged: media.setVolume,
         ),
         const SizedBox(height: 6),

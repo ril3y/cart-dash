@@ -17,6 +17,9 @@ import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
 import 'head_unit/audio/sound_sync.dart';
 import 'head_unit/head_unit.dart';
+import 'lighting/darkness.dart';
+import 'lighting/lighting_auto_settings.dart';
+import 'lighting/lighting_automation.dart';
 import 'log/session_log.dart';
 import 'map/location_trail.dart';
 import 'map/map_tiles.dart';
@@ -85,6 +88,8 @@ class DashController extends ChangeNotifier {
     WeatherService? weather,
     NoticeCenter? notices,
     PrefsRelayStore? relayStore,
+    LightingAutoSettings? lightingAuto,
+    DarknessSource? darkness,
     this.homeKey,
     this.backendFactory,
     DateTime Function()? clock,
@@ -97,6 +102,8 @@ class DashController extends ChangeNotifier {
         _admin = backend.claimBoxAdmin(),
         _relayStatus = backend.relayStatus,
         relayStore = relayStore ?? PrefsRelayStore.memory(),
+        lightingAutoSettings = lightingAuto ?? LightingAutoSettings.memory(),
+        _darkness = darkness,
         _bus = BusModel(backend.bus),
         _media = media ?? SimMediaSource(),
         _simMedia = simMedia,
@@ -161,6 +168,31 @@ class DashController extends ChangeNotifier {
     weather.attach(_bus);
     _attachNotices(); // Control Center: notice producers.
     _bus.addListener(_watchPlug);
+    // Lighting's automations follow the bus (and the sun's position).
+    _bus.addListener(_tickLighting);
+    _tickLighting();
+  }
+
+  /// Lighting › Automatic.
+  final LightingAutoSettings lightingAutoSettings;
+  final DarknessSource? _darkness;
+
+  /// Daytime running lights and auto headlights (relay spec §3
+  /// "Automations"): the same commands a tap would send, through the
+  /// accessory port.
+  late final LightingAutomation lightingAuto = LightingAutomation(
+      port: () => _accessories,
+      bus: () => _backend.bus,
+      darkness: _darkness ?? SunDarkness(() => sky.fix),
+      settings: lightingAutoSettings,
+      clock: now);
+
+  bool _ticking = false;
+
+  void _tickLighting() {
+    if (_ticking) return;
+    _ticking = true;
+    unawaited(lightingAuto.tick().whenComplete(() => _ticking = false));
   }
 
   /// The charger's AC state last seen fresh (stale readings are skipped, so a
@@ -511,6 +543,8 @@ class DashController extends ChangeNotifier {
     sky.dispose();
     weather.dispose();
     _noticeProducers.dispose();
+    _bus.removeListener(_tickLighting);
+    lightingAuto.dispose();
     notices.dispose();
     _bus.dispose();
     _media.dispose();
@@ -613,6 +647,8 @@ class LightsOffAction {
   AccessoryResult _done(AccessoryResult r) {
     _last = r.message ?? (r.ok ? 'Lights off' : "Lights didn't switch");
     _dash._lightsOffChanged();
+    // Nothing may relight on its own until the next transition.
+    if (r.ok) _dash.lightingAuto.manualAllOff();
     if (r.message == kDashSwitchHint) {
       _dash.notices.post(
           kind: 'relay',
@@ -732,6 +768,8 @@ class HomeWidgetAccessoryPort implements AccessoryCommandPort {
   String? get allLightsOffBlocked => 'Open Lighting';
   @override
   bool get allLightsOffNeedsHold => false;
+  @override
+  bool get moving => _port.moving;
   @override
   Future<AccessoryResult> allLightsOff() async =>
       const AccessoryResult(AccessoryOutcome.refused, 'Open Lighting');

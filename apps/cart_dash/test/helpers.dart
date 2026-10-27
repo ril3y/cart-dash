@@ -9,6 +9,8 @@ import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
+import 'package:cart_dash/src/lighting/darkness.dart';
+import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
@@ -406,6 +408,8 @@ DashController controllerFor(
   SoundSync? sound,
   WeatherService? weather,
   Listenable? homeKey,
+  LightingAutoSettings? lightingAuto,
+  DarknessSource? darkness,
 }) =>
     DashController(
       backend: backend,
@@ -429,6 +433,12 @@ DashController controllerFor(
       sound: sound,
       weather: weather,
       homeKey: homeKey,
+      // Automations off unless a test turns them on: they would add their
+      // own commands to every relay test.
+      lightingAuto: lightingAuto ??
+          LightingAutoSettings.memory(
+              runningLights: false, autoHeadlights: false),
+      darkness: darkness,
       // Never the network in tests: a drawn grid.
       mapTiles: const MapTiles.grid(),
     );
@@ -764,6 +774,7 @@ class FakeAccessoryPort implements AccessoryCommandPort {
   final unavailable = <String, String>{};
   final chips = <String, String>{};
   List<String> restorableIds = [];
+  @override
   bool moving = false;
   Completer<void>? pending;
   AccessoryOutcome outcome = AccessoryOutcome.confirmed;
