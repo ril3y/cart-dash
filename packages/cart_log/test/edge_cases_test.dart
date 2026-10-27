@@ -82,7 +82,7 @@ void main() {
       expect(store.openSession(SessionTypes.charge, sim: false), isNull);
     });
 
-    test('the simulator\'s minutes-charging count never backdates', () {
+    test("the simulator's minutes-charging count never backdates", () {
       bus.quality = SignalQuality.sim;
       step(0, charging(minutes: 300));
       expect(d.current!.startedAt, at(0));

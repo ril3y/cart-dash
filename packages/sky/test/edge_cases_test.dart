@@ -189,8 +189,7 @@ void main() {
   });
 
   group('moon day', () {
-    test('altitude at transit is the day\'s highest, toString lists events',
-        () {
+    test("altitude at transit is the day's highest, toString lists events", () {
       // About once a lunation a day has no upper transit; take the first
       // day from the 20th that has one.
       var day = DateTime.utc(2026, 10, 20, 17);
