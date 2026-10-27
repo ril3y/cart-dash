@@ -9,7 +9,6 @@ import '../charge_stage.dart';
 import '../dash_controller.dart';
 import '../display/idle_dim.dart';
 import '../display/screen_brightness.dart';
-import '../format.dart';
 import '../time/wall_clock.dart';
 
 /// Burn-in protection over the whole shell (Settings › Display › Dim when
@@ -200,17 +199,11 @@ class _SaverBlock extends StatelessWidget {
             letterSpacing: spacing,
             fontFeatures: CartType.tabular);
     final pct = soc.value == null ? '--' : '${soc.value!.round()}';
-    final minutes = bus.number(Keys.chargerMinutesLeft);
-    final left = charging ? durationText(minutes) : null;
-    // Same words as the car stage: post-charge stages and "0 m" left are
-    // not a countdown.
-    final post = charging ? postChargeLine(bus.text(Keys.chargerStage)) : null;
-    final leftLine = post ??
-        (left == null
-            ? null
-            : (minutes != null && minutes <= 0
-                ? 'Topping off'
-                : 'Full in $left'));
+    // Same words as the car stage.
+    final leftLine = charging
+        ? chargeCountdownLine(
+            bus.text(Keys.chargerStage), bus.number(Keys.chargerMinutesLeft))
+        : null;
     return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
       // Scale-down only: "100%" with the bolt still fits the block.
       SizedBox(

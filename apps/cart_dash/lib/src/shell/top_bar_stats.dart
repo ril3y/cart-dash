@@ -10,6 +10,7 @@ import '../tides/tide_service.dart';
 import '../time/wall_clock.dart';
 import '../weather/weather_art.dart';
 import '../widgets/widget_spec.dart';
+import '../charge_stage.dart';
 
 /// One reading of a text [TopBarStat]: the number (null = unknown, shown as
 /// "—"), its unit, and whether it is stale.
@@ -319,7 +320,7 @@ final List<TopBarStat> chargingStats = [
       final stage = bus.text(Keys.chargerStage);
       // Post-charge (equalize / balance) the pack is full: say what the
       // charger is doing, not a time to full (as the stage does).
-      final post = stage == 'equalize' || stage == 'balance';
+      final post = isPostCharge(stage);
       final text = charging && !post && left != null
           ? left
           : switch (stage) {
@@ -327,7 +328,7 @@ final List<TopBarStat> chargingStats = [
               'equalize' => 'Equalize',
               'balance' => 'Balance',
               null || 'idle' => 'Plugged',
-              final s => '${s[0].toUpperCase()}${s.substring(1)}',
+              final s => stageWord(s),
             };
       return StatLine(
           icon: Icons.bolt_rounded,

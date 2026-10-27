@@ -80,7 +80,7 @@ class CarStage extends StatelessWidget {
     final chargeMode = !moving && !released && (charging || plugged);
     final soc = bus.displaySoc;
     final stage = bus.text(Keys.chargerStage);
-    final pulse = charging && (stage == 'equalize' || stage == 'balance');
+    final pulse = charging && isPostCharge(stage);
     final lights = bus.flag(Keys.bodyLights) ?? false;
     // Post-charge (equalize / balance) is blue: the pack is full.
     final chargeColor = pulse ? p.accent : p.charge;
@@ -465,17 +465,12 @@ class _ChargeReadout extends StatelessWidget {
     // Only while charging: "Plugged in" / "Charge complete" are the
     // Charging pane's (and its tile's) to say.
     final stage = bus.text(Keys.chargerStage);
-    final minutes = bus.number(Keys.chargerMinutesLeft);
-    final left = durationText(minutes);
     // Post-charge (equalize / balance): the pack is full and "Full in 0 m"
     // would be wrong, so say what the charger is doing, in blue.
     final post = postChargeLine(stage);
     final line = !charging
         ? null
-        : post ??
-            (minutes != null && minutes <= 0
-                ? 'Topping off'
-                : (left == null ? null : 'Full in $left'));
+        : chargeCountdownLine(stage, bus.number(Keys.chargerMinutesLeft));
     return Column(mainAxisSize: MainAxisSize.min, children: [
       SmoothNumber(
         value: soc.value,
