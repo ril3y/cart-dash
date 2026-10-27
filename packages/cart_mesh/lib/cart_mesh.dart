@@ -3,8 +3,8 @@
 /// (docs/specs/relay-box-and-mesh-integration.md §4.2).
 ///
 /// Only plain values leave this package; the transport stays inside
-/// cart_core. The BLE (Nordic UART) transport is a follow-up: the box's
-/// BLE console has open firmware bugs (bench 2026-10-27).
+/// cart_core. USB is the only link: the box is wired to a head-unit USB
+/// port and never reached over BLE (owner, 2026-10-27).
 library;
 
 export 'src/usb_node_transport.dart'

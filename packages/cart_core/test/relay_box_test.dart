@@ -102,10 +102,10 @@ void main() {
     final guard = ConsoleGuard(() => AccessoryMap.defaults);
 
     test('builds only allowlisted lines; never toggles', () {
-      expect(guard.gpioWrite('light.overhead', level: true).line,
+      expect(guard.gpioWrite('light.high_beam', level: true).line,
           'control gpio write RELAY_2 1');
       expect(guard.gpioPulse('horn').line, 'control gpio pulse RELAY_4 1 1500');
-      expect(() => guard.gpioPulse('light.overhead'),
+      expect(() => guard.gpioPulse('light.high_beam'),
           throwsA(isA<ConsoleRefused>()),
           reason: 'never pulse a latching channel');
       expect(() => guard.gpioWrite('garage.door', level: true),
@@ -195,7 +195,7 @@ void main() {
         final r = Rig(fa, bind: false);
         expect(r.link(), 'unbound');
         expect(
-            r.port.unavailableReason('light.overhead'), contains('not bound'));
+            r.port.unavailableReason('light.high_beam'), contains('not bound'));
         final quick = r.box.beginBind();
         expect(() => r.run(r.box.bind(quick)), throwsA(isA<ConsoleRefused>()));
         final hold = r.box.beginBind();
@@ -215,7 +215,7 @@ void main() {
         r.settle();
         expect(r.link(), 'wrong_box');
         final from = r.node.commands.length;
-        final res = r.run(r.port.set('light.overhead', on: true));
+        final res = r.run(r.port.set('light.high_beam', on: true));
         expect(res.outcome, AccessoryOutcome.refused);
         expect(res.message, contains("Not this cart's"));
         expect(r.node.commands.skip(from), isEmpty, reason: 'no drain either');
@@ -230,8 +230,9 @@ void main() {
         final r = Rig(fa, node: node);
         expect(r.link(), 'misconfigured');
         expect(r.box.status.missingRoles, {'RELAY_6'});
-        expect(r.port.unavailableReason('aux.1'), 'RELAY_6 is not on this box');
-        expect(r.run(r.port.set('light.overhead', on: true)).ok, isTrue);
+        expect(r.port.unavailableReason('light.overhead'),
+            'RELAY_6 is not on this box');
+        expect(r.run(r.port.set('light.high_beam', on: true)).ok, isTrue);
         r.dispose();
       });
     });
@@ -271,14 +272,14 @@ void main() {
       fakeAsync((fa) {
         final r = Rig(fa);
         final from = r.node.commands.length;
-        final res = r.run(r.port.set('light.overhead', on: true));
+        final res = r.run(r.port.set('light.high_beam', on: true));
         expect(res.ok, isTrue);
         expect(r.node.commands.skip(from).take(2), [
           'control gpio write RELAY_2 1',
           'control gpio read RELAY_2',
         ]);
-        expect(r.on('light.overhead'), isTrue);
-        expect(r.value(Keys.accessorySource('light.overhead')), 'self');
+        expect(r.on('light.high_beam'), isTrue);
+        expect(r.value(Keys.accessorySource('light.high_beam')), 'self');
         expect(r.node.commands.any((c) => c.contains('toggle')), isFalse);
         r.dispose();
       });
@@ -290,7 +291,7 @@ void main() {
         r.node.replyDelay = const Duration(milliseconds: 800);
         final from = r.node.commands.length;
         AccessoryResult? res;
-        unawaited(r.port.set('light.overhead', on: true).then((v) => res = v));
+        unawaited(r.port.set('light.high_beam', on: true).then((v) => res = v));
         fa.elapse(const Duration(milliseconds: 1100));
         expect(res?.outcome, AccessoryOutcome.notConfirmed);
         fa.elapse(const Duration(seconds: 3));
@@ -305,11 +306,11 @@ void main() {
         final from = r.node.commands.length;
         r.node.remoteWrite('RELAY_3', 1);
         fa.elapse(const Duration(seconds: 6));
-        expect(r.on('light.underglow'), isTrue);
-        expect(r.value(Keys.accessorySource('light.underglow')), 'remote');
-        expect(r.port.chip('light.underglow'), 'Changed remotely');
+        expect(r.on('light.running'), isTrue);
+        expect(r.value(Keys.accessorySource('light.running')), 'remote');
+        expect(r.port.chip('light.running'), 'Changed remotely');
         fa.elapse(const Duration(seconds: 5));
-        expect(r.port.chip('light.underglow'), isNull, reason: '4 s chip');
+        expect(r.port.chip('light.running'), isNull, reason: '4 s chip');
         expect(r.writesSince(from), isEmpty);
         r.dispose();
       });
@@ -319,11 +320,11 @@ void main() {
       fakeAsync((fa) {
         final r = Rig(fa);
         for (var i = 0; i < 4; i++) {
-          unawaited(r.port.set('aux.fan', on: i.isEven));
+          unawaited(r.port.set('light.rope', on: i.isEven));
         }
-        expect(r.port.blockedReason('aux.fan', on: true), 'Too fast');
+        expect(r.port.blockedReason('light.rope', on: true), 'Too fast');
         fa.elapse(const Duration(seconds: 2));
-        expect(r.port.blockedReason('aux.fan', on: true), isNull);
+        expect(r.port.blockedReason('light.rope', on: true), isNull);
         r.dispose();
       });
     });
@@ -333,13 +334,14 @@ void main() {
         final r = Rig(fa);
         r.node.restartAfter = RegExp('control gpio write RELAY_2 1');
         final from = r.node.commands.length;
-        final res = r.run(r.port.set('light.overhead', on: true));
+        final res = r.run(r.port.set('light.high_beam', on: true));
         expect(res.outcome, AccessoryOutcome.interrupted);
         expect(r.link(), 'offline');
-        expect(r.bus.latest(Keys.accessory('light.overhead'))?.isStale, isTrue);
+        expect(
+            r.bus.latest(Keys.accessory('light.high_beam'))?.isStale, isTrue);
         r.settle(const Duration(seconds: 10));
         expect(r.link(), 'ready');
-        expect(r.on('light.overhead'), isFalse, reason: 'boot parking');
+        expect(r.on('light.high_beam'), isFalse, reason: 'boot parking');
         expect(r.writesSince(from), hasLength(1), reason: 'never replayed');
         r.dispose();
       });
@@ -347,23 +349,23 @@ void main() {
   });
 
   group('restore', () {
-    AccessoryMap withRestore(RestorePolicy p) => AccessoryMap.defaults
-        .replace(AccessoryMap.defaults['light.overhead']!.copyWith(restore: p));
+    AccessoryMap withRestore(RestorePolicy p) => AccessoryMap.defaults.replace(
+        AccessoryMap.defaults['light.high_beam']!.copyWith(restore: p));
 
     test(
         'never (the default): nothing written after a restart; Restore offered',
         () {
       fakeAsync((fa) {
         final r = Rig(fa);
-        r.run(r.port.set('light.overhead', on: true));
+        r.run(r.port.set('light.high_beam', on: true));
         final from = r.node.commands.length;
         r.node.restart();
         r.settle(const Duration(seconds: 10));
         expect(r.link(), 'ready');
         expect(r.writesSince(from), isEmpty);
-        expect(r.port.restorable, ['light.overhead']);
-        expect(r.run(r.port.restore()), ['Overhead LEDs']);
-        expect(r.on('light.overhead'), isTrue);
+        expect(r.port.restorable, ['light.high_beam']);
+        expect(r.run(r.port.restore()), ['High beams']);
+        expect(r.on('light.high_beam'), isTrue);
         expect(r.port.restorable, isEmpty);
         r.dispose();
       });
@@ -371,10 +373,10 @@ void main() {
 
     test('nothing written at key-on with restore never', () {
       fakeAsync((fa) {
-        final r = Rig(fa, lastOn: {'light.overhead', 'light.headlights'});
+        final r = Rig(fa, lastOn: {'light.high_beam', 'light.low_beam'});
         expect(r.writesSince(0), isEmpty);
         expect(r.port.restorable,
-            unorderedEquals(['light.overhead', 'light.headlights']));
+            unorderedEquals(['light.high_beam', 'light.low_beam']));
         r.dispose();
       });
     });
@@ -384,17 +386,17 @@ void main() {
         final r = Rig(fa, map: withRestore(RestorePolicy.afterBoxRestart));
         final toasts = <String>[];
         r.port.toasts.listen(toasts.add);
-        r.run(r.port.set('light.overhead', on: true));
+        r.run(r.port.set('light.high_beam', on: true));
         r.node.restart();
         r.settle(const Duration(seconds: 10));
-        expect(r.on('light.overhead'), isTrue);
-        expect(toasts, ['Restored: Overhead LEDs']);
+        expect(r.on('light.high_beam'), isTrue);
+        expect(toasts, ['Restored: High beams']);
 
         r.node.restart(after: const Duration(seconds: 40));
         r.settle(const Duration(seconds: 50));
         expect(r.link(), 'ready');
-        expect(r.on('light.overhead'), isFalse);
-        expect(r.port.restorable, ['light.overhead']);
+        expect(r.on('light.high_beam'), isFalse);
+        expect(r.port.restorable, ['light.high_beam']);
         r.dispose();
       });
     });
@@ -403,8 +405,8 @@ void main() {
       fakeAsync((fa) {
         final r = Rig(fa,
             map: withRestore(RestorePolicy.afterBoxRestartAndKeyOn),
-            lastOn: {'light.overhead'});
-        expect(r.on('light.overhead'), isTrue);
+            lastOn: {'light.high_beam'});
+        expect(r.on('light.high_beam'), isTrue);
         expect(r.writesSince(0), ['control gpio write RELAY_2 1']);
         r.dispose();
       });
@@ -511,22 +513,22 @@ void main() {
     test('turning off while moving needs a hold; on is one tap', () {
       fakeAsync((fa) {
         final r = Rig(fa);
-        expect(r.run(r.port.set('light.headlights', on: true)).ok, isTrue);
+        expect(r.run(r.port.set('light.low_beam', on: true)).ok, isTrue);
         r.setSpeed(10);
         fa.elapse(const Duration(seconds: 3));
         r.setSpeed(10);
-        expect(r.port.needsHold('light.headlights', on: false), isTrue);
-        final tap = r.run(r.port.set('light.headlights', on: false));
+        expect(r.port.needsHold('light.low_beam', on: false), isTrue);
+        final tap = r.run(r.port.set('light.low_beam', on: false));
         expect(tap.outcome, AccessoryOutcome.refused);
-        expect(r.on('light.headlights'), isTrue);
-        final short = r.port.beginHold('light.headlights', on: false);
+        expect(r.on('light.low_beam'), isTrue);
+        final short = r.port.beginHold('light.low_beam', on: false);
         expect(
             r.run(r.port.releaseHold(short)).outcome, AccessoryOutcome.refused);
-        final hold = r.port.beginHold('light.headlights', on: false);
+        final hold = r.port.beginHold('light.low_beam', on: false);
         fa.elapse(const Duration(seconds: 1));
         r.setSpeed(10);
         expect(r.run(r.port.releaseHold(hold)).ok, isTrue);
-        expect(r.on('light.headlights'), isFalse);
+        expect(r.on('light.low_beam'), isFalse);
         r.dispose();
       });
     });
@@ -535,7 +537,7 @@ void main() {
       fakeAsync((fa) {
         final r = Rig(fa, speed: null, unknownSpeedIsParked: false);
         expect(r.box.motion.moving, isTrue);
-        expect(r.port.needsHold('light.headlights', on: false), isTrue);
+        expect(r.port.needsHold('light.low_beam', on: false), isTrue);
         expect(r.port.allLightsOffBlocked, 'Only when parked');
         r.store.unknownSpeedIsParked = true;
         expect(r.box.motion.moving, isFalse);
@@ -546,7 +548,7 @@ void main() {
     test('a remote off while moving is undone once, then only warned', () {
       fakeAsync((fa) {
         final r = Rig(fa);
-        r.run(r.port.set('light.headlights', on: true));
+        r.run(r.port.set('light.low_beam', on: true));
         void keepMoving() {
           for (var i = 0; i < 12; i++) {
             r.setSpeed(12);
@@ -558,26 +560,32 @@ void main() {
         r.node.remoteWrite('RELAY_1', 0);
         keepMoving();
         expect(r.node.levels['RELAY_1'], 1);
-        expect(r.port.chip('light.headlights'),
+        expect(r.port.chip('light.low_beam'),
             'Kept on while driving (remote off)');
         r.node.remoteWrite('RELAY_1', 0);
         keepMoving();
         expect(r.node.levels['RELAY_1'], 0);
-        expect(r.port.chip('light.headlights'),
-            'Turned off remotely while driving');
+        expect(
+            r.port.chip('light.low_beam'), 'Turned off remotely while driving');
         r.dispose();
       });
     });
 
-    test('All lights off: parked only', () {
+    test('All lights off: parked only, lights only', () {
       fakeAsync((fa) {
-        final r = Rig(fa);
-        r.run(r.port.set('light.overhead', on: true));
-        r.run(r.port.set('light.underglow', on: true));
+        // A fan on CH6 instead of the overhead LEDs.
+        final r = Rig(fa,
+            map: AccessoryMap([
+              for (final a in AccessoryMap.defaults.accessories)
+                if (a.id != 'light.overhead') a,
+              AccessoryCatalog.config('aux.fan', const RelayChannel('RELAY_6')),
+            ]));
+        r.run(r.port.set('light.high_beam', on: true));
+        r.run(r.port.set('light.rope', on: true));
         r.run(r.port.set('aux.fan', on: true));
         expect(r.port.allLightsOffBlocked, isNull);
         expect(r.run(r.port.allLightsOff()), 2);
-        expect(r.on('light.overhead'), isFalse);
+        expect(r.on('light.high_beam'), isFalse);
         expect(r.on('aux.fan'), isTrue, reason: 'lights only');
         r.dispose();
       });
@@ -591,7 +599,7 @@ void main() {
         r.node.bleClient(connected: true);
         fa.elapse(const Duration(milliseconds: 10));
         expect(r.link(), 'yielded');
-        final res = r.run(r.port.set('light.overhead', on: true));
+        final res = r.run(r.port.set('light.high_beam', on: true));
         expect(res.message, 'Another device has the relay box');
         expect(r.mesh.sendBlockedReason, 'Relay box offline, not sent');
         r.node.remoteWrite('RELAY_2', 1); // the phone switched it
@@ -601,7 +609,7 @@ void main() {
         r.node.bleClient(connected: false);
         fa.elapse(const Duration(seconds: 1));
         expect(r.link(), 'ready');
-        expect(r.on('light.overhead'), isTrue, reason: 're-read and adopted');
+        expect(r.on('light.high_beam'), isTrue, reason: 're-read and adopted');
         r.dispose();
       });
     });

@@ -172,7 +172,8 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
     final t = context.type;
     final port = widget.port;
     final bus = context.bus;
-    final headline = relayHeadline(bus.text(Keys.relayLink));
+    final headline = relayHeadline(bus.text(Keys.relayLink),
+        detail: context.dash.relayStatus.detail);
     final restorable = port.restorable;
     final allOffBlocked = port.allLightsOffBlocked;
     final tiles = port.accessories.take(6).toList();
@@ -242,9 +243,8 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
                     key: Key('lighting.tile.${a.id}'),
                     config: a,
                     port: port,
-                    lampsOn: a.id == 'light.headlights' && illLive
-                        ? ill.asBool
-                        : null,
+                    lampsOn:
+                        a.id == 'light.low_beam' && illLive ? ill.asBool : null,
                   ),
                 ),
             ]),

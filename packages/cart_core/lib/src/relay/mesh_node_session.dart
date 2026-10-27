@@ -95,6 +95,13 @@ final class YieldChanged extends MeshSessionEvent {
   final bool yielded;
 }
 
+/// A transport that can say why its last open failed ("No USB host",
+/// "Another app has the relay box"), for the relay status card.
+/// `cart_mesh`'s USB transport implements it.
+abstract interface class OpenErrorReporter {
+  String? get lastOpenError;
+}
+
 /// The session is not READY (or has yielded); nothing was sent.
 class SessionNotReady implements Exception {
   const SessionNotReady(this.reason);
@@ -117,16 +124,21 @@ class ConsoleLogLine {
 /// (spec §3, §4.2).
 ///
 /// Provisions with [ProvisionProfile.cartDash] and opens every link with
-/// the guard's line-kill. Yields when a phone connects to the box's BLE
-/// console while the head unit holds it over USB: commands stop, output
-/// keeps draining, and [YieldChanged] fires both ways.
+/// the guard's line-kill. The box is USB-only (owner, 2026-10-27) and its
+/// BLE console is meant to be off; should a phone still reach it, the
+/// `[BLE] client connected` line makes the session yield: commands stop,
+/// output keeps draining, and [YieldChanged] fires both ways.
+///
+/// The transport always drains while open, and [stop] closes it cleanly
+/// (the USB port drops DTR, so the box drops its output instead of
+/// blocking).
 class MeshNodeSession {
   MeshNodeSession({
     required NodeTransport transport,
-    required this.transportKind,
     SessionClock? clock,
     DateTime Function()? now,
   })  : _now = now ?? DateTime.now,
+        _transport = transport,
         _session = NodeSession(
           transport: transport,
           clock: clock,
@@ -134,9 +146,14 @@ class MeshNodeSession {
           openPreamble: ConsoleGuard.lineKill(),
         );
 
-  /// `usb` or `ble`.
-  final String transportKind;
+  final NodeTransport _transport;
   final NodeSession _session;
+
+  /// Why the transport last failed to open, when it can say.
+  String? get lastOpenError => switch (_transport) {
+        final OpenErrorReporter r => r.lastOpenError,
+        _ => null,
+      };
   final DateTime Function() _now;
 
   final _events = StreamController<MeshSessionEvent>.broadcast(sync: true);
@@ -301,11 +318,8 @@ class MeshNodeSession {
   }
 
   /// `[BLE] client connected` on the shared output: a phone took the BLE
-  /// console. Over USB the head unit yields (spec §6.4); over BLE that
-  /// line would be the head unit itself (the BLE transport is not built
-  /// yet), so it is only logged.
+  /// console (which should be off). The head unit yields (spec §6.4).
   void _onBleLine(String raw) {
-    if (transportKind != 'usb') return;
     final connected = raw.startsWith('[BLE] client connected');
     final disconnected = raw.startsWith('[BLE] client disconnected');
     if (!connected && !disconnected) return;

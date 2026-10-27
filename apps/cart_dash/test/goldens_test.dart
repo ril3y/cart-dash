@@ -322,7 +322,7 @@ void main() {
 
   // Lighting with the relay box (sim): every tile state on one screen
   // (docs/specs/relay-box-and-mesh-integration.md §8). Headlights On with
-  // the ILL wire's "Lamps on", Overhead LEDs Pending, Underglow On with the
+  // the ILL wire's "Lamps on", High beams Pending, Underglow On with the
   // "Changed remotely" chip, the horn's hold-to-sound, the fan's "Didn't
   // switch", and Aux 1 Unavailable. (Sent belongs to trigger accessories,
   // none of which is wired in v1.) Restore is on offer.
@@ -333,31 +333,74 @@ void main() {
           config: const SourceConfig(relay: RelayMode.sim),
           values: {
             ...parked(lights: night),
-            ...relayReady(
-                on: {'light.headlights': true, 'light.underglow': true}),
+            ...relayReady(on: {'light.low_beam': true, 'light.running': true}),
             Keys.bodyLights: true,
           });
       b.admin.setStatus(readyRelay());
       b.accessories
-        ..unavailable['aux.1'] = 'RELAY_6 is not on this box'
-        ..chips['light.underglow'] = 'Changed remotely'
-        ..restorableIds = ['aux.fan'];
+        ..unavailable['light.overhead'] = 'RELAY_6 is not on this box'
+        ..chips['light.running'] = 'Changed remotely'
+        ..restorableIds = ['light.rope'];
       final c = controllerFor(b,
           app: 'builtin.lighting',
           theme: night ? ThemeChoice.auto : ThemeChoice.day);
       await pumpDash(tester, c);
       b.accessories.outcome = AccessoryOutcome.notConfirmed;
-      await tester.tap(find.byKey(const Key('lighting.tile.aux.fan')));
+      await tester.tap(find.byKey(const Key('lighting.tile.light.rope')));
       await tester.pump();
       b.accessories
         ..outcome = AccessoryOutcome.confirmed
         ..pending = Completer<void>();
-      await tester.tap(find.byKey(const Key('lighting.tile.light.overhead')));
+      await tester.tap(find.byKey(const Key('lighting.tile.light.high_beam')));
       await tester.pump();
       await expectLater(find.byType(MaterialApp),
           matchesGoldenFile('goldens/lighting_relay_$mode.png'));
       b.accessories.pending!.complete();
       await tester.pump();
+      c.dispose();
+    });
+  }
+
+  // Home with each light function the relay box reads back on: the cart
+  // art draws it and the status bar shows its telltale (running lights and
+  // low beams green, high beams blue). Night, where the beams show; and
+  // one day shot with every function on.
+  for (final (name, ids, night) in const [
+    ('low_beam', ['light.low_beam'], true),
+    ('high_beam', ['light.low_beam', 'light.high_beam'], true),
+    ('running', ['light.running'], true),
+    ('rope', ['light.rope'], true),
+    ('underglow', ['light.underglow'], true),
+    ('overhead', ['light.overhead'], true),
+    (
+      'all',
+      [
+        'light.low_beam',
+        'light.high_beam',
+        'light.running',
+        'light.rope',
+        'light.overhead',
+      ],
+      false
+    ),
+  ]) {
+    final mode = night ? 'night' : 'day';
+    testWidgets('home_light_$name ($mode)', (tester) async {
+      final b = FakeBackend(
+          config: const SourceConfig(relay: RelayMode.sim),
+          values: {
+            ...parked(lights: night),
+            ...relayReady(on: {for (final id in ids) id: true}),
+            // Not in the default map; on for its own shot only.
+            if (ids.contains('light.underglow'))
+              Keys.accessory('light.underglow'): true,
+          });
+      b.admin.setStatus(readyRelay());
+      final c =
+          controllerFor(b, theme: night ? ThemeChoice.auto : ThemeChoice.day);
+      await pumpDash(tester, c);
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/home_light_${name}_$mode.png'));
       c.dispose();
     });
   }
@@ -368,7 +411,7 @@ void main() {
     final b =
         FakeBackend(config: const SourceConfig(relay: RelayMode.sim), values: {
       ...parked(),
-      ...relayReady(on: {'light.headlights': true}),
+      ...relayReady(on: {'light.low_beam': true}),
     }, stale: {
       for (final a in AccessoryMap.defaults.accessories) Keys.accessory(a.id)
     });

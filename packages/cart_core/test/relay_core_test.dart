@@ -24,13 +24,13 @@ void main() {
     expect(bus.latest(Keys.relayLink)!.quality, SignalQuality.sim);
     expect(core.relayStatus.mode, 'sim');
     expect(core.relayStatus.binding?.nodeId, core.relayStatus.boxNodeId);
-    await waitFor(() => bus.value(Keys.accessory('light.headlights')) == false,
+    await waitFor(() => bus.value(Keys.accessory('light.low_beam')) == false,
         what: 'first readback');
     final port = core.accessoryCommands;
     expect(port.accessories, hasLength(6));
-    final r = await port.set('light.headlights', on: true);
+    final r = await port.set('light.low_beam', on: true);
     expect(r.ok, isTrue, reason: '$r');
-    expect(bus.value(Keys.accessory('light.headlights')), isTrue);
+    expect(bus.value(Keys.accessory('light.low_beam')), isTrue);
     await waitFor(() => bus.value(Keys.bodyLights) == true,
         what: 'body.lights from the relay');
     expect(bus.latest(Keys.bodyLights)!.source, 'relay');
@@ -47,7 +47,7 @@ void main() {
     expect(core.bus.text(Keys.relayTransport), 'none');
     expect(core.bus.text(Keys.meshLink), 'off');
     expect(core.simLights, isNotNull);
-    final r = await core.accessoryCommands.set('light.overhead', on: true);
+    final r = await core.accessoryCommands.set('light.high_beam', on: true);
     expect(r.outcome, AccessoryOutcome.refused);
     expect(r.message, contains('No relay box'));
     expect(() => core.meshMessages.send('hi'), throwsA(isA<MeshSendBlocked>()));
@@ -72,9 +72,9 @@ void main() {
   });
 
   group('AccessoryMap', () {
-    test('defaults: six relays, headlights first, horn off the strap pins', () {
+    test('defaults: six relays, low beams first, horn off the strap pins', () {
       final m = AccessoryMap.defaults;
-      expect(m.accessories.first.id, 'light.headlights');
+      expect(m.accessories.first.id, 'light.low_beam');
       expect(m.accessories.first.lockWhileMoving, isTrue);
       expect(m.roles, kRelayRoles);
       expect(m['horn']!.role, isNot(anyOf('RELAY_5', 'RELAY_6')));
@@ -82,6 +82,28 @@ void main() {
       expect(m['horn']!.tier, AccessoryTier.guarded);
       expect(m.accessories.map((a) => a.restore),
           everyElement(RestorePolicy.never));
+    });
+
+    test('catalog: every function has defaults; beams lock while moving', () {
+      for (final id in Keys.accessoryIds) {
+        final a = AccessoryCatalog.config(id, const RelayChannel('RELAY_1'));
+        expect(a.id, id);
+        expect(a.label, isNot(id), reason: 'a real label for $id');
+      }
+      for (final id in ['light.low_beam', 'light.high_beam']) {
+        final a = AccessoryCatalog.config(id, const RelayChannel('RELAY_1'));
+        expect(a.lockWhileMoving, isTrue);
+        expect(a.tier, AccessoryTier.comfort, reason: 'on is one tap');
+        expect(a.showOnHome, isFalse);
+      }
+      expect(
+          AccessoryCatalog.config('light.rope', const RelayChannel('RELAY_5'))
+              .showOnHome,
+          isTrue);
+      expect(
+          () => AccessoryCatalog.config(
+              'light.disco', const RelayChannel('RELAY_1')),
+          throwsArgumentError);
     });
 
     test('JSON round trip, strict on the way in', () {
@@ -110,7 +132,9 @@ void main() {
       expect(
           () => AccessoryMap([
                 const AccessoryConfig(
-                    id: 'aux.1', label: 'a', provider: RelayChannel('RELAY_1')),
+                    id: 'light.overhead',
+                    label: 'a',
+                    provider: RelayChannel('RELAY_1')),
                 const AccessoryConfig(
                     id: 'aux.2', label: 'b', provider: RelayChannel('RELAY_1')),
               ]),

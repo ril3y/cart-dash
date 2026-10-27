@@ -181,6 +181,7 @@ class RelayStatus {
     this.boxNodeId,
     this.boxFingerprint,
     this.ble,
+    this.detail,
     this.missingRoles = const {},
     this.controllers = const [],
     this.detaches = 0,
@@ -195,14 +196,21 @@ class RelayStatus {
   /// `relay.link`.
   final String link;
 
-  /// `usb`, `ble` or `none`.
+  /// `usb` or `none` (the box is USB-only).
   final String transport;
   final BoxBinding? binding;
 
   /// The box attached now (may differ from [binding]).
   final String? boxNodeId;
   final String? boxFingerprint;
+
+  /// The box's BLE console, from `ble`. Expected off (the box is
+  /// USB-only); open without a PIN is a red alarm.
   final BlePosture? ble;
+
+  /// Why the link is down, when the transport can say ("No USB host: ...",
+  /// "Another app has the relay box"); null otherwise.
+  final String? detail;
 
   /// Mapped roles the box does not declare.
   final Set<String> missingRoles;

@@ -8,10 +8,13 @@ const IconData kRelayBoxIcon = Icons.settings_input_component_rounded;
 /// The icon for an accessory's `icon` name from the map.
 Widget accessoryIcon(String name, {double size = 36, Color? color}) =>
     switch (name) {
-      'headlight' => HeadlampIcon(size: size, color: color),
+      'low_beam' || 'headlight' => HeadlampIcon(size: size, color: color),
+      'high_beam' => HighBeamIcon(size: size, color: color),
+      'running' => RunningLightsIcon(size: size * .8, color: color),
       _ => Icon(
           switch (name) {
             'strip' => Icons.wb_iridescent_rounded,
+            'rope' => Icons.gesture_rounded,
             'underglow' => Icons.blur_on_rounded,
             'fan' => Icons.air_rounded,
             'horn' => Icons.campaign_rounded,
@@ -25,7 +28,10 @@ Widget accessoryIcon(String name, {double size = 36, Color? color}) =>
 
 /// Icon names the map editor offers.
 const List<String> kAccessoryIcons = [
-  'headlight',
+  'low_beam',
+  'high_beam',
+  'running',
+  'rope',
   'strip',
   'underglow',
   'light',
@@ -57,8 +63,12 @@ RelayGlyphTone? relayGlyphTone(RelayStatus s, Signal? link, DateTime now) {
   };
 }
 
-/// A one-line reason for the Lighting header while the box cannot be used.
-String? relayHeadline(String? link) => switch (link) {
+/// A one-line reason for the Lighting header while the box cannot be used;
+/// [detail] is the transport's own reason ("No USB host: ...").
+String? relayHeadline(String? link, {String? detail}) => switch (link) {
+      'offline' when detail?.startsWith('No USB host') ?? false =>
+        "No USB host: the head unit's USB port is not in host mode. Dash "
+            'switch still works.',
       'offline' => 'Relay box offline. Dash switch still works for headlights.',
       'yielded' => 'Another device has the relay box',
       'unbound' => 'New relay box found: bind it in Settings › Relay box',

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bm2_client/bm2_client.dart';
-import 'package:cart_core/cart_core.dart' show MeshConnector;
+import 'package:cart_core/cart_core.dart' show MeshConnector, OpenErrorReporter;
 import 'package:usb_serial/usb_serial.dart';
 
 /// The relay box on USB: ESP32-S3 native USB (TinyUSB CDC), 0x303A:0x1001
@@ -78,7 +78,13 @@ abstract interface class UsbBoxHost {
 /// **Always drain.** While the port is open a reader is always attached,
 /// whether or not the session listens, because the box's USB console
 /// blocks (and its watchdog then reboots it) when the host stops reading.
-class UsbNodeTransport implements NodeTransport {
+///
+/// **No USB host.** The box shares the head unit's host port (through a
+/// hub) with the EXCAR cable. When the port lists no devices at all, the
+/// head unit has likely flipped it to device mode (the 2026-10-27 trap,
+/// `persist.sys.qf.usb.debug`); [lastOpenError] says so instead of a
+/// plain "not attached".
+class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
   UsbNodeTransport({UsbBoxHost? host}) : _host = host ?? PluginUsbBoxHost();
 
   final UsbBoxHost _host;
@@ -98,6 +104,13 @@ class UsbNodeTransport implements NodeTransport {
   /// The last open failure, in words for Settings ("Another app has the
   /// relay box").
   String? lastError;
+
+  @override
+  String? get lastOpenError => lastError;
+
+  /// Shown when the USB host port lists nothing at all.
+  static const String noUsbHost = "No USB host: the head unit's USB port "
+      'lists no devices (is it in device mode?)';
 
   @override
   Stream<Uint8List> get bytes => _bytes.stream;
@@ -127,10 +140,12 @@ class UsbNodeTransport implements NodeTransport {
   Future<void> open() async {
     _watch();
     if (_port != null) return;
-    final boxes = (await _host.devices()).where((d) => d.isRelayBox).toList();
+    final all = await _host.devices();
+    final boxes = all.where((d) => d.isRelayBox).toList();
     if (boxes.isEmpty) {
       _set(TransportLink.detached);
-      throw OpenFailed(lastError = 'relay box not attached');
+      throw OpenFailed(
+          lastError = all.isEmpty ? noUsbHost : 'Relay box not attached');
     }
     final device = boxes.first;
     _set(TransportLink.opening);

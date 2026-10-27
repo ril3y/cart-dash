@@ -237,8 +237,9 @@ class _StatusCard extends StatelessWidget {
     String id(String? nodeId, String? fp) =>
         nodeId == null ? '—' : '$nodeId · key $fp';
     final (bleText, bleColor) = switch (s.ble) {
-      BlePosture.pinSet => ('PIN set', p.charge),
+      // USB-only (owner, 2026-10-27): the box's BLE console should be off.
       BlePosture.off => ('Off', p.textDim),
+      BlePosture.pinSet => ('On, PIN set (should be off)', p.warn),
       BlePosture.open => ('Open without a PIN', p.fault),
       _ => ('—', p.textDim),
     };
@@ -273,8 +274,10 @@ class _StatusCard extends StatelessWidget {
               style: t.small),
         ]),
         const SizedBox(height: 12),
-        row('Transport',
-            s.transport == 'none' ? '—' : s.transport.toUpperCase()),
+        row('Link', s.transport == 'none' ? '—' : 'USB'),
+        if (s.detail != null)
+          row('Why', s.detail!,
+              color: p.warn, key: const Key('relay.status.detail')),
         row('Bound to', id(s.binding?.nodeId, s.binding?.fingerprint),
             key: const Key('relay.status.bound')),
         if (s.boxNodeId != null && s.boxNodeId != s.binding?.nodeId)
@@ -292,8 +295,8 @@ class _StatusCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-                'Relay box BLE is open: set a PIN over USB on the bench, '
-                'then pair the head unit.',
+                'Relay box BLE is open: turn the BLE console off over USB on '
+                'the bench (the box is USB-only).',
                 style: t.small
                     .copyWith(color: p.fault, fontWeight: FontWeight.w700)),
           ),
@@ -301,8 +304,8 @@ class _StatusCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-                'Frequent USB drops: fit a USB isolator, or use BLE once it '
-                'is supported.',
+                'Frequent USB drops: fit a USB isolator and check the hub and '
+                'cable.',
                 style: t.small.copyWith(color: p.warn)),
           ),
       ]),
@@ -490,23 +493,19 @@ class _ChannelEditorState extends State<_ChannelEditor> {
                 const DropdownMenuItem(value: null, child: Text('Nothing')),
                 for (final id in Keys.accessoryIds)
                   if (!used.contains(id))
-                    DropdownMenuItem(value: id, child: Text(id)),
+                    DropdownMenuItem(
+                        value: id,
+                        child: Text(AccessoryCatalog.labelOf(id).$1)),
               ],
               onChanged: (id) => setState(() {
                 if (id == null) {
                   _a = null;
                   return;
                 }
-                _a = (a == null
-                        ? AccessoryConfig(
-                            id: id,
-                            label: _label.text.isEmpty ? id : _label.text,
-                            provider: RelayChannel(widget.role))
-                        : AccessoryConfig.fromJson({...a.toJson(), 'id': id}))
-                    .copyWith(
-                        tier: id == 'horn' || id == 'garage.door'
-                            ? AccessoryTier.guarded
-                            : null);
+                // A new function starts from its catalog defaults (label,
+                // icon, kind, tier, lock-while-moving).
+                _a = AccessoryCatalog.config(id, RelayChannel(widget.role));
+                _label.text = _a!.label;
               }),
             ),
           ),

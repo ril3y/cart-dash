@@ -136,7 +136,7 @@ void main() {
         expect(
             Keys.spec(Keys.accessory(id))?.maxAge, const Duration(seconds: 15));
       }
-      expect(Keys.accessory('light.headlights'), 'accessory.light.headlights');
+      expect(Keys.accessory('light.high_beam'), 'accessory.light.high_beam');
     });
 
     test('the read scopes grant state and summary, never bodies', () {

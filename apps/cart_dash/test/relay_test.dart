@@ -64,22 +64,22 @@ void main() {
       for (final id in ids) {
         expect(tile(id), findsOneWidget, reason: id);
       }
-      final first = tester.getTopLeft(tile('light.headlights'));
+      final first = tester.getTopLeft(tile('light.low_beam'));
       for (final id in ids) {
         final o = tester.getTopLeft(tile(id));
         expect(o.dy >= first.dy && o.dx >= first.dx, isTrue,
             reason: 'headlights first, then $id');
       }
-      expect(tester.getSize(tile('light.headlights')).height,
+      expect(tester.getSize(tile('light.low_beam')).height,
           greaterThanOrEqualTo(120));
       expect(b.accessories.watchers, 1, reason: 'Lighting polls fast');
-      expect(status(tester, 'light.overhead'), 'Off');
-      await tester.tap(tile('light.overhead'));
+      expect(status(tester, 'light.high_beam'), 'Off');
+      await tester.tap(tile('light.high_beam'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
-      expect(b.accessories.calls, ['set light.overhead true']);
-      expect(status(tester, 'light.overhead'), 'On');
-      expect(b.bus.latest(Keys.accessory('light.overhead'))?.asBool, isTrue);
+      expect(b.accessories.calls, ['set light.high_beam true']);
+      expect(status(tester, 'light.high_beam'), 'On');
+      expect(b.bus.latest(Keys.accessory('light.high_beam'))?.asBool, isTrue);
       c.dispose();
     });
 
@@ -88,16 +88,17 @@ void main() {
       final b = relayBackend();
       b.accessories.pending = Completer<void>();
       final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
-      await tester.tap(tile('aux.fan'));
+      await tester.tap(tile('light.rope'));
       await tester.pump();
-      expect(find.byKey(const Key('lighting.pending.aux.fan')), findsOneWidget);
-      expect(status(tester, 'aux.fan'), 'Switching…');
+      expect(
+          find.byKey(const Key('lighting.pending.light.rope')), findsOneWidget);
+      expect(status(tester, 'light.rope'), 'Switching…');
       b.accessories.outcome = AccessoryOutcome.notConfirmed;
       b.accessories.pending!.complete();
       await tester.pump();
-      expect(status(tester, 'aux.fan'), "Didn't switch, tap to retry");
+      expect(status(tester, 'light.rope'), "Didn't switch, tap to retry");
       await tester.pump(const Duration(seconds: 5));
-      expect(b.accessories.calls, ['set aux.fan true']);
+      expect(b.accessories.calls, ['set light.rope true']);
       c.dispose();
     });
 
@@ -116,24 +117,23 @@ void main() {
 
     testWidgets('headlights off while moving needs a hold; a tap only says so',
         (tester) async {
-      final b =
-          relayBackend(values: relayReady(on: {'light.headlights': true}));
+      final b = relayBackend(values: relayReady(on: {'light.low_beam': true}));
       b.accessories.moving = true;
       final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
-      await tester.tap(tile('light.headlights'));
+      await tester.tap(tile('light.low_beam'));
       await tester.pump();
       expect(b.accessories.calls, isEmpty);
       expect(
-          status(tester, 'light.headlights'), 'Hold to turn off while driving');
+          status(tester, 'light.low_beam'), 'Hold to turn off while driving');
       final g =
-          await tester.startGesture(tester.getCenter(tile('light.headlights')));
+          await tester.startGesture(tester.getCenter(tile('light.low_beam')));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await g.up();
       await tester.pump();
-      expect(b.accessories.calls, ['hold light.headlights false']);
-      expect(b.bus.latest(Keys.accessory('light.headlights'))?.asBool, isFalse);
+      expect(b.accessories.calls, ['hold light.low_beam false']);
+      expect(b.bus.latest(Keys.accessory('light.low_beam'))?.asBool, isFalse);
       // All lights off is parked only.
       expect(
           tester
@@ -154,8 +154,8 @@ void main() {
       for (final a in AccessoryMap.defaults.accessories) {
         expect(find.byKey(Key('lighting.stale.${a.id}')), findsOneWidget);
       }
-      expect(status(tester, 'light.overhead'), startsWith('Off · '));
-      await tester.tap(tile('light.overhead'));
+      expect(status(tester, 'light.high_beam'), startsWith('Off · '));
+      await tester.tap(tile('light.high_beam'));
       await tester.pump();
       expect(b.accessories.calls, isEmpty);
       c.dispose();
@@ -164,22 +164,22 @@ void main() {
     testWidgets('unavailable, chips, Lamps on, Restore', (tester) async {
       final b = relayBackend(values: {
         Keys.bodyLights: true, // the ILL wire, live
-        ...relayReady(on: {'light.headlights': true}),
+        ...relayReady(on: {'light.low_beam': true}),
       });
       b.accessories
-        ..unavailable['aux.1'] = 'RELAY_6 is not on this box'
-        ..chips['light.underglow'] = 'Changed remotely'
-        ..restorableIds = ['light.overhead'];
+        ..unavailable['light.overhead'] = 'RELAY_6 is not on this box'
+        ..chips['light.running'] = 'Changed remotely'
+        ..restorableIds = ['light.high_beam'];
       final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
-      expect(status(tester, 'aux.1'), 'RELAY_6 is not on this box');
-      expect(find.byKey(const Key('lighting.chip.light.underglow')),
-          findsOneWidget);
+      expect(status(tester, 'light.overhead'), 'RELAY_6 is not on this box');
+      expect(
+          find.byKey(const Key('lighting.chip.light.running')), findsOneWidget);
       expect(find.text('Changed remotely'), findsOneWidget);
       expect(find.text('Lamps on'), findsOneWidget);
       await tester.tap(find.byKey(const Key('lighting.restore')));
       await tester.pump();
       expect(b.accessories.calls, ['restore']);
-      expect(b.bus.latest(Keys.accessory('light.overhead'))?.asBool, isTrue);
+      expect(b.bus.latest(Keys.accessory('light.high_beam'))?.asBool, isTrue);
       c.dispose();
     });
 
@@ -187,7 +187,7 @@ void main() {
       final b = FakeBackend(values: parked());
       final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
       expect(find.byKey(const Key('lighting.tile')), findsOneWidget);
-      expect(tile('light.headlights'), findsNothing);
+      expect(tile('light.low_beam'), findsNothing);
       c.dispose();
     });
   });
@@ -254,9 +254,9 @@ void main() {
       final b = relayBackend();
       final port = HomeWidgetAccessoryPort(b.accessories);
       expect((await port.press('horn')).outcome, AccessoryOutcome.refused);
-      await port.set('light.overhead', on: true);
+      await port.set('light.high_beam', on: true);
       expect(b.accessories.calls,
-          ['press horn', 'set light.overhead true widget']);
+          ['press horn', 'set light.high_beam true widget']);
       expect(() => port.beginHold('horn', on: true), throwsStateError);
       expect(port.restorable, isEmpty);
     });
@@ -290,11 +290,11 @@ void main() {
         if (find.byKey(Key('widget.lighting.${a.id}')).evaluate().isNotEmpty)
           a.id
     ];
-    expect(shown, ['light.overhead', 'light.underglow', 'aux.fan']);
+    expect(shown, ['light.running', 'light.rope', 'light.overhead']);
     expect(find.byKey(const Key('widget.lighting.dot')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('widget.lighting.light.overhead')));
+    await tester.tap(find.byKey(const Key('widget.lighting.light.running')));
     await tester.pump();
-    expect(b.accessories.calls, ['set light.overhead true widget']);
+    expect(b.accessories.calls, ['set light.running true widget']);
     c.dispose();
   });
 
@@ -359,7 +359,7 @@ void main() {
       await reveal(tester, 'relay.channel.RELAY_5');
       await tester.tap(find.descendant(
           of: find.byKey(const Key('relay.channel.RELAY_5')),
-          matching: find.text('Fan')));
+          matching: find.text('Rope lights')));
       await tester.pump();
       await tester.enterText(
           find.byKey(const Key('relay.edit.label')), 'Cooler');
@@ -369,8 +369,8 @@ void main() {
           .onPressed!();
       await tester.pump();
       expect(b.admin.calls, ['map']);
-      expect(b.accessories.map['aux.fan']!.label, 'Cooler');
-      expect(b.accessories.map['aux.fan']!.role, 'RELAY_5');
+      expect(b.accessories.map['light.rope']!.label, 'Cooler');
+      expect(b.accessories.map['light.rope']!.role, 'RELAY_5');
       c.dispose();
     });
 
@@ -380,6 +380,100 @@ void main() {
           tester, controllerFor(b, app: kSettingsAppId, page: 'sources'));
       expect(find.byKey(const Key('settings.relay')), findsOneWidget);
       expect(find.text('Relay box'), findsOneWidget);
+      c.dispose();
+    });
+  });
+
+  group('light functions as signals', () {
+    testWidgets(
+        'telltales from the readback: running and low green, high blue; '
+        'only bound, fresh and on; aside while Lighting is open',
+        (tester) async {
+      final b = relayBackend(
+          values: relayReady(on: {
+        'light.low_beam': true,
+        'light.high_beam': true,
+        'light.running': true,
+      }));
+      final c = await pumpDash(tester, controllerFor(b));
+      for (final k in [
+        'status.low_beam',
+        'status.high_beam',
+        'status.running'
+      ]) {
+        expect(find.byKey(Key(k)), findsOneWidget, reason: k);
+      }
+      expect(
+          tester
+              .widget<HighBeamIcon>(find.byKey(const Key('status.high_beam')))
+              .color,
+          isNull,
+          reason: 'the default high-beam blue');
+      // The ILL icon gives way to the low-beam relay.
+      expect(find.byKey(const Key('status.headlights')), findsNothing);
+      b.put({Keys.accessory('light.high_beam'): false});
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byKey(const Key('status.high_beam')), findsNothing);
+      b.put({Keys.accessory('light.running'): true},
+          stale: {Keys.accessory('light.running')});
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byKey(const Key('status.running')), findsNothing,
+          reason: 'stale readback is not on');
+      c.open(kLightingAppId);
+      await tester.pump();
+      expect(find.byKey(const Key('status.low_beam')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('unbound functions show nothing; ILL headlights stay',
+        (tester) async {
+      final b = FakeBackend(values: {...parked(lights: true)});
+      final c = await pumpDash(tester, controllerFor(b));
+      expect(find.byKey(const Key('status.headlights')), findsOneWidget);
+      for (final k in [
+        'status.low_beam',
+        'status.high_beam',
+        'status.running'
+      ]) {
+        expect(find.byKey(Key(k)), findsNothing, reason: k);
+      }
+      c.dispose();
+    });
+
+    testWidgets('the cart art draws each function from its key',
+        (tester) async {
+      final b = relayBackend(
+          values: relayReady(on: {
+        'light.high_beam': true,
+        'light.running': true,
+        'light.rope': true,
+        'light.overhead': true,
+      }));
+      final c = await pumpDash(tester, controllerFor(b));
+      final accents = tester
+          .widget<CartAccentLights>(find.byKey(const Key('stage.accents')));
+      expect((accents.running, accents.high, accents.overhead),
+          (true, true, true));
+      final ground =
+          tester.widget<CartGroundGlow>(find.byKey(const Key('stage.ground')));
+      expect((ground.rope, ground.underglow), (true, false));
+      c.dispose();
+    });
+
+    testWidgets('No USB host: the Lighting header says so', (tester) async {
+      final b = relayBackend(
+          values: {Keys.relayLink: 'offline'},
+          status: const RelayStatus(
+              mode: 'live',
+              link: 'offline',
+              transport: 'usb',
+              detail: "No USB host: the head unit's USB port lists no devices "
+                  '(is it in device mode?)'));
+      final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
+      expect(
+          tester.widget<Text>(find.byKey(const Key('lighting.headline'))).data,
+          startsWith('No USB host'));
+      expect(c.notices.notices.first.title, 'No USB host');
       c.dispose();
     });
   });
@@ -481,16 +575,16 @@ void main() {
     a
       ..setBinding(BoxBinding(nodeId: 'AC276EBC33D40001', publicKey: 'AB' * 32))
       ..setAccessoryMap(AccessoryMap.defaults.replace(AccessoryMap
-          .defaults['light.overhead']!
+          .defaults['light.high_beam']!
           .copyWith(restore: RestorePolicy.afterBoxRestart)))
-      ..setLastOn({'light.overhead'})
+      ..setLastOn({'light.high_beam'})
       ..unknownSpeedIsParked = true;
     await Future<void>.delayed(Duration.zero);
     final b = await PrefsRelayStore.load(prefs);
     expect(b.binding, a.binding);
-    expect(b.accessoryMap['light.overhead']!.restore,
+    expect(b.accessoryMap['light.high_beam']!.restore,
         RestorePolicy.afterBoxRestart);
-    expect(b.lastOn, {'light.overhead'});
+    expect(b.lastOn, {'light.high_beam'});
     expect(b.unknownSpeedIsParked, isTrue);
   });
 

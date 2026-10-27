@@ -21,11 +21,11 @@ The BM2 console over the box's native USB (0x303A:0x1001), on the
 - A refused open says "Another app has the relay box" (the BM2 phone app
   filters the same VID:PID).
 
-## Not yet
+## No BLE
 
-- `NusNodeTransport` (BLE Nordic UART on `flutter_reactive_ble`, shared with
-  the charger). Deferred: the box's BLE console has open firmware bugs
-  (`ble mode off` reboots the box; OTA fails while BLE advertises; bench
-  2026-10-27), so Cart Dash does not depend on it yet.
-- Transport choice (Auto / USB only / BLE only) follows with the BLE
-  transport.
+USB is the only link (owner, 2026-10-27): the box is wired to a head-unit USB
+port through the hub it shares with the EXCAR cable, and Cart Dash never talks
+to it over BLE. There is no NUS transport and no transport choice. If the
+port lists no USB devices at all (the head unit flipped it to device mode,
+`persist.sys.qf.usb.debug`), the transport reports "No USB host" rather than
+"not attached".

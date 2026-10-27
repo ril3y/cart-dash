@@ -249,43 +249,20 @@ class AccessoryMap {
 
   final List<AccessoryConfig> accessories;
 
-  /// The default wiring for the six-channel board: headlights first, the
+  /// The default wiring for the six-channel board: low beams first, the
   /// horn kept off the GPIO45/46 strap pins (CH5/CH6) until the P3
-  /// power-up click test (spec §9). Every restore policy is `never`.
-  static final AccessoryMap defaults = AccessoryMap(const [
-    AccessoryConfig(
-        id: 'light.headlights',
-        label: 'Headlights',
-        icon: 'headlight',
-        provider: RelayChannel('RELAY_1'),
-        lockWhileMoving: true),
-    AccessoryConfig(
-        id: 'light.overhead',
-        label: 'Overhead LEDs',
-        icon: 'strip',
-        provider: RelayChannel('RELAY_2'),
-        showOnHome: true),
-    AccessoryConfig(
-        id: 'light.underglow',
-        label: 'Underglow',
-        icon: 'underglow',
-        provider: RelayChannel('RELAY_3'),
-        showOnHome: true),
-    AccessoryConfig(
-        id: 'horn',
-        label: 'Horn',
-        icon: 'horn',
-        provider: RelayChannel('RELAY_4'),
-        kind: AccessoryKind.momentary,
-        tier: AccessoryTier.guarded),
-    AccessoryConfig(
-        id: 'aux.fan',
-        label: 'Fan',
-        icon: 'fan',
-        provider: RelayChannel('RELAY_5'),
-        showOnHome: true),
-    AccessoryConfig(
-        id: 'aux.1', label: 'Aux 1', provider: RelayChannel('RELAY_6')),
+  /// power-up click test (spec §9). Every restore policy is `never`. The
+  /// owner gives each relay its function in Settings › Relay box.
+  static final AccessoryMap defaults = AccessoryMap([
+    for (final (id, role) in const [
+      ('light.low_beam', 'RELAY_1'),
+      ('light.high_beam', 'RELAY_2'),
+      ('light.running', 'RELAY_3'),
+      ('horn', 'RELAY_4'),
+      ('light.rope', 'RELAY_5'),
+      ('light.overhead', 'RELAY_6'),
+    ])
+      AccessoryCatalog.config(id, RelayChannel(role)),
   ]);
 
   AccessoryConfig? operator [](String id) {
@@ -338,4 +315,72 @@ T _enum<T extends Enum>(List<T> values, Object? v, T fallback) {
     if (e.name == v) return e;
   }
   throw FormatException('unknown value "$v"');
+}
+
+/// What each function in the closed catalog ([Keys.accessoryIds]) is by
+/// default: its label, icon, kind and policy. Giving a relay a function in
+/// Settings starts from this; the owner can change any of it.
+abstract final class AccessoryCatalog {
+  /// [id]'s defaults, wired to [provider].
+  ///
+  /// Low and high beams are taps to turn on and a hold to turn off while
+  /// moving (`lockWhileMoving`); they stay off the Home widget. The horn is
+  /// momentary and guarded; the garage door a guarded trigger. Running,
+  /// rope, overhead and underglow lights are comfort toggles offered on
+  /// the Home widget.
+  static AccessoryConfig config(String id, AccessoryProvider provider) {
+    if (!Keys.accessoryIds.contains(id)) {
+      throw ArgumentError.value(id, 'id', 'not in the accessory catalog');
+    }
+    final (label, icon) = labelOf(id);
+    return switch (id) {
+      'light.low_beam' || 'light.high_beam' => AccessoryConfig(
+          id: id,
+          label: label,
+          icon: icon,
+          provider: provider,
+          lockWhileMoving: true),
+      'horn' => AccessoryConfig(
+          id: id,
+          label: label,
+          icon: icon,
+          provider: provider,
+          kind: AccessoryKind.momentary,
+          tier: AccessoryTier.guarded),
+      'garage.door' => AccessoryConfig(
+          id: id,
+          label: label,
+          icon: icon,
+          provider: provider,
+          kind: AccessoryKind.trigger,
+          tier: AccessoryTier.guarded),
+      'light.running' ||
+      'light.rope' ||
+      'light.overhead' ||
+      'light.underglow' =>
+        AccessoryConfig(
+            id: id,
+            label: label,
+            icon: icon,
+            provider: provider,
+            showOnHome: true),
+      _ =>
+        AccessoryConfig(id: id, label: label, icon: icon, provider: provider),
+    };
+  }
+
+  /// The default label and icon name of [id].
+  static (String, String) labelOf(String id) => switch (id) {
+        'light.low_beam' => ('Low beams', 'low_beam'),
+        'light.high_beam' => ('High beams', 'high_beam'),
+        'light.running' => ('Running lights', 'running'),
+        'light.rope' => ('Rope lights', 'rope'),
+        'light.overhead' => ('Overhead LEDs', 'strip'),
+        'light.underglow' => ('Underglow', 'underglow'),
+        'aux.fan' => ('Fan', 'fan'),
+        'horn' => ('Horn', 'horn'),
+        'garage.door' => ('Garage door', 'garage'),
+        _ when id.startsWith('aux.') => ('Aux ${id.substring(4)}', 'switch'),
+        _ => (id, 'switch'),
+      };
 }

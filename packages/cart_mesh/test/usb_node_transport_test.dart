@@ -94,7 +94,13 @@ void main() {
     final t = UsbNodeTransport(host: host);
     await expectLater(t.open(), throwsA(isA<OpenFailed>()));
     expect(host.opens, 0);
-    expect(t.lastError, 'relay box not attached');
+    expect(t.lastError, 'Relay box not attached');
+  });
+
+  test('no USB devices at all: "No USB host"', () async {
+    final t = UsbNodeTransport(host: FakeHost([]));
+    await expectLater(t.open(), throwsA(isA<OpenFailed>()));
+    expect(t.lastOpenError, UsbNodeTransport.noUsbHost);
   });
 
   test('a busy port: "Another app has the relay box"', () async {

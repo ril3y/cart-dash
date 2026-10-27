@@ -208,10 +208,18 @@ abstract final class Keys {
   static const batteryAhSinceFull = 'battery.ah_since_full';
 
   // accessory.*  (the relay box readback; one pair per catalog id)
-  /// The closed accessory catalog. An id is `<group>.<name>` or a bare
-  /// name; its keys are `accessory.<id>` and `accessory.<id>_src`.
+  /// The closed accessory catalog: the FUNCTIONS a relay can be given
+  /// (owner, 2026-10-27: "running lights, low beams, high beams, LED rope
+  /// lights"). An id is `<group>.<name>` or a bare name; its keys are
+  /// `accessory.<id>` and `accessory.<id>_src`, published from the relay
+  /// box's readback only, never from a tap. The launcher draws the lights
+  /// and telltales from them; mini apps read them with
+  /// `vehicle.accessory.read`.
   static const List<String> accessoryIds = [
-    'light.headlights',
+    'light.low_beam',
+    'light.high_beam',
+    'light.running',
+    'light.rope',
     'light.overhead',
     'light.underglow',
     'aux.fan',
@@ -475,7 +483,8 @@ abstract final class Keys {
         description: 'off | sim | bridge | ready | yielded | unbound | '
             'wrong_box | misconfigured | offline'),
     const KeySpec(relayTransport, ValueKind.text,
-        description: 'usb | ble | none: how the head unit reaches the box'),
+        description: 'usb | none: the box is wired to a head-unit USB '
+            'port (USB-only)'),
     const KeySpec(meshLink, ValueKind.text,
         description: 'off | ready | offline: the mesh radio (the relay box)'),
     const KeySpec(meshUnread, ValueKind.number,

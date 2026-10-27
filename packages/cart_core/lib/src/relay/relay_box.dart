@@ -17,17 +17,14 @@ import 'message_store.dart';
 import 'motion.dart';
 import 'ports.dart';
 
-/// Opens the transport to the relay box (the USB serial port today, BLE
-/// NUS later). Opaque: `cart_mesh` builds one for the app, and nothing
-/// outside cart_core can get the transport back out of it.
+/// Opens the transport to the relay box: its USB serial port, the only
+/// link (owner, 2026-10-27: USB-only, never BLE). Opaque: `cart_mesh`
+/// builds one for the app, and nothing outside cart_core can get the
+/// transport back out of it.
 final class MeshConnector {
-  const MeshConnector(NodeTransport Function() open, {this.transport = 'usb'})
-      : _open = open;
+  const MeshConnector(NodeTransport Function() open) : _open = open;
 
   final NodeTransport Function() _open;
-
-  /// `usb` or `ble`.
-  final String transport;
 }
 
 /// What the relay box keeps between runs: Cart Dash's own settings (the
@@ -162,8 +159,7 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
         return RelayBox._(
             mode: mode,
             transport: 'usb',
-            session: MeshNodeSession(
-                transport: node, transportKind: 'usb', now: now),
+            session: MeshNodeSession(transport: node, now: now),
             writer: writer,
             bus: bus,
             store: store,
@@ -181,9 +177,8 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
                 '(cart_mesh: usbMeshConnector)'));
         return RelayBox._(
             mode: mode,
-            transport: c.transport,
-            session: MeshNodeSession(
-                transport: c._open(), transportKind: c.transport, now: now),
+            transport: 'usb',
+            session: MeshNodeSession(transport: c._open(), now: now),
             writer: writer,
             bus: bus,
             store: store,
@@ -195,7 +190,7 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
 
   final RelayMode mode;
 
-  /// `usb`, `ble` or `none`.
+  /// `usb` or `none`.
   final String transport;
   final MeshNodeSession? _session;
   final BusWriter _writer;
@@ -398,7 +393,7 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
 
   // ---- the headlight fallback --------------------------------------------
 
-  /// `body.lights` from the headlight relay's readback, for when the head
+  /// `body.lights` from the low-beam relay's readback, for when the head
   /// unit's ILL input is not live (spec §8, "Theme and caption").
   LightsInput get headlightsInput => _RelayHeadlights(_bus, _quality);
 
@@ -416,6 +411,7 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
       boxFingerprint:
           f?.publicKey == null ? null : BoxBinding.fingerprintOf(f!.publicKey!),
       ble: f?.ble,
+      detail: _link == 'offline' ? s?.lastOpenError : null,
       missingRoles: missingRoles,
       controllers: _controllers,
       detaches: s?.detaches ?? 0,
@@ -524,12 +520,12 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
   Future<void> reprovision() async => _session?.reprovision();
 }
 
-/// Mirrors `accessory.light.headlights` onto [LightsInput].
+/// Mirrors `accessory.light.low_beam` onto [LightsInput].
 class _RelayHeadlights implements LightsInput {
   _RelayHeadlights(this._bus, this.quality);
 
   final VehicleBus _bus;
-  static final _key = Keys.accessory('light.headlights');
+  static final _key = Keys.accessory('light.low_beam');
 
   @override
   final SignalQuality quality;

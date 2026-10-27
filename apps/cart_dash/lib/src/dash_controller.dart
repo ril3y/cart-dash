@@ -315,6 +315,7 @@ class DashController extends ChangeNotifier {
   void _followRelay(DashBackend backend) {
     unawaited(_relaySub?.cancel());
     _relayStatus = backend.relayStatus;
+    _noticeProducers.onRelayStatus(_relayStatus);
     _relaySub = backend.relayStatusChanges.listen((s) {
       _relayStatus = s;
       _noticeProducers.onRelayStatus(s);

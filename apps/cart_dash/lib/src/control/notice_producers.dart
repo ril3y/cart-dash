@@ -259,6 +259,23 @@ class NoticeProducers {
   /// The relay box's status changed (DashController follows the backend).
   void onRelayStatus(RelayStatus s) {
     if (_disposed) return;
+    // USB is the only link, shared with the EXCAR cable through the hub: a
+    // port flipped to device mode takes the box (and the cable) down.
+    final noHost = s.detail?.startsWith('No USB host') ?? false;
+    if (noHost) {
+      center.post(
+          kind: 'relay',
+          severity: NoticeSeverity.attention,
+          title: 'No USB host',
+          body: "The head unit's USB port lists no devices, so the relay box "
+              'and the controller cable are both unreachable. Check the USB '
+              'debug setting (persist.sys.qf.usb.debug) and the hub.',
+          route: _relayRoute,
+          sticky: true,
+          dedupeKey: 'relay.nousbhost');
+    } else {
+      center.unstick('relay.nousbhost');
+    }
     if (s.bleOpen != _bleOpen) {
       _bleOpen = s.bleOpen;
       if (s.bleOpen) {
@@ -266,8 +283,8 @@ class NoticeProducers {
             kind: 'relay',
             severity: NoticeSeverity.safety,
             title: 'Relay box BLE is open',
-            body: 'Anyone nearby can reach its console. Set a PIN over USB on '
-                'the bench, then pair the head unit.',
+            body: 'Anyone nearby can reach its console. Turn its BLE console '
+                'off over USB on the bench (the box is USB-only).',
             route: _relayRoute,
             sticky: true,
             dedupeKey: 'relay.bleopen');
