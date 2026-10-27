@@ -9,7 +9,6 @@ import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
-import 'package:cart_dash/src/lighting/darkness.dart';
 import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
@@ -409,7 +408,6 @@ DashController controllerFor(
   WeatherService? weather,
   Listenable? homeKey,
   LightingAutoSettings? lightingAuto,
-  DarknessSource? darkness,
 }) =>
     DashController(
       backend: backend,
@@ -435,10 +433,8 @@ DashController controllerFor(
       homeKey: homeKey,
       // Automations off unless a test turns them on: they would add their
       // own commands to every relay test.
-      lightingAuto: lightingAuto ??
-          LightingAutoSettings.memory(
-              runningLights: false, autoHeadlights: false),
-      darkness: darkness,
+      lightingAuto:
+          lightingAuto ?? LightingAutoSettings.memory(runningLights: false),
       // Never the network in tests: a drawn grid.
       mapTiles: const MapTiles.grid(),
     );
@@ -765,8 +761,7 @@ class _FakeWatch implements AccessoryWatch {
 /// the readback on the bus, as the box would. [pending] holds commands in
 /// flight; [outcome] picks how they end.
 class FakeAccessoryPort implements AccessoryCommandPort {
-  FakeAccessoryPort(this._put, {AccessoryMap? map})
-      : map = map ?? AccessoryMap.defaults;
+  FakeAccessoryPort(this._put, {AccessoryMap? map}) : map = map ?? kSix;
 
   final void Function(Map<String, Object?> values) _put;
   AccessoryMap map;
@@ -1067,8 +1062,22 @@ RelayStatus readyRelay({BlePosture ble = BlePosture.pinSet}) => RelayStatus(
 Map<String, Object?> relayReady({Map<String, bool> on = const {}}) => {
       Keys.relayLink: 'ready',
       Keys.relayTransport: 'usb',
-      for (final a in AccessoryMap.defaults.accessories) ...{
+      for (final a in kSix.accessories) ...{
         Keys.accessory(a.id): on[a.id] ?? false,
         Keys.accessorySource(a.id): 'self',
       },
     };
+
+/// Six switched functions, all active-high: the relay screens' fixture (the
+/// shipped default map has two relays and the sensed low beams).
+final kSix = AccessoryMap([
+  for (final (id, role) in const [
+    ('light.low_beam', 'RELAY_1'),
+    ('light.high_beam', 'RELAY_2'),
+    ('light.running', 'RELAY_3'),
+    ('horn', 'RELAY_4'),
+    ('light.rope', 'RELAY_5'),
+    ('light.overhead', 'RELAY_6'),
+  ])
+    AccessoryCatalog.config(id, RelayChannel(role)).copyWith(activeLow: false),
+]);

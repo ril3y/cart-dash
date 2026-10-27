@@ -11,29 +11,31 @@ void main() {
   late CartAssets assets;
   setUpAll(() async => assets = await loadPackageAssets());
 
-  test('relay=sim: a bound six-relay box; headlights drive body.lights',
-      () async {
+  test(
+      'relay=sim: the default map; the headlights stay the ILL input '
+      '(the sim toggle), never a relay', () async {
     final core = CartCore.create(
         config: const SourceConfig(relay: RelayMode.sim), assets: assets);
     core.start();
     final bus = core.bus;
-    expect(core.simLights, isNull,
-        reason: 'body.lights follows the headlight relay');
+    expect(core.simLights, isNotNull,
+        reason: 'body.lights is the ILL input (here its simulator)');
     await waitFor(() => bus.text(Keys.relayLink) == 'ready',
         timeout: const Duration(seconds: 10), what: 'relay ready');
     expect(bus.latest(Keys.relayLink)!.quality, SignalQuality.sim);
     expect(core.relayStatus.mode, 'sim');
     expect(core.relayStatus.binding?.nodeId, core.relayStatus.boxNodeId);
-    await waitFor(() => bus.value(Keys.accessory('light.low_beam')) == false,
-        what: 'first readback');
+    await waitFor(() => bus.value(Keys.accessory('light.running')) == true,
+        what: 'running lights on through NC');
     final port = core.accessoryCommands;
-    expect(port.accessories, hasLength(6));
-    final r = await port.set('light.low_beam', on: true);
+    expect(port.accessories.map((a) => a.id),
+        ['light.running', 'light.rope', 'light.low_beam']);
+    final r = await port.set('light.rope', on: true);
     expect(r.ok, isTrue, reason: '$r');
-    expect(bus.value(Keys.accessory('light.low_beam')), isTrue);
-    await waitFor(() => bus.value(Keys.bodyLights) == true,
-        what: 'body.lights from the relay');
-    expect(bus.latest(Keys.bodyLights)!.source, 'relay');
+    expect(bus.value(Keys.accessory('light.rope')), isTrue);
+    core.simLights!.set(true);
+    expect(bus.value(Keys.bodyLights), isTrue);
+    expect(bus.latest(Keys.bodyLights)!.source, isNot('relay'));
     expect(bus.text(Keys.meshLink), 'ready');
     expect(core.meshMessages.sendBlockedReason, isNull);
     await core.stop();
@@ -47,7 +49,7 @@ void main() {
     expect(core.bus.text(Keys.relayTransport), 'none');
     expect(core.bus.text(Keys.meshLink), 'off');
     expect(core.simLights, isNotNull);
-    final r = await core.accessoryCommands.set('light.high_beam', on: true);
+    final r = await core.accessoryCommands.set('light.rope', on: true);
     expect(r.outcome, AccessoryOutcome.refused);
     expect(r.message, contains('No relay box'));
     expect(() => core.meshMessages.send(kEveryone, 'hi'),
@@ -73,16 +75,19 @@ void main() {
   });
 
   group('AccessoryMap', () {
-    test('defaults: six relays, low beams first, horn off the strap pins', () {
+    test(
+        'defaults: running lights (inverted) and rope on CH1/CH2, low '
+        'beams sensed', () {
       final m = AccessoryMap.defaults;
-      expect(m.accessories.first.id, 'light.low_beam');
-      expect(m.accessories.first.lockWhileMoving, isTrue);
-      expect(m.roles, kRelayRoles);
-      expect(m['horn']!.role, isNot(anyOf('RELAY_5', 'RELAY_6')));
-      expect(m['horn']!.kind, AccessoryKind.momentary);
-      expect(m['horn']!.tier, AccessoryTier.guarded);
+      expect(m.accessories.map((a) => a.id),
+          ['light.running', 'light.rope', 'light.low_beam']);
+      expect(m.roles, ['RELAY_1', 'RELAY_2']);
+      expect(m['light.running']!.activeLow, isTrue, reason: 'NC, fail-on');
+      expect(m['light.rope']!.activeLow, isFalse);
+      expect(m['light.low_beam']!.provider, const SensedInput('ill'));
       expect(m.accessories.map((a) => a.restore),
           everyElement(RestorePolicy.never));
+      expect(AccessoryMap.fromJson(m.toJson()).toJson(), m.toJson());
     });
 
     test('catalog: every function has defaults; beams lock while moving', () {

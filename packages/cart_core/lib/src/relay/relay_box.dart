@@ -5,7 +5,6 @@ import 'package:bm2_client/bm2_client.dart' show CommandError, NodeTransport;
 import 'package:bm2_client/testing.dart' show FakeNode;
 import 'package:vehicle_bus/vehicle_bus.dart';
 
-import '../lights.dart';
 import '../source_mode.dart' show RelayMode;
 import 'accessory_map.dart';
 import 'accessory_service.dart';
@@ -101,7 +100,6 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
     BoxBinding? simBinding,
   })  : _session = session,
         _writer = writer,
-        _bus = bus,
         _store = store,
         _quality = quality,
         _now = clock,
@@ -206,7 +204,6 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
   final String transport;
   final MeshNodeSession? _session;
   final BusWriter _writer;
-  final VehicleBus _bus;
   final RelayBoxStore _store;
   final SignalQuality _quality;
   final DateTime Function() _now;
@@ -413,12 +410,6 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
   @override
   Set<String> get boxRoles => _facts?.roles ?? const {};
 
-  // ---- the headlight fallback --------------------------------------------
-
-  /// `body.lights` from the low-beam relay's readback, for when the head
-  /// unit's ILL input is not live (spec §8, "Theme and caption").
-  LightsInput get headlightsInput => _RelayHeadlights(_bus, _quality);
-
   // ---- BoxAdminPort ------------------------------------------------------
 
   @override
@@ -536,40 +527,4 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
 
   @override
   Future<void> reprovision() async => _session?.reprovision();
-}
-
-/// Mirrors `accessory.light.low_beam` onto [LightsInput].
-class _RelayHeadlights implements LightsInput {
-  _RelayHeadlights(this._bus, this.quality);
-
-  final VehicleBus _bus;
-  static final _key = Keys.accessory('light.low_beam');
-
-  @override
-  final SignalQuality quality;
-
-  @override
-  String get source => 'relay';
-
-  @override
-  bool? get current => _bus.latest(_key)?.asBool;
-
-  @override
-  Stream<bool> get changes {
-    BusSubscription? sub;
-    StreamSubscription<SignalBatch>? listen;
-    late final StreamController<bool> c;
-    c = StreamController<bool>(onListen: () {
-      final s = sub = _bus.subscribe([_key], replayLatest: false);
-      listen = s.batches.listen((b) {
-        final v = b[_key]?.asBool;
-        if (v != null) c.add(v);
-      });
-    }, onCancel: () async {
-      await listen?.cancel();
-      await sub?.cancel();
-      await c.close();
-    });
-    return c.stream;
-  }
 }

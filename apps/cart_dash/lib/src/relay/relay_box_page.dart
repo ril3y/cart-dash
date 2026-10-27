@@ -175,10 +175,7 @@ class _RelayBoxPageState extends State<RelayBoxPage> {
 
     return [
       if (other) ...[
-        Text(
-            bound == null
-                ? 'A relay box is attached (${s.boxFingerprint})'
-                : 'A different relay box is attached (${s.boxFingerprint})',
+        Text(bound == null ? 'Relay box not in use' : 'Different relay box',
             key: const Key('relay.other'),
             style: t.body.copyWith(fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
@@ -265,8 +262,6 @@ class _StatusCard extends StatelessWidget {
     final t = context.type;
     final s = status;
     final link = context.bus.text(Keys.relayLink) ?? s.link;
-    String id(String? nodeId, String? fp) =>
-        nodeId == null ? '—' : '$nodeId · key $fp';
     final (bleText, bleColor) = switch (s.ble) {
       // USB-only (owner, 2026-10-27): the box's BLE console should be off.
       BlePosture.off => ('Off', p.textDim),
@@ -305,29 +300,24 @@ class _StatusCard extends StatelessWidget {
               style: t.small),
         ]),
         const SizedBox(height: 12),
-        row('Link', s.transport == 'none' ? '—' : 'USB'),
+        // Minimal copy (owner, 2026-10-27): "Connected" says it; the node
+        // is a detail, and anything else shows only when it matters.
         if (s.detail != null)
           row('Why', s.detail!,
               color: p.warn, key: const Key('relay.status.detail')),
-        row(
-            'Bound to',
-            switch (s.binding) {
-              final b? when b.automatic =>
-                'Bound automatically · ${b.nodeId} · key ${b.fingerprint}',
-              final b => id(b?.nodeId, b?.fingerprint),
-            },
+        row('Node', s.binding?.nodeId ?? s.boxNodeId ?? '—',
             key: const Key('relay.status.bound')),
-        if (s.boxNodeId != null && s.boxNodeId != s.binding?.nodeId)
-          row('Attached', id(s.boxNodeId, s.boxFingerprint), color: p.warn),
-        row('BLE console', bleText,
-            color: bleColor, key: const Key('relay.status.ble')),
+        if (s.ble != null && s.ble != BlePosture.off)
+          row('BLE', bleText,
+              color: bleColor, key: const Key('relay.status.ble')),
         if (s.missingRoles.isNotEmpty)
           row('Not on this box', (s.missingRoles.toList()..sort()).join(', '),
               color: p.warn),
-        row(
-            'Since key-on',
-            '${s.detaches} detaches · ${s.timeouts} timeouts · '
-                '${s.reboots} box restarts'),
+        if (s.detaches + s.timeouts + s.reboots > 0)
+          row(
+              'Since key-on',
+              '${s.detaches} drops · ${s.timeouts} timeouts · '
+                  '${s.reboots} restarts'),
         if (s.bleOpen)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -350,12 +340,12 @@ class _StatusCard extends StatelessWidget {
   }
 
   static String _linkWords(String link) => switch (link) {
-        'ready' => 'Ready',
+        'ready' => 'Connected',
         'yielded' => 'Another device has it',
-        'unbound' => 'New relay box found',
-        'wrong_box' => "Not this cart's box",
-        'misconfigured' => 'Ready, some channels missing',
-        'offline' => 'Offline',
+        'unbound' => 'Not in use',
+        'wrong_box' => 'Different relay box',
+        'misconfigured' => 'Connected',
+        'offline' => 'Not connected',
         _ => 'Off',
       };
 }
@@ -627,7 +617,11 @@ class _ChannelEditorState extends State<_ChannelEditor> {
           ),
           _Toggle(
             key: const Key('relay.edit.activeLow'),
-            title: 'Active low (inverting driver)',
+            title: 'Wired through NC (inverted)',
+            sub: 'For lights that must stay on if the relay box or the head '
+                "unit is off (running lights): wire them to the relay's NC "
+                'contact and turn this on. The dash turns them off by '
+                'energising the relay.',
             value: a.activeLow,
             onChanged: (v) => setState(() => _a = a.copyWith(activeLow: v)),
           ),

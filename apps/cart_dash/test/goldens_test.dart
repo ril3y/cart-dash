@@ -12,7 +12,6 @@ import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/controller/power_monitor.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
-import 'package:cart_dash/src/lighting/darkness.dart';
 import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/registry.dart';
@@ -429,8 +428,8 @@ void main() {
     c.dispose();
   });
 
-  // Lighting's automations: the status line (daytime running lights on,
-  // auto headlights waiting for dusk), and the Automatic settings.
+  // Lighting's automation: the status line (daytime running lights on with
+  // the key), and the Automatic settings.
   for (final dialog in [false, true]) {
     final name = dialog ? 'lighting_auto_settings_day' : 'lighting_auto_day';
     testWidgets(name, (tester) async {
@@ -441,8 +440,7 @@ void main() {
       final c = controllerFor(b,
           app: 'builtin.lighting',
           theme: ThemeChoice.day,
-          lightingAuto: LightingAutoSettings.memory(),
-          darkness: GoldenDark());
+          lightingAuto: LightingAutoSettings.memory());
       await pumpDash(tester, c);
       await tester.pump(const Duration(milliseconds: 600));
       if (dialog) {
@@ -455,6 +453,26 @@ void main() {
     });
   }
 
+  // The shipped map (owner, 2026-10-27): running lights (inverted, on
+  // through NC) and rope lights on the box; the low beams sensed from the
+  // dash switch, a read-only tile.
+  testWidgets('lighting_default (night)', (tester) async {
+    final b =
+        FakeBackend(config: const SourceConfig(relay: RelayMode.sim), values: {
+      ...parked(lights: true),
+      Keys.relayLink: 'ready',
+      Keys.accessory('light.running'): true,
+      Keys.accessory('light.rope'): false,
+    });
+    b.accessories.map = AccessoryMap.defaults;
+    b.admin.setStatus(readyRelay());
+    final c = controllerFor(b, app: 'builtin.lighting');
+    await pumpDash(tester, c);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/lighting_default_night.png'));
+    c.dispose();
+  });
+
   // The box offline: every tile Stale (hatched, with its age), the header
   // says the dash switch still works.
   testWidgets('lighting_relay_offline (day)', (tester) async {
@@ -463,7 +481,7 @@ void main() {
       ...parked(),
       ...relayReady(on: {'light.low_beam': true}),
     }, stale: {
-      for (final a in AccessoryMap.defaults.accessories) Keys.accessory(a.id)
+      for (final a in kSix.accessories) Keys.accessory(a.id)
     });
     b
       ..put({Keys.relayLink: 'offline'})
@@ -689,12 +707,4 @@ Future<void> settleTiles(WidgetTester tester,
     last = frame;
   }
   fail('the map tiles did not settle within $max');
-}
-
-/// Daylight, dusk at 6:41 pm.
-class GoldenDark implements DarknessSource {
-  @override
-  bool? isDark(DateTime now) => false;
-  @override
-  DateTime? nextChange(DateTime now) => DateTime(2026, 10, 17, 18, 41);
 }

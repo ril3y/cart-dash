@@ -246,8 +246,8 @@ class NoticeProducers {
         center.post(
             kind: 'relay',
             severity: NoticeSeverity.attention,
-            title: "Not this cart's relay box",
-            body: 'Nothing is switched. Settings › Relay box to bind it.',
+            title: 'Different relay box',
+            body: 'Use this box in Settings › Relay box.',
             route: _relayRoute,
             dedupeKey: 'relay.wrongbox');
     }

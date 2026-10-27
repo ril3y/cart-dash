@@ -398,10 +398,13 @@ class DriveTelltales extends StatelessWidget {
             key: const Key('status.headlights.tap'),
             label: 'Lighting',
             onTap: lights,
+            // The low beams, sensed from the dash switch (ILL): green, as on
+            // a car cluster.
             child: const HeadlampIcon(
                 key: Key('status.headlights'),
                 size: iconSize,
-                label: 'Headlights on')),
+                color: kLampGreen,
+                label: 'Low beams on')),
       if (running)
         StatusTap(
             key: const Key('status.running.tap'),

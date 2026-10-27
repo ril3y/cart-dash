@@ -303,15 +303,12 @@ class CartCore {
         clock: now);
     // Simulated lights and GPS only go with the simulated cart: on real
     // controller data a missing input stays missing (no made-up values).
-    // With a relay box, `body.lights` follows the headlight relay until
-    // the head unit's ILL input is wired.
+    // The headlights are the cart's own (its hand control and relays), so
+    // `body.lights` is the head unit's ILL input only, never a relay box
+    // readback (owner, 2026-10-27).
     final simCart = config.excar == SourceMode.sim;
-    final input = lights ??
-        (config.relay != RelayMode.off
-            ? relay.headlightsInput
-            : simCart
-                ? SimLightsToggle()
-                : const NoLightsInput());
+    final input =
+        lights ?? (simCart ? SimLightsToggle() : const NoLightsInput());
     final gps = location?.call() ??
         (simCart
             ? SimLocationSource(
