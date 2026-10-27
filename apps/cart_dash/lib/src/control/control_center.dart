@@ -21,9 +21,8 @@ import 'system_bars.dart';
 ///   (a [ControlCenter]), the shade guard and the brightness;
 /// - [ControlCenterPull] around the top bar: a pull down that starts in
 ///   the bar opens it, following the finger;
-/// - [ControlCenterLayer] over the body: the panel slides down over the
-///   content side only, never over the driving info (the stage or the
-///   driving HUD), whichever side that is ([infoOnRight], [keepOut]).
+/// - [ControlCenterLayer] over the body: the panel slides down across the
+///   whole screen, over the stage and the driving HUD too.
 ///
 /// The panel follows the finger 1:1, like a phone's shade: [anim] holds how
 /// many pixels of it are revealed (0 closed, [panelHeight] open, more is a
@@ -211,21 +210,11 @@ class ControlCenterScope extends InheritedNotifier<ControlCenter> {
 /// starts the shade guard (Android).
 ///
 /// It also lays the [ControlCenterLayer] over [child] from [top] down (the
-/// shell's body, below the top bar), keeping clear of the driving info
-/// ([infoWidth], on the right with [infoOnRight]) and of the driving HUD
-/// ([keepOut], in the layer's coordinates: the body below [top]).
+/// shell's body, below the top bar), across the whole screen.
 class ControlCenterHost extends StatefulWidget {
   const ControlCenterHost(
-      {super.key,
-      required this.child,
-      required this.infoWidth,
-      this.infoOnRight = false,
-      this.keepOut,
-      this.top = StatusBar.height});
+      {super.key, required this.child, this.top = StatusBar.height});
   final Widget child;
-  final double infoWidth;
-  final bool infoOnRight;
-  final Rect? keepOut;
   final double top;
 
   @override
@@ -314,10 +303,7 @@ class _ControlCenterHostState extends State<ControlCenterHost>
             right: 0,
             top: widget.top,
             bottom: 0,
-            child: ControlCenterLayer(
-                infoWidth: widget.infoWidth,
-                infoOnRight: widget.infoOnRight,
-                keepOut: widget.keepOut),
+            child: const ControlCenterLayer(),
           ),
         ]),
       );
@@ -392,57 +378,21 @@ class ControlCenterDrag extends StatelessWidget {
   }
 }
 
-/// Where the Control Center may draw in an [area] (the shell below the top
-/// bar): everything but the driving-info strip ([infoWidth] px on the left,
-/// or on the right with [infoOnRight]), and the columns beside a [keepOut]
-/// rect (the driving HUD over a focused app): the region stops short of it
-/// on its side, so neither the scrim nor the panel ever covers it.
-Rect controlCenterRegion(Size area,
-    {required double infoWidth, bool infoOnRight = false, Rect? keepOut}) {
-  final w = (area.width - infoWidth).clamp(0.0, area.width);
-  var r = infoOnRight
-      ? Rect.fromLTWH(0, 0, w, area.height)
-      : Rect.fromLTWH(area.width - w, 0, w, area.height);
-  if (keepOut != null && r.overlaps(keepOut)) {
-    // Keep the wider side of the region beside the rect.
-    final leftPart = keepOut.left - r.left, rightPart = r.right - keepOut.right;
-    r = leftPart >= rightPart
-        ? Rect.fromLTRB(r.left, r.top, keepOut.left, r.bottom)
-        : Rect.fromLTRB(keepOut.right, r.top, r.right, r.bottom);
-  }
-  return r;
-}
-
-/// The panel's horizontal extent inside [region]: [kPanelMargin] from its
-/// edges, at most [kPanelMaxWidth], centred.
-Rect controlCenterPanelRect(Rect region, double height) {
-  final w = (region.width - 2 * kPanelMargin).clamp(0.0, kPanelMaxWidth);
-  return Rect.fromLTWH(region.left + (region.width - w) / 2, 0, w,
-      height.clamp(0, region.height));
-}
+/// The panel's extent in the [area] below the top bar: the whole width
+/// less [kPanelMargin] each side (owner, 2026-10-27: "an overlay for the
+/// whole screen not just on one side").
+Rect controlCenterPanelRect(Size area, double height) => Rect.fromLTWH(
+    kPanelMargin,
+    0,
+    (area.width - 2 * kPanelMargin).clamp(0.0, area.width),
+    height.clamp(0, area.height));
 
 const double kPanelMargin = 12;
-const double kPanelMaxWidth = 780;
 
 /// The panel over the body (below the top bar), drawn only while open or
-/// moving. It never covers the driving info: the scrim and the panel stay
-/// inside [controlCenterRegion].
+/// moving: a scrim over the whole screen and the panel across it.
 class ControlCenterLayer extends StatelessWidget {
-  const ControlCenterLayer(
-      {super.key,
-      required this.infoWidth,
-      this.infoOnRight = false,
-      this.keepOut});
-
-  /// Width of the always-on driving info strip (the stage on Home; 0, or
-  /// the rail on the right, when an app is focused).
-  final double infoWidth;
-
-  /// The driving info is on the right (the driver-info-side setting).
-  final bool infoOnRight;
-
-  /// The driving HUD over a focused app: never covered.
-  final Rect? keepOut;
+  const ControlCenterLayer({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -450,9 +400,8 @@ class ControlCenterLayer extends StatelessWidget {
     if (scope == null) return const SizedBox.shrink();
     final c = scope.center;
     return LayoutBuilder(builder: (context, box) {
-      final region = controlCenterRegion(box.biggest,
-          infoWidth: infoWidth, infoOnRight: infoOnRight, keepOut: keepOut);
-      final panel = controlCenterPanelRect(region, region.height);
+      final region = Offset.zero & box.biggest;
+      final panel = controlCenterPanelRect(box.biggest, region.height);
       return AnimatedBuilder(
         animation: c.anim,
         builder: (context, _) {
@@ -462,8 +411,7 @@ class ControlCenterLayer extends StatelessWidget {
           }
           final t = c.progress;
           return Stack(children: [
-            // Tap outside the panel (on the content side) closes it; a drag
-            // there moves it too.
+            // Tap outside the panel closes it; a drag there moves it too.
             Positioned.fromRect(
               rect: region,
               child: ControlCenterDrag(

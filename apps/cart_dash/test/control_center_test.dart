@@ -17,9 +17,6 @@ import 'package:cart_dash/src/head_unit/audio/sound_page.dart' show kSoundAppId;
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/settings.dart';
-import 'package:cart_dash/src/shell/driving_hud.dart';
-import 'package:cart_dash/src/shell/rail.dart';
-import 'package:cart_dash/src/shell/shell_scaffold.dart';
 import 'package:cart_dash/src/weather/weather_service.dart';
 import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:cart_log/cart_log.dart';
@@ -516,86 +513,40 @@ void main() {
       c.dispose();
     });
 
-    testWidgets(
-        'never over the driving info: the stage on Home, the '
-        'HUD when focused', (tester) async {
+    testWidgets('an overlay across the whole screen, below the top bar',
+        (tester) async {
       final c = await pumpDash(tester,
           controllerFor(FakeBackend(values: parked()), media: FakeMedia()));
-      await pullOpen(tester);
-      var r = tester.getRect(byKey('control.panel'));
-      expect(r.left, greaterThanOrEqualTo(ShellScaffold.stageWidth));
-      expect(tester.getRect(byKey('control.scrim')).left,
-          greaterThanOrEqualTo(ShellScaffold.stageWidth));
-      expect(r.top, greaterThanOrEqualTo(56), reason: 'the top bar stays');
-      // The stage stays live: a tap there is not "outside".
-      await tester.tapAt(const Offset(200, 400));
-      await tick(tester);
-      expect(panelOpen(tester), isTrue);
-      c.open('builtin.trip');
-      await tick(tester);
-      await pullOpen(tester);
-      r = tester.getRect(byKey('control.panel'));
-      final hud = tester.getRect(find.byType(DrivingHud));
-      expect(r.overlaps(hud), isFalse);
-      expect(tester.getRect(byKey('control.scrim')).overlaps(hud), isFalse);
-      c.dispose();
-    });
-
-    test('the region excludes the info side, on either side', () {
-      const area = Size(1280, 664);
-      for (final right in [false, true]) {
-        for (final info in [ShellScaffold.stageWidth, Rail.width]) {
-          final region =
-              controlCenterRegion(area, infoWidth: info, infoOnRight: right);
-          final infoRect = right
-              ? Rect.fromLTWH(area.width - info, 0, info, area.height)
-              : Rect.fromLTWH(0, 0, info, area.height);
-          final panel = controlCenterPanelRect(region, 600);
-          expect(panel.overlaps(infoRect), isFalse,
-              reason: 'info $info on the ${right ? 'right' : 'left'}');
-          expect(region.overlaps(infoRect), isFalse);
-          expect(panel.width, greaterThan(400));
+      for (final app in [null, 'builtin.trip']) {
+        if (app != null) {
+          c.open(app);
+          await tick(tester);
         }
+        await pullOpen(tester);
+        final r = tester.getRect(byKey('control.panel'));
+        expect(r.left, kPanelMargin, reason: '$app');
+        expect(r.right, 1280 - kPanelMargin, reason: '$app');
+        expect(r.top, greaterThanOrEqualTo(56), reason: 'the top bar stays');
+        final scrim = tester.getRect(byKey('control.scrim'));
+        expect(scrim.left, 0);
+        expect(scrim.right, 1280);
+        // Wide: the notifications sit beside the tiles.
+        expect(tester.getRect(byKey('control.tile.daynight')).right,
+            lessThan(tester.getTopLeft(find.text('NOTIFICATIONS')).dx));
+        // A tap over the stage (outside the panel) closes it.
+        await tester.tapAt(const Offset(1100, 700));
+        await tick(tester);
+        expect(panelOpen(tester), isFalse);
       }
+      c.dispose();
     });
 
-    testWidgets('info side on the right: the panel stays left of it',
-        (tester) async {
-      tester.view.physicalSize = const Size(1280, 720);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final c =
-          controllerFor(FakeBackend(values: parked()), media: FakeMedia());
-      final key = GlobalKey();
-      await tester.pumpWidget(DashScope(
-        controller: c,
-        child: BusScope(
-          model: c.bus,
-          child: CartTheme(
-            palette: CartPalette.day,
-            child: MaterialApp(
-              home: Material(
-                child: ControlCenterHost(
-                  key: key,
-                  infoWidth: ShellScaffold.stageWidth,
-                  infoOnRight: true,
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ));
-      final scope = tester
-          .element(find.byType(SizedBox).first)
-          .dependOnInheritedWidgetOfExactType<ControlCenterScope>()!;
-      scope.center.open();
-      await tick(tester);
-      final r = tester.getRect(byKey('control.panel'));
-      expect(r.right, lessThanOrEqualTo(1280 - ShellScaffold.stageWidth));
-      expect(tester.getRect(byKey('control.scrim')).right,
-          lessThanOrEqualTo(1280 - ShellScaffold.stageWidth));
-      c.dispose();
+    test('the panel spans the area less its margins', () {
+      final r = controlCenterPanelRect(const Size(1280, 664), 600);
+      expect(r.left, kPanelMargin);
+      expect(r.width, 1280 - 2 * kPanelMargin);
+      expect(r.height, 600);
+      expect(controlCenterPanelRect(const Size(1280, 300), 600).height, 300);
     });
 
     testWidgets('every tile acts on tap or opens its page', (tester) async {
@@ -1005,10 +956,10 @@ void main() {
       // its bottom 120 px below the top bar.
       final r = tester.getRect(byKey('control.panel'));
       expect(r.bottom, closeTo(56 + 120, 1));
-      await g.moveBy(const Offset(0, 80));
+      await g.moveBy(const Offset(0, 30));
       await tester.pump();
       expect(
-          tester.getRect(byKey('control.panel')).bottom, closeTo(56 + 200, 1));
+          tester.getRect(byKey('control.panel')).bottom, closeTo(56 + 150, 1));
       // Let go slowly short of half way: back up.
       await g.up();
       await tick(tester);

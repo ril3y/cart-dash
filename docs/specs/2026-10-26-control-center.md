@@ -208,3 +208,13 @@ Build after the info-side and top-bar rework lands, since both touch `status_bar
   - Disabling SystemUI.
   - The QF nav-bar props: no status-bar equivalent exists.
 
+### Full-width overlay (2026-10-27)
+
+- Owner: "the swipe edge i think it should be an overlay for the whole screen not just on one side."
+- The panel now spans the whole width below the top bar (12 px margins), and the scrim covers the
+  whole screen, the stage and the driving HUD included. This **replaces** the "never covers the
+  driving info" rule above; `controlCenterRegion` and the host's `infoWidth` / `infoOnRight` /
+  `keepOut` are gone.
+- From an inner width of 1000 px, the controls (glance, tiles, sliders; 720 px) sit on the left and the
+  notifications beside them, so the panel stays about 380 px tall. Narrower, it is one column as before.
+- The overscan from "System status bar" is applied on the owner's unit (setup guide, step 7).

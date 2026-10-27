@@ -33,6 +33,10 @@ class ControlPanel extends StatelessWidget {
   static const double sliderHeight = CartMetrics.touch;
   static const double noticeHeight = CartMetrics.touch;
 
+  /// From this inner width the notifications sit beside the controls,
+  /// which keep [controlsWidth].
+  static const double wideWidth = 1000, controlsWidth = 720;
+
   /// Notifications listed while moving (no scrolling).
   static const int drivingNotices = 3;
 
@@ -55,21 +59,51 @@ class ControlPanel extends StatelessWidget {
       builder: (context, _) {
         final moving = bus.moving;
         final tiles = controlTiles(dash: dash, bus: bus, dimmer: brightness);
+        final controls = [
+          _Glance(moving: moving, onClose: onClose),
+          const SizedBox(height: 12),
+          _Tiles(tiles: tiles, moving: moving, onClose: onClose),
+          const SizedBox(height: 12),
+          _Sliders(brightness: brightness, media: dash.media),
+        ];
+        final notices = _Notices(moving: moving, onClose: onClose);
         return Padding(
           key: Key(moving ? 'control.driving' : 'control.parked'),
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Glance(moving: moving, onClose: onClose),
-              const SizedBox(height: 12),
-              _Tiles(tiles: tiles, moving: moving, onClose: onClose),
-              const SizedBox(height: 12),
-              _Sliders(brightness: brightness, media: dash.media),
-              const SizedBox(height: 6),
-              Flexible(child: _Notices(moving: moving, onClose: onClose)),
-            ],
+          child: LayoutBuilder(
+            builder: (context, box) => box.maxWidth >= wideWidth
+                // Across the screen: the controls on the left, the
+                // notifications beside them, so the panel stays short.
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: controlsWidth,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [...controls, const SizedBox(height: 14)],
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [Flexible(child: notices)],
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ...controls,
+                      const SizedBox(height: 6),
+                      Flexible(child: notices),
+                    ],
+                  ),
           ),
         );
       },

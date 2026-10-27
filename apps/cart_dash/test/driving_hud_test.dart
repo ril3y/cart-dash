@@ -479,38 +479,20 @@ void main() {
 
   group('Control Center', () {
     for (final side in InfoSide.values) {
-      testWidgets('never over the HUD (${side.name})', (tester) async {
+      testWidgets('over the HUD, across the screen (${side.name})',
+          (tester) async {
         final c = await pumpDash(
             tester,
             controllerFor(FakeBackend(values: cruising()),
                 app: 'builtin.map', settings: sided(side)));
-        final hud = hudRect(tester);
         // Pull the bar down.
         await tester.dragFrom(const Offset(640, 20), const Offset(0, 500));
         await tick(tester);
         final panel = tester.getRect(find.byKey(const Key('control.panel')));
-        final scrim = tester.getRect(find.byKey(const Key('control.scrim')));
-        expect(panel.overlaps(hud), isFalse);
-        expect(scrim.overlaps(hud), isFalse);
-        expect(panel.width, greaterThan(600));
-        // The speed is still the topmost thing at its centre.
-        expect(find.byKey(const Key('hud.speed')), findsOneWidget);
+        expect(panel.overlaps(hudRect(tester)), isTrue);
+        expect(panel.width, 1280 - 2 * kPanelMargin);
         c.dispose();
       });
     }
-
-    test('the region keeps out of a rect on either side', () {
-      const area = Size(1280, 664);
-      for (final side in InfoSide.values) {
-        final hud = DrivingHud.rectIn(area, side);
-        final region = controlCenterRegion(area,
-            infoWidth: side == InfoSide.right ? Rail.width : 0,
-            infoOnRight: side == InfoSide.right,
-            keepOut: hud);
-        expect(region.overlaps(hud), isFalse, reason: side.name);
-        expect(controlCenterPanelRect(region, 600).overlaps(hud), isFalse);
-        expect(region.width, greaterThan(900));
-      }
-    });
   });
 }

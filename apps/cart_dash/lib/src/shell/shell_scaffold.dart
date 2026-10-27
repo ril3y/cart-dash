@@ -69,18 +69,9 @@ class ShellScaffold extends StatelessWidget {
             final pane = Expanded(
                 key: const Key('shell.pane'),
                 child: ContentPane(focus: focus, side: side, hud: hud));
-            // Control Center: its state and panel layer (over the content
-            // side only), and the pull-down on the top bar. It never covers
-            // the driving info: the stage (on the right with the rail), or
-            // the HUD's rect.
+            // Control Center: its state and panel layer (an overlay across
+            // the whole screen), and the pull-down on the top bar.
             return ControlCenterHost(
-              infoWidth: (focus ? 0 : stageWidth) +
-                  switch (side) {
-                    InfoSide.left => 0,
-                    InfoSide.right => Rail.width,
-                  },
-              infoOnRight: side == InfoSide.right,
-              keepOut: hud,
               top: StatusBar.height,
               child: Column(children: [
                 const ControlCenterPull(child: StatusBar()),

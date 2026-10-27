@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/settings_app.dart';
 import 'package:cart_dash/src/cart_profile.dart';
-import 'package:cart_dash/src/control/control_center.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -119,14 +118,6 @@ void main() {
           expect(r.left, greaterThanOrEqualTo(arch.left), reason: k);
           expect(r.right, lessThanOrEqualTo(arch.right), reason: k);
         }
-        // Control Center keeps clear of the info (and, on the right, the
-        // rail beside it): its region is the pane's.
-        final cc =
-            tester.widget<ControlCenterHost>(find.byType(ControlCenterHost));
-        final region = controlCenterRegion(const Size(1280, 664),
-            infoWidth: cc.infoWidth, infoOnRight: cc.infoOnRight);
-        expect(region.left, pane.left);
-        expect(region.right, side == InfoSide.left ? 1280 : pane.right);
         // The cart is never mirrored.
         for (final t in tester.widgetList<Transform>(find.ancestor(
             of: find.byKey(const Key('stage.art')),

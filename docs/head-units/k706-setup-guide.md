@@ -402,7 +402,7 @@ adb shell setprop persist.sys.qf.launcher com.android.launcher.city
 
 Then pick the launcher in Car Settings or with `cmd package set-home-activity`.
 
-### Optional: keep Android's status bar and shade off the screen 🔜 (to verify on the unit) [K706 values]
+### Keep Android's status bar and shade off the screen ✅ (owner's unit, 2026-10-27) [K706 values]
 
 Immersive mode doesn't stop a swipe from the top edge: it slides the vendor's SystemUI status bar
 over Cart Dash, and a second pull opens its white notification shade. WindowManager decides this,
@@ -458,8 +458,13 @@ bar still slides in. Undo: `adb shell cmd statusbar send-disable-flag` with no f
 - Disabling SystemUI: it also runs the volume OSD, the USB and permission dialogs, and the QF
   broadcasts.
 
-On the owner's unit, no overscan was set at the 2026-10-27 check (`/data/system/display_settings.xml`
-doesn't exist yet).
+On the owner's unit it was applied by hand on 2026-10-27 at about 08:34 EDT, after the owner reported
+the vendor bar and shade still appearing. Verified afterwards:
+- `/data/system/display_settings.xml` holds `overscanTop="-72"`;
+- the StatusBar window's frame is `[0,-72][1280,0]`, entirely above the glass;
+- a swipe from y = 2 opened only Cart Dash's Control Center.
+
+The app switch was left off; the saved overscan survives reboots without it.
 
 ## 8. Bluetooth: Dual BT, then turn on the internal radio [QF; module K706] ✅
 
@@ -696,9 +701,9 @@ today's times.
   - The MCU doesn't report EQ state, so Cart Dash can't see changes made in the vendor Sound app.
 - **Phone Bluetooth.** Rename, PIN change, disconnect and forget aren't reachable from an outside
   app. Pairing goes through the phone.
-- **Control Center vs the system shade.** An edge swipe slides in Android's status bar and can
-  open its notification shade. Cart Dash holds `EXPAND_STATUS_BAR` to collapse it, but so far the
-  collapse doesn't trigger. The fix is the optional overscan in step 7 (🔜 to verify).
+- **Control Center vs the system shade.** Without the overscan in step 7, an edge swipe slides in
+  Android's status bar and can open its notification shade (the collapse on focus loss doesn't
+  trigger). With the overscan, which is on the owner's unit, only Cart Dash's Control Center opens.
 - **Headlights.** `sys.qf.vehicle.headlight_state` reads `false` with the lights on. The ILL wire
   (G4) isn't connected on the owner's harness **[cart]**.
 - **Time zone.** Android follows a new zone only after a reboot.
@@ -771,7 +776,6 @@ backup from step 2.
 
 - On the owner's unit:
   - check Home after a reboot (step 7);
-  - try the status-bar overscan (step 7, optional part);
   - set the time zone (step 9).
 - Put Cart Dash on the vendor's **sleep whitelist** so it isn't killed when the cart sleeps
   (`/great/sleep/sleep_whitelist`, one package per line, or Car Settings → Factory → Sleep White
@@ -894,6 +898,8 @@ historical record. Rows aren't rewritten; corrections are added as new rows or n
 | next morning (unit clock) | Cart Dash build: quality pass (strict lint, code-smells fixes, coverage + 3 bug fixes; all tests green) | adb install -r | reinstall older build |
 | next morning (unit clock) | Cart Dash build: driving HUD (floating speed card on the info side) replaces the side column; apps full width around it | adb install -r | reinstall older build |
 | next morning (unit clock) | Cart Dash build: full-screen theme scene behind every card, Island v2 (cart on sand, real moon), see-through cards | adb install -r | reinstall older build |
+| 2026-10-27 ~08:34 EDT (Mac clock) | Android status bar moved off the glass: `wm overscan 0,-72,0,0` (saved in `/data/system/display_settings.xml`); app switch left off | adb shell | `adb shell wm overscan reset` |
+| 2026-10-27 ~08:42 EDT (Mac clock) | Cart Dash build: Control Center is a full-width overlay (tiles left, notifications right, over the stage and HUD too); Island swells and glints clipped to the water | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.

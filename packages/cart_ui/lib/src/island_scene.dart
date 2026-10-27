@@ -905,6 +905,14 @@ class IslandMotionPainter extends CustomPainter {
     }
 
     final band = g.seaBottom - hy;
+    // The water's moving parts stay on the water: the shore rises toward
+    // the cart, so rows spaced down to its lowest point would cross the
+    // sand. Clipped above the foam's highest reach.
+    canvas.save();
+    canvas.clipPath(_shorePath(g, IslandGeometry.wash * k * .5 + 3 * k)
+      ..lineTo(w + 8, hy - 2)
+      ..lineTo(-8, hy - 2)
+      ..close());
     // Swells rolling in: faint crests that grow toward the shore.
     final crest = Paint()
       ..style = PaintingStyle.stroke
@@ -978,6 +986,7 @@ class IslandMotionPainter extends CustomPainter {
         );
       }
     }
+    canvas.restore();
 
     // Foam at the waterline, washing up and back (hidden behind the dune
     // where it stands higher than the shore).
