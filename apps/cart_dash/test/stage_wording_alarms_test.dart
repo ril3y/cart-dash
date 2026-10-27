@@ -31,6 +31,22 @@ void main() {
       expect(postChargeLine('balance'), 'Balancing');
     });
 
+    test('countdown line: post-charge stage, topping off, full in, nothing',
+        () {
+      expect(chargeCountdownLine('equalize', 30), 'Equalizing');
+      expect(chargeCountdownLine('bulk', 0), 'Topping off');
+      expect(chargeCountdownLine('bulk', -2), 'Topping off');
+      expect(chargeCountdownLine('bulk', 90), startsWith('Full in '));
+      expect(chargeCountdownLine('bulk', null), isNull);
+      expect(chargeCountdownLine(null, null), isNull);
+    });
+
+    test('stage word: capitalised, empty stays empty', () {
+      expect(stageWord('bulk'), 'Bulk');
+      expect(stageWord('Float'), 'Float');
+      expect(stageWord(''), '');
+    });
+
     test('the fourth step says Balance only when the charger reports it', () {
       expect(postChargeStep('balance'), 'Balance');
       expect(postChargeStep('equalize'), 'Equalize');
