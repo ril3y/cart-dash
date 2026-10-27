@@ -264,7 +264,7 @@ abstract final class Keys {
         description: 'Active limit label, or null when nothing limits'),
     KeySpec(ctrlInputMap, ValueKind.text,
         description: 'Id of the active controller input map (by identity '
-            'or the owner\'s pick); null when none fits'),
+            "or the owner's pick); null when none fits"),
     KeySpec(ctrlInputsVerified, ValueKind.list,
         description: 'Inputs of the active map checked on a real cart '
             '(e.g. [park_brake, gear_forward]); the rest are vendor logic'),
@@ -302,7 +302,7 @@ abstract final class Keys {
     KeySpec(chargerMinutesCharging, ValueKind.number,
         unit: 'min',
         maxAge: _charger,
-        description: 'Minutes since this charge started, by the charger\'s '
+        description: "Minutes since this charge started, by the charger's "
             'own count (dates a charge first seen mid-way)'),
     KeySpec(chargerAmpHours, ValueKind.number,
         unit: 'Ah', maxAge: _charger, record: _ahRec,
@@ -331,7 +331,7 @@ abstract final class Keys {
     KeySpec(bodyAcc, ValueKind.boolean,
         record: _eventRec,
         description: 'Key on, as the head unit sees its ACC input. The '
-            'trip detector\'s fallback when the controller gives no key '
+            "trip detector's fallback when the controller gives no key "
             'state; not published yet (the QF ACC_ON/ACC_OFF broadcasts are '
             'not wired to the bus)'),
     KeySpec(gpsFix, ValueKind.boolean,
