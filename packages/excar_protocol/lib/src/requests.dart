@@ -9,11 +9,11 @@ const int getInfoReplyLength = 6 + 2 + 2 + getInfoDescrSize;
 
 /// A ready-to-send read request plus the reply length it expects.
 class ReadRequest {
-  ReadRequest._(this.cmd, this.frame, this.expectedLength);
 
   /// Builds a request through [encodeCommand], so the whitelist applies.
   factory ReadRequest(int cmd, List<int> data, int expectedLength) =>
       ReadRequest._(cmd, encodeCommand(cmd, data), expectedLength);
+  ReadRequest._(this.cmd, this.frame, this.expectedLength);
 
   final int cmd;
 
