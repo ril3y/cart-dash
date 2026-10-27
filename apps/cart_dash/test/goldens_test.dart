@@ -1,6 +1,7 @@
-// Goldens at 1280x720, ratio 1.0: every pane parked, Home while driving (the
-// only moving shot: apps look the same moving), day and night, plus
-// charging, a fault, and a red cart.
+// Goldens at 1280x720, ratio 1.0: every pane parked (the focused ones full
+// width beside the compact cluster), Home and Trips while driving (panes
+// look the same moving; only the stage or cluster differs), day and night,
+// plus charging, a fault, and a red cart.
 // Night comes from body.lights (theme Auto), as in the car.
 import 'dart:io';
 
@@ -102,6 +103,9 @@ void main() {
     // Moving: apps look the same as parked; only the stage differs (blue
     // arch while driving).
     'home_moving': Shot('builtin.home', (l) => cruising(lights: l), trip: true),
+    // A focused app while driving: the compact cluster's speed and limit.
+    'trip_moving': Shot('builtin.trip', (l) => cruising(lights: l),
+        trip: true, trips: true),
   };
 
   for (final e in shots.entries) {

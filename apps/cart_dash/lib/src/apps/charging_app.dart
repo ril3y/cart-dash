@@ -53,7 +53,8 @@ String chargeStateLine({
 /// and amps as it is recorded, stage bands behind, a pulse at the leading
 /// edge. Hold-to-confirm Start / Stop (ConfirmedIntent through the scoped
 /// command port: logged in sim, sent and checked with the live charger)
-/// in one row under the chart. **History:**
+/// in one row under the chart; wide (the focus layout) the figures stack
+/// beside the chart instead. **History:**
 /// every recorded charge, then its curve and summary. SOC is on the stage.
 class ChargingPane extends StatefulWidget {
   const ChargingPane({super.key});
@@ -197,6 +198,42 @@ class _ChargingPaneState extends State<ChargingPane> {
       if (temp != null) 'Battery ${fixed(temp)} °C',
     ].join('   ·   ');
 
+    final figures = [
+      _HeroFigure(
+          key: const Key('charging.amps'),
+          label: 'Current',
+          value: bus.number(Keys.chargerAmps),
+          decimals: 1,
+          unit: 'A',
+          color: p.charge,
+          stale: bus.stale(Keys.chargerAmps)),
+      _HeroFigure(
+          key: const Key('charging.volts'),
+          label: 'Voltage',
+          value: bus.number(Keys.chargerVolts),
+          decimals: 1,
+          unit: 'V',
+          color: p.accent,
+          stale: bus.stale(Keys.chargerVolts)),
+      _HeroFigure(
+          key: const Key('charging.ah'),
+          label: 'Put in',
+          value: bus.number(Keys.chargerAmpHours),
+          decimals: (bus.number(Keys.chargerAmpHours) ?? 0) >= 100 ? 0 : 1,
+          unit: 'Ah',
+          color: p.text,
+          stale: bus.stale(Keys.chargerAmpHours)),
+      _HeroFigure(
+          key: const Key('charging.left'),
+          // Post-charge the pack is already full: it's time remaining.
+          label: isPostCharge(stage) ? 'Time left' : 'To full',
+          text: charging
+              ? durationText(bus.number(Keys.chargerMinutesLeft))
+              : null,
+          color: p.text,
+          stale: bus.stale(Keys.chargerMinutesLeft)),
+    ];
+
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       header,
       ChargerLinkRow(onOpen: () => setState(() => _connection = true)),
@@ -217,51 +254,40 @@ class _ChargingPaneState extends State<ChargingPane> {
           activeColor: charging && isPostCharge(stage) ? p.accent : null,
           complete: complete),
       const SizedBox(height: 16),
-      Row(children: [
-        Expanded(
-          child: _HeroFigure(
-              key: const Key('charging.amps'),
-              label: 'Current',
-              value: bus.number(Keys.chargerAmps),
-              decimals: 1,
-              unit: 'A',
-              color: p.charge,
-              stale: bus.stale(Keys.chargerAmps)),
-        ),
-        Expanded(
-          child: _HeroFigure(
-              key: const Key('charging.volts'),
-              label: 'Voltage',
-              value: bus.number(Keys.chargerVolts),
-              decimals: 1,
-              unit: 'V',
-              color: p.accent,
-              stale: bus.stale(Keys.chargerVolts)),
-        ),
-        Expanded(
-          child: _HeroFigure(
-              key: const Key('charging.ah'),
-              label: 'Put in',
-              value: bus.number(Keys.chargerAmpHours),
-              decimals: (bus.number(Keys.chargerAmpHours) ?? 0) >= 100 ? 0 : 1,
-              unit: 'Ah',
-              color: p.text,
-              stale: bus.stale(Keys.chargerAmpHours)),
-        ),
-        Expanded(
-          child: _HeroFigure(
-              key: const Key('charging.left'),
-              // Post-charge the pack is already full: it's time remaining.
-              label: isPostCharge(stage) ? 'Time left' : 'To full',
-              text: charging
-                  ? durationText(bus.number(Keys.chargerMinutesLeft))
-                  : null,
-              color: p.text,
-              stale: bus.stale(Keys.chargerMinutesLeft)),
-        ),
-      ]),
-      const SizedBox(height: 6),
-      Expanded(child: LiveChargeChart(charging: charging)),
+      Expanded(
+        child: LayoutBuilder(builder: (context, box) {
+          final chart = LiveChargeChart(charging: charging);
+          // Wide (the focus layout): the figures stacked beside the chart.
+          if (box.maxWidth >= kWidePane) {
+            return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 200,
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final f in figures) ...[
+                            f,
+                            const SizedBox(height: 18),
+                          ],
+                        ]),
+                  ),
+                  const SizedBox(width: 24),
+                  Expanded(child: chart),
+                ]);
+          }
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  for (final f in figures) Expanded(child: f),
+                ]),
+                const SizedBox(height: 6),
+                Expanded(child: chart),
+              ]);
+        }),
+      ),
       SizedBox(
         height: 24,
         child: Text(extras,

@@ -45,37 +45,41 @@ class SettingsPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final dash = context.dash;
     void back() => dash.openSettings();
-    return switch (dash.settingsPage) {
-      'faults' => FaultsPage(onBack: back),
-      'wifi' when dash.wifi != null => WifiPage(wifi: dash.wifi!, onBack: back),
-      'display' =>
-        _Page(title: 'Display', onBack: back, child: const _DisplaySection()),
-      'topbar' => _Page(
-          title: 'Top bar',
-          onBack: () => dash.openSettings('display'),
-          child: const _TopBarSection()),
-      'time' => TimePage(onBack: back, system: SystemTime.platform()),
-      'home' => _Page(title: 'Home', onBack: back, child: const _HomeSection()),
-      'media' =>
-        _Page(title: 'Media', onBack: back, child: const _MediaSection()),
-      'charger' =>
-        _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
-      'trips' =>
-        _Page(title: 'Trips', onBack: back, child: const _TripsSection()),
-      'sources' => _Page(
-          title: 'Data sources',
-          onBack: back,
-          child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _SourcesSection(),
-                SizedBox(height: 24),
-                _AdbSection()
-              ])),
-      'about' =>
-        _Page(title: 'About', onBack: back, child: const _AboutSection()),
-      _ => const _Root(),
-    };
+    return PaneMaxWidth(
+      child: switch (dash.settingsPage) {
+        'faults' => FaultsPage(onBack: back),
+        'wifi' when dash.wifi != null =>
+          WifiPage(wifi: dash.wifi!, onBack: back),
+        'display' =>
+          _Page(title: 'Display', onBack: back, child: const _DisplaySection()),
+        'topbar' => _Page(
+            title: 'Top bar',
+            onBack: () => dash.openSettings('display'),
+            child: const _TopBarSection()),
+        'time' => TimePage(onBack: back, system: SystemTime.platform()),
+        'home' =>
+          _Page(title: 'Home', onBack: back, child: const _HomeSection()),
+        'media' =>
+          _Page(title: 'Media', onBack: back, child: const _MediaSection()),
+        'charger' =>
+          _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
+        'trips' =>
+          _Page(title: 'Trips', onBack: back, child: const _TripsSection()),
+        'sources' => _Page(
+            title: 'Data sources',
+            onBack: back,
+            child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _SourcesSection(),
+                  SizedBox(height: 24),
+                  _AdbSection()
+                ])),
+        'about' =>
+          _Page(title: 'About', onBack: back, child: const _AboutSection()),
+        _ => const _Root(),
+      },
+    );
   }
 }
 

@@ -12,6 +12,7 @@ import 'package:cart_dash/src/head_unit_frame.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/shell/car_stage.dart';
+import 'package:cart_dash/src/shell/focus_cluster.dart';
 import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
@@ -255,10 +256,13 @@ void main() {
       await tester.tap(find.byKey(const Key('home.builtin.charging.status')));
       await tester.pump();
       expect(find.byType(ChargingPane), findsOneWidget);
-      // The stage stays.
-      expect(find.byKey(const Key('stage.speed')), findsOneWidget);
+      // Charging has focus: the cluster stands in for the stage.
+      expect(find.byKey(const Key('stage.speed')), findsNothing);
+      expect(find.byKey(const Key('cluster.speed')), findsOneWidget);
       await tap(tester, 'pane.back');
       expect(c.currentApp, 'builtin.home');
+      expect(find.byKey(const Key('stage.speed')), findsOneWidget);
+      expect(find.byKey(const Key('cluster')), findsNothing);
       c.dispose();
     });
 
@@ -683,8 +687,8 @@ void main() {
       expect(find.byKey(const Key('charging.equalize')), findsNothing);
       // Start and Stop only; "Equalize" stays as a stage on the track.
       expect(find.byType(HoldToConfirmButton), findsNWidgets(2));
-      expect(find.widgetWithText(HoldToConfirmButton, 'Equalize'),
-          findsNothing);
+      expect(
+          find.widgetWithText(HoldToConfirmButton, 'Equalize'), findsNothing);
       expect(find.text('Equalize'), findsOneWidget, reason: 'phase track');
       expect(find.text(ChargerCommandGate.noticeReason), findsNWidgets(2));
       // Cancel: still blocked, nothing saved.
@@ -756,8 +760,9 @@ void main() {
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       final charging = tester.element(find.byType(ChargingPane));
       final port = ChargerCommandScope.of(charging)!;
-      // The shell (status bar, stage, rail) has no scope and no second claim.
-      for (final k in ['status.clock', 'stage.soc', 'rail.builtin.home']) {
+      // The shell (status bar, cluster, rail) has no scope and no second
+      // claim.
+      for (final k in ['status.clock', 'cluster.soc', 'rail.builtin.home']) {
         expect(
             ChargerCommandScope.of(tester.element(find.byKey(Key(k)))), isNull,
             reason: k);
@@ -827,22 +832,23 @@ void main() {
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       expect(text(tester, 'charging.headline'), 'Charge complete');
-      // One SOC: the charger's 100, on the stage.
-      expect(valueText(tester, 'stage.soc'), '100');
+      // One SOC: the charger's 100, in the cluster (Charging has focus).
+      expect(valueText(tester, 'cluster.soc'), '100');
       expect(screenTexts(tester).where((t) => t.contains('96')), isEmpty);
       c.dispose();
     });
 
-    testWidgets('equalize -> bulk: headline and stage follow', (tester) async {
+    testWidgets('equalize -> bulk: headline and cluster follow',
+        (tester) async {
       final b = FakeBackend(values: equalizing());
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       expect(text(tester, 'charging.headline'), 'Equalizing');
-      expect(valueText(tester, 'stage.soc'), '98');
+      expect(valueText(tester, 'cluster.soc'), '98');
       b.put({Keys.chargerStage: 'bulk', Keys.chargerSocPct: 41});
       await tick(tester);
       expect(text(tester, 'charging.headline'), 'Bulk stage');
-      expect(valueText(tester, 'stage.soc'), '41');
+      expect(valueText(tester, 'cluster.soc'), '41');
       c.dispose();
     });
 
@@ -877,8 +883,8 @@ void main() {
               .color,
           CartPalette.day.charge);
       expect(text(tester, 'trip.basis'), contains('148 Wh/mi (last 10 mi)'));
-      // Range once: on the stage only.
-      final range = valueText(tester, 'stage.range');
+      // Range once: in the cluster only (Trips has focus).
+      final range = valueText(tester, 'cluster.range');
       expect(screenTexts(tester).where((t) => t.contains('$range mi')),
           hasLength(1));
       c.dispose();
@@ -1063,6 +1069,13 @@ void main() {
           expect(find.byKey(const Key('pane.hidden')), findsNothing,
               reason: '$id has no moving placeholder');
           expectMinText(tester, find.byType(CarStage), id);
+          expectMinText(tester, find.byType(FocusCluster), id);
+          // Speed is always in view, on the stage or (focus) the cluster.
+          expect(
+              find.byKey(Key(
+                  c.registry.wantsFocus(id) ? 'cluster.speed' : 'stage.speed')),
+              findsOneWidget,
+              reason: id);
           expectMinText(tester, find.byType(StatusBar), id);
         }
         c.openSettings('faults');

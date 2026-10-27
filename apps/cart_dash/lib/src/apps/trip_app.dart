@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
+import '../shell/pane.dart';
 import '../trip/trip_tracker.dart';
 import '../widgets/glance.dart';
 import '../widgets/widget_spec.dart';
@@ -21,7 +22,8 @@ String? energyText(double? wh) {
 /// (plain rows, no boxes): miles, energy out, regen back (green), net,
 /// Wh/mi, average speed and when each started. Under them the trip being
 /// recorded (speed or volts with amps, growing as it goes) and what the
-/// controller cannot give a trip. The range itself is on the stage (once);
+/// controller cannot give a trip. Wide (the focus layout) the table sits
+/// left and the chart beside it. The range itself is on the stage (once);
 /// this view shows what it is based on. "Reset this drive" asks first, so
 /// a brush does not reset it (hold buttons stay reserved for charger
 /// commands).
@@ -51,33 +53,57 @@ class TripNowView extends StatelessWidget {
         ];
         final bus = context.bus;
         final gaps = TripCapabilities.gaps((k) => bus[k] != null);
-        return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const TripStatusLine(),
-              const SizedBox(height: 4),
-              const _TripRow(
-                  id: null, label: '', a: 'THIS DRIVE', b: 'SINCE CHARGE'),
-              for (final (i, r) in rows.indexed)
-                _TripRow(
-                  id: r.id,
-                  label: r.label,
-                  a: r.value(a),
-                  b: r.value(b),
-                  color: r.color,
-                  last: i == rows.length - 1,
-                ),
-              TripGapNotes(gaps: gaps, only: const {'current', 'distance'}),
-              const SizedBox(height: 6),
-              const Expanded(child: LiveTripChart()),
-              const SizedBox(height: 6),
-              Row(children: [
-                Expanded(child: _RangeBasis(meter: m)),
-                const SizedBox(width: 12),
-                const _ResetRow(),
-              ]),
-              const SizedBox(height: 8),
-            ]);
+        final table = [
+          const _TripRow(
+              id: null, label: '', a: 'THIS DRIVE', b: 'SINCE CHARGE'),
+          for (final (i, r) in rows.indexed)
+            _TripRow(
+              id: r.id,
+              label: r.label,
+              a: r.value(a),
+              b: r.value(b),
+              color: r.color,
+              last: i == rows.length - 1,
+            ),
+          TripGapNotes(gaps: gaps, only: const {'current', 'distance'}),
+        ];
+        return LayoutBuilder(builder: (context, box) {
+          // Wide (the focus layout): the table left, the chart beside it.
+          final wide = box.maxWidth >= kWidePane;
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const TripStatusLine(),
+                const SizedBox(height: 4),
+                if (wide)
+                  Expanded(
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width: 500,
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: table),
+                          ),
+                          const SizedBox(width: 28),
+                          const Expanded(child: LiveTripChart()),
+                        ]),
+                  )
+                else ...[
+                  ...table,
+                  const SizedBox(height: 6),
+                  const Expanded(child: LiveTripChart()),
+                ],
+                const SizedBox(height: 6),
+                Row(children: [
+                  Expanded(child: _RangeBasis(meter: m)),
+                  const SizedBox(width: 12),
+                  const _ResetRow(),
+                ]),
+                const SizedBox(height: 8),
+              ]);
+        });
       },
     );
   }
@@ -193,7 +219,8 @@ class _ResetRow extends StatelessWidget {
   }
 }
 
-/// What the stage's range is based on (not the range itself).
+/// What the range (on the stage, or the cluster) is based on (not the
+/// range itself).
 class _RangeBasis extends StatelessWidget {
   const _RangeBasis({required this.meter});
   final TripMeter meter;
@@ -210,7 +237,7 @@ class _RangeBasis extends StatelessWidget {
           size: 20, color: context.palette.textDim),
       const SizedBox(width: 8),
       Expanded(
-        child: Text('Range on the stage: SOC × $usable usable ÷ $basis',
+        child: Text('Range: SOC × $usable usable ÷ $basis',
             key: const Key('trip.basis'),
             maxLines: 2,
             style: context.type.caption),

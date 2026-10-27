@@ -3,6 +3,26 @@ import 'package:flutter/material.dart';
 
 import '../dash_controller.dart';
 
+/// A pane at least this wide (an app with focus, about 960 px inside its
+/// padding; 512 px beside the car stage) lays its figures beside its chart.
+const double kWidePane = 800;
+
+/// Keeps a list-like pane (Settings, Media) to a readable width, centred,
+/// when the pane is wider (the focus layout); beside the car stage it is a
+/// no-op.
+class PaneMaxWidth extends StatelessWidget {
+  const PaneMaxWidth({super.key, this.maxWidth = 820, required this.child});
+  final double maxWidth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth), child: child),
+      );
+}
+
 /// A pane's title row: an optional back chevron (64 px target; Home by
 /// default), the title, and an optional trailing action.
 class PaneHeader extends StatelessWidget {

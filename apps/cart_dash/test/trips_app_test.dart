@@ -16,15 +16,33 @@ Future<void> tapKey(WidgetTester tester, String key) async {
 }
 
 void main() {
-  testWidgets('Now: this drive on top, the recorded trip as a live chart',
-      (tester) async {
+  testWidgets(
+      'Now: this drive and the recorded trip as a live chart, side by side '
+      'full width (focus), stacked beside the stage', (tester) async {
     final c = controllerFor(FakeBackend(values: cruising()),
         app: 'builtin.trip', trip: sampleTrip(), sessionLog: sampleTripLog());
     c.sessionLog.recorder.tick(kNow);
     await pumpDash(tester, c);
     expect(tester.takeException(), isNull, reason: 'no overflow');
+    expect(tester.getSize(find.byType(TripsPane)).width,
+        inInclusiveRange(940, 1000));
+    Finder chartBox() => find.byKey(const Key('trips.chart'));
+    expect(
+        tester.getTopLeft(chartBox()).dx,
+        greaterThan(
+            tester.getTopRight(find.byKey(const Key('trip.miles.charge'))).dx),
+        reason: 'the table left, the chart beside it');
+    c.registry.setFocus('builtin.trip', false);
+    await tester.pump();
+    expect(tester.takeException(), isNull, reason: 'no overflow');
     final pane = tester.getSize(find.byType(TripsPane));
     expect(pane.width, inInclusiveRange(480, 540));
+    expect(
+        tester.getTopLeft(chartBox()).dy,
+        greaterThan(tester
+            .getBottomLeft(find.byKey(const Key('trip.miles.charge')))
+            .dy),
+        reason: 'stacked: the chart under the table');
     expect(c.sessionLog.currentTrip, isNotNull, reason: 'resumed');
     expect(find.textContaining('Recording this trip'), findsOneWidget);
     expect(find.byKey(const Key('trip.miles.drive')), findsOneWidget);
@@ -73,7 +91,8 @@ void main() {
       expect(find.byKey(Key('trips.fact.$f')), findsOneWidget, reason: f);
     }
     expect(
-        tester.widget<Text>(find.byKey(const Key('trips.fact.Pack resistance')))
+        tester
+            .widget<Text>(find.byKey(const Key('trips.fact.Pack resistance')))
             .data,
         '≈ 25 mΩ');
     expect(find.byKey(const Key('trips.gap.current')), findsNothing);
@@ -86,7 +105,8 @@ void main() {
       (tester) async {
     final c = controllerFor(FakeBackend(values: parked()),
         app: 'builtin.trip',
-        sessionLog: sampleTripLog(open: false, current: false, odometer: false));
+        sessionLog:
+            sampleTripLog(open: false, current: false, odometer: false));
     await pumpDash(tester, c);
     await tapKey(tester, 'trips.view.history');
     final row = find.byKey(const Key('trips.history.0'));
@@ -106,8 +126,7 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('Now names what the controller does not publish',
-      (tester) async {
+  testWidgets('Now names what the controller does not publish', (tester) async {
     final values = {...parked()}..remove(Keys.packCurrent);
     final c = controllerFor(FakeBackend(values: values), app: 'builtin.trip');
     await pumpDash(tester, c);
@@ -132,8 +151,8 @@ void main() {
 
   testWidgets('Settings › Trips: the minimum length reaches the detector',
       (tester) async {
-    final c = controllerFor(FakeBackend(values: parked()),
-        app: 'builtin.settings');
+    final c =
+        controllerFor(FakeBackend(values: parked()), app: 'builtin.settings');
     await pumpDash(tester, c);
     expect(find.text('Kept past 500 yd'), findsOneWidget);
     await tapKey(tester, 'settings.page.trips');

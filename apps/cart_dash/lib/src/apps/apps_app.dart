@@ -6,8 +6,8 @@ import '../head_unit/audio/sound_page.dart' show kSoundAppId;
 import '../shell/pane.dart';
 
 /// Apps: every enabled app as a tile (tap opens it); Edit switches to the
-/// list with on/off and order (persisted). Home, Apps and Settings are
-/// always on. Built-ins use the same registry mini apps will use (M6).
+/// list with on/off, full width (the focus layout) and order (persisted).
+/// Home, Apps and Settings are always on. Built-ins use the same registry mini apps will use (M6).
 class AppsPane extends StatefulWidget {
   const AppsPane({super.key});
 
@@ -115,6 +115,19 @@ class _EditList extends StatelessWidget {
                 key: Key('apps.${a.id}.enabled'),
                 value: on,
                 onChanged: (v) => reg.setEnabled(a.id, v),
+              ),
+            // Full width (the focus layout) or beside the car stage.
+            if (a.id == kHomeAppId)
+              const SizedBox(width: 48)
+            else
+              IconButton(
+                key: Key('apps.${a.id}.focus'),
+                tooltip:
+                    reg.wantsFocus(a.id) ? 'Full width' : 'Beside the cart',
+                onPressed: () => reg.setFocus(a.id, !reg.wantsFocus(a.id)),
+                icon: Icon(Icons.open_in_full_rounded,
+                    size: 26,
+                    color: reg.wantsFocus(a.id) ? p.accent : p.textFaint),
               ),
             IconButton(
               key: Key('apps.${a.id}.up'),
