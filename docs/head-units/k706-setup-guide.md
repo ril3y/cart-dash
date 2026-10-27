@@ -235,6 +235,7 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~07:55 (unit clock) | Removed leftover vendor tasks (Sound app, Car Settings) from the back stack | `am stack remove` | none needed |
 | ~07:57 (unit clock) | Cart Dash build: Trips app (Now / History / Trends, trip recording to cart_log.db), Settings › Trips minimum length | adb install -r | reinstall older build |
 | ~08:05 (unit clock) | Cart Dash build: Settings › Sound (Cart Dash EQ, balance/fader, loudness; off by default, nothing sent until switched on) | adb install -r | reinstall older build; vendor Sound app re-applies its own settings at its next start |
+| ~08:10 (unit clock) | Cart Dash build: Island theme + sun/moon (real day/night at civil dusk/dawn), Sun and moon widget, Tides app (NOAA predictions cached on the unit, nearest station picked from GPS) | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
