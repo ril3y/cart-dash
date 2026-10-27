@@ -72,58 +72,57 @@ Future<void> main() async {
   // Control Center: Cart Dash's own notifications (a saved ring).
   final notices = await NoticeCenter.load(prefs);
 
-  // Tiles cached under app support (the OS may clear the cache dir), and
-  // the offline map areas next to them.
+  // Everything kept on the unit lives under app support (the OS may clear
+  // the cache dir). Without it the dash still runs, keeping all in memory.
+  String? support;
+  try {
+    support = (await getApplicationSupportDirectory()).path;
+  } on Object catch (e) {
+    debugPrint('no app support directory ($e); caches and logs in memory');
+  }
+
+  // Map tiles, and the offline map areas next to them.
   String? tileCache;
   var offlineMaps = OfflineMaps.none();
   SessionLog? sessionLog;
-  try {
-    final support = (await getApplicationSupportDirectory()).path;
+  if (support != null) {
     tileCache = '$support/map_tiles';
-    offlineMaps = await OfflineMaps.load(Directory('$support/offline_maps'));
-    // Charge sessions and curves (cart_log). Without it the dash still
-    // runs; charges are then only kept in memory.
+    try {
+      offlineMaps = await OfflineMaps.load(Directory('$support/offline_maps'));
+    } on Object catch (e) {
+      debugPrint('map: offline areas unreadable ($e)');
+    }
+    // Charge sessions and curves (cart_log); charges are otherwise only
+    // kept in memory.
     try {
       sessionLog = SessionLog(SqliteLogStore.open('$support/cart_log.db'),
           invertPackCurrent: profile.invertPackCurrent);
     } on Object catch (e) {
       debugPrint('cart_log: no database ($e); recording in memory');
     }
-  } on Object catch (e) {
-    debugPrint('map: no app support directory ($e)');
   }
 
   // Album art for the phone's music: opt-in online lookup (Settings ›
   // Media), covers cached under app support. Only with the unit's own media.
   final media = unit.mediaSource();
   AlbumArtService? albumArt;
-  if (media != null) {
-    try {
-      final support = (await getApplicationSupportDirectory()).path;
-      albumArt = AlbumArtService(
-          lookup: ITunesArtworkLookup(http.Client()),
-          cache: ArtDiskCache(Directory('$support/album_art')),
-          enabled: () => settings.albumArtOnline);
-    } on Object catch (e) {
-      debugPrint('album art: no app support directory ($e)');
-    }
+  if (media != null && support != null) {
+    albumArt = AlbumArtService(
+        lookup: ITunesArtworkLookup(http.Client()),
+        cache: ArtDiskCache(Directory('$support/album_art')),
+        enabled: () => settings.albumArtOnline);
   }
 
   // Weather: NWS (forecast and alerts) with Open-Meteo outside the US; the
   // last forecast, alerts and fix cached under app support. Any online
   // network, the hotspot included (docs/specs/2026-10-26-weather-app.md).
   final weatherHttp = http.Client();
-  WeatherStore? weatherStore;
-  try {
-    final support = (await getApplicationSupportDirectory()).path;
-    weatherStore = FileWeatherStore(File('$support/weather/cache.json'));
-  } on Object catch (e) {
-    debugPrint('weather: no app support directory ($e); cache in memory');
-  }
   final weather = WeatherService(
       primary: NwsProvider(weatherHttp),
       fallback: OpenMeteoProvider(weatherHttp),
-      store: weatherStore);
+      store: support == null
+          ? null
+          : FileWeatherStore(File('$support/weather/cache.json')));
   await weather.load();
 
   final gps = unit.locationSourceFactory();
