@@ -242,6 +242,8 @@ Every change made to this unit, in order. "Undo" restores the previous state.
 | ~08:36 (unit clock) | Cart Dash build: focus layout (apps full width beside a compact cluster), gear and park brake in the status bar, stage narrowed to 544 px | adb install -r | reinstall older build |
 | ~08:45 (unit clock) | Cart Dash build: Tides widget high/low marks, blue saver post-charge, label/About/Battery text fixes, stage with less padding | adb install -r | reinstall older build |
 | next morning (unit clock) | Cart Dash build: Tides 2×2 widget shows the curve only | adb install -r | reinstall older build |
+| next morning (unit clock) | Cart Dash build: Settings › Bluetooth (name CAR1786, PIN 0000, connected phone via btBinderPool), Add-phone guide, status-bar BT icon opens it; Media with big cover and "+" | adb install -r | reinstall older build |
+| next morning (unit clock) | Granted READ_LOGS to Cart Dash, so Add phone can show the module's pairing code from logcat | `pm grant com.ril3y.cartdash.cart_dash android.permission.READ_LOGS` | `pm revoke … READ_LOGS` |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
