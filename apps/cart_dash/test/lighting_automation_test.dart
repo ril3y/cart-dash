@@ -7,6 +7,7 @@ import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/lighting/darkness.dart';
 import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
 import 'package:cart_dash/src/lighting/lighting_automation.dart';
+import 'package:cart_dash/src/sky/sky_context.dart' show SkyFix;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -31,15 +32,19 @@ class FakeDarkness implements DarknessSource {
 }
 
 class Rig {
-  Rig({AccessoryMap? map, Map<String, LightRules> rules = const {}})
+  Rig(
+      {AccessoryMap? map,
+      Map<String, LightRules> rules = const {},
+      DarknessSource? darkness})
       : b = relayBack(),
-        settings = LightingAutoSettings.memory(rules: rules) {
+        settings = LightingAutoSettings.memory(rules: rules),
+        darkness = FakeDarkness() {
     b.accessories.map = map ?? kMap;
     auto = LightingAutomation(
         port: () => b.accessories,
         bus: () => b.bus,
         settings: settings,
-        darkness: darkness,
+        darkness: darkness ?? this.darkness,
         clock: () => now);
   }
 
@@ -53,7 +58,7 @@ class Rig {
 
   final FakeBackend b;
   final LightingAutoSettings settings;
-  final FakeDarkness darkness = FakeDarkness();
+  final FakeDarkness darkness;
   late final LightingAutomation auto;
   DateTime now = DateTime(2026, 10, 27, 17);
 
@@ -185,6 +190,35 @@ void main() {
       r.darkness.dark = false;
       await r.tick();
       expect(r.rope, isFalse);
+    });
+
+    test('dusk and dawn from the sun where the cart is', () async {
+      // Charleston, SC; civil dusk about 22:55 UTC, dawn about 11:05 UTC.
+      final r = Rig(
+          rules: _ropeDark,
+          darkness: SunDarkness(() => const SkyFix(32.78, -79.93)));
+      r.now = DateTime.utc(2026, 10, 27, 20);
+      await r.tick(Duration.zero);
+      expect(r.rope, isFalse, reason: 'afternoon');
+      r.now = DateTime.utc(2026, 10, 27, 23, 30);
+      await r.tick(Duration.zero);
+      expect(r.rope, isTrue, reason: 'after civil dusk');
+      expect(automationLines(r.auto), contains('Rope lights · on after dark'));
+      r.now = DateTime.utc(2026, 10, 28, 12);
+      await r.tick(Duration.zero);
+      expect(r.rope, isFalse, reason: 'after civil dawn');
+    });
+
+    test('inverted running lights (NC) go off while charging', () async {
+      // The shipped map: CH1 inverted, so "off" energises the coil.
+      final r = Rig(map: AccessoryMap.defaults);
+      await r.tick();
+      expect(r.running, isTrue);
+      await r.put({Keys.chargerAcPresent: true});
+      expect(r.running, isFalse, reason: 'the lamp, not the coil');
+      expect(r.b.accessories.calls.last, 'set light.running false');
+      await r.put({Keys.chargerAcPresent: false});
+      expect(r.running, isTrue);
     });
 
     test('no position yet: not dark', () async {
