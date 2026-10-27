@@ -5,6 +5,8 @@ class ExcarProtocolException implements Exception {
   ExcarProtocolException(this.message);
   final String message;
   @override
+  // Names the subclass in logs; the app is not built with --obfuscate.
+  // ignore: no_runtimetype_tostring
   String toString() => '$runtimeType: $message';
 }
 

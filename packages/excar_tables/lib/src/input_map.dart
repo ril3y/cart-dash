@@ -399,6 +399,7 @@ class InputMap {
             '${e.key}: ${e.value.varName} is not in ${table.name}'
           else if (e.value.bit != null &&
               e.value.bit! >= table[e.value.varName].size * 8)
+            // ignore: no_adjacent_strings_in_list -- one message, two lines.
             '${e.key}: bit ${e.value.bit} is beyond ${e.value.varName} '
                 '(${table[e.value.varName].size * 8} bits)',
       ];
@@ -445,7 +446,7 @@ InputMapSelection selectInputMap(
     } else {
       final p = cart.problemsOn(table);
       if (p.isEmpty) return InputMapSelection(cart, InputMapOrigin.cartProfile);
-      mismatch = 'The cart profile\'s inputs do not fit ${table.name}: '
+      mismatch = "The cart profile's inputs do not fit ${table.name}: "
           '${p.join('; ')}';
     }
   }

@@ -5,8 +5,8 @@ import 'dart:ui' show ImageFilter;
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../dash_controller.dart';
 import 'control_panel.dart';
@@ -250,7 +250,7 @@ class _ControlCenterHostState extends State<ControlCenterHost>
     super.initState();
     _shade?.start();
     unawaited(_statusBar?.load());
-    _brightness?.load();
+    unawaited(_brightness?.load());
     _center.onOpened = () => _dash?.notices.markAllSeen();
   }
 
@@ -362,7 +362,7 @@ class ControlCenterDrag extends StatelessWidget {
       gestures: {
         VerticalDragGestureRecognizer:
             GestureRecognizerFactoryWithHandlers<VerticalDragGestureRecognizer>(
-          () => VerticalDragGestureRecognizer(),
+          VerticalDragGestureRecognizer.new,
           (r) => r
             ..dragStartBehavior = DragStartBehavior.down
             ..gestureSettings =
@@ -374,7 +374,7 @@ class ControlCenterDrag extends StatelessWidget {
         if (onTap != null)
           TapGestureRecognizer:
               GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
-            () => TapGestureRecognizer(),
+            TapGestureRecognizer.new,
             (r) => r.onTap = onTap,
           ),
       },

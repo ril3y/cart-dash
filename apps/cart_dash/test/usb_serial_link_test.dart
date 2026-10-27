@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// A fake FTDI port: feed RX with [rx], collect writes in [written]. No
 /// plugin, no hardware — exercises exactly what [UsbSerialLink.raw] wraps.
 class _FakePort {
+  // A per-test fake RX line; dropped with the test.
+  // ignore: close_sinks
   final rx = StreamController<Uint8List>();
   final written = <List<int>>[];
   bool closed = false;
@@ -95,8 +97,7 @@ void main() {
     test('read returns empty on timeout with no data', () async {
       final f = _FakePort();
       final link = f.link();
-      final got =
-          await link.read(timeout: const Duration(milliseconds: 10));
+      final got = await link.read(timeout: const Duration(milliseconds: 10));
       expect(got, isEmpty);
       await link.close();
     });
@@ -107,8 +108,7 @@ void main() {
       f.rx.add(Uint8List.fromList([9, 9, 9]));
       await Future<void>.delayed(Duration.zero);
       await link.flush();
-      final got =
-          await link.read(timeout: const Duration(milliseconds: 10));
+      final got = await link.read(timeout: const Duration(milliseconds: 10));
       expect(got, isEmpty);
       await link.close();
     });

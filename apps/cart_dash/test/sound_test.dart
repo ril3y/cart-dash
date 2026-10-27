@@ -70,7 +70,7 @@ void main() {
     });
 
     test('clamps to ±12, pads short curves, names presets', () {
-      final p = SoundProfile(curveDb: [20, -20], balance: 3, fader: -2);
+      final p = SoundProfile(curveDb: const [20, -20], balance: 3, fader: -2);
       expect(p.curveDb.first, 12);
       expect(p.curveDb[1], -12);
       expect(p.curveDb.length, kIsoOctaveHz.length);
@@ -430,7 +430,7 @@ void main() {
       final sync = SoundSync(audio, s, reapplyAfter: const [])..start();
       final c = await mount(tester, settings: s, sound: sync, night: true);
       expect(find.byType(Switch), findsOneWidget, reason: 'loudness only');
-      expect(find.textContaining('won\'t show these settings'), findsOneWidget);
+      expect(find.textContaining("won't show these settings"), findsOneWidget);
       expect(status(tester), startsWith('Sent at'));
 
       await tester.tap(find.text('Voice'));
@@ -567,7 +567,8 @@ void main() {
       testWidgets('Apps › Sound', (tester) async {
         final c = await dash(tester, 'builtin.apps');
         // Sound is the last built-in, below the fold of the Apps grid.
-        await tester.ensureVisible(find.byKey(const Key('apps.open.$kSoundAppId')));
+        await tester
+            .ensureVisible(find.byKey(const Key('apps.open.$kSoundAppId')));
         await tester.pump();
         await tester.tap(find.byKey(const Key('apps.open.$kSoundAppId')));
         await tester.pump();

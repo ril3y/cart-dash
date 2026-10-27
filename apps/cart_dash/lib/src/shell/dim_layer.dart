@@ -204,7 +204,9 @@ class _SaverBlock extends StatelessWidget {
     final leftLine = post ??
         (left == null
             ? null
-            : (minutes != null && minutes <= 0 ? 'Topping off' : 'Full in $left'));
+            : (minutes != null && minutes <= 0
+                ? 'Topping off'
+                : 'Full in $left'));
     return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
       // Scale-down only: "100%" with the bolt still fits the block.
       SizedBox(

@@ -52,8 +52,8 @@ class LightingPane extends StatelessWidget {
       if (sim || known)
         Text(
             sim
-                ? 'Simulated: stands in for the head unit\'s ILL input.'
-                : 'Follows the head unit\'s ILL input.',
+                ? "Simulated: stands in for the head unit's ILL input."
+                : "Follows the head unit's ILL input.",
             style: t.small),
       const SizedBox(height: 6),
       Text(

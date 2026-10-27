@@ -2,10 +2,10 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/controller_app.dart';
 import 'package:cart_dash/src/bus_model.dart';
-import 'package:cart_ui/cart_ui.dart';
 import 'package:cart_dash/src/controller/controller_store.dart';
 import 'package:cart_dash/src/controller/power_monitor.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -225,8 +225,7 @@ void main() {
       // Immediate poll takes the baseline; nothing has moved yet.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 10));
-      expect(
-          find.byKey(const Key('controller.changes.empty')), findsOneWidget);
+      expect(find.byKey(const Key('controller.changes.empty')), findsOneWidget);
       expect(b.liveReads, greaterThan(0));
 
       // A fresh poll where the pack voltage sags well past the epsilon.
@@ -242,8 +241,7 @@ void main() {
       expect(find.byKey(const Key('controller.changes.empty')), findsNothing);
       expect(find.byKey(const Key('controller.changes.row.DCVoltage')),
           findsOneWidget);
-      expect(
-          find.byKey(const Key('controller.changes.row.DCVoltage.value')),
+      expect(find.byKey(const Key('controller.changes.row.DCVoltage.value')),
           findsOneWidget);
       expect(find.text('46.00 V'), findsOneWidget);
       await finish(tester);

@@ -39,11 +39,9 @@ class Recorder {
     this.tickEvery = const Duration(seconds: 1),
     this.flushEvery = const Duration(seconds: 5),
     void Function(String message)? log,
-  })  : detectors =
-            detectors ?? [ChargeDetector(store), TripDetector(store)],
+  })  : detectors = detectors ?? [ChargeDetector(store), TripDetector(store)],
         analyzers = {
-          for (final a
-              in analyzers ?? const [ChargeAnalyzer(), TripAnalyzer()])
+          for (final a in analyzers ?? const [ChargeAnalyzer(), TripAnalyzer()])
             a.type: a
         },
         _now = clock ?? DateTime.now,

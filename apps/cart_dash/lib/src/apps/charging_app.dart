@@ -4,16 +4,16 @@ import 'package:flutter/material.dart';
 
 import '../backend.dart';
 import '../bus_model.dart';
+import '../charge_stage.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../log/session_log.dart';
 import '../shell/pane.dart';
 import '../widgets/glance.dart';
+import '../widgets/widget_spec.dart';
 import 'charge_views.dart';
 import 'charger_connection.dart';
 import 'charger_notice.dart';
-import '../charge_stage.dart';
-import '../widgets/widget_spec.dart';
 
 const _phases = ['Bulk', 'Absorb', 'Finish'];
 

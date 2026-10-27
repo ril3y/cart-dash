@@ -263,7 +263,7 @@ class WeatherPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < count; i++) {
       final x = s * (.24 + .52 * ((i * 0.618) % 1));
-      final y0 = ((t * speed + i * .37) % 1);
+      final y0 = (t * speed + i * .37) % 1;
       final y = s * (.58 + .36 * y0);
       final fade = 1 - y0;
       paint.color = _rain.withValues(alpha: .35 + .65 * fade);
@@ -275,7 +275,7 @@ class WeatherPainter extends CustomPainter {
     final paint = Paint()
       ..color = night ? const Color(0xFFE6EEF7) : const Color(0xFF9FB4C8);
     for (var i = 0; i < 7; i++) {
-      final y0 = ((t * 1.2 + i * .29) % 1);
+      final y0 = (t * 1.2 + i * .29) % 1;
       final x = s * (.26 + .5 * ((i * 0.618) % 1)) +
           math.sin((t * 2 + i) * math.pi) * s * .03;
       c.drawCircle(Offset(x, s * (.6 + .34 * y0)), s * .028, paint);

@@ -51,8 +51,8 @@ class KeyState {
       return s != null && s.isFresh ? s.asBool : null;
     }
 
-    if (fresh(Keys.chargerAcPresent) == true ||
-        fresh(Keys.chargerCharging) == true) {
+    if ((fresh(Keys.chargerAcPresent) ?? false) ||
+        (fresh(Keys.chargerCharging) ?? false)) {
       final s = read(Keys.chargerAcPresent) ?? read(Keys.chargerCharging)!;
       return KeyState(false,
           sim: s.quality == SignalQuality.sim, source: s.source, why: 'plug');
@@ -254,6 +254,7 @@ class TripDetector implements SessionDetector {
   });
 
   final LogStore store;
+
   /// Metres a trip must cover to be kept (the owner's setting; changeable
   /// while running, read when a trip ends or is checked).
   double keepMeters;

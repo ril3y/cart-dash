@@ -95,7 +95,7 @@ class ITunesArtworkLookup implements ArtworkLookup {
     String norm(Object? s) => (s as String? ?? '').toLowerCase().trim();
     final artist = norm(q.artist);
     final album = norm(q.album);
-    bool sameArtist(Map r) {
+    bool sameArtist(Map<Object?, Object?> r) {
       final a = norm(r['artistName']);
       return a.isNotEmpty && (a.contains(artist) || artist.contains(a));
     }
@@ -108,7 +108,7 @@ class ITunesArtworkLookup implements ArtworkLookup {
               if (sameArtist(r)) r
           ];
     if (candidates.isEmpty) return null;
-    int score(Map r) =>
+    int score(Map<Object?, Object?> r) =>
         (album.isNotEmpty && norm(r['collectionName']) == album ? 2 : 0) +
         (norm(r['trackName']) == norm(q.title) ? 1 : 0);
     var best = candidates.first;

@@ -318,8 +318,7 @@ void main() {
   });
 
   group('faults from the seeded target', () {
-    test('history decodes with its snapshots; no active faults',
-        () async {
+    test('history decodes with its snapshots; no active faults', () async {
       final (c, _) = await simController();
       await c.connect();
       final f = await c.readFaults();

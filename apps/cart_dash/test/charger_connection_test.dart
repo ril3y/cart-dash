@@ -85,8 +85,7 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('a simulated charger never jumps to Charging',
-      (tester) async {
+  testWidgets('a simulated charger never jumps to Charging', (tester) async {
     final b = FakeBackend(
         config: const SourceConfig(),
         values: {...parked(), Keys.chargerAcPresent: false});

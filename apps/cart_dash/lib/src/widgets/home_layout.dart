@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -118,7 +119,8 @@ class HomeLayout extends ChangeNotifier {
         final j = (jsonDecode(raw) as Map).cast<String, Object?>();
         int n(Object? v, int d) => v is int ? v : d;
         final placements = [
-          for (final r in (j['placements'] as List).cast<Map>())
+          for (final r
+              in (j['placements'] as List).cast<Map<Object?, Object?>>())
             Placement(r['widget'] as String,
                 page: max(0, n(r['page'], 0)),
                 col: n(r['col'], 0),
@@ -139,7 +141,8 @@ class HomeLayout extends ChangeNotifier {
             prefs,
             registry,
             migrate([
-              for (final r in (j['placements'] as List).cast<Map>())
+              for (final r
+                  in (j['placements'] as List).cast<Map<Object?, Object?>>())
                 (id: r['widget'] as String, size: r['size'] as String?)
             ], registry),
             _seenIn(j));
@@ -447,14 +450,14 @@ class HomeLayout extends ChangeNotifier {
   }
 
   void _registryChanged() {
-    if (_settle()) _save();
+    if (_settle()) unawaited(_save());
     notifyListeners();
   }
 
   void _changed() {
     _shown = {for (final i in _shownIndexes) _placements[i].widgetId};
     notifyListeners();
-    _save();
+    unawaited(_save());
   }
 
   Future<void> _save() async => _prefs?.setString(key, jsonEncode(_toJson()));

@@ -147,7 +147,7 @@ class SimMediaSource extends MediaSource {
   @override
   Future<String> addPhone() async =>
       'Pairing is simulated on this build. On the head unit, a new phone '
-      'pairs through the unit\'s Bluetooth settings and then shows up here.';
+      "pairs through the unit's Bluetooth settings and then shows up here.";
 
   @override
   void dispose() {

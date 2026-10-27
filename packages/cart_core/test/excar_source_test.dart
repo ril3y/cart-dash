@@ -202,7 +202,7 @@ void main() {
       await src.step();
     }
 
-    test('the owner\'s controller: verified map, DISignal polled', () async {
+    test("the owner's controller: verified map, DISignal polled", () async {
       final (src, bus, clock) = await rig(drive: false);
       expect(src.inputMap!.map!.id, owner);
       expect(src.inputMap!.origin, InputMapOrigin.cartProfile);

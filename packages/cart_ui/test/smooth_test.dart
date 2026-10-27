@@ -25,7 +25,8 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
     });
 
-    testWidgets('eases through in-between values without overshoot, then '
+    testWidgets(
+        'eases through in-between values without overshoot, then '
         'stops ticking', (tester) async {
       await tester.pumpWidget(at(0));
       await tester.pumpWidget(at(10));

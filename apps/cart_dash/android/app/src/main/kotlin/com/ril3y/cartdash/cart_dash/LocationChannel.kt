@@ -81,7 +81,8 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
 
         override fun onProviderEnabled(provider: String) {}
 
-        @Deprecated("Deprecated in Java")
+        // Abstract (no default) before API 30, and the head unit runs API 28.
+        @Suppress("OVERRIDE_DEPRECATION")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     }
 

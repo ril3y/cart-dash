@@ -39,6 +39,7 @@ class SessionRecorder {
   }) {
     append([
       '# Cart Dash controller recording',
+      // ignore: no_adjacent_strings_in_list -- one line, split for width.
       '# started=${startedAt.toIso8601String()}, table=${table ?? 'unknown'}'
           ', firmware=${firmware ?? 'unknown'}',
       if (pollNote != null) '# poll=$pollNote',

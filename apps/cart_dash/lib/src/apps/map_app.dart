@@ -46,7 +46,7 @@ class GpsView {
       pos: lat == null || lon == null ? null : LatLng(lat, lon),
       headingDeg: bus.number(Keys.gpsHeadingDeg),
       accuracyM: bus.number(Keys.gpsAccuracyM),
-      fix: f?.asBool == true && !bus.stale(Keys.gpsLat),
+      fix: (f?.asBool ?? false) && !bus.stale(Keys.gpsLat),
       since: f?.timestamp,
     );
   }

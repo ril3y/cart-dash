@@ -211,7 +211,7 @@ class QfHeadUnitAudio extends HeadUnitAudio {
       try {
         if (!await _send(f)) {
           return AudioApplyResult(
-              sent: sent, error: 'the head unit\'s MCU service is unavailable');
+              sent: sent, error: "the head unit's MCU service is unavailable");
         }
       } on PlatformException catch (e) {
         return AudioApplyResult(sent: sent, error: e.message ?? e.code);

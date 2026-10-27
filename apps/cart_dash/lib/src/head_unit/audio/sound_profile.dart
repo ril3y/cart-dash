@@ -147,8 +147,7 @@ class SoundProfile {
   static List<double> _fitCurve(List<double>? c) => [
         for (var i = 0; i < kIsoOctaveHz.length; i++)
           (c != null && i < c.length && c[i].isFinite ? c[i] : 0.0)
-              .clamp(kCurveMinDb, kCurveMaxDb)
-              .toDouble(),
+              .clamp(kCurveMinDb, kCurveMaxDb),
       ];
 
   static double _unit(double v) => v.isFinite ? v.clamp(-1.0, 1.0) : 0;
@@ -165,7 +164,7 @@ String presetNameFor(List<double> curve) {
 /// [curve] (dB at [kIsoOctaveHz]) at [hz]: linear in log2(frequency)
 /// between neighbours, the end value beyond either end.
 double curveDbAt(List<double> curve, double hz) {
-  final f = kIsoOctaveHz;
+  const f = kIsoOctaveHz;
   if (hz <= f.first) return curve.first;
   if (hz >= f.last) return curve.last;
   final x = math.log(hz) / math.ln2;

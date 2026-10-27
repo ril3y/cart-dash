@@ -22,6 +22,8 @@ class FakeLink implements ChargerCommandLink {
 
   @override
   Future<void> send(ChargerCommand c) async {
+    // Rethrows whatever the test injects, Errors and Exceptions alike.
+    // ignore: only_throw_errors
     if (sendError != null) throw sendError!;
     sent.add(c);
     onSend?.call(c);
@@ -144,8 +146,7 @@ void main() {
   });
 
   group('live execute', () {
-    test('Stop: sent through the link, confirmed when charging ends',
-        () async {
+    test('Stop: sent through the link, confirmed when charging ends', () async {
       final g = gate();
       charger(charging: true);
       link.onPoll = () => put(Keys.chargerCharging, false);
@@ -178,11 +179,12 @@ void main() {
       // A stale "false" (link dropping) does not count as the effect.
       link.onPoll = () => put(Keys.chargerCharging, false, stale: true);
       final f = g.execute(held(g, ChargerCommand.stop));
-      expect(g.blockedReason(ChargerCommand.stop), 'checking the last command…');
+      expect(
+          g.blockedReason(ChargerCommand.stop), 'checking the last command…');
       await expectLater(
           f,
-          throwsA(isA<ChargerCommandFailed>().having(
-              (e) => e.reason, 'reason', contains('not confirmed'))));
+          throwsA(isA<ChargerCommandFailed>()
+              .having((e) => e.reason, 'reason', contains('not confirmed'))));
       expect(g.log.map((e) => e.outcome),
           [CommandOutcome.sent, CommandOutcome.notConfirmed]);
       expect(g.log.last.note, contains('charging stopped'));
@@ -197,8 +199,8 @@ void main() {
       link.sendError = StateError('charger not connected');
       await expectLater(
           g.execute(held(g, ChargerCommand.stop)),
-          throwsA(isA<ChargerCommandFailed>().having((e) => e.reason,
-              'reason', 'not sent: charger not connected')));
+          throwsA(isA<ChargerCommandFailed>().having(
+              (e) => e.reason, 'reason', 'not sent: charger not connected')));
       expect(g.log.single.outcome, CommandOutcome.failed);
       expect(link.sent, isEmpty);
     });

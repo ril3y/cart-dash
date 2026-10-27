@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'sky_art.dart';
@@ -49,9 +49,7 @@ class IslandScene extends StatefulWidget {
 class _IslandSceneState extends State<IslandScene> {
   final ValueNotifier<int> _frame = ValueNotifier(0);
   Timer? _clock;
-  late final AppLifecycleListener _life = AppLifecycleListener(
-    onStateChange: (_) => _sync(),
-  );
+  late final AppLifecycleListener _life;
   bool _still = false;
   bool _tickers = true;
 
@@ -70,7 +68,7 @@ class _IslandSceneState extends State<IslandScene> {
   @override
   void initState() {
     super.initState();
-    _life;
+    _life = AppLifecycleListener(onStateChange: (_) => _sync());
   }
 
   @override
@@ -254,7 +252,7 @@ class IslandLook {
       daylight,
     )!;
     final night = p.isNight;
-    final white = const Color(0xFFFFFFFF);
+    const white = Color(0xFFFFFFFF);
     // Lifted (day palette) toward a pale tint of what it is, so a dusk
     // beach stays sand and a dusk sea stays sea, not grey.
     Color fit(Color c, double day, double dark,

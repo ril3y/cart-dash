@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,10 +39,10 @@ class _OfflineMapsViewState extends State<OfflineMapsView> {
     final maps = context.dash.offlineMaps;
     _zips = maps.zips;
     if (_zips == null) {
-      rootBundle.loadString('assets/map/us_zip.csv').then((s) {
+      unawaited(rootBundle.loadString('assets/map/us_zip.csv').then((s) {
         maps.zips ??= ZipCodes.parse(s);
         if (mounted) setState(() => _zips = maps.zips);
-      });
+      }));
     }
   }
 

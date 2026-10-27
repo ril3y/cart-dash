@@ -95,7 +95,8 @@ void main() {
             ]
           }),
           isNull);
-      expect(ITunesArtworkLookup.pickArtwork(q, {'results': []}), isNull);
+      expect(
+          ITunesArtworkLookup.pickArtwork(q, {'results': <Object?>[]}), isNull);
       expect(ITunesArtworkLookup.pickArtwork(q, 'nope'), isNull);
     });
 

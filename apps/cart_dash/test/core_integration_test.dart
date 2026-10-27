@@ -4,14 +4,14 @@ import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/main.dart' show makeBackend;
-import 'package:cart_dash/src/controller/usb_serial_link.dart'
-    show usbSerialConnector;
-import 'package:cart_dash/src/head_unit/units/mac_dev.dart'
-    show kHeadUnitWindow;
 import 'package:cart_dash/src/app.dart';
 import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/controller/usb_serial_link.dart'
+    show usbSerialConnector;
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/head_unit/units/mac_dev.dart'
+    show kHeadUnitWindow;
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';

@@ -230,8 +230,8 @@ class StatusBar extends StatelessWidget {
     // "charger" or "controller" at a glance; no visible label (the state
     // is the semantics label). The charger opens Charging › Connection,
     // the controller Controller › Info (identity and link).
-    void add(String key, IconData app, IconData badge, String label,
-        Color color) {
+    void add(
+        String key, IconData app, IconData badge, String label, Color color) {
       final charger = key == 'status.charger';
       out.add(StatusTap(
         key: Key('$key.tap'),
@@ -241,13 +241,13 @@ class StatusBar extends StatelessWidget {
             : dash.open('builtin.controller', section: 'info'),
         child: Semantics(
           label: label,
-          child: LinkIcon(
-              key: Key(key), app: app, badge: badge, color: color),
+          child: LinkIcon(key: Key(key), app: app, badge: badge, color: color),
         ),
       ));
     }
 
-    const pump = Icons.ev_station_rounded, board = Icons.developer_board_rounded;
+    const pump = Icons.ev_station_rounded,
+        board = Icons.developer_board_rounded;
     // Charger link: nothing while it is ready.
     if (bus.flag(Keys.chargerOtherClient) ?? false) {
       add('status.charger', pump, Icons.smartphone_rounded, 'Charger: phone',
@@ -257,8 +257,8 @@ class StatusBar extends StatelessWidget {
         case 'ready':
           break;
         case 'connecting' || 'reconnecting':
-          add('status.charger', pump, Icons.sync_rounded,
-              'Charger connecting', p.textFaint);
+          add('status.charger', pump, Icons.sync_rounded, 'Charger connecting',
+              p.textFaint);
         case 'released':
           add('status.charger', pump, Icons.pause_rounded, 'Charger released',
               p.textDim);
@@ -381,8 +381,7 @@ class LinkIcon extends StatelessWidget {
       width: 34,
       height: 34,
       child: Stack(children: [
-        Positioned(
-            left: 0, top: 0, child: Icon(app, size: 28, color: color)),
+        Positioned(left: 0, top: 0, child: Icon(app, size: 28, color: color)),
         Positioned(
           right: 0,
           bottom: 0,

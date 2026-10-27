@@ -31,6 +31,15 @@ git clone git@github.com:ril3y/cart-dash.git
 git clone git@github.com:ril3y/charger-kit.git
 ```
 
+## Check
+
+```
+tools/check.sh
+```
+
+Format check, `analyze` and tests for the app and every package. Lint
+rules and suppression conventions: `docs/quality/README.md`.
+
 ## Run on the Mac (simulated data)
 
 ```

@@ -38,6 +38,8 @@ const qfIdle = PhoneBtState(
 
 void main() {
   group('QfPhoneBluetooth', () {
+    // A per-test fake event feed; dropped with the test.
+    // ignore: close_sinks
     late StreamController<Object?> events;
     late List<bool> watched;
     late QfPhoneBluetooth bt;

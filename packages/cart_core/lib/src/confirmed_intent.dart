@@ -290,8 +290,8 @@ class ChargerCommandGate {
         throw ChargerCommandFailed(why);
       }
       final sentAt = _now();
-      _add(CommandLogEntry(sentAt, c, mode, 'sent to the charger',
-          CommandOutcome.sent));
+      _add(CommandLogEntry(
+          sentAt, c, mode, 'sent to the charger', CommandOutcome.sent));
       // Ask now rather than waiting for the next scheduled poll.
       unawaited(link.poll().then((_) {}, onError: (Object _) {}));
       final effect = want ? 'charging started' : 'charging stopped';
@@ -300,8 +300,8 @@ class ChargerCommandGate {
       } on TimeoutException {
         final why = 'not confirmed: no "$effect" from the charger within '
             '${verifyTimeout.inSeconds} s';
-        _add(CommandLogEntry(
-            _now(), c, mode, why, CommandOutcome.notConfirmed));
+        _add(
+            CommandLogEntry(_now(), c, mode, why, CommandOutcome.notConfirmed));
         throw ChargerCommandFailed(why);
       }
       final took = _now().difference(sentAt).inSeconds;

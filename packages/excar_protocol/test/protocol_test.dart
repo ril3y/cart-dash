@@ -65,8 +65,7 @@ void main() {
       expect(kReadOnlyOpcodes.keys.toSet(), {0xC0, 0x01, 0x04});
       // GETINFOBRIEF and every READVAR form are reads, but not approved.
       for (final cmd in [0xC8, 0xD0, 0xD1, 0xD2, 0xE0, 0xE1, 0xE2]) {
-        expect(
-            () => encodeCommand(cmd, List.filled(fastPayloadLength(cmd), 0)),
+        expect(() => encodeCommand(cmd, List.filled(fastPayloadLength(cmd), 0)),
             throwsA(isA<ForbiddenOpcodeException>()),
             reason: '0x${cmd.toRadixString(16)}');
       }

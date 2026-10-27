@@ -6,8 +6,8 @@ import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../registry.dart';
-import '../time/wall_clock.dart';
 import '../tides/tide_service.dart';
+import '../time/wall_clock.dart';
 import '../weather/weather_art.dart';
 import '../widgets/widget_spec.dart';
 
@@ -450,9 +450,7 @@ final List<TopBarStat> skyStats = [
       if (s == null) return null;
       return StatLine(
           glyph: MoonGlyph(
-              phase: s.moon.phase,
-              illumination: s.moon.illumination,
-              size: 26),
+              phase: s.moon.phase, illumination: s.moon.illumination, size: 26),
           text: '${(s.moon.illumination * 100).round()}%');
     },
     widgets: const {'builtin.map.sun': _any},

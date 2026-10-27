@@ -491,8 +491,7 @@ class WeatherService extends ChangeNotifier {
   }
 
   Future<void> _fetchForecast(GeoPoint at, DateTime t) async {
-    WeatherProvider? p =
-        _outside.contains(at) ? fallback : (primary ?? fallback);
+    var p = _outside.contains(at) ? fallback : (primary ?? fallback);
     if (p == null) return;
     try {
       try {

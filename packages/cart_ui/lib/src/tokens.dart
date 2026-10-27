@@ -229,7 +229,7 @@ ThemeData cartMaterialTheme(CartPalette p) {
     outlineVariant: p.line,
     error: p.fault,
   );
-  final font = TextStyle(
+  const font = TextStyle(
       fontFamily: CartType.family,
       package: CartType.package,
       fontSize: 17,
@@ -254,10 +254,10 @@ ThemeData cartMaterialTheme(CartPalette p) {
           minimumSize: const Size(CartMetrics.touch, CartMetrics.touch)),
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith((s) =>
-          s.contains(WidgetState.selected) ? Colors.white : p.textFaint),
-      trackColor: WidgetStateProperty.resolveWith((s) =>
-          s.contains(WidgetState.selected) ? p.accent : p.surfaceHigh),
+      thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? Colors.white : p.textFaint),
+      trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? p.accent : p.surfaceHigh),
       trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
     ),
     sliderTheme: SliderThemeData(

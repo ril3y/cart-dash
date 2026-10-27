@@ -76,8 +76,7 @@ void main() {
         expect(e.outcome, CommandOutcome.logged);
       }
       expect(g.log.map((e) => e.command), ChargerCommand.values);
-      expect(ChargerCommand.values.map((c) => c.name),
-          ['start', 'stop'],
+      expect(ChargerCommand.values.map((c) => c.name), ['start', 'stop'],
           reason: 'no other charger command exists (no Equalize: the '
               'charger decides that from its profile)');
     });
@@ -154,7 +153,8 @@ void main() {
           chargerReleased: () => released,
           noticeAccepted: () => true,
           clock: clock.now);
-      expect(live.blockedReason(ChargerCommand.start), 'charger link not ready');
+      expect(
+          live.blockedReason(ChargerCommand.start), 'charger link not ready');
       // Without noticeAccepted the default is "not accepted".
       expect(gate(SourceMode.live).blockedReason(ChargerCommand.start),
           ChargerCommandGate.noticeReason);

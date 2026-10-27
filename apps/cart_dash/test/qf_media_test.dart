@@ -22,7 +22,7 @@ class _Fake {
 
   final events = StreamController<Object?>();
   final sent = <int>[];
-  var now = DateTime(2026, 10, 26, 9);
+  DateTime now = DateTime(2026, 10, 26, 9);
   late final QfMediaSource source;
 
   MediaState get s => source.state.value;

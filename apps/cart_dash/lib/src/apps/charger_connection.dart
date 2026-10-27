@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cart_ble/cart_ble.dart';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
@@ -44,9 +46,7 @@ import '../shell/pane.dart';
   return switch (link) {
     'ready' => (text: 'Connected to $name', problem: false),
     'connecting' => (
-        text: !known
-            ? 'Looking for the charger…'
-            : 'Connecting to $name…',
+        text: !known ? 'Looking for the charger…' : 'Connecting to $name…',
         problem: false
       ),
     'reconnecting' => (
@@ -191,7 +191,7 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
     void choose(NearbyDevice d) {
       ble.choose(d);
       if (released) {
-        backend.setChargerReleased(false);
+        unawaited(backend.setChargerReleased(false));
       } else {
         backend.retryCharger();
       }

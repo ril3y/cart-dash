@@ -11,7 +11,8 @@ class _RealHttp extends HttpOverrides {}
 
 void main() {
   test('download 10 mi around ZIP 30269', () async {
-    final zips = ZipCodes.parse(File('assets/map/us_zip.csv').readAsStringSync());
+    final zips =
+        ZipCodes.parse(File('assets/map/us_zip.csv').readAsStringSync());
     final c = zips['30269']!;
     final dir = await Directory.systemTemp.createTemp('offline_live');
     final m = await HttpOverrides.runWithHttpOverrides(
@@ -33,7 +34,9 @@ void main() {
     final (x, y) = tileOf(c, 15);
     final t = VectorTile.fromBytes(bytes: (await m.tile(15, x, y))!);
     // ignore: avoid_print
-    print('z15 tile: ${[for (final l in t.layers) '${l.name}:${l.features.length}']}');
+    print('z15 tile: ${[
+      for (final l in t.layers) '${l.name}:${l.features.length}'
+    ]}');
     expect(a, isNotNull);
     await dir.delete(recursive: true);
   }, timeout: const Timeout(Duration(minutes: 5)));

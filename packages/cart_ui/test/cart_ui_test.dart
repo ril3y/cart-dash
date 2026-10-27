@@ -307,11 +307,10 @@ Future<void> _sheet(WidgetTester tester, CartPalette p) async {
               const PhaseTrack(
                   steps: ['Bulk', 'Absorb', 'Finish', 'Equalize'], active: 1),
               const SizedBox(height: 20),
-              Row(children: [
-                const SizedBox(
-                    width: 240, height: 56, child: PackSlab(soc: 72)),
-                const SizedBox(width: 24),
-                const Expanded(
+              const Row(children: [
+                SizedBox(width: 240, height: 56, child: PackSlab(soc: 72)),
+                SizedBox(width: 24),
+                Expanded(
                   child: Sparkline(
                     values: [420, 424, 431, 428, 440, 452, 470, 488, 510],
                     marked: {2, 6},

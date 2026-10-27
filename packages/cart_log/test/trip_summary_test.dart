@@ -65,13 +65,13 @@ void main() {
     });
     expect(dense[TripMetrics.whOut], closeTo(50 * 40 * 100 / 3600, 1e-9));
     expect(dense[TripMetrics.whRegen], closeTo(50 * 20 * 100 / 3600, 1e-9));
-    expect(dense[TripMetrics.whNet],
-        closeTo(50 * (40 - 20) * 100 / 3600, 1e-9));
+    expect(
+        dense[TripMetrics.whNet], closeTo(50 * (40 - 20) * 100 / 3600, 1e-9));
     expect(dense[TripMetrics.ahRegen], closeTo(20 * 100 / 3600, 1e-9));
     expect(dense[TripMetrics.peakRegenA], 20);
   });
 
-  test('the profile\'s current sign is applied', () {
+  test("the profile's current sign is applied", () {
     const inv = TripAnalyzer(invertCurrent: true);
     final m = inv.summarize(trip(100), {
       Keys.packVoltage: every(100, (_) => 50, step: 10),
@@ -131,8 +131,7 @@ void main() {
     expect(small, isNull);
   });
 
-  test('distance from GPS without an odometer; parked jitter adds nothing',
-      () {
+  test('distance from GPS without an odometer; parked jitter adds nothing', () {
     final lat = <(num, double)>[], lon = <(num, double)>[];
     // Jitter of ±3 m for a minute.
     for (var t = 0; t < 60; t++) {

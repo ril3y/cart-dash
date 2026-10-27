@@ -1,12 +1,12 @@
 // Simulated data never mixes with real data (owner, 2026-10-18: "remove all
 // fake data only in sim"): the saved trip, media and the dropped trip.v1.
 import 'package:cart_core/cart_core.dart';
-import 'package:cart_dash/src/shell/status_bar.dart';
+import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
-import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_source/media_source.dart';

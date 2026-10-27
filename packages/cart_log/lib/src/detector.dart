@@ -187,7 +187,7 @@ class ChargeDetector implements SessionDetector {
     final acSig = read(Keys.chargerAcPresent);
     final ac = acSig != null && acSig.isFresh ? acSig.asBool : null;
     final charging = c.asBool!;
-    final active = charging && ac != false;
+    final active = charging && (ac ?? true);
     final minutes = sim ? null : freshNum(Keys.chargerMinutesCharging);
     final implied = active && minutes != null && minutes >= 0
         ? now.subtract(Duration(seconds: (minutes * 60).round()))

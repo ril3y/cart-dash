@@ -10,12 +10,12 @@ const chargerNoticeTitle = 'Before you control the charger';
 
 const chargerNoticeBody =
     'Start and Stop act on a real, high-current battery charger: Start '
-    'begins a charge cycle on the cart\'s pack and Stop ends it. Follow the '
-    'charger and battery manufacturer\'s instructions, and never leave a '
+    "begins a charge cycle on the cart's pack and Stop ends it. Follow the "
+    "charger and battery manufacturer's instructions, and never leave a "
     'charge unattended if they advise against it.\n\n'
     'You are responsible for operating your charger and batteries safely. '
     'Cart Dash is provided as is, without warranty, and is not made by or '
-    'affiliated with the charger\'s maker.\n\n'
+    "affiliated with the charger's maker.\n\n"
     'If anything looks wrong, unplug the charger from the wall: with no AC '
     'power, no charge can run.';
 

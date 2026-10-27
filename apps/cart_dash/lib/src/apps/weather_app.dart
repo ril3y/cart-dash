@@ -652,7 +652,7 @@ class WeatherSettingsView extends StatelessWidget {
           const SizedBox(height: 24),
           const SectionLabel('Privacy'),
           Text(
-              'The cart\'s position is rounded to about 1 km before it is '
+              "The cart's position is rounded to about 1 km before it is "
               'sent to the National Weather Service (US) or Open-Meteo '
               '(elsewhere). The last forecast and position stay on this '
               'unit.',

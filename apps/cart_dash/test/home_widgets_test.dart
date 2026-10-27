@@ -1,3 +1,4 @@
+import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/home_app.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
@@ -6,7 +7,6 @@ import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/trip/trip_meter.dart';
 import 'package:cart_dash/src/widgets/home_layout.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
-import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

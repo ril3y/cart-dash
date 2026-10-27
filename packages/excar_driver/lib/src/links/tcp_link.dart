@@ -21,6 +21,8 @@ class TcpSerialLink implements SerialLink {
   static Future<TcpSerialLink> connect(String host,
       {int port = defaultPort,
       Duration timeout = const Duration(seconds: 3)}) async {
+    // Owned (and closed) by the TcpSerialLink it is handed to.
+    // ignore: close_sinks
     final s = await Socket.connect(host, port, timeout: timeout);
     s.setOption(SocketOption.tcpNoDelay, true);
     return TcpSerialLink._(s);

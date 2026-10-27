@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
@@ -167,8 +168,8 @@ class MoonNow {
 /// never picks a colour.
 class SkyContext extends ChangeNotifier {
   SkyContext({DateTime Function()? clock, SkyFix? saved, this.prefs})
-    : now = clock ?? DateTime.now,
-      _saved = saved {
+      : now = clock ?? DateTime.now,
+        _saved = saved {
     update();
   }
 
@@ -277,7 +278,8 @@ class SkyContext extends ChangeNotifier {
     _saved = f.rounded;
     final p = prefs;
     if (p != null) {
-      p.setString(key, jsonEncode({'lat': _saved!.lat, 'lon': _saved!.lon}));
+      unawaited(p.setString(
+          key, jsonEncode({'lat': _saved!.lat, 'lon': _saved!.lon})));
     }
   }
 
@@ -316,8 +318,7 @@ class SkyContext extends ChangeNotifier {
     final was = _moon;
     final pos = moonPosition(t, f.lat, f.lon);
     final moved = _sky?.lat != f.lat || _sky?.lon != f.lon;
-    final stale =
-        was == null ||
+    final stale = was == null ||
         moved ||
         _moonEventsAt == null ||
         t.difference(_moonEventsAt!) >= const Duration(hours: 1) ||

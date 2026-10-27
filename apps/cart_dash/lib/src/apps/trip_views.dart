@@ -112,7 +112,7 @@ class TripStatusLine extends StatelessWidget {
           true => ('Key on', p.textDim),
           null => (
               'No key state yet: a trip starts when the controller (or the '
-                  'head unit\'s ACC) says key on',
+                  "head unit's ACC) says key on",
               p.textDim
             ),
         },
@@ -356,8 +356,8 @@ class _TripDetailViewState extends State<TripDetailView> {
     return ListenableBuilder(
       listenable: log,
       builder: (context, _) {
-        final s = log.store.session(widget.entry.session.id!) ??
-            widget.entry.session;
+        final s =
+            log.store.session(widget.entry.session.id!) ?? widget.entry.session;
         final open = s.isOpen;
         // An open trip's samples grow; a closed one's are read once.
         final key = (s.id!, open ? log.revision : -1);
@@ -517,8 +517,7 @@ class _TripDetailViewState extends State<TripDetailView> {
                 chart: _chart, onChanged: (c) => setState(() => _chart = c)),
             const Spacer(),
             ChartWindowPicker(
-                window: _window,
-                onChanged: (w) => setState(() => _window = w)),
+                window: _window, onChanged: (w) => setState(() => _window = w)),
           ]),
           SizedBox(
             height: 220,
@@ -637,8 +636,8 @@ class TripRouteMap extends StatelessWidget {
       final b = _band(r.mph);
       run.add(r.at);
       if (b != band) {
-        lines.add(Polyline(
-            points: run, strokeWidth: 5, color: _bandColor(p, band)));
+        lines.add(
+            Polyline(points: run, strokeWidth: 5, color: _bandColor(p, band)));
         run = [r.at];
         band = b;
       }
@@ -653,9 +652,7 @@ class TripRouteMap extends StatelessWidget {
         key: const Key('trips.route'),
         options: MapOptions(
           initialCameraFit: CameraFit.coordinates(
-              coordinates: pts,
-              padding: const EdgeInsets.all(24),
-              maxZoom: 18),
+              coordinates: pts, padding: const EdgeInsets.all(24), maxZoom: 18),
           backgroundColor: p.surface,
           interactionOptions:
               const InteractionOptions(flags: InteractiveFlag.none),
@@ -762,85 +759,84 @@ class TripTrendsView extends StatelessWidget {
         final minX = trips.isEmpty ? 0.0 : sec(trips.first);
         final maxX = trips.isEmpty ? 1.0 : math.max(sec(trips.last), minX + 1);
         final pad = (maxX - minX) * .04 + 1;
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(
-              trips.isEmpty
-                  ? 'Trends need a few trips'
-                  : 'Last ${trips.length} trip${trips.length == 1 ? '' : 's'}',
-              style: t.small.copyWith(color: p.textDim)),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 260,
-            child: TimeSeriesChart(
-              key: const Key('trips.trends'),
-              lines: [
-                ChartLine(
-                    label: 'Wh/mi',
-                    unit: 'Wh/mi',
-                    color: p.accent,
-                    minSpan: 40,
-                    points: whmi),
-                ChartLine(
-                    label: 'Low V',
-                    unit: 'V',
-                    side: ChartSide.right,
-                    color: p.warn,
-                    minSpan: 4,
-                    decimals: 1,
-                    points: volts),
-              ],
-              minX: minX - pad,
-              maxX: maxX + pad,
-              gapSeconds: double.infinity,
-              xLabel: (x) => shortDateText(
-                  DateTime.fromMillisecondsSinceEpoch((x * 1000).round()),
-                  dash.now()),
-              emptyText: 'Wh/mi and the lowest voltage under load, per trip, '
-                  'once two trips have them',
-            ),
-          ),
-          const SizedBox(height: 14),
-          Wrap(runSpacing: 14, children: [
-            for (final (label, value, color) in [
-              (
-                'Average Wh/mi',
-                avg(whmi)?.round().toString(),
-                p.accent
-              ),
-              (
-                'Lowest under load',
-                volts.isEmpty
-                    ? null
-                    : '${volts.map((x) => x.v).reduce(math.min).toStringAsFixed(1)} V',
-                p.warn
-              ),
-              (
-                'Pack resistance',
-                rs.isEmpty ? null : '≈ ${rs[rs.length ~/ 2].round()} mΩ',
-                p.text
-              ),
-            ])
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                  trips.isEmpty
+                      ? 'Trends need a few trips'
+                      : 'Last ${trips.length} trip${trips.length == 1 ? '' : 's'}',
+                  style: t.small.copyWith(color: p.textDim)),
+              const SizedBox(height: 8),
               SizedBox(
-                width: 170,
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(label, style: t.caption),
-                      Text(value ?? '—',
-                          key: Key('trips.trend.$label'),
-                          maxLines: 1,
-                          style: t.numberM.copyWith(
-                              color: value == null ? p.textFaint : color)),
-                    ]),
+                height: 260,
+                child: TimeSeriesChart(
+                  key: const Key('trips.trends'),
+                  lines: [
+                    ChartLine(
+                        label: 'Wh/mi',
+                        unit: 'Wh/mi',
+                        color: p.accent,
+                        minSpan: 40,
+                        points: whmi),
+                    ChartLine(
+                        label: 'Low V',
+                        unit: 'V',
+                        side: ChartSide.right,
+                        color: p.warn,
+                        minSpan: 4,
+                        decimals: 1,
+                        points: volts),
+                  ],
+                  minX: minX - pad,
+                  maxX: maxX + pad,
+                  gapSeconds: double.infinity,
+                  xLabel: (x) => shortDateText(
+                      DateTime.fromMillisecondsSinceEpoch((x * 1000).round()),
+                      dash.now()),
+                  emptyText:
+                      'Wh/mi and the lowest voltage under load, per trip, '
+                      'once two trips have them',
+                ),
               ),
-          ]),
-          const SizedBox(height: 12),
-          Text(
-              'For the same kind of driving, rising Wh/mi or a lower voltage '
-              'under load points at the pack (or tyres, brakes). The '
-              'resistance is an estimate (median over trips).',
-              style: t.caption),
-        ]);
+              const SizedBox(height: 14),
+              Wrap(runSpacing: 14, children: [
+                for (final (label, value, color) in [
+                  ('Average Wh/mi', avg(whmi)?.round().toString(), p.accent),
+                  (
+                    'Lowest under load',
+                    volts.isEmpty
+                        ? null
+                        : '${volts.map((x) => x.v).reduce(math.min).toStringAsFixed(1)} V',
+                    p.warn
+                  ),
+                  (
+                    'Pack resistance',
+                    rs.isEmpty ? null : '≈ ${rs[rs.length ~/ 2].round()} mΩ',
+                    p.text
+                  ),
+                ])
+                  SizedBox(
+                    width: 170,
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(label, style: t.caption),
+                          Text(value ?? '—',
+                              key: Key('trips.trend.$label'),
+                              maxLines: 1,
+                              style: t.numberM.copyWith(
+                                  color: value == null ? p.textFaint : color)),
+                        ]),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              Text(
+                  'For the same kind of driving, rising Wh/mi or a lower voltage '
+                  'under load points at the pack (or tyres, brakes). The '
+                  'resistance is an estimate (median over trips).',
+                  style: t.caption),
+            ]);
       },
     );
   }

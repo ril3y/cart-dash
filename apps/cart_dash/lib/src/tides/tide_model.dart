@@ -240,7 +240,7 @@ class TideTable {
     required this.to,
     required this.fetchedAt,
   }) : extremes = List.unmodifiable(
-            [...extremes]..sort((a, b) => a.at.compareTo(b.at)));
+            <TideExtreme>[...extremes]..sort((a, b) => a.at.compareTo(b.at)));
 
   final TideStation station;
 
@@ -443,7 +443,7 @@ class TideTable {
       to: DateTime.parse(j['to'] as String).toUtc(),
       fetchedAt: DateTime.parse(j['fetchedAt'] as String).toUtc(),
       extremes: [
-        for (final r in (j['x'] as List).cast<List>())
+        for (final r in (j['x'] as List).cast<List<Object?>>())
           TideExtreme(
               DateTime.fromMillisecondsSinceEpoch((r[0] as int) * 60000,
                   isUtc: true),

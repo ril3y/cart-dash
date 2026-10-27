@@ -225,7 +225,7 @@ void main() {
             identity: id,
             table: table ?? p0301);
 
-    test('the owner\'s controller gets the cart profile\'s inputs', () {
+    test("the owner's controller gets the cart profile's inputs", () {
       final s = select(owner, cartMap: cart);
       expect(s.map, same(cart));
       expect(s.origin, InputMapOrigin.cartProfile);

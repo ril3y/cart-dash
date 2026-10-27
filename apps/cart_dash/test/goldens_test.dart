@@ -6,24 +6,21 @@
 import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/apps/controller_app.dart';
 import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/controller/power_monitor.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
+import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
+import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:location_source/location_source.dart';
-
-import 'package:cart_dash/src/apps/controller_app.dart';
-import 'package:cart_dash/src/controller/power_monitor.dart';
-
-import 'package:cart_dash/src/wifi/wifi_source.dart';
-
-import 'package:cart_dash/src/map/offline/offline_maps.dart';
 
 import 'helpers.dart';
 
@@ -87,9 +84,9 @@ void main() {
     'trip_trends': Shot('builtin.trip', (l) => parked(lights: l),
         trips: true, taps: ['trips.view.trends']),
     'apps': Shot('builtin.apps', (l) => parked(lights: l)),
-    'settings': Shot('builtin.settings', withFault),
-    'settings_faults':
-        Shot('builtin.settings', withFault, page: 'faults', readHistory: true),
+    'settings': const Shot('builtin.settings', withFault),
+    'settings_faults': const Shot('builtin.settings', withFault,
+        page: 'faults', readHistory: true),
     'settings_display':
         Shot('builtin.settings', (l) => parked(lights: l), page: 'display'),
     'settings_topbar':

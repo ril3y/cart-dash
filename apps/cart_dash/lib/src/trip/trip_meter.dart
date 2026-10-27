@@ -293,7 +293,7 @@ class TripMeter {
 
     // Charges.
     final soc = s.socPct;
-    if (s.charging == true) {
+    if (s.charging ?? false) {
       _charging = true;
       _chargeSocMax = math.max(_chargeSocMax, soc ?? 0);
     } else if (s.charging == false && _charging) {
@@ -303,7 +303,7 @@ class TripMeter {
       }
       _chargeSocMax = 0;
     }
-    final excluded = s.charging == true || s.pluggedIn == true;
+    final excluded = (s.charging ?? false) || (s.pluggedIn ?? false);
     if (soc != null && !excluded) {
       final before = _lastSoc;
       if (_checkSocJump) {

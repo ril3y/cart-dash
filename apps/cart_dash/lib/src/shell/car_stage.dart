@@ -5,8 +5,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:sky/sky.dart';
 
 import '../bus_model.dart';
-import '../charge_stage.dart';
 import '../cart_profile.dart';
+import '../charge_stage.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../info_side.dart';
@@ -267,8 +267,7 @@ class _Arch extends StatefulWidget {
 class _ArchState extends State<_Arch> with SingleTickerProviderStateMixin {
   late final AnimationController _c =
       AnimationController(vsync: this, duration: _Arch.period);
-  late final AppLifecycleListener _life =
-      AppLifecycleListener(onStateChange: (_) => setState(_sync));
+  late final AppLifecycleListener _life;
   bool _still = false;
 
   bool get _visible => switch (SchedulerBinding.instance.lifecycleState) {
@@ -288,7 +287,7 @@ class _ArchState extends State<_Arch> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _life;
+    _life = AppLifecycleListener(onStateChange: (_) => setState(_sync));
   }
 
   @override

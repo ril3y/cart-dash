@@ -80,9 +80,7 @@ class _StageBarState extends State<StageBar>
       Widget bar = Container(
         height: widget.height,
         decoration: BoxDecoration(
-          color: on
-              ? lit
-              : (done ? p.charge.withValues(alpha: .55) : p.line),
+          color: on ? lit : (done ? p.charge.withValues(alpha: .55) : p.line),
           borderRadius: radius,
           boxShadow: on
               ? [

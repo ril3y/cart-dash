@@ -335,7 +335,7 @@ class _LogWateringRowState extends State<_LogWateringRow> {
               ],
             ),
           );
-          if (ok == true) {
+          if (ok ?? false) {
             dash.settings
                 .logWatering(WateringLog(d, chargeCount: widget.chargeCount));
             setState(() => _date = null);

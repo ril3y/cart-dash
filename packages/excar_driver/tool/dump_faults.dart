@@ -7,8 +7,7 @@ import 'package:excar_driver/io.dart';
 import 'package:excar_tables/io.dart';
 
 Future<void> main(List<String> args) async {
-  final link = await TcpSerialLink.connect(
-      args.isEmpty ? '127.0.0.1' : args[0],
+  final link = await TcpSerialLink.connect(args.isEmpty ? '127.0.0.1' : args[0],
       port: args.length > 1 ? int.parse(args[1]) : 5331);
   final c = ExcarController(link, await packageTableStore());
   final info = await c.connect();

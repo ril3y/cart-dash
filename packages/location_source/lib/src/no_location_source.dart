@@ -7,6 +7,9 @@ import 'location_source.dart';
 class NoLocationSource implements LocationSource {
   NoLocationSource({this.source = 'gps.none'});
 
+  // Never emits and never ends: a source with no receiver has nothing to
+  // close, and callers do not expect `fixes` to complete.
+  // ignore: close_sinks
   final _fixes = StreamController<LocationFix?>.broadcast();
 
   @override

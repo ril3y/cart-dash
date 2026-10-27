@@ -18,7 +18,7 @@ class _Fake {
 
   final events = StreamController<Object?>();
   final calls = <String>[];
-  var now = DateTime(2026, 10, 27, 9);
+  DateTime now = DateTime(2026, 10, 27, 9);
   late final QfVolume volume;
 
   Future<void> reading(int v,

@@ -131,7 +131,7 @@ void main() {
     expect(d.current, isNull);
   });
 
-  test('the threshold is the owner\'s setting', () {
+  test("the threshold is the owner's setting", () {
     d.keepMeters = 300;
     step(0, on(odo: 1000));
     step(60, on(odo: 1000.4));
@@ -209,8 +209,7 @@ void main() {
     expect(trips(), hasLength(1));
   });
 
-  test('restart long after: the stored trip ends at last seen (or goes)',
-      () {
+  test('restart long after: the stored trip ends at last seen (or goes)', () {
     step(0, on(odo: 1000));
     store.addSamples([
       SampleRow(Keys.ctrlOdometerKm, at(0), value: 1000),
