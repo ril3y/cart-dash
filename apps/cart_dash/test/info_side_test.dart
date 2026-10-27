@@ -100,19 +100,18 @@ void main() {
             expect(stage.left, pane.right);
             expect(stage.right, rail.left);
         }
-        // The kW column on the arch's outer side, inside the stage, and
-        // the number inside its column.
+        // The arch (and cart) centred in the stage; the kW number inside
+        // the arch, on its outer half (the screen edge / rail side).
         final arch = rect(tester, find.byKey(const Key('stage.arch')));
         final kw = rect(tester, find.byKey(const Key('stage.kw')));
-        expect(stage.contains(kw.topLeft) && stage.contains(kw.bottomRight),
+        expect(arch.center.dx, closeTo(stage.center.dx, 1));
+        expect(arch.contains(kw.topLeft) && arch.contains(kw.bottomRight),
             isTrue);
         switch (side) {
           case InfoSide.left:
-            expect(kw.right, lessThanOrEqualTo(arch.left));
-            expect(arch.left - stage.left, CarStage.powerColumn);
+            expect(kw.right, lessThanOrEqualTo(arch.center.dx));
           case InfoSide.right:
-            expect(kw.left, greaterThanOrEqualTo(arch.right));
-            expect(stage.right - arch.right, CarStage.powerColumn);
+            expect(kw.left, greaterThanOrEqualTo(arch.center.dx));
         }
         // The speed, SOC and limit inside the arch.
         for (final k in ['stage.speed', 'stage.soc', 'stage.limit']) {

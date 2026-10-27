@@ -48,27 +48,21 @@ class CarStage extends StatelessWidget {
   final InfoSide side;
 
   static const double width = 544;
-  // Owner, 2026-10-26: less empty padding around the cart. The outer 116 px
-  // still hold the kW read-out while driving; the inner margin is 28 px.
-  // These are the stage on the left; [archLeftFor] mirrors them.
-  static const double archLeft = 116, archTop = 52, archWidth = 400;
-  static const double archHeight = 560;
+  // Owner, 2026-10-27: the arch and cart are centred in the stage; the kW
+  // read-out moved inside the arch, beside its power line, so no column
+  // beside the arch pushes the cart off centre.
+  static const double archWidth = 440, archTop = 52, archHeight = 560;
+  static const double archLeft = (width - archWidth) / 2;
 
-  /// The arch's (and the cart's) centre line, the stage on the left.
-  static const double centre = archLeft + archWidth / 2;
+  /// The arch's (and the cart's) centre line: the stage's middle.
+  static const double centre = width / 2;
 
   /// The cart render's box (aspect 0.8), bottom at [cartBottom].
   static const double cartWidth = 280, cartHeight = 350, cartBottom = 604;
 
-  /// The kW column beside the arch, on its outer side.
-  static const double powerColumn = archLeft;
-
-  /// The arch's left edge with the stage on [side]: the kW column is on
-  /// the outer side (the screen edge, or the rail).
-  static double archLeftFor(InfoSide side) => switch (side) {
-        InfoSide.left => archLeft,
-        InfoSide.right => width - archLeft - archWidth,
-      };
+  /// The arch's left edge. Centred, so the same on either side; [side]
+  /// only picks which leg carries the power line and kW.
+  static double archLeftFor(InfoSide side) => archLeft;
 
   /// The arch readouts' top (speed, or SOC while charging).
   static const double readoutTop = archTop + 28;
@@ -175,8 +169,8 @@ class CarStage extends StatelessWidget {
         if (!chargeMode)
           Positioned(
               left: switch (side) {
-                InfoSide.left => 0,
-                InfoSide.right => width - _PowerReadout.width,
+                InfoSide.left => archLeft,
+                InfoSide.right => archLeft + archWidth - _PowerReadout.width,
               },
               width: _PowerReadout.width,
               top: _PowerReadout.zero - _PowerReadout.up,
@@ -529,8 +523,12 @@ class _PowerReadout extends StatelessWidget {
   const _PowerReadout({required this.side});
   final InfoSide side;
 
-  /// The column plus the line's reach inside the arch.
-  static const double width = CarStage.powerColumn + 30;
+  /// Inside the arch, from its outer leg to just short of the speed
+  /// digits: the power line, then the kW number beside it.
+  static const double width = 140;
+
+  /// The kW number's box, beside the line.
+  static const double _number = 104;
 
   /// Zero tick to the top (draw) and bottom (regen) of the line; regen
   /// stops short of the limit line under MPH.
@@ -554,14 +552,13 @@ class _PowerReadout extends StatelessWidget {
         final c = stale ? p.textFaint : (regen ? p.charge : p.text);
         final v = kw == null ? null : kwText(kw).replaceAll(' kW', '');
         final live = kw != null && !stale && kw.abs() >= 0.05;
-        // The column on the outer side, the line 12 px inside the arch.
-        const column = CarStage.powerColumn;
-        final (numberLeft, lineLeft, pad) = switch (side) {
-          InfoSide.left => (0.0, column + 12, const EdgeInsets.only(left: 8)),
+        // The line 12 px inside the outer leg, the number beside it.
+        final (numberLeft, lineLeft, align) = switch (side) {
+          InfoSide.left => (12.0 + 16 + 6, 12.0, Alignment.centerLeft),
           InfoSide.right => (
-              width - column,
-              width - column - 12 - 16,
-              const EdgeInsets.only(right: 8)
+              width - 12 - 16 - 6 - _number,
+              width - 12 - 16,
+              Alignment.centerRight
             ),
         };
         return Semantics(
@@ -569,24 +566,21 @@ class _PowerReadout extends StatelessWidget {
           child: Stack(children: [
             Positioned(
               left: numberLeft,
-              width: column,
-              top: up - 30,
-              height: 60,
-              // Shrinks a long reading ("−12.4 kW") to the column instead
-              // of running off the screen edge (or into the rail).
-              child: Padding(
-                padding: pad,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: ValueText(v,
-                      key: const Key('stage.kw'),
-                      unit: 'kW',
-                      stale: stale,
-                      color: c,
-                      // 28 px until 2026-10-26, about 15 % larger since.
-                      style: context.type.numberL.copyWith(fontSize: 32),
-                      unitStyle: context.type.label.copyWith(color: c)),
-                ),
+              width: _number,
+              top: up - 20,
+              height: 40,
+              // Shrinks a long reading ("−12.4 kW") to its box rather than
+              // running into the speed digits.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: align,
+                child: ValueText(v,
+                    key: const Key('stage.kw'),
+                    unit: 'kW',
+                    stale: stale,
+                    color: c,
+                    style: context.type.numberL.copyWith(fontSize: 24),
+                    unitStyle: context.type.label.copyWith(color: c)),
               ),
             ),
             Positioned(
