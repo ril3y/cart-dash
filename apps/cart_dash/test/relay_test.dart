@@ -316,7 +316,8 @@ void main() {
         expect(AccessoryCommandScope.of(e) != null, id == kLightingAppId,
             reason: id);
         expect(BoxAdminScope.of(e) != null, id == kSettingsAppId, reason: id);
-        expect(MeshMessageScope.of(e), isNull, reason: id);
+        expect(MeshMessageScope.of(e) != null, id == kMessagesAppId,
+            reason: id);
       }
       c.dispose();
     });

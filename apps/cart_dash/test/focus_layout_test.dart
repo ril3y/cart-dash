@@ -41,6 +41,7 @@ const focused = {
   'builtin.tides',
   'builtin.weather',
   'builtin.sound',
+  'builtin.messages',
 };
 
 void main() {

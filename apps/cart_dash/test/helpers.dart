@@ -13,6 +13,8 @@ import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/media/album_art.dart';
+import 'package:cart_dash/src/messages/message_settings.dart';
+import 'package:cart_dash/src/messages/message_speech.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
@@ -406,6 +408,8 @@ DashController controllerFor(
   SoundSync? sound,
   WeatherService? weather,
   Listenable? homeKey,
+  MessageSpeech? speech,
+  MessageSettings? messageSettings,
 }) =>
     DashController(
       backend: backend,
@@ -429,6 +433,8 @@ DashController controllerFor(
       sound: sound,
       weather: weather,
       homeKey: homeKey,
+      speech: speech,
+      messageSettings: messageSettings,
       // Never the network in tests: a drawn grid.
       mapTiles: const MapTiles.grid(),
     );
@@ -983,6 +989,27 @@ class FakeMeshPort implements MeshMessagePort {
       ReceiptPolicy(read: on, delivery: true);
   @override
   void setDraft(String conv, String? draft) => store.setDraft(conv, draft);
+
+  /// A message arrives (stored, then announced as `MeshService` does).
+  int receive(String conv, String from, String body, {DateTime? at, int? rec}) {
+    final id = store.add(MeshMessage(
+        conv: conv,
+        dir: MessageDir.inbound,
+        peer: from,
+        body: body,
+        at: at ?? kNow,
+        box: self?.nodeId,
+        rec: rec));
+    final name = store.petname(from);
+    _inbound.add(MeshInbound(
+        id: id,
+        conv: conv,
+        from: from,
+        dm: conv.startsWith('dm:'),
+        petname: name?.name,
+        starred: name?.starred ?? false));
+    return id;
+  }
 }
 
 class FakeAdminPort implements BoxAdminPort {
