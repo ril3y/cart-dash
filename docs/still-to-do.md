@@ -116,9 +116,10 @@ Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
   - 🧑 P1b on the QF001 with the relay board over USB: enumeration and permission, output with
     DTR high/RTS low, zero resets over 200 opens (the plugin raises DTR+RTS together on open),
     a torn `send` not completed on reconnect;
-  - the BLE (NUS) transport, once BM2's BLE console bugs are fixed;
-  - the Messages app UI and a persistent message store
-    ([spec](specs/2026-10-27-messages-app.md), in design);
+  - the Messages app UI, `SqliteMessageStore` and alerts on the agreed port
+    ([spec](specs/2026-10-27-messages-app.md) MA1-MA5);
+  - USB-only (owner, 2026-10-27): set the box's `ble mode off` on the bench once BM2's
+    reboot-on-`ble mode off` bug is fixed;
   - `tools/bm2_tcp_bridge.py` (relay `bridge` mode); close the USB port before head-unit sleep.
 - 📐 **Control Center:** optional tide and supermoon notices.
 - 📐 **Location and ambient:** the slices not yet built.
@@ -147,6 +148,7 @@ Each needs a check on the cart:
 
 | When | What | Commit |
 |---|---|---|
+| 2026-10-27 | Relay functions as bus signals (telltales, cart lights), USB-only, Messages contract in cart_core | `8e1f271`, `072e4a4` |
 | 2026-10-27 | Relay box in the app (sim): Lighting accessory grid with every tile state and a Home widget, Settings › Relay box, Data sources row, status glyph, notices, 303A:1001 device filter | `71cc4ee` |
 | 2026-10-27 | `cart_mesh`: USB transport to the relay box (DTR high, RTS low, always draining) | `9ded0d6` |
 | 2026-10-27 | Relay box core: `accessory.*`/`relay.*`/`mesh.*` keys, ConsoleGuard, AccessoryService, MeshService, claim-once ports | `4924bb6` |
