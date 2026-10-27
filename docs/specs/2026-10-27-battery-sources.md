@@ -1,9 +1,12 @@
 # Battery sources: one honest state of charge, whatever the pack
 
-**Status:** DESIGN + step 1 BUILT, 2026-10-27. Steps 2–3 are design only.
+**Status:** DESIGN + step 1 BUILT (`7b90124`, installed 2026-10-27 ~11:28 EDT), 2026-10-27. Step 2 (BMS
+with scan-and-pick setup) is next; step 3 (shunt) after.
 
 **Owner:** "should we support batteries too? look at gh i have some dart libs that can talk to popular
-batteries." and "my battery does not have a bms in it of course but others do".
+batteries." and "my battery does not have a bms in it of course but others do". Then: "the setup ui
+should support scanning for the battery if they have a li battery this way they can just pick it, i do
+have a lossigy battery here close we can use to test" (a bench battery, not the cart's).
 
 ## Why
 
@@ -29,8 +32,8 @@ batteries." and "my battery does not have a bms in it of course but others do".
   "chemistry": "flooded",            // flooded | agm | gel | lithium
   "nominalV": 48, "ratedAh": 220, "usableFraction": 0.5, "defaultWhPerMile": 150,
   "monitor": { "kind": "none" }      // the owner's cart
-  // { "kind": "bms",   "driver": "jbd", "id": "AA:BB:CC:DD:EE:FF" }          step 3
-  // { "kind": "shunt", "driver": "victron", "id": "…", "key": "<16-byte hex>" } step 2
+  // { "kind": "bms",   "driver": "jbd", "id": "AA:BB:CC:DD:EE:FF" }          step 2
+  // { "kind": "shunt", "driver": "victron", "id": "…", "key": "<16-byte hex>" } step 3
 }
 ```
 
@@ -73,9 +76,11 @@ New bus namespace `battery.*` (cart_core is the only writer, as for everything e
 publishes `battery.*`.
 
 **Counting (coulomb counting):**
-- **Driving / parked with the key on:** integrates `pack.current` (draw positive, regen negative,
+- **Driving / parked with the key on:** every 250 ms, integrates the bus's latest `pack.current`. The
+  bus only notifies subscribers when a value changes, so a steady draw is read, not waited for.
+  It integrates `pack.current` (draw positive, regen negative,
   after the profile's `invertPackCurrent`). 1 % = `ratedAh × usableFraction / 100` Ah.
-  - A gap of more than 5 s between samples is not integrated (link lost, key off).
+  - A reading older than 5 s, or stale, is not integrated (link lost, key off).
 - **Charging:** the charger's own counter. `charger.amp_hours` is cumulative for the current
   charge; the step since the last reading is added.
   - The step is scaled by charge efficiency: flooded 0.85, AGM/gel 0.90, lithium 0.99. Lead-acid
@@ -96,15 +101,14 @@ publishes `battery.*`.
     - and no full charge in the last **12 h** (surface charge reads high).
   - What: the open-circuit voltage gives the true SOC, and the estimate moves **half way** toward
     it. One reading is noisy, so it nudges and never jumps.
-  - Flooded table: 2.122 V/cell = 100 %, 2.020 V = 50 %, 1.937 V = 10 % (in steps of 10). The pack
-    voltage is divided by the cell count (`nominalV / 2`).
+  - Flooded table (`kFloodedRestVolts`): 2.122 V/cell = 100 %, 2.017 V = 50 %, 1.918 V = 10 %,
+    1.893 V = 0 %, in steps of 10 (the usual 12 V table ÷ 6). The pack voltage is divided by the cell
+    count (`nominalV / 2`). AGM and gel use the same table for now.
   - True SOC → dash scale: `(true − (100 − usable)) / usable`, clamped 0–100.
   - Not used for lithium: its voltage curve is too flat.
-- **First start, nothing saved:**
-  - the controller's BDI (anchor `controller`);
-  - else the charger's SOC (`charger`);
-  - else the rest voltage, on lead-acid;
-  - else nothing is published until one arrives.
+- **First start, nothing saved:** the first of the controller's BDI (anchor `controller`) or the
+  charger's SOC (`charger`) to arrive. Nothing is published until one does. (Seeding from rest voltage
+  alone was dropped: the rest check needs the saved time off.)
 
 **Between runs:**
 - Saved every 30 s while it changes, and on stop:
@@ -130,21 +134,63 @@ publishes `battery.*`.
 - Ageing: `ratedAh` is the new pack's figure. A worn pack runs out sooner than the dash says. Later:
   learn usable Ah from full-to-empty runs and from charge Ah.
 
-## Step 2: shunt (`victron_ble`) — design
+## Step 2: BMS (`bms_core` drivers) with scan-and-pick setup — design (next)
 
-- Passive: Victron devices broadcast encrypted Instant Readout adverts (company 0x02E1). No pairing
-  and no connection, so it doesn't compete with the Lester link.
-- **SmartShunt / BMV** gives:
-  - `battery.soc_pct` = its SOC, on the dash scale only if its own floor matches; otherwise
-    converted with `usableFraction`;
-  - pack current (better than the controller's);
-  - consumed Ah;
-  - time-to-go.
-- **SmartLithium** gives cell voltages and temperature.
-- Setup: Settings › Charger-style pairing page, "Add a battery monitor". Scan, pick, paste the key
-  from VictronConnect. Saved into the profile's `monitor`.
+**Setup: "Add a battery" (Settings › Battery).**
+- Shown for any pack; the first line says what runs now ("Estimate: no battery monitor").
+- **Scan** (one short scan, about 10 s, on this page only): lists nearby batteries the registry
+  recognises, strongest first.
+  - Each row: the name (e.g. `LSG-36100-2403178`), the family ("JBD · as in Lossigy"), the signal,
+    and live SOC / voltage once probed.
+  - Families that share a service (JBD vs ECO on FF00; Bolt / Daly / PACE on FFF0; Starry vs JK on
+    FFE0) are probed before they're shown as identified, the way cellscope's `resolveDriver` does.
+  - "Possible" devices (a shared service, no name match) are listed under the identified ones.
+- **Pick:** connects, shows SOC, voltage, cells and temperatures for a few seconds so the owner can
+  see it's the right pack, then **Use this battery**:
+  - writes `monitor: {kind: bms, driver, id}` into the cart profile (the per-device copy, once the
+    profile store exists; until then a DashSettings key read at start);
+  - sets `chemistry: lithium` and, if the BMS reports them, `ratedAh` (full charge capacity) and
+    `nominalV` (cells × 3.2 V), asking before overwriting the owner's values.
+- **Forget battery** returns to the estimate.
+- In normal running there is no scan: it connects straight to the saved id, and reconnects with
+  backoff. Android allows 5 scan starts per 30 s for the whole app, shared with the Lester scans.
 
-## Step 3: BMS (`bms_core` drivers) — design
+**Test battery:** the owner's bench Lossigy LiFePO4. Lossigy packs use a JBD (Xiaoxiang) BMS:
+- `jbd_bms` says so in its README;
+- cellscope's README lists JBD for Lossigy;
+- cellscope's driver matching test uses the name `LSG-36100-2403178`;
+- it advertises service FF00 (notify FF01, write FF02), names `^(LSG|xiaoxiang|JBD|LFP)`.
+
+It isn't the cart's battery: testing on the unit puts the dash in "BMS" mode against a pack that
+isn't driving the cart, so it is a bench test only. Settings › Battery › Forget returns the cart to
+its estimate.
+
+**Integration plan (from the research, 2026-10-27):**
+- A new Flutter package `packages/battery_bms`:
+  - depends on `bms_core`, the family drivers and `universal_ble`;
+  - holds the JBD driver adapter and the ambiguity probes, both vendored from cellscope
+    (`lib/bms/jbd_driver.dart`, `registry.dart` `resolveDriver`); `jbd_bms` itself ships only the
+    protocol client.
+- It exposes plain values to the app:
+  - `scan() → Stream<List<BmsCandidate>>`;
+  - `connect(id, driver)` → readings (voltage, current, SOC, remaining / full Ah, cells,
+    temperatures, protections, FETs);
+  - `disconnect()`.
+- cart_core stays pure Dart: a `BatteryReading` value and a `BmsBatterySource` that mirrors readings
+  onto `battery.*`. `bms_core` is never imported there; the import-boundary test gains the bms
+  packages.
+- Two Bluetooth stacks: `universal_ble` (BMS) runs beside `flutter_reactive_ble` (Lester). They use
+  separate GATT client registrations. If they conflict on the K706, write a `UniversalBlePlatform`
+  over reactive_ble (`UniversalBle.setInstance`); no driver changes would be needed.
+- Android 10 scanning needs location permission and location on. Geolocator's permission call
+  hangs on the K706, so check with `UniversalBle.hasPermissions()` first, or grant over adb (step 5
+  of the setup guide).
+- Dependencies are private git repos (`ref: main`). The build host needs GitHub credentials;
+  alternatively use `path:` checkouts like charger-kit.
+- Toolchain: the bms packages need Dart ≥ 3.13.5 (this Mac has 3.13.5 / Flutter 3.47.7).
+- Read-only, as below.
+
+
 
 - `BatteryRegistry` from `bms_core` builds the scan filter and picks the family by advertisement.
   The owner's drivers already cover JBD, JK, Daly, PACE, Starry (Power Queen / ANT / LiTime), Bolt,
@@ -172,6 +218,20 @@ publishes `battery.*`.
   - no parameter writes;
   - no BMS clock setting from the dash.
 - The cart's battery is safety equipment.
+
+## Step 3: shunt (`victron_ble`) — design
+
+- Passive: Victron devices broadcast encrypted Instant Readout adverts (company 0x02E1). No pairing
+  and no connection, so it doesn't compete with the Lester link.
+- **SmartShunt / BMV** gives:
+  - `battery.soc_pct` = its SOC, on the dash scale only if its own floor matches; otherwise
+    converted with `usableFraction`;
+  - pack current (better than the controller's);
+  - consumed Ah;
+  - time-to-go.
+- **SmartLithium** gives cell voltages and temperature.
+- Setup: Settings › Charger-style pairing page, "Add a battery monitor". Scan, pick, paste the key
+  from VictronConnect. Saved into the profile's `monitor`.
 
 ## Also folded in
 

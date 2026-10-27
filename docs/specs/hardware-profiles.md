@@ -444,7 +444,7 @@ Each slice ships alone, keeps the K706 + owner cart behaving the same, and keeps
 | 7 | **Controller-read limit settings**: read `limitSettingVars` at connect (verified READMEM); `LimitSettings` constants become the CP fallback; sim scenario reads gear/tyre from the same place. | 6, owner confirms the var names | Values should be identical; any difference is a finding to report, not silently apply |
 | 8 | **Lights from the profile**: `HeadUnitIllInput` (polls `illumination.prop`) as a `LightsInput`, enabled only when `lights.headlights.sources` has `head_unit_ill` with `wired: true`. Fix the `lights.dart:7-10` comment. | 1, 3 | None today (`wired: false`); takes effect when ILL is wired and the profile flips |
 | 9 | **Relay box**: accessory map lives in `relayBox.channels`, not in a Settings › Devices map (update `relay-box-and-mesh-integration.md` §accessory map accordingly). | 3, 4, relay box hardware | n/a until installed |
-| 10 | **Battery health from the profile**: pass chemistry/nominal V into `evaluateBatteryHealth` instead of `Chemistry.flooded`/48. | 3 | None (same values) |
+| 10 | **Battery health from the profile**: pass chemistry/nominal V into `evaluateBatteryHealth` instead of `Chemistry.flooded`/48. **Done 2026-10-27** (`7b90124`, with the battery estimate: `PackModel` from the profile's `battery` block; see `2026-10-27-battery-sources.md`). | 3 | None (same values) |
 
 Order: 0 and 1 run in parallel now; 2 and 3 next; 4–6 after; 7–10 as their hardware or
 confirmations arrive.

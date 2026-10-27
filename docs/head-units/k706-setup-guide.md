@@ -900,6 +900,7 @@ historical record. Rows aren't rewritten; corrections are added as new rows or n
 | next morning (unit clock) | Cart Dash build: full-screen theme scene behind every card, Island v2 (cart on sand, real moon), see-through cards | adb install -r | reinstall older build |
 | 2026-10-27 ~08:34 EDT (Mac clock) | Android status bar moved off the glass: `wm overscan 0,-72,0,0` (saved in `/data/system/display_settings.xml`); app switch left off | adb shell | `adb shell wm overscan reset` |
 | 2026-10-27 ~08:42 EDT (Mac clock) | Cart Dash build: Control Center is a full-width overlay (tiles left, notifications right, over the stage and HUD too); Island swells and glints clipped to the water | adb install -r | reinstall older build |
+| 2026-10-27 ~11:28 EDT (Mac clock) | Cart Dash build `7b90124` (built from a clean worktree, without another session's uncommitted launcher work): battery SOC estimate (`battery.*`, saved as `battery.estimate.v1` in the app's preferences); profile `battery.chemistry` / `battery.monitor`. At install the FTDI controller cable was not enumerated (no USB device but the host port) and the charger was not linked, so no SOC showed yet | adb install -r | reinstall older build; the saved estimate is ignored by older builds |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
