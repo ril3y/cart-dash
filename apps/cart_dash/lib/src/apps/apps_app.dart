@@ -2,6 +2,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../dash_controller.dart';
+import '../head_unit/audio/sound_page.dart' show kSoundAppId;
 import '../shell/pane.dart';
 
 /// Apps: every enabled app as a tile (tap opens it); Edit switches to the
@@ -44,7 +45,10 @@ class _Grid extends StatelessWidget {
     final dash = context.dash;
     final apps = [
       for (final a in dash.registry.enabled)
-        if (a.id != 'builtin.apps' && a.id != kHomeAppId) a
+        if (a.id != 'builtin.apps' &&
+            a.id != kHomeAppId &&
+            (a.id != kSoundAppId || dash.sound != null))
+          a
     ];
     return GridView.count(
       crossAxisCount: 3,
@@ -81,8 +85,13 @@ class _EditList extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
-    final reg = context.dash.registry;
-    final all = reg.all;
+    final dash = context.dash;
+    final reg = dash.registry;
+    // Sound only where the head unit has sound settings.
+    final all = [
+      for (final a in reg.all)
+        if (a.id != kSoundAppId || dash.sound != null) a
+    ];
     return ListView.separated(
       itemCount: all.length,
       separatorBuilder: (_, __) => Divider(height: 1, color: p.line),

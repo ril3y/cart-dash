@@ -1,8 +1,12 @@
-// Settings › Sound (docs/specs/head-unit-audio-eq.md): the hardware-neutral
+// The Sound app (docs/specs/head-unit-audio-eq.md): the hardware-neutral
 // profile, the QF generic-path translation (curve → 16 MCU nibbles, the
 // 0x80 / 0x81 frames, checked against frames seen on the K706), the
 // whitelist, the QF branch from the identity, persistence, SoundSync and
-// the page. Nothing here talks to a head unit.
+// the app (no-scroll layout, hit-tested handles, entry points). Nothing
+// here talks to a head unit.
+
+import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:cart_dash/src/apps/settings_app.dart';
 import 'package:cart_dash/src/bus_model.dart';
@@ -243,22 +247,46 @@ void main() {
     setUp(() => SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty());
 
-    test('off and flat by default; profile and switch persist', () async {
+    test('flat by default; the profile persists', () async {
       final prefs = SharedPreferencesAsync();
       final s =
           await DashSettings.load(prefs, defaultColor: const Color(0xFFFFFFFF));
-      expect(s.soundControl, isFalse);
       expect(s.soundProfile, SoundProfile.flat);
       final p = SoundProfile.flat
           .withPreset(kSoundPresets[3])
           .copyWith(balance: -.25, fader: .5, loudness: true);
       s.soundProfile = p;
-      s.soundControl = true;
       await Future<void>.delayed(Duration.zero);
       final again =
           await DashSettings.load(prefs, defaultColor: const Color(0xFFFFFFFF));
-      expect(again.soundControl, isTrue);
       expect(again.soundProfile, p);
+    });
+
+    test('a first-slice profile saved with control off still loads', () async {
+      final prefs = SharedPreferencesAsync();
+      await prefs.setString(
+          DashSettings.key,
+          jsonEncode({
+            'sound': {
+              'control': false,
+              'curveDb': [6, 6, 4, 2, 0, 0, 0, 0, 0, 0],
+              'preset': 'Bass+',
+              'balance': 0.5,
+              'fader': 0,
+              'loudness': true,
+            }
+          }));
+      final s =
+          await DashSettings.load(prefs, defaultColor: const Color(0xFFFFFFFF));
+      expect(s.soundProfile.preset, 'Bass+');
+      expect(s.soundProfile.balance, .5);
+      expect(s.soundProfile.loudness, isTrue);
+      // Saving again drops the old flag.
+      s.soundProfile = s.soundProfile.copyWith(fader: .25);
+      await Future<void>.delayed(Duration.zero);
+      final saved = jsonDecode((await prefs.getString(DashSettings.key))!)
+          as Map<String, dynamic>;
+      expect((saved['sound'] as Map).containsKey('control'), isFalse);
     });
 
     test('an unreadable profile falls back to flat', () {
@@ -269,44 +297,9 @@ void main() {
   });
 
   group('SoundSync', () {
-    testWidgets('sends nothing while off; on, edits, re-apply', (tester) async {
+    testWidgets('sends at start, at 20 s and 60 s, and on Re-apply',
+        (tester) async {
       final s = DashSettings.memory();
-      final audio = SimHeadUnitAudio();
-      final sync = SoundSync(audio, s)..start();
-      s.soundProfile = s.soundProfile.copyWith(balance: .5);
-      await tester.pump(const Duration(seconds: 61));
-      expect(audio.applied, isEmpty, reason: 'off: never sent');
-
-      s.soundControl = true;
-      await tester.pump();
-      expect(audio.applied.single.$2, isTrue, reason: 'turning on forces');
-
-      for (var i = 1; i <= 5; i++) {
-        s.soundProfile = s.soundProfile.copyWith(fader: i / 12);
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(audio.applied.length, inInclusiveRange(2, 3),
-          reason: 'throttled, not one send per edit');
-      expect(audio.applied.last.$1.fader, 5 / 12, reason: 'last edit goes out');
-      expect(sync.lastError, isNull);
-      expect(sync.lastSentAt, isNotNull);
-
-      final n = audio.applied.length;
-      s.soundControl = false;
-      s.soundProfile = s.soundProfile.copyWith(fader: 0);
-      await sync.reapply();
-      await tester.pump(const Duration(seconds: 1));
-      expect(audio.applied.length, n, reason: 'off again: nothing');
-      s.soundControl = true;
-      await tester.pump();
-      await sync.reapply();
-      expect(audio.applied.last.$2, isTrue);
-      sync.dispose();
-    });
-
-    testWidgets('start sends now and at 20 s and 60 s when on', (tester) async {
-      final s = DashSettings.memory(soundControl: true);
       final audio = SimHeadUnitAudio();
       final sync = SoundSync(audio, s)..start();
       await tester.pump();
@@ -315,17 +308,44 @@ void main() {
       expect(audio.applied.length, 2);
       await tester.pump(const Duration(seconds: 40));
       expect(audio.applied.length, 3);
-      expect(audio.applied.every((a) => a.$2), isTrue);
+      expect(audio.applied.every((a) => a.$2), isTrue, reason: 'all forced');
+      await sync.reapply();
+      expect(audio.applied.length, 4);
       audio.failWith = 'unreachable';
       await sync.reapply();
       expect(sync.lastError, 'unreachable');
       sync.dispose();
     });
+
+    testWidgets('every edit goes out, throttled, the last one always',
+        (tester) async {
+      final s = DashSettings.memory();
+      final audio = SimHeadUnitAudio();
+      final sync = SoundSync(audio, s, reapplyAfter: const [])..start();
+      await tester.pump();
+      for (var i = 1; i <= 5; i++) {
+        s.soundProfile = s.soundProfile.copyWith(fader: i / 12);
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(audio.applied.length, inInclusiveRange(2, 3),
+          reason: 'throttled, not one send per edit');
+      expect(audio.applied.last.$1.fader, 5 / 12);
+      expect(audio.applied.last.$2, isFalse, reason: 'edits are not forced');
+      expect(sync.lastError, isNull);
+      expect(sync.lastSentAt, isNotNull);
+      sync.dispose();
+    });
   });
 
-  group('Sound page', () {
+  group('Sound app', () {
+    /// The Sound pane alone, at the content pane's size today (512 wide)
+    /// or the focus layout's (~1000 wide).
     Future<DashController> mount(WidgetTester tester,
-        {SoundSync? sound, DashSettings? settings, bool night = false}) async {
+        {SoundSync? sound,
+        DashSettings? settings,
+        bool night = false,
+        Size pane = const Size(512, 636)}) async {
       final c = controllerFor(FakeBackend(values: parked()),
           settings: settings, sound: sound);
       tester.view.physicalSize = const Size(1280, 720);
@@ -339,13 +359,20 @@ void main() {
             palette: night ? CartPalette.night : CartPalette.day,
             child: MaterialApp(
                 debugShowCheckedModeBanner: false,
+                theme: cartMaterialTheme(
+                    night ? CartPalette.night : CartPalette.day),
                 home: Scaffold(
-                    body: Align(
-                        alignment: Alignment.topLeft,
-                        child: SizedBox(
-                            width: 512,
-                            height: 700,
-                            child: SoundPage(onBack: () {}))))),
+                    backgroundColor:
+                        (night ? CartPalette.night : CartPalette.day)
+                            .background,
+                    body: Padding(
+                      // Where the focus layout's pane would start.
+                      padding: const EdgeInsets.fromLTRB(24, 64, 0, 0),
+                      child: Align(
+                          alignment: Alignment.topLeft,
+                          child: SizedBox.fromSize(
+                              size: pane, child: const SoundPane())),
+                    ))),
           ),
         ),
       ));
@@ -353,87 +380,159 @@ void main() {
       return c;
     }
 
-    /// The page's list to its end (or top); the EQ and the pad take drags
-    /// themselves, so the test moves the list directly.
-    Future<void> jump(WidgetTester t, {required bool top}) async {
-      final pos =
-          t.state<ScrollableState>(find.byType(Scrollable).last).position;
-      pos.jumpTo(top ? 0 : pos.maxScrollExtent);
-      await t.pump();
-    }
-
     String status(WidgetTester t) =>
         t.widget<Text>(find.byKey(const Key('sound.status'))).data!;
 
-    testWidgets('off: saved, not sent; Re-apply disabled', (tester) async {
-      final s = DashSettings.memory();
-      final audio = SimHeadUnitAudio();
-      final c = await mount(tester, settings: s, sound: SoundSync(audio, s));
-      expect(status(tester), startsWith('Off'));
-      expect(find.textContaining('out-of-date'), findsOneWidget);
-      expect(find.textContaining('16 bands in 2 dB steps', skipOffstage: false),
-          findsOneWidget);
-      expect(
-          tester
-              .widget<FilledButton>(find.byKey(const Key('sound.reapply')))
-              .onPressed,
-          isNull);
-      await tester.tap(find.byKey(const Key('sound.preset.Bass+')));
-      await tester.pump();
-      expect(s.soundProfile.preset, 'Bass+');
-      expect(audio.applied, isEmpty);
-      expect(tester.takeException(), isNull);
-      c.dispose();
-    });
+    /// The graph's screen position of handle [i] at [db].
+    Offset handle(WidgetTester t, int i, double db) {
+      final r = t.getRect(find.byKey(const Key('sound.eq.graph')));
+      const left = 40.0, right = 22.0, top = 14.0, bottom = 14.0;
+      final x = left +
+          (math.log(kIsoOctaveHz[i]) - math.log(20)) /
+              (math.log(20000) - math.log(20)) *
+              (r.width - left - right);
+      final y = top + (12 - db) / 24 * (r.height - top - bottom);
+      return r.topLeft + Offset(x, y);
+    }
 
-    testWidgets('on: sends, presets, EQ drag, pad, loudness, re-apply',
+    for (final pane in const [Size(512, 636), Size(1000, 636)]) {
+      testWidgets('fits ${pane.width.round()} px with nothing to scroll',
+          (tester) async {
+        final s = DashSettings.memory();
+        final c = await mount(tester,
+            settings: s, sound: SoundSync(SimHeadUnitAudio(), s), pane: pane);
+        expect(find.byType(Scrollable), findsNothing);
+        final box = tester.getRect(find.byType(SoundPane));
+        expect(box.size, pane);
+        expect(tester.takeException(), isNull, reason: 'no overflow');
+        for (final k in [
+          'sound.presets',
+          'sound.eq.graph',
+          'sound.pad',
+          'sound.loudness',
+          'sound.reapply',
+          'sound.info',
+        ]) {
+          final r = tester.getRect(find.byKey(Key(k)));
+          expect(
+              box.contains(r.topLeft) && r.bottom <= box.bottom + .01, isTrue,
+              reason: '$k at $r, pane $box');
+          expect(r.right, lessThanOrEqualTo(box.right + .01), reason: k);
+        }
+        c.dispose();
+      });
+    }
+
+    testWidgets('no switch: the profile goes out as it is edited',
         (tester) async {
       final s = DashSettings.memory();
       final audio = SimHeadUnitAudio();
-      final sync = SoundSync(audio, s)..start();
+      final sync = SoundSync(audio, s, reapplyAfter: const [])..start();
       final c = await mount(tester, settings: s, sound: sync, night: true);
-      await tester.tap(find.byKey(const Key('sound.control')));
-      await tester.pump();
-      expect(s.soundControl, isTrue);
-      expect(audio.applied.length, 1);
+      expect(find.byType(Switch), findsOneWidget, reason: 'loudness only');
+      expect(find.textContaining('won\'t show these settings'), findsOneWidget);
       expect(status(tester), startsWith('Sent at'));
 
-      await tester.tap(find.byKey(const Key('sound.preset.Voice')));
+      await tester.tap(find.text('Voice'));
       await tester.pump(const Duration(milliseconds: 200));
+      expect(s.soundProfile.preset, 'Voice');
       expect(audio.applied.last.$1.preset, 'Voice');
 
-      // Drag the 31.5 Hz handle up to the top: Custom, +12 there.
-      final eq = tester.getRect(find.byKey(const Key('sound.eq')));
-      final g = await tester.startGesture(Offset(eq.left + 75, eq.top + 110));
-      await g.moveTo(Offset(eq.left + 75, eq.top + 5));
-      await g.up();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(s.soundProfile.curveDb.first, 12);
-      expect(s.soundProfile.preset, kCustomPreset);
-      expect(find.byKey(const Key('sound.preset.Custom')), findsOneWidget);
-
-      await jump(tester, top: false);
-      final pad = tester.getRect(find.byKey(const Key('sound.pad')));
-      await tester.tapAt(pad.topRight + const Offset(-18, 18));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect((s.soundProfile.balance, s.soundProfile.fader), (1.0, 1.0));
-      await tester.tap(find.byKey(const Key('sound.centre')));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect((s.soundProfile.balance, s.soundProfile.fader), (0.0, 0.0));
-
-      await jump(tester, top: false);
       await tester.tap(find.byKey(const Key('sound.loudness')));
       await tester.pump(const Duration(milliseconds: 200));
       expect(audio.applied.last.$1.loudness, isTrue);
 
       final n = audio.applied.length;
-      await jump(tester, top: true);
       await tester.tap(find.byKey(const Key('sound.reapply')));
       await tester.pump();
       expect(audio.applied.length, n + 1);
       expect(audio.applied.last.$2, isTrue);
-      expect(tester.takeException(), isNull);
-      c.dispose(); // disposes the SoundSync too
+      c.dispose();
+    });
+
+    testWidgets('a handle moves only from a drag that starts on it',
+        (tester) async {
+      final s = DashSettings.memory();
+      final c = await mount(tester,
+          settings: s, sound: SoundSync(SimHeadUnitAudio(), s));
+      final graph = tester.getRect(find.byKey(const Key('sound.eq.graph')));
+
+      // Off every handle (well below the 0 dB line), dragging up: nothing.
+      final h1k = handle(tester, 5, 0);
+      await tester.dragFrom(
+          Offset(h1k.dx, graph.bottom - 10), const Offset(0, -150));
+      await tester.pump();
+      expect(s.soundProfile, SoundProfile.flat);
+
+      // Between two handles on the 0 dB line, but outside both hit areas.
+      final mid = Offset(
+          (handle(tester, 5, 0).dx + handle(tester, 6, 0).dx) / 2, h1k.dy - 40);
+      await tester.dragFrom(mid, const Offset(0, -80));
+      await tester.pump();
+      expect(s.soundProfile, SoundProfile.flat);
+
+      // From the 125 Hz handle itself: it follows (to +12 at the top).
+      final h125 = handle(tester, 2, 0);
+      await tester.dragFrom(h125, Offset(0, graph.top - h125.dy));
+      await tester.pump();
+      expect(s.soundProfile.curveDb[2], 12);
+      expect(s.soundProfile.preset, kCustomPreset);
+      expect(s.soundProfile.curveDb.where((v) => v != 0).length, 1,
+          reason: 'no other band moved');
+
+      // A horizontal drag from a handle is not a band change either.
+      final before = s.soundProfile;
+      await tester.dragFrom(handle(tester, 7, 0), const Offset(120, 0));
+      await tester.pump();
+      expect(s.soundProfile, before);
+      c.dispose();
+    });
+
+    testWidgets('a tap selects the nearest band; − and + step it',
+        (tester) async {
+      final s = DashSettings.memory();
+      final c = await mount(tester,
+          settings: s, sound: SoundSync(SimHeadUnitAudio(), s));
+      final graph = tester.getRect(find.byKey(const Key('sound.eq.graph')));
+      await tester.tapAt(Offset(handle(tester, 8, 0).dx, graph.bottom - 8));
+      await tester.pump();
+      expect(s.soundProfile, SoundProfile.flat,
+          reason: 'a tap changes nothing');
+      expect(
+          tester.widget<Text>(find.byKey(const Key('sound.eq.readout'))).data,
+          startsWith('8k Hz'));
+      for (final k in ['plus', 'plus', 'minus']) {
+        await tester.tap(find.byKey(Key('sound.eq.$k')));
+        await tester.pump();
+      }
+      expect(s.soundProfile.curveDb[8], 1);
+      c.dispose();
+    });
+
+    testWidgets('the puck moves by a drag from it or a tap, nothing else',
+        (tester) async {
+      final s = DashSettings.memory();
+      final c = await mount(tester,
+          settings: s, sound: SoundSync(SimHeadUnitAudio(), s));
+      final pad = tester.getRect(find.byKey(const Key('sound.pad')));
+      // A drag that starts away from the puck: nothing.
+      await tester.dragFrom(
+          pad.topLeft + const Offset(30, 30), const Offset(80, 60));
+      await tester.pump();
+      expect((s.soundProfile.balance, s.soundProfile.fader), (0.0, 0.0));
+      // From the puck (pad centre) to the top-right corner.
+      await tester.dragFrom(
+          pad.center, pad.topRight + const Offset(-18, 18) - pad.center);
+      await tester.pump();
+      expect((s.soundProfile.balance, s.soundProfile.fader), (1.0, 1.0));
+      // A deliberate tap places it.
+      await tester.tapAt(pad.bottomLeft + const Offset(18, -18));
+      await tester.pump();
+      expect((s.soundProfile.balance, s.soundProfile.fader), (-1.0, -1.0));
+      await tester.tap(find.byKey(const Key('sound.centre')));
+      await tester.pump();
+      expect((s.soundProfile.balance, s.soundProfile.fader), (0.0, 0.0));
+      c.dispose();
     });
 
     testWidgets('a unit without sound settings', (tester) async {
@@ -442,37 +541,115 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('Settings lists Sound only when the unit has it',
-        (tester) async {
-      final s = DashSettings.memory();
-      final c = await pumpDash(
-          tester,
-          controllerFor(FakeBackend(values: parked()),
-              app: 'builtin.settings', settings: s));
-      expect(find.byKey(const Key('settings.page.sound')), findsNothing);
-      c.dispose();
+    group('entry points', () {
+      Future<DashController> dash(WidgetTester tester, String app,
+          {bool withSound = true}) async {
+        final s = DashSettings.memory();
+        return pumpDash(
+            tester,
+            controllerFor(FakeBackend(values: parked()),
+                app: app,
+                settings: s,
+                sound: withSound
+                    ? SoundSync(SimHeadUnitAudio(), s, reapplyAfter: const [])
+                    : null));
+      }
+
+      testWidgets('Media › Sound', (tester) async {
+        final c = await dash(tester, 'builtin.media');
+        await tester.tap(find.byKey(const Key('media.sound')));
+        await tester.pump();
+        expect(c.currentApp, kSoundAppId);
+        expect(find.byType(SoundPane), findsOneWidget);
+        c.dispose();
+      });
+
+      testWidgets('Apps › Sound', (tester) async {
+        final c = await dash(tester, 'builtin.apps');
+        await tester.tap(find.byKey(const Key('apps.open.$kSoundAppId')));
+        await tester.pump();
+        expect(c.currentApp, kSoundAppId);
+        c.dispose();
+      });
+
+      testWidgets('Settings › Sound opens the app', (tester) async {
+        final c = await dash(tester, 'builtin.settings');
+        final entry = find.byKey(const Key('settings.page.sound'));
+        await tester.ensureVisible(entry);
+        await tester.pump();
+        expect(
+            tester
+                .widget<Text>(
+                    find.byKey(const Key('settings.page.sound.value')))
+                .data,
+            'Flat');
+        await tester.tap(entry);
+        await tester.pump();
+        expect(c.currentApp, kSoundAppId);
+        expect(find.byType(SettingsPane), findsNothing);
+        c.dispose();
+      });
+
+      testWidgets('hidden everywhere without audio()', (tester) async {
+        final c = await dash(tester, 'builtin.media', withSound: false);
+        expect(find.byKey(const Key('media.sound')), findsNothing);
+        // Opened anyway (nothing links to it): it says there is nothing.
+        c.open(kSoundAppId);
+        await tester.pump();
+        expect(find.byKey(const Key('sound.none')), findsOneWidget);
+        c.open('builtin.apps');
+        await tester.pump();
+        expect(find.byKey(const Key('apps.open.$kSoundAppId')), findsNothing);
+        c.openSettings();
+        await tester.pump();
+        expect(find.byKey(const Key('settings.page.sound')), findsNothing);
+        c.dispose();
+      });
     });
 
-    testWidgets('Settings › Sound opens the page', (tester) async {
-      final s = DashSettings.memory();
-      final c = await pumpDash(
-          tester,
-          controllerFor(FakeBackend(values: parked()),
-              app: 'builtin.settings',
-              settings: s,
-              sound: SoundSync(SimHeadUnitAudio(), s)));
-      final entry = find.byKey(const Key('settings.page.sound'));
-      await tester.ensureVisible(entry);
-      expect(
-          tester
-              .widget<Text>(find.byKey(const Key('settings.page.sound.value')))
-              .data,
-          'Head unit\'s own');
-      await tester.tap(entry);
-      await tester.pump();
-      expect(find.byType(SoundPage), findsOneWidget);
-      expect(find.byType(SettingsPane), findsOneWidget);
-      c.dispose();
-    });
+    for (final night in [false, true]) {
+      final mode = night ? 'night' : 'day';
+      testWidgets('golden sound app ($mode)', (tester) async {
+        final s = DashSettings.memory(
+            theme: night ? ThemeChoice.auto : ThemeChoice.day,
+            sound: SoundProfile.flat
+                .withPreset(kSoundPresets[1])
+                .copyWith(balance: -2 / 12, fader: 3 / 12));
+        final c = await pumpDash(
+            tester,
+            controllerFor(FakeBackend(values: parked(lights: night)),
+                app: kSoundAppId,
+                settings: s,
+                sound: SoundSync(SimHeadUnitAudio(), s,
+                    reapplyAfter: const [], clock: () => kNow)
+                  ..start()));
+        await tester.pump();
+        // The whole app at 1280x720: the Sound pane has nothing to scroll.
+        expect(
+            find.descendant(
+                of: find.byType(SoundPane), matching: find.byType(Scrollable)),
+            findsNothing);
+        expect(tester.takeException(), isNull);
+        await expectLater(find.byType(MaterialApp),
+            matchesGoldenFile('goldens/sound_app_$mode.png'));
+        c.dispose();
+      });
+
+      testWidgets('golden sound app wide ($mode)', (tester) async {
+        final s = DashSettings.memory(
+            sound: SoundProfile.flat.withPreset(kSoundPresets[4]));
+        final c = await mount(tester,
+            settings: s,
+            night: night,
+            pane: const Size(1000, 636),
+            sound: SoundSync(SimHeadUnitAudio(), s,
+                reapplyAfter: const [], clock: () => kNow)
+              ..start());
+        await tester.pump();
+        await expectLater(find.byType(MaterialApp),
+            matchesGoldenFile('goldens/sound_app_wide_$mode.png'));
+        c.dispose();
+      });
+    }
   });
 }

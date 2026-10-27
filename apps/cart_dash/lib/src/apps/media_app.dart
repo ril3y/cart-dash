@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:media_source/media_source.dart';
 
 import '../dash_controller.dart';
+import '../head_unit/audio/sound_page.dart' show kSoundAppId;
 import '../shell/pane.dart';
 
 /// Rebuilds on every media change.
@@ -305,7 +306,19 @@ class MediaPane extends StatelessWidget {
     return _Media(builder: (context, m, s) {
       final track = s.track;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const PaneHeader(title: 'Media'),
+        PaneHeader(
+          title: 'Media',
+          // The head unit's EQ and balance, where it has them.
+          trailing: context.dash.sound == null
+              ? null
+              : TextButton.icon(
+                  key: const Key('media.sound'),
+                  style: TextButton.styleFrom(minimumSize: const Size(64, 56)),
+                  onPressed: () => context.dashRead.open(kSoundAppId),
+                  icon: const Icon(Icons.graphic_eq_rounded, size: 26),
+                  label: const Text('Sound'),
+                ),
+        ),
         const SizedBox(height: 8),
         Row(children: [
           AlbumArt(track: track, size: 168),
