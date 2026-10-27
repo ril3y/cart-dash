@@ -893,6 +893,7 @@ historical record. Rows aren't rewritten; corrections are added as new rows or n
 | next morning (unit clock) | Cart Dash build: stage centred (kW inside the arch); Control Center follows the finger, Dim tile = lowest backlight, "Hide Android's status bar" switch (off; not applied); Media cover fills the pane | adb install -r | reinstall older build |
 | next morning (unit clock) | Cart Dash build: quality pass (strict lint, code-smells fixes, coverage + 3 bug fixes; all tests green) | adb install -r | reinstall older build |
 | next morning (unit clock) | Cart Dash build: driving HUD (floating speed card on the info side) replaces the side column; apps full width around it | adb install -r | reinstall older build |
+| next morning (unit clock) | Cart Dash build: full-screen theme scene behind every card, Island v2 (cart on sand, real moon), see-through cards | adb install -r | reinstall older build |
 
 Earlier sessions also created the partition backup on the home server; nothing on the unit was changed
 to make it.
