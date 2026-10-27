@@ -256,7 +256,11 @@ class _DashTransport implements ChargerTransport {
   final _subs = <StreamSubscription<Object?>>[];
 
   final _states = StreamController<LinkState>.broadcast();
+  // The transport lives as long as its ChargerBle; listeners are never
+  // told the streams are done (matches _states, which is not closed either).
+  // ignore: close_sinks
   final _responses = StreamController<Uint8List>.broadcast();
+  // ignore: close_sinks
   final _heartbeats = StreamController<Uint8List>.broadcast();
 
   @override
@@ -294,7 +298,7 @@ class _DashTransport implements ChargerTransport {
     }
     _states.add(LinkState.connecting);
     final t = _owner.autoScanTimeout;
-    List<BleAdvert> all = const [];
+    var all = const <BleAdvert>[];
     try {
       await for (final seen in _owner._scanner.scanAll(timeout: t)) {
         all = seen;
