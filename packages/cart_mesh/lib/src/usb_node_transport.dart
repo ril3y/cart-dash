@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:bm2_client/bm2_client.dart';
 import 'package:cart_core/cart_core.dart' show MeshConnector, OpenErrorReporter;
-import 'package:usb_serial/usb_serial.dart';
+import 'package:cart_usb/cart_usb.dart';
 
 /// The relay box on USB: ESP32-S3 native USB (TinyUSB CDC), 0x303A:0x1001
 /// (bench 2026-10-27: product "Heltec WiFi LoRa 32 (V3)", serial = Wi-Fi
@@ -69,11 +69,20 @@ abstract interface class UsbBoxHost {
 /// the box into the ROM loader and drop every relay. Without DTR high the
 /// box prints nothing.
 ///
-/// The plugin (felHR85 UsbSerial 6.1.0 behind `usb_serial` 0.5.2) asserts
-/// DTR and RTS together when it opens a CDC port and drops both on close;
-/// neither step passes through DTR-low/RTS-high, the first step of the
-/// dance, so neither can reset the box **(verify on the QF001 with the
-/// relay box: zero resets over 200 open/close cycles, P1b)**.
+/// The port (packages/cart_usb, the app's own `cartdash/usb` channel)
+/// touches neither line on open or close: only the two steps above ever
+/// change them, so nothing passes through DTR-low/RTS-high, the first step
+/// of the dance **(verify on the QF001 with the relay box: zero resets over
+/// 200 open/close cycles, P1b)**.
+///
+/// **Never hangs.** Every port call is bounded ([callTimeout],
+/// [writeTimeout]; the native side also bounds each transfer in the kernel,
+/// which felHR85 UsbSerial did not: a hung box froze the K706 on
+/// 2026-10-28). A write that fails or gets no answer closes the port and
+/// reports the link detached with [lastError] saying why; the session's
+/// reconnect then reopens it (a hung box keeps failing its line setup, with
+/// the session's backoff, until it is replugged or recovers). A close is
+/// never awaited past [callTimeout].
 ///
 /// **Always drain.** While the port is open a reader is always attached,
 /// whether or not the session listens, because the box's USB console
@@ -85,9 +94,19 @@ abstract interface class UsbBoxHost {
 /// `persist.sys.qf.usb.debug`); [lastOpenError] says so instead of a
 /// plain "not attached".
 class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
-  UsbNodeTransport({UsbBoxHost? host}) : _host = host ?? PluginUsbBoxHost();
+  UsbNodeTransport(
+      {UsbBoxHost? host,
+      this.callTimeout = const Duration(seconds: 3),
+      this.writeTimeout = const Duration(seconds: 3)})
+      : _host = host ?? CartUsbBoxHost();
 
   final UsbBoxHost _host;
+
+  /// Line setup and close: no answer in this = the box is hung.
+  final Duration callTimeout;
+
+  /// One write of up to [TransportCaps.maxWrite] bytes.
+  final Duration writeTimeout;
 
   @override
   final TransportCaps caps = const TransportCaps(
@@ -100,6 +119,7 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
   UsbBoxDevice? _device;
   StreamSubscription<Uint8List>? _reader;
   StreamSubscription<(int, bool)>? _attach;
+  Future<void>? _opening;
 
   /// The last open failure, in words for Settings ("Another app has the
   /// relay box").
@@ -136,10 +156,16 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
     });
   }
 
+  /// One open at a time, and one claim: a second caller waits for the
+  /// first.
   @override
-  Future<void> open() async {
+  Future<void> open() {
     _watch();
-    if (_port != null) return;
+    if (_port != null) return Future.value();
+    return _opening ??= _open().whenComplete(() => _opening = null);
+  }
+
+  Future<void> _open() async {
     final all = await _host.devices();
     final boxes = all.where((d) => d.isRelayBox).toList();
     if (boxes.isEmpty) {
@@ -168,13 +194,15 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
       onDone: () => _gone('USB port closed'),
     );
     try {
-      await port.setLineCoding(kConsoleBaud);
-      await port.setRts(false);
-      await port.setDtr(true);
+      await port.setLineCoding(kConsoleBaud).timeout(callTimeout);
+      await port.setRts(false).timeout(callTimeout);
+      await port.setDtr(true).timeout(callTimeout);
     } on Object catch (e) {
       await _drop();
       _set(TransportLink.error);
-      throw OpenFailed(lastError = 'USB line setup failed: $e');
+      throw OpenFailed(lastError = e is TimeoutException
+          ? 'Relay box not answering on USB'
+          : 'USB line setup failed: $e');
     }
     lastError = null;
     _set(TransportLink.open);
@@ -188,16 +216,26 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
       final end =
           off + caps.maxWrite < data.length ? off + caps.maxWrite : data.length;
       try {
-        await port.write(Uint8List.sublistView(data, off, end));
+        await port
+            .write(Uint8List.sublistView(data, off, end))
+            .timeout(writeTimeout);
       } on Object catch (e) {
-        if (_port == null) throw const PortGone();
-        throw WriteFailed('USB write failed: $e');
+        if (!identical(_port, port)) throw const PortGone();
+        // A box that stops taking data is hung, not slow: drop the port
+        // and let the session reconnect.
+        final why = e is TimeoutException || e is UsbTimeout
+            ? 'Relay box stopped taking data on USB'
+            : 'USB write failed: $e';
+        lastError = why;
+        _gone(why);
+        throw PortGone(why);
       }
     }
   }
 
-  /// Closes the port (the plugin drops DTR, so the box drops its console
-  /// output instead of blocking). Call before the head unit sleeps.
+  /// Closes the port (releasing it drops the box's DTR, so the box drops
+  /// its console output instead of blocking). Call before the head unit
+  /// sleeps.
   @override
   Future<void> close() async {
     await _drop();
@@ -221,9 +259,9 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
     unawaited(_reader?.cancel());
     _reader = null;
     try {
-      await port?.close();
+      await port?.close().timeout(callTimeout);
     } on Object {
-      // Already gone.
+      // Already gone, or hung: the port closes on its own threads.
     }
   }
 
@@ -235,66 +273,44 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
   }
 }
 
-/// [UsbBoxHost] over the `usb_serial` plugin.
-class PluginUsbBoxHost implements UsbBoxHost {
+/// [UsbBoxHost] over the app's `cartdash/usb` channel.
+class CartUsbBoxHost implements UsbBoxHost {
+  CartUsbBoxHost([CartUsb? usb]) : _usb = usb ?? CartUsb.instance;
+  final CartUsb _usb;
+
   @override
   Future<List<UsbBoxDevice>> devices() async => [
-        for (final d in await UsbSerial.listDevices())
-          if (d.deviceId != null && d.vid != null && d.pid != null)
-            UsbBoxDevice(
-                id: d.deviceId!,
-                vid: d.vid!,
-                pid: d.pid!,
-                product: d.productName),
+        for (final d in await _usb.devices())
+          UsbBoxDevice(id: d.id, vid: d.vid, pid: d.pid, product: d.product),
       ];
 
   @override
-  Stream<(int, bool)> get attachments =>
-      (UsbSerial.usbEventStream ?? const Stream<UsbEvent>.empty())
-          .where((e) => e.device?.deviceId != null)
-          .map((e) => (
-                e.device!.deviceId!,
-                e.event == UsbEvent.ACTION_USB_ATTACHED,
-              ));
+  Stream<(int, bool)> get attachments => _usb.attachments;
 
   @override
   Future<UsbBoxPort?> open(UsbBoxDevice device) async {
-    final port = await UsbSerial.createFromDeviceId(device.id, UsbSerial.CDC);
-    if (port == null || !await port.open()) return null;
-    final input = port.inputStream;
-    if (input == null) {
-      await port.close();
-      return null;
-    }
-    return _PluginPort(port, input);
+    final port = await _usb.open(device.id, UsbPortKind.cdc);
+    return port == null ? null : _CartPort(port);
   }
 }
 
-class _PluginPort implements UsbBoxPort {
-  _PluginPort(this._port, this.input);
-  final UsbPort _port;
-  @override
-  final Stream<Uint8List> input;
+class _CartPort implements UsbBoxPort {
+  _CartPort(this._port);
+  final CartUsbPort _port;
 
   @override
-  Future<void> setLineCoding(int baud) {
-    if (baud == 1200) {
-      throw ArgumentError('1200 baud reboots the relay box into its loader');
-    }
-    return _port.setPortParameters(
-        baud, UsbPort.DATABITS_8, UsbPort.STOPBITS_1, UsbPort.PARITY_NONE);
-  }
+  Stream<Uint8List> get input => _port.input;
 
   @override
-  Future<void> setDtr(bool on) => _port.setDTR(on);
+  Future<void> setLineCoding(int baud) => _port.setLineCoding(baud);
   @override
-  Future<void> setRts(bool on) => _port.setRTS(on);
+  Future<void> setDtr(bool on) => _port.setLines(dtr: on);
+  @override
+  Future<void> setRts(bool on) => _port.setLines(rts: on);
   @override
   Future<void> write(Uint8List data) => _port.write(data);
   @override
-  Future<void> close() async {
-    await _port.close();
-  }
+  Future<void> close() => _port.close();
 }
 
 /// The app's relay `live` seam: hand this to `CartCore.create(meshConnector:

@@ -203,7 +203,7 @@ The reply parser is the byte-at-a-time state machine from Python's `ResponseRead
 
 | Target | Transport | Notes |
 |---|---|---|
-| Head unit, step 1 | `usb_serial` 0.5.2 | No Kotlin; ~12–16 Hz with the default 16 ms FTDI latency. Wraps felHR85 (stale since 2023), so temporary |
+| Head unit, step 1 | `usb_serial` 0.5.2 | No Kotlin; ~12–16 Hz with the default 16 ms FTDI latency. Wraps felHR85 (stale since 2023), so temporary. **Replaced 2026-10-28** by the app's own `cartdash/usb` channel (`packages/cart_usb`): felHR85's unbounded transfers froze the K706 (relay spec §4.4) |
 | Head unit, step 2 | `serial_link_android`: ~150-line Kotlin plugin over usb-serial-for-android 3.11.0 | 38400 8N1, DTR on, `setLatencyTimer(1)` (~25 Hz possible), `USB_DEVICE_ATTACHED` filter for 0403:6001 so permission persists; USB ATTACHED/DETACHED drive the link lifecycle |
 | Mac | `LibSerialPortLink` (flutter_libserialport 0.6.0) on `/dev/cu.usbserial-*` | Latency not settable (~16 ms). Owner-run sessions only, key on |
 | Emulator / bench | `TcpSerialLink` to `tools/excar_tcp_bridge.py` on TCP 5331 (`10.0.2.2:5331` or `adb reverse`) | Bridge parses frames, forwards only the shared whitelist, answers anything else with INVCMD, logs `.hex`. **A plain serial redirect is banned** because it would pass writes through |

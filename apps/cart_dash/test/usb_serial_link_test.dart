@@ -125,6 +125,51 @@ void main() {
           link.write(getInfo), throwsA(isA<UsbSerialException>()));
     });
 
+    test('a write that never completes: times out, closes the port', () async {
+      // The cable (or a hung USB device) stops taking data: the write is
+      // bounded, the link closes, and cart_core reconnects.
+      // ignore: close_sinks -- dropped with the test.
+      final rx = StreamController<Uint8List>();
+      var closed = false;
+      final link = UsbSerialLink.raw(
+        inputStream: rx.stream,
+        writeBytes: (_) => Completer<void>().future,
+        // Its close never answers either.
+        closePort: () {
+          closed = true;
+          return Completer<void>().future;
+        },
+        writeTimeout: const Duration(milliseconds: 100),
+        closeTimeout: const Duration(milliseconds: 100),
+      );
+      final sw = Stopwatch()..start();
+      await expectLater(
+          link.write(getInfo),
+          throwsA(isA<UsbSerialException>().having((e) => e.message, 'message',
+              'controller cable stopped taking data')));
+      expect(sw.elapsed, lessThan(const Duration(seconds: 1)));
+      expect(link.isClosed, isTrue);
+      await link.close();
+      expect(closed, isTrue);
+      expect(sw.elapsed, lessThan(const Duration(seconds: 1)));
+      await expectLater(
+          link.write(getInfo), throwsA(isA<UsbSerialException>()));
+    });
+
+    test('the read-only guard still runs first on a hung link', () async {
+      // ignore: close_sinks -- dropped with the test.
+      final rx = StreamController<Uint8List>();
+      final link = UsbSerialLink.raw(
+        inputStream: rx.stream,
+        writeBytes: (_) => Completer<void>().future,
+        closePort: () async {},
+        writeTimeout: const Duration(milliseconds: 50),
+      );
+      await expectLater(link.write(Uint8List.fromList([0x00, 0x13])),
+          throwsA(isA<ForbiddenFrameException>()));
+      expect(link.isClosed, isFalse, reason: 'refused before any I/O');
+    });
+
     test('stream error/done marks the link closed', () async {
       final f = _FakePort();
       final link = f.link();

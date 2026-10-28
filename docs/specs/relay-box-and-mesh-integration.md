@@ -357,12 +357,13 @@ Under "BM2 is BM2", Cart Dash does not ask BM2 to split its app. It ports what i
 2. `DashBackend` has no command methods.
 3. The three new ports are each claim-once.
 
-### 4.4 USB plugin choice (resolved)
+### 4.4 USB plugin choice (resolved; revised 2026-10-28)
 
-- Cart Dash's own plan uses `usb_serial` 0.5.2 for EXCAR first (`docs/specs/2026-10-17-cart-dash-design.md:206`). It later moves to `serial_link_android` over usb-serial-for-android (`:207`, M4).
-- `cart_mesh` therefore uses `usb_serial` directly in P0–P3, with its own `dtrHighRtsLow` handling.
-- When `serial_link_android` lands, it gets a 0x303A:0x1001 entry and a DTR-high option, and `cart_mesh` swaps its adapter.
-- A release build never ships two Android USB-serial plugins.
+- **Our own channel, not a plugin.** Both the relay box (CDC-ACM) and the EXCAR cable (FTDI FT232) go through `cartdash/usb`: `UsbChannel.kt` in the app, with the Dart side in `packages/cart_usb`. It replaced `usb_serial` 0.5.2 and felHR85 UsbSerial 6.1.0.
+- **Why (K706, 2026-10-28):** the relay box hung on USB and Cart Dash froze (ANR), then became a process Android could not kill. A thread sat in D state in `usb_start_wait_urb` because felHR85's `USB_TIMEOUT` is 0, so its bulk writes and control transfers wait forever in the kernel; the plugin also ran `setDTR`/`setRTS`/`close` on the Android main thread. Only a finite kernel timeout frees such a thread, so a Dart-side timeout alone could not fix it, and patching felHR85 meant vendoring and rebuilding a large multi-chip library to change one constant and still rewriting the plugin's threading.
+- **Rules:** every `bulkTransfer`/`controlTransfer` has a finite timeout (control 0.5 s, each write 1 s); no USB I/O on the main thread (per-port I/O and reader threads, opens and releases on worker threads); the Dart side bounds every call again and closes a port whose call failed or got no answer. The transports bound every port call a third time (3 s) and treat a hung write as the port gone: `UsbNodeTransport` reports the link detached ("Relay box stopped taking data on USB") and the session reconnects with its backoff; the controller link closes and cart_core reports `ctrl.link` lost and reconnects.
+- **Line discipline unchanged:** open touches neither DTR nor RTS; the transport sets 115200 8N1, RTS low, then DTR high; CDC refuses 1200 baud on both sides. One claim per box (concurrent opens share one), and the reader drains from the moment the port opens.
+- A release build has one USB-serial implementation (this one).
 
 ---
 
@@ -720,7 +721,7 @@ Port 9876 (wireless ADB) is already a release blocker in the main design.
 | 5 | Restore after a box restart | head-unit prompt / firmware `restoreLast` / head-unit policy | **Head unit, opt-in per channel, default restores nothing** (2026-10-24 owner decision: nothing turns on at boot). The box boots all-off (`parkRelaysDeenergized`, `AppInit.cpp:1077`). One-tap Restore is offered. |
 | 6 | Horn dead-man | — / pulse retrigger / pulse | **Capped pulse, `write 0` on release.** Since `74f92b6` a write cancels an armed pulse (`ControlCommand.h:769-771`), so release ends it cleanly and the `PIN_BUSY` fallback is `write 0` + re-pulse, never `write 1`. Remote pulses on relays end at 0 (`CtrlDirectiveHandler.cpp:387-396`). It does not cover a remote `WRITE 1` (sections 6.3, 6.6). |
 | 7 | USB mode | MODE=0 + DTR high / same + `enableReboot(false)` / MODE=0 + DTR high | **MODE=0 as BM2's env ships it; DTR high once, RTS never raised, never 1200 baud.** BM2 does not call `enableReboot(false)`, so the reset hooks are live (`USBCDC.cpp:193-233`, `:257`); the line discipline avoids both. The blocking write (`USBCDC.cpp:388-410`) is handled on the head unit (always drain, close before sleep) and as a failure mode; BLE avoids it. |
-| 8 | USB plugin | reuse `bm2_usb` / reuse `bm2_usb` / own transport | **`usb_serial` through P3**, the same plugin Cart Dash's EXCAR step 1 uses (`design.md:206`), inside `cart_mesh`. Then `serial_link_android` (`design.md:207`) with a DTR-high option. Never two plugins in a release build. |
+| 8 | USB plugin | reuse `bm2_usb` / reuse `bm2_usb` / own transport | **Own `cartdash/usb` channel** (2026-10-28, section 4.4): `UsbChannel.kt` + `packages/cart_usb`, shared with the EXCAR cable. Replaced `usb_serial`/felHR85, whose unbounded USB transfers froze the K706. |
 | 9 | Provision log level | debug / info / info | **`log info`** through `ProvisionProfile`. |
 | 10 | BLE in v1 | off; fallback in P4; auto-yield / off until auth + contexts / off until auth + contexts | **On, as an alternative to USB** (2026-10-24): BM2's static-PIN bond is the auth. One console client at a time; the head unit yields to another BLE central when on USB, and a second central cannot find the box when the head unit holds BLE. Per-channel contexts stay a BM2 option (Appendix A). NUS on `flutter_reactive_ble`. |
 | 11 | Binding | nodeId / nodeId / nodeId + key fingerprint | **nodeId + public-key fingerprint.** `identity` emits both (`IdentityCommand.h:42-43`). |
@@ -821,7 +822,7 @@ Built on `feature/relay-box` (P0 and the relay half of P1); everything is sim- a
 - `LineFramer` in `bm2_client` takes a 16 KiB line limit for Cart Dash: a full `inbox since 0` reply is one JSON line of up to 32 records (~10 KiB), which BM2's 1 KiB guard would tear.
 
 **New (verify)**
-- The `usb_serial` plugin (felHR85 UsbSerial 6.1.0) raises DTR and RTS together when it opens a CDC port and drops both on close. Neither step is DTR low with RTS high, the first step of the arduino-esp32 reset dance, so neither should reset the box **(verify on the QF001: zero resets over 200 open/close cycles, P1b)**.
+- The `cartdash/usb` channel touches neither DTR nor RTS on open, and close only releases the interface (the box sees DTR drop). Nothing passes through DTR low with RTS high, the first step of the arduino-esp32 reset dance, so neither should reset the box **(verify on the QF001: zero resets over 200 open/close cycles, P1b)**.
 
 **Deferred**
 - The Messages app UI, `SqliteMessageStore` and `MessageAlerts` (the Messages spec's MA1-MA5): `MeshService`, the `MessageStore`/`MessageView` interfaces and the port follow that spec's §8.5; the app uses an in-memory store until the SQLite one lands. The key-exchange strip (§4.2) is not fed yet.

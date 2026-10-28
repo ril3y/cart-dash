@@ -12,6 +12,7 @@ class MainActivity : FlutterActivity() {
     private var location: LocationChannel? = null
     private var shade: ShadeChannel? = null
     private var home: MethodChannel? = null
+    private var usb: UsbChannel? = null
     private var resumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,11 +49,21 @@ class MainActivity : FlutterActivity() {
         screen = ScreenChannel(this, messenger)
         location = LocationChannel(app, messenger)
         HeadUnitChannel(app, messenger)
+        // The relay box and the controller cable (packages/cart_usb).
+        usb = UsbChannel(app, messenger)
         // Control Center: Android's shade is collapsed when it opens anyway.
         shade = ShadeChannel(this, messenger)
         SystemBarsChannel(messenger)
         // The head unit's Home key (see onNewIntent).
         home = MethodChannel(messenger, "cartdash/home")
+    }
+
+    // The engine is going: release its USB ports (never blocks; the device
+    // is released on UsbChannel's own threads).
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        usb?.dispose()
+        usb = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     // Cart Dash is the home screen: the Home key while it is in front comes

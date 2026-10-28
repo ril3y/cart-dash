@@ -136,7 +136,7 @@ the import boundary, the stale "not wired" expectation).
   `time/system_time.dart`, `main.dart`. Channel code on the device side;
   the parsing worth testing (Wi-Fi) now is.
 - **`controller/usb_serial_link.dart` (≈42%)**: the read-only guard is
-  tested with a fake port; the rest is the usb_serial plugin's open/close
+  tested with a fake port; the rest is cart_usb's (formerly the usb_serial plugin's) open/close
   handshake, which needs the device.
 - **`apps/charger_connection.dart` (35%)**: the pairing page's BLE scan
   states; worth a widget test with a fake scanner next.

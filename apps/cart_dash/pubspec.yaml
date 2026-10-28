@@ -18,10 +18,15 @@ dependencies:
   # Charge sessions: recorder, detectors, analyzers and the SQLite store.
   cart_log:
     path: ../../packages/cart_log
-  # Relay box `live`: the USB transport to its BM2 console (usb_serial,
-  # the plugin below) and the opaque MeshConnector.
+  # Relay box `live`: the USB transport to its BM2 console (over cart_usb)
+  # and the opaque MeshConnector.
   cart_mesh:
     path: ../../packages/cart_mesh
+  # USB serial ports (the relay box, the controller cable): the Dart side of
+  # the app's own cartdash/usb channel (android/.../UsbChannel.kt), which
+  # replaced usb_serial/felHR85 (unbounded USB transfers hung the app).
+  cart_usb:
+    path: ../../packages/cart_usb
   cart_ui:
     path: ../../packages/cart_ui
   # Controller `live`: the read-only SerialLink over the FTDI cable
@@ -58,7 +63,6 @@ dependencies:
   # Controller `live`: Android USB host + FTDI FT232 (VID 0403 / PID 6001) in
   # userspace (no kernel ftdi_sio, so no /dev/ttyUSB*). Pinned exact; wraps
   # UsbManager and handles the runtime USB permission dialog.
-  usb_serial: 0.5.2
   vector_map_tiles: 9.0.0-beta.13
   vector_tile_renderer: 6.1.0
   vehicle_bus:
