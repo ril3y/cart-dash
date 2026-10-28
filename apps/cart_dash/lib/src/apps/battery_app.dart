@@ -450,8 +450,9 @@ class SocBasisLine extends StatelessWidget {
             anchor: bus.text(Keys.batterySocAnchor),
             ahOut: bus.number(Keys.batteryAhSinceFull)),
         key: const Key('battery.socBasis'),
+        // Faint while nothing feeds the estimate (cart off, no charger).
         style: context.type.small.copyWith(
-            color: bus.stale(Keys.batterySocPct)
+            color: bus.stale(Keys.batterySocPct) || !bus.socBacked
                 ? context.palette.textFaint
                 : context.palette.textDim),
       ),

@@ -103,6 +103,17 @@ void main() {
               Keys.ctrlInputsVerified: ['park_brake'],
               Keys.parkBrake: true,
             }),
+    // Key off, head unit on ACC: the cable is there, the controller is
+    // silent. Controller figures and the estimate's SOC are blank, and
+    // the stage says "Cart off" (the status bar's key glyph too).
+    'home_cart_off': Shot(
+        'builtin.home',
+        (l) => {
+              ...parked(lights: l),
+              Keys.ctrlLink: 'off',
+              Keys.batterySocPct: 99.0,
+              Keys.batterySocSource: 'estimate',
+            }),
     // Charging seen from Home (the stage turns green).
     'home_charging': Shot('builtin.home', (l) => equalizing(lights: l)),
     // Moving: apps look the same as parked; only the stage differs (blue

@@ -37,12 +37,14 @@ export 'src/cart_core.dart'
         CartAssets,
         BridgeConnector,
         ChargerConnector,
-        SerialConnector;
+        SerialConnector,
+        SerialLinkAbsentException;
 export 'src/cart_inputs.dart' show CartInputs;
 export 'src/charger_source.dart' show chargerStage;
 export 'src/charging_script.dart' show ChargeStage, ChargeFrame;
 export 'src/clock_sync.dart';
 export 'src/confirmed_intent.dart';
+export 'src/controller_state.dart';
 export 'src/controller_views.dart'
     show
         ControllerInfoView,

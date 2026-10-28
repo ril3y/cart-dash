@@ -14,4 +14,4 @@ library;
 export 'package:excar_driver/excar_driver.dart'
     show SerialLink, RxBuffer, assertReadOnlyFrame, ForbiddenFrameException;
 
-export 'src/cart_core.dart' show SerialConnector;
+export 'src/cart_core.dart' show SerialConnector, SerialLinkAbsentException;

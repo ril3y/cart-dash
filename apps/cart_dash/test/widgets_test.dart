@@ -118,7 +118,7 @@ void main() {
       b.put({Keys.chargerLink: 'released', Keys.ctrlLink: 'off'});
       await tick(tester);
       expect(find.bySemanticsLabel('Charger released'), findsOneWidget);
-      expect(find.bySemanticsLabel('Key off'), findsOneWidget);
+      expect(find.bySemanticsLabel('Cart off'), findsWidgets);
       b.put({Keys.ctrlLink: 'lost'});
       await tick(tester);
       expect(find.bySemanticsLabel('Controller lost'), findsOneWidget);
