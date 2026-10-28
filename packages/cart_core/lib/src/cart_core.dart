@@ -112,6 +112,11 @@ final class SerialConnector {
   final Future<SerialLink> Function() _open;
 }
 
+/// What a [SerialConnector]'s link throws when the cable is not there at
+/// all (not plugged in), as opposed to present but busy or refused:
+/// `ctrl.link` then says `none` instead of `lost`.
+abstract interface class SerialLinkAbsentException implements Exception {}
+
 /// The one object that owns the drivers. Everything else in the app reads
 /// [bus]; only the built-in Charging screen receives [intentIssuer].
 class CartCore {
@@ -128,6 +133,7 @@ class CartCore {
     required CartAssets assets,
     required DateTime Function() clock,
     required this.reconnectDelay,
+    required this.silentRetryDelay,
     SimulatedCharger? simCharger,
     ChargingScript? chargingScript,
     this.simLights,
@@ -202,6 +208,7 @@ class CartCore {
     Duration? chargerPollInterval,
     Duration simChargeLength = const Duration(minutes: 3),
     Duration reconnectDelay = const Duration(seconds: 2),
+    Duration silentRetryDelay = const Duration(seconds: 4),
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     LimitSettings limits = const LimitSettings(),
     CartInputs? cartInputs,
@@ -341,6 +348,7 @@ class CartCore {
       assets: assets,
       clock: now,
       reconnectDelay: reconnectDelay,
+      silentRetryDelay: silentRetryDelay,
       simCharger: sim,
       chargingScript: script,
       simLights: input is SimLightsToggle ? input : null,
@@ -360,6 +368,12 @@ class CartCore {
   /// Developer toggle for `body.lights` (null when a real input is used).
   final SimLightsToggle? simLights;
   final Duration reconnectDelay;
+
+  /// The wait between attempts while the cable is there but the
+  /// controller is silent (`ctrl.link` = `off`: key off). Each attempt is
+  /// a USB open and a run of GETINFO frames, so they are spaced a little
+  /// further apart; key-on is still seen within about this + 2 s.
+  final Duration silentRetryDelay;
 
   final BusWriter _writer;
   final ChargerBusSource _charger;
@@ -452,8 +466,17 @@ class CartCore {
             cartInputs: _cartInputs == null ? null : cartInputsMap(_cartInputs),
             defaultInputMaps: maps,
             clock: _now);
-        // ... or while the controller was being identified.
-        if (await src.connect() && _started) await src.run();
+        // ... or while the controller was being identified. While it is
+        // silent (key off) the retries stay `off`: no `connecting` flicker.
+        final quiet = bus.latest(Keys.ctrlLink)?.value == 'off';
+        if (await src.connect(announce: !quiet) && _started) await src.run();
+      } on SerialLinkAbsentException {
+        // No cable: nothing to read, and nothing worth logging every 2 s.
+        if (_started) {
+          _writer.markStale(source: source);
+          _writer.put(Keys.ctrlLink, 'none',
+              quality: config.excar.quality, source: source, at: _now());
+        }
       } on Object catch (e, st) {
         // ctrl.link 'lost' looks the same for a pulled cable and a table
         // mismatch; the log says which.
@@ -473,8 +496,11 @@ class CartCore {
         }
       }
       if (!_started) break;
-      await Future.any(
-          [Future<void>.delayed(reconnectDelay), _stopSignal.future]);
+      final silent = bus.latest(Keys.ctrlLink)?.value == 'off';
+      await Future.any([
+        Future<void>.delayed(silent ? silentRetryDelay : reconnectDelay),
+        _stopSignal.future
+      ]);
     }
   }
 

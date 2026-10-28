@@ -144,12 +144,15 @@ class ExcarBusSource {
       quality: mode.quality, source: source, at: _now());
 
   /// GETINFO, identity, table, scales, pointers. False (and `ctrl.link` =
-  /// `off`) when the controller does not answer, e.g. key off.
-  Future<bool> connect() async {
-    _linkState('connecting');
+  /// `off`, controller values stale) when the controller does not answer:
+  /// the cable is there but the key is off. [announce] false skips the
+  /// `connecting` state (a retry while already `off`).
+  Future<bool> connect({bool announce = true}) async {
+    if (announce) _linkState('connecting');
     try {
       info = await _controller.connect();
     } on ExcarNoTargetException {
+      _writer.markStale(source: source);
       _linkState('off');
       return false;
     } on ExcarTransactionException {

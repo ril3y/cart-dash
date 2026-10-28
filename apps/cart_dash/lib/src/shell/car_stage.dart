@@ -479,6 +479,7 @@ class _SpeedReadout extends StatelessWidget {
     final stale = bus.stale(Keys.speedMph);
     final limit = limitLine(bus.text(Keys.ctrlLimitReason));
     final limitStale = bus.stale(Keys.ctrlLimitReason);
+    final off = bus.cartOff;
     return Column(mainAxisSize: MainAxisSize.min, children: [
       SmoothNumber(
         value: bus.number(Keys.speedMph),
@@ -498,18 +499,25 @@ class _SpeedReadout extends StatelessWidget {
       // clear of the cart's roof.
       SizedBox(
         height: 34,
-        child: limit == null
-            ? null
-            : Text(limit.text,
-                key: const Key('stage.limit'),
+        // The key is off: one quiet line where the limit goes.
+        child: off
+            ? Text('Cart off',
+                key: const Key('stage.cartOff'),
                 maxLines: 1,
-                overflow: TextOverflow.fade,
                 softWrap: false,
-                style: t.label.copyWith(
-                    fontSize: 27,
-                    color: limitStale
-                        ? p.textFaint
-                        : (limit.warning ? p.warn : p.textDim))),
+                style: t.label.copyWith(fontSize: 27, color: p.textDim))
+            : limit == null
+                ? null
+                : Text(limit.text,
+                    key: const Key('stage.limit'),
+                    maxLines: 1,
+                    overflow: TextOverflow.fade,
+                    softWrap: false,
+                    style: t.label.copyWith(
+                        fontSize: 27,
+                        color: limitStale
+                            ? p.textFaint
+                            : (limit.warning ? p.warn : p.textDim))),
       ),
     ]);
   }

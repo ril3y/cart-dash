@@ -278,8 +278,10 @@ class StatusBar extends StatelessWidget {
       case 'lost':
         add('status.controller', board, Icons.close_rounded, 'Controller lost',
             p.warn);
+      // Cable there, controller silent: the key is off (ACC). Calm, not
+      // an alarm.
       case 'off':
-        add('status.controller', board, Icons.key_off_rounded, 'Key off',
+        add('status.controller', board, Icons.key_off_rounded, 'Cart off',
             p.textDim);
       default:
         add('status.controller', board, Icons.close_rounded, 'No controller',

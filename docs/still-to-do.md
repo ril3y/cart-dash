@@ -153,10 +153,39 @@ Each needs a check on the cart:
 - **Install as a system app** (`/system/priv-app`), after a fresh full backup. (Design M4.)
 - **Seven days of use without a restart,** and radio / ZLink / reverse camera handing back to the dash.
 
+## Controller link states
+
+With the key off and the head unit on ACC, the FTDI cable stays on USB but the controller is
+unpowered and silent. The protocol has no "key off" answer (KSI is read from the controller
+itself, and `body.acc` is high in ACC mode), so silence on a present cable is the signal.
+
+| `ctrl.link` | `ControllerState` | Figures | Status bar | Stage |
+|---|---|---|---|---|
+| `none` | no cable | blank | board ✕ "No controller" | — |
+| `connecting` | connecting | as they are | board ⟳ | — |
+| `off` | cart off | blank | key-off glyph, dim, "Cart off" | "Cart off" under MPH |
+| `connected`, a fast key fresh | live | live | nothing | — |
+| `connected`, none fresh; or `lost` | stale | last value, dimmed | `lost`: board ✕ amber | — |
+
+- **Timeouts:** fast keys age out after 1 s, slow after 5 s (the bus sweep). More than 3 failed
+  reads in a row (under 1 s of silence) end the session as `lost`; the reconnect's GETINFO
+  (15 tries, about 1.3 s) with no reply makes it `off`.
+- **Cart off:** retries stay `off` (no `connecting` flicker) and are spaced 4 s apart instead of
+  2 s. Each is still only the GETINFO read frame.
+- **Blank** means `BusModel` returns no value for drive.*, pack.*, fault.* and the ctrl.* readings.
+  The odometer and key-on hours stay, dimmed. The SOC estimate shows only while the controller
+  is live or the charger is plugged in and fresh. A BMS or shunt SOC always shows.
+- **No cable:** the app's USB link throws `UsbCableAbsentException` (a
+  `SerialLinkAbsentException`), so it reads `none`, not `lost`.
+- **Open:** a key-off signal that doesn't depend on silence. Candidates: the QF `ACC_OFF` broadcast
+  (only says the head unit's ACC dropped) or a separate key-sense wire. The trip detector
+  (`cart_log`) still treats `off` like no controller, falling back to `body.acc`.
+
 ## Recently done
 
 | When | What | Commit |
 |---|---|---|
+| 2026-10-28 | Cart off (key off, ACC): `ctrl.link` `none` / `off` told apart; controller figures and the estimate's SOC blank while off; calm "Cart off" on the stage and status bar; quieter silent retries | `feature/controller-silent` |
 | 2026-10-27 | Messages app (MA1-MA5): SQLite history, two-pane chat with the dash's ASCII keyboard and quick replies, send states with earned checks, banner/chime/wake/notices, Hear (Android TTS), rail badge, Home widget; `SimMeshKnobs` seam for the sim box | `706f5f6`, `0ad8627`, `37ac57a`, `0367ca1` |
 | 2026-10-27 | Relay box taken into use on its own over USB ("Connected"); per-light rules (On when key on / headlights / dark, Off when charging / headlights off; running lights on with the key, off while charging); low beams sensed from ILL (no relay headlights, no headlight automation); running lights on the box through NC (inverted); light telltales on every screen; Lighting on the rail when a box is connected | `feature/lighting-auto` |
 | 2026-10-27 | Relay functions as bus signals (telltales, cart lights), USB-only, Messages contract in cart_core | `8e1f271`, `072e4a4` |

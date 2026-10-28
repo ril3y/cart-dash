@@ -700,6 +700,17 @@ class _BatteryProtection extends StatelessWidget {
 
 // ----------------------------------------------------------------- Info --
 
+/// `ctrl.link` in a word for the Info tab.
+String? linkWord(String? link) => switch (link) {
+      null => null,
+      'connected' => 'Connected',
+      'connecting' => 'Connecting',
+      'off' => 'Cart off',
+      'none' => 'No cable',
+      'lost' => 'Lost',
+      _ => link,
+    };
+
 class _InfoTab extends StatelessWidget {
   const _InfoTab();
 
@@ -710,7 +721,7 @@ class _InfoTab extends StatelessWidget {
     final km = bus.number(Keys.ctrlOdometerKm);
     final h = bus.number(Keys.ctrlOperatingHours);
     final rows = <(String, String?)>[
-      ('Link', bus.text(Keys.ctrlLink)),
+      ('Link', linkWord(bus.text(Keys.ctrlLink))),
       ('Key-on hours', h?.toStringAsFixed(2)),
       (
         'Odometer',

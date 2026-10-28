@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cart_core/cart_core.dart'
+    show ControllerState, controllerState, isControllerFigure;
 import 'package:flutter/widgets.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
@@ -15,9 +17,17 @@ const Duration kStoppedFor = Duration(seconds: 1);
 /// 5 Hz, charger/body/faults at 2 Hz: the scope caps; the bus caps any
 /// subscriber at 10 Hz, under the 30 Hz UI cap). Read-only: subscribing
 /// never triggers a driver read.
+///
+/// While the cart is off or there is no controller cable
+/// ([ControllerState.blanksFigures]), the controller's figures (drive.*,
+/// pack.*, fault.*, ctrl.* readings) read as absent through [number],
+/// [text], [flag] and [list], so every screen shows "—" rather than the
+/// last numbers; the odometer and key-on hours stay, dimmed. The raw
+/// signal stays under `[]`.
 class BusModel extends ChangeNotifier {
   BusModel(this.bus, {double hz = 10}) {
     _values.addAll(bus.snapshot());
+    _controller = controllerState(_get);
     lights.value = _values[Keys.bodyLights]?.asBool;
     _moving = speedMagnitude > kMovingAboveMph;
     // One subscription per rate class: a subscription runs at the slowest
@@ -53,6 +63,7 @@ class BusModel extends ChangeNotifier {
   void _onBatch(SignalBatch b) {
     if (_disposed) return;
     _values.addAll(b);
+    _controller = controllerState(_get);
     final l = b[Keys.bodyLights];
     if (l != null) lights.value = l.asBool;
     _updateMoving();
@@ -81,11 +92,33 @@ class BusModel extends ChangeNotifier {
     }
   }
 
+  Signal? _get(String key) => _values[key];
+
+  late ControllerState _controller;
+
+  /// The controller link: no cable, cart off, connecting, live or stale.
+  ControllerState get controller => _controller;
+
+  /// The cart is off: the cable is there and the controller is silent.
+  bool get cartOff => _controller == ControllerState.cartOff;
+
+  /// Counters that cannot move while the controller is off: their last
+  /// value stays (dimmed, as it is stale) instead of going blank.
+  static const _heldWhileOff = {Keys.ctrlOdometerKm, Keys.ctrlOperatingHours};
+
+  /// The value a screen may show: null for a controller figure while
+  /// there is no controller to have read it from.
+  Signal? _shown(String key) => _controller.blanksFigures &&
+          isControllerFigure(key) &&
+          !_heldWhileOff.contains(key)
+      ? null
+      : _values[key];
+
   Signal? operator [](String key) => _values[key];
-  double? number(String key) => _values[key]?.asDouble;
-  String? text(String key) => _values[key]?.asString;
-  bool? flag(String key) => _values[key]?.asBool;
-  List<Object?> list(String key) => _values[key]?.asList ?? const [];
+  double? number(String key) => _shown(key)?.asDouble;
+  String? text(String key) => _shown(key)?.asString;
+  bool? flag(String key) => _shown(key)?.asBool;
+  List<Object?> list(String key) => _shown(key)?.asList ?? const [];
 
   /// True when the key has a value and it is stale.
   bool stale(String key) => _values[key]?.isStale ?? false;
@@ -108,9 +141,15 @@ class BusModel extends ChangeNotifier {
   /// the charger's estimate wins (the controller's BatBdiPercentage is not
   /// updated during a charge, and would jump back to a stale value when the
   /// charge finishes); otherwise the controller's pack SOC.
+  ///
+  /// The estimate (`battery.soc_source` = `estimate`) is counted from the
+  /// controller's current, so it shows only while the controller is live
+  /// or the charger is reporting ([socBacked]); with the cart off and no
+  /// charger it is blank, not the last number. A BMS or shunt stands on
+  /// its own.
   DisplaySoc get displaySoc {
     final b = number(Keys.batterySocPct);
-    if (b != null && !stale(Keys.batterySocPct)) {
+    if (b != null && !stale(Keys.batterySocPct) && socBacked) {
       return DisplaySoc(b, false, false);
     }
     final charging = flag(Keys.chargerCharging) ?? false;
@@ -120,6 +159,16 @@ class BusModel extends ChangeNotifier {
         (charging || plugged) ? c != null : p == null && c != null;
     final key = fromCharger ? Keys.chargerSocPct : Keys.packSocPct;
     return DisplaySoc(fromCharger ? c : p, stale(key), fromCharger);
+  }
+
+  /// `battery.soc_pct` has a live source behind it: a BMS or shunt, or an
+  /// estimate the controller (live) or the charger (plugged in, fresh) is
+  /// feeding.
+  bool get socBacked {
+    if (text(Keys.batterySocSource) != 'estimate') return true;
+    if (_controller.isLive) return true;
+    bool on(String k) => !stale(k) && (flag(k) ?? false);
+    return on(Keys.chargerAcPresent) || on(Keys.chargerCharging);
   }
 
   @override

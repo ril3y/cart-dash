@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cart_core/serial_link.dart'
-    show RxBuffer, SerialConnector, SerialLink, assertReadOnlyFrame;
+    show
+        RxBuffer,
+        SerialConnector,
+        SerialLink,
+        SerialLinkAbsentException,
+        assertReadOnlyFrame;
 import 'package:usb_serial/usb_serial.dart';
 
 /// FTDI FT232 on the head unit (the cart's controller cable).
@@ -16,6 +21,12 @@ class UsbSerialException implements Exception {
   final String message;
   @override
   String toString() => 'UsbSerialException: $message';
+}
+
+/// No FTDI cable on the USB bus (`ctrl.link` = `none`, not `lost`).
+class UsbCableAbsentException extends UsbSerialException
+    implements SerialLinkAbsentException {
+  UsbCableAbsentException(super.message);
 }
 
 /// Read-only [SerialLink] over the FTDI cable, via Android's USB host API
@@ -64,7 +75,7 @@ class UsbSerialLink implements SerialLink {
         .where((d) => d.vid == vendorId && d.pid == productId)
         .toList(growable: false);
     if (match.isEmpty) {
-      throw UsbSerialException(
+      throw UsbCableAbsentException(
           'FTDI controller cable (VID/PID $hex) not found; is it plugged '
           'into the head unit?');
     }

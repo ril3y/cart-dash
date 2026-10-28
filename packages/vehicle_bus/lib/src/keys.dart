@@ -300,7 +300,8 @@ abstract final class Keys {
         record: _slowRec,
         description: 'SOC (BatBdiPercentage)'),
     const KeySpec(ctrlLink, ValueKind.text,
-        description: 'off | connecting | connected | lost'),
+        description: 'none (no cable) | connecting | connected | off (cable '
+            'present, controller silent: key off) | lost'),
     const KeySpec(ctrlMotorCurrent, ValueKind.number,
         unit: 'A', maxAge: _fast, description: 'Motor current'),
     const KeySpec(ctrlKsiVoltage, ValueKind.number,
