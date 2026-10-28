@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:cart_core/serial_link.dart'
     show RxBuffer, SerialConnector, SerialLink, assertReadOnlyFrame;
-import 'package:usb_serial/usb_serial.dart';
+import 'package:cart_usb/cart_usb.dart';
 
 /// FTDI FT232 on the head unit (the cart's controller cable).
 const int kFtdiVendorId = 0x0403;
@@ -19,8 +19,9 @@ class UsbSerialException implements Exception {
 }
 
 /// Read-only [SerialLink] over the FTDI cable, via Android's USB host API
-/// (the `usb_serial` plugin wraps `UsbManager` + the FTDI FT232 chip; there
-/// is no kernel `ftdi_sio` on this head unit, so there is no `/dev/ttyUSB*`).
+/// (packages/cart_usb, the app's own `cartdash/usb` channel, drives the FTDI
+/// FT232 chip; there is no kernel `ftdi_sio` on this head unit, so there is
+/// no `/dev/ttyUSB*`).
 ///
 /// 38400 8N1, DTR on, RTS on — exactly what `tools/excar_tcp_bridge.py`'s
 /// `open_serial` sets (pyserial defaults DTR and RTS high; the bridge then
@@ -31,6 +32,12 @@ class UsbSerialException implements Exception {
 /// that can ever reach the controller are single, canonical, whitelisted
 /// read-only FreeMASTER frames. No other bytes, no BREAK — like
 /// `TcpSerialLink`, this guarantee is enforced in code, not by convention.
+///
+/// **Never hangs.** A write is bounded by [writeTimeout] (and each transfer
+/// in the kernel by cart_usb). A write that fails or gets no answer closes
+/// the link and throws; cart_core then reports `ctrl.link` lost and
+/// reconnects. [close] returns within [closeTimeout] whatever the cable
+/// does.
 class UsbSerialLink implements SerialLink {
   /// Wires RX buffering onto [inputStream]; [_writeBytes] and [_closePort]
   /// are the port's raw write/close. Used by [connect] with a real
@@ -40,6 +47,8 @@ class UsbSerialLink implements SerialLink {
     required Stream<Uint8List> inputStream,
     required Future<void> Function(Uint8List data) writeBytes,
     required Future<void> Function() closePort,
+    this.writeTimeout = const Duration(seconds: 3),
+    this.closeTimeout = const Duration(seconds: 3),
   })  : _writeBytes = writeBytes,
         _closePort = closePort {
     _sub = inputStream.listen(
@@ -56,10 +65,12 @@ class UsbSerialLink implements SerialLink {
   static Future<UsbSerialLink> connect({
     int vendorId = kFtdiVendorId,
     int productId = kFtdiProductId,
+    CartUsb? usb,
   }) async {
+    final host = usb ?? CartUsb.instance;
     final hex = '${vendorId.toRadixString(16).padLeft(4, '0')}/'
         '${productId.toRadixString(16).padLeft(4, '0')}';
-    final devices = await UsbSerial.listDevices();
+    final devices = await host.devices();
     final match = devices
         .where((d) => d.vid == vendorId && d.pid == productId)
         .toList(growable: false);
@@ -68,40 +79,42 @@ class UsbSerialLink implements SerialLink {
           'FTDI controller cable (VID/PID $hex) not found; is it plugged '
           'into the head unit?');
     }
-    final port = await match.first.create();
+    final port = await host.open(match.first.id, UsbPortKind.ftdi);
     if (port == null) {
-      throw UsbSerialException('could not create USB port for $hex');
-    }
-    final opened = await port.open();
-    if (!opened) {
-      // open() returns false when the USB permission is denied or the port
-      // is already claimed by another process.
+      // Null when the USB permission is denied or the port is already
+      // claimed by another process.
       throw UsbSerialException(
           'USB permission denied or port busy for $hex (grant the USB '
           'dialog on the head unit, then retry)');
     }
-    // 38400 8N1, DTR + RTS asserted — mirrors the Python bridge's open_serial.
-    await port.setPortParameters(
-        38400, UsbPort.DATABITS_8, UsbPort.STOPBITS_1, UsbPort.PARITY_NONE);
-    await port.setDTR(true);
-    await port.setRTS(true);
-    final stream = port.inputStream;
-    if (stream == null) {
+    try {
+      // 38400 8N1, DTR + RTS asserted — mirrors the Python bridge's
+      // open_serial.
+      await port.setLineCoding(38400);
+      await port.setLines(dtr: true, rts: true);
+    } on Object catch (e) {
       await port.close();
-      throw UsbSerialException('USB port for $hex has no input stream');
+      throw UsbSerialException('USB line setup failed for $hex: $e');
     }
     return UsbSerialLink.raw(
-      inputStream: stream,
-      writeBytes: (data) async => port.write(data),
-      closePort: () async => port.close(),
+      inputStream: port.input,
+      writeBytes: port.write,
+      closePort: port.close,
     );
   }
+
+  /// One write: no answer in this = the cable (or controller) is hung.
+  final Duration writeTimeout;
+
+  /// [close] never waits longer than this.
+  final Duration closeTimeout;
 
   final Future<void> Function(Uint8List data) _writeBytes;
   final Future<void> Function() _closePort;
   final _rx = RxBuffer();
   late final StreamSubscription<Uint8List> _sub;
   bool _closed = false;
+  bool _closing = false;
 
   bool get isClosed => _closed;
 
@@ -111,7 +124,15 @@ class UsbSerialLink implements SerialLink {
     // whitelisted, read-only frame BEFORE a single byte goes to the cable.
     assertReadOnlyFrame(data);
     if (_closed) throw UsbSerialException('USB serial link closed');
-    await _writeBytes(data);
+    try {
+      await _writeBytes(data).timeout(writeTimeout);
+    } on Object catch (e) {
+      // Failed or hung: this link is done; cart_core reconnects.
+      unawaited(close());
+      throw UsbSerialException(e is TimeoutException || e is UsbTimeout
+          ? 'controller cable stopped taking data'
+          : 'USB write failed: $e');
+    }
   }
 
   @override
@@ -123,12 +144,14 @@ class UsbSerialLink implements SerialLink {
 
   @override
   Future<void> close() async {
-    _closed = true;
-    await _sub.cancel();
+    if (_closing) return;
+    _closed = _closing = true;
+    // Not awaited: a port's event stream may never answer a cancel.
+    unawaited(_sub.cancel());
     try {
-      await _closePort();
+      await _closePort().timeout(closeTimeout);
     } on Object {
-      // Already closed / unplugged.
+      // Already closed / unplugged, or hung: it closes on its own threads.
     }
   }
 }

@@ -1,0 +1,22 @@
+name: cart_usb
+description: >-
+  Cart Dash's USB serial ports on the head unit: the Dart side of the app's
+  own `cartdash/usb` channel (UsbChannel.kt), which replaced the usb_serial
+  plugin and felHR85 UsbSerial (whose USB transfers had no timeout and hung
+  the app with the relay box). CDC-ACM (the relay box) and FTDI FT232 (the
+  controller cable); every call has a finite timeout here and in the kernel.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter

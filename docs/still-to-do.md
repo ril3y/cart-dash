@@ -31,6 +31,11 @@ Legend:
 
 ## Needs the owner or the cart 🧑
 
+- **USB channel on the K706** (`cartdash/usb` replaced usb_serial/felHR85, 2026-10-28, `fix/usb-hang`):
+  - controller cable: 38400 8N1 and live data as before (the FTDI baud divisor and status-byte
+    stripping are new code);
+  - relay box: connects, no resets over open/close cycles; unplug a hung box (or hold it in reset)
+    and the dash stays responsive, shows "Not connected", and reconnects on replug.
 - **Measurements:**
   - **Tire size**, for the cart setup page and the speed check.
   - **Meter checks:**
@@ -157,6 +162,7 @@ Each needs a check on the cart:
 
 | When | What | Commit |
 |---|---|---|
+| 2026-10-28 | USB hang fix: own `cartdash/usb` channel (bounded kernel transfers, no USB I/O on the main thread) replaces usb_serial/felHR85 for the relay box and the controller cable; a hung box shows as not connected and reconnects | `fix/usb-hang` |
 | 2026-10-27 | Messages app (MA1-MA5): SQLite history, two-pane chat with the dash's ASCII keyboard and quick replies, send states with earned checks, banner/chime/wake/notices, Hear (Android TTS), rail badge, Home widget; `SimMeshKnobs` seam for the sim box | `706f5f6`, `0ad8627`, `37ac57a`, `0367ca1` |
 | 2026-10-27 | Relay box taken into use on its own over USB ("Connected"); per-light rules (On when key on / headlights / dark, Off when charging / headlights off; running lights on with the key, off while charging); low beams sensed from ILL (no relay headlights, no headlight automation); running lights on the box through NC (inverted); light telltales on every screen; Lighting on the rail when a box is connected | `feature/lighting-auto` |
 | 2026-10-27 | Relay functions as bus signals (telltales, cart lights), USB-only, Messages contract in cart_core | `8e1f271`, `072e4a4` |
