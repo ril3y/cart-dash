@@ -388,6 +388,156 @@ void main() {
     });
   });
 
+  group('Lighting Home widget: every size (owner, 2026-10-30)', () {
+    // Six comfort toggles marked for Home (one momentary), and the horn,
+    // guarded (never on the widget even when marked).
+    final map = AccessoryMap([
+      for (final (id, role) in const [
+        ('light.running', 'RELAY_1'),
+        ('light.rope', 'RELAY_2'),
+        ('light.overhead', 'RELAY_3'),
+        ('light.underglow', 'RELAY_4'),
+        ('aux.fan', 'RELAY_5'),
+        ('horn', 'RELAY_6'),
+      ])
+        AccessoryCatalog.config(id, RelayChannel(role)).copyWith(
+            activeLow: false,
+            showOnHome: true,
+            // The fan as a momentary comfort item: on the widget too.
+            kind: id == 'aux.fan' ? AccessoryKind.momentary : null),
+      AccessoryCatalog.config('aux.1', const MeshRemoteNode('N1', 'RELAY_1'))
+          .copyWith(showOnHome: true),
+    ]);
+
+    /// The span's size on Home: 250 x 180 cells, 12 apart.
+    Size sizeOf(GridSpan s) => Size(
+        s.cols * 250.0 + (s.cols - 1) * 12, s.rows * 180.0 + (s.rows - 1) * 12);
+
+    Future<(List<String>, String?)> shownAt(
+        WidgetTester tester, GridSpan span, AccessoryMap m) async {
+      final spec = builtInApps()
+          .expand((a) => a.widgets)
+          .firstWhere((w) => w.id == 'builtin.lighting.toggles');
+      expect(spec.spans, contains(span));
+      final size = sizeOf(span);
+      final host = AppEntry(
+        id: 'test.host',
+        label: 'Host',
+        icon: Icons.crop_square,
+        pane: (context) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: CartTile(child: spec.builder(context, span))),
+        ),
+      );
+      final b = relayBackend();
+      b.accessories.map = m;
+      final c = await pumpDash(
+          tester,
+          controllerFor(b,
+              app: 'test.host',
+              registry: AppRegistry.memory([...builtInApps(), host])));
+      final shown = [
+        for (final a in m.accessories)
+          if (find.byKey(Key('widget.lighting.${a.id}')).evaluate().isNotEmpty)
+            a.id
+      ];
+      final more = find.byKey(const Key('widget.lighting.more'));
+      final moreText = more.evaluate().isEmpty
+          ? null
+          : tester
+              .widget<Text>(
+                  find.descendant(of: more, matching: find.byType(Text)))
+              .data;
+      c.dispose();
+      return (shown, moreText);
+    }
+
+    for (final (span, n, more) in const [
+      (GridSpan.small, 2, '+4 more'),
+      (GridSpan.wide, 3, '+3 more'),
+      (GridSpan.tall, 4, '+2 more'),
+      (GridSpan.large, 6, null),
+      (GridSpan(1, 3), 6, null),
+      (GridSpan.full, 6, null),
+    ]) {
+      testWidgets('${span.cols}x${span.rows}: $n shown, ${more ?? 'all fit'}',
+          (tester) async {
+        final (shown, moreText) = await shownAt(tester, span, map);
+        expect(shown.length, n);
+        expect(moreText, more);
+        expect(shown, isNot(contains('horn')), reason: 'guarded: needs a hold');
+        if (more == null) {
+          expect(shown, contains('aux.fan'), reason: 'momentary comfort');
+        }
+      });
+    }
+
+    testWidgets('one cell with two toggles shows both, no "+N more"',
+        (tester) async {
+      final two = AccessoryMap([
+        for (final a in map.accessories)
+          if (a.id == 'light.running' || a.id == 'light.rope') a
+      ]);
+      final (shown, more) = await shownAt(tester, GridSpan.small, two);
+      expect(shown, ['light.running', 'light.rope']);
+      expect(more, isNull);
+    });
+
+    testWidgets('"+N more" opens Lighting', (tester) async {
+      final spec = builtInApps()
+          .expand((a) => a.widgets)
+          .firstWhere((w) => w.id == 'builtin.lighting.toggles');
+      final size = sizeOf(GridSpan.small);
+      final host = AppEntry(
+        id: 'test.host',
+        label: 'Host',
+        icon: Icons.crop_square,
+        pane: (context) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: CartTile(child: spec.builder(context, GridSpan.small))),
+        ),
+      );
+      final b = relayBackend();
+      b.accessories.map = map;
+      final c = await pumpDash(
+          tester,
+          controllerFor(b,
+              app: 'test.host',
+              registry: AppRegistry.memory([...builtInApps(), host])));
+      await tester.tap(find.byKey(const Key('widget.lighting.more')));
+      await tester.pump();
+      expect(c.currentApp, kLightingAppId);
+      c.dispose();
+    });
+
+    testWidgets('the Relay box toggle decides what the widget offers',
+        (tester) async {
+      final b = relayBackend();
+      expect(b.accessories.map['light.low_beam']!.showOnHome, isFalse);
+      final c = await pumpDash(
+          tester, controllerFor(b, app: kSettingsAppId, page: kRelayBoxPage));
+      await openChannel(tester, 'RELAY_1');
+      await reveal(tester, 'relay.edit.home');
+      await tester.tap(find.descendant(
+          of: find.byKey(const Key('relay.edit.home')),
+          matching: find.byType(Switch)));
+      await tester.pump();
+      expect(tester.widget<Text>(find.byKey(const Key('relay.changes'))).data,
+          '1 change');
+      await tester.tap(find.byKey(const Key('relay.save')));
+      await tester.pump();
+      expect(b.accessories.map['light.low_beam']!.showOnHome, isTrue);
+      await tester.pump(const Duration(seconds: 5));
+      c.dispose();
+    });
+  });
+
   testWidgets('Lighting Home widget: comfort toggles marked for Home, a dot',
       (tester) async {
     final spec = builtInApps()

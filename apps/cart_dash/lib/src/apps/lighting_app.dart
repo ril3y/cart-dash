@@ -424,6 +424,7 @@ class AccessoryTile extends StatefulWidget {
     required this.config,
     required this.port,
     this.compact = false,
+    this.row = false,
   });
 
   final AccessoryConfig config;
@@ -431,6 +432,10 @@ class AccessoryTile extends StatefulWidget {
 
   /// The Home widget's smaller tile.
   final bool compact;
+
+  /// The Home widget's one-line tile for a narrow widget: icon, then the
+  /// label over the state, full width (no chip).
+  final bool row;
 
   @override
   State<AccessoryTile> createState() => _AccessoryTileState();
@@ -595,7 +600,7 @@ class _AccessoryTileState extends State<AccessoryTile>
     final why = widget.port.unavailableReason(_id);
     final unavailable = why != null && !offline;
     final chip = widget.port.chip(_id);
-    final showChip = !widget.compact && chip != null;
+    final showChip = !widget.compact && !widget.row && chip != null;
     final momentary = a.kind == AccessoryKind.momentary;
     final target = !(on ?? false);
     final hold = !momentary && widget.port.needsHold(_id, on: target);
@@ -635,6 +640,37 @@ class _AccessoryTileState extends State<AccessoryTile>
         ? 0.0
         : (_held.inMicroseconds / widget.port.holdTime.inMicroseconds)
             .clamp(0.0, 1.0);
+    final small = widget.compact || widget.row;
+    final icon = accessoryIcon(a.icon,
+        size: small ? 26 : 34, color: stale ? p.textDim : fg);
+    final badge = _phase == _Phase.pending
+        ? SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+                key: Key('lighting.pending.$_id'), strokeWidth: 3, color: fg),
+          )
+        : hold && enabled
+            ? Icon(Icons.touch_app_rounded,
+                size: 22, color: lit ? fg : p.textDim)
+            : null;
+    final label = Text(a.label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: t.label.copyWith(
+            color: stale ? p.textDim : fg,
+            fontWeight: FontWeight.w700,
+            fontSize: small ? 18 : 22));
+    final statusLine = Text(status,
+        key: Key('lighting.status.$_id'),
+        // Two lines fit only without a chip under them.
+        maxLines: small || showChip ? 1 : 2,
+        overflow: TextOverflow.ellipsis,
+        style: t.small.copyWith(
+            color: lit && statusColor == p.textDim
+                ? p.background.withValues(alpha: .8)
+                : statusColor,
+            fontWeight: FontWeight.w600));
 
     Widget body = Container(
       clipBehavior: Clip.antiAlias,
@@ -663,57 +699,45 @@ class _AccessoryTileState extends State<AccessoryTile>
               child: ColoredBox(color: p.accent.withValues(alpha: .28)),
             ),
           ),
-        Padding(
-          padding: EdgeInsets.all(widget.compact ? 12 : 16),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              accessoryIcon(a.icon,
-                  size: widget.compact ? 26 : 34,
-                  color: stale ? p.textDim : fg),
-              const Spacer(),
-              if (_phase == _Phase.pending)
-                SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                      key: Key('lighting.pending.$_id'),
-                      strokeWidth: 3,
-                      color: fg),
-                )
-              else if (hold && enabled)
-                Icon(Icons.touch_app_rounded,
-                    size: 22, color: lit ? fg : p.textDim),
-            ]),
-            const Spacer(),
-            Text(a.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.label.copyWith(
-                    color: stale ? p.textDim : fg,
-                    fontWeight: FontWeight.w700,
-                    fontSize: widget.compact ? 18 : 22)),
-            Text(status,
-                key: Key('lighting.status.$_id'),
-                // Two lines fit only without a chip under them.
-                maxLines: widget.compact || showChip ? 1 : 2,
-                overflow: TextOverflow.ellipsis,
-                style: t.small.copyWith(
-                    color: lit && statusColor == p.textDim
-                        ? p.background.withValues(alpha: .8)
-                        : statusColor,
-                    fontWeight: FontWeight.w600)),
-            if (showChip)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: _Chip(
-                    key: Key('lighting.chip.$_id'),
-                    text: chip,
-                    warn: chip.contains('driving'),
-                    onLit: lit),
+        if (widget.row)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: Row(children: [
+              icon,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [label, statusLine]),
               ),
-          ]),
-        ),
+              if (badge != null) badge,
+            ]),
+          )
+        else
+          Padding(
+            padding: EdgeInsets.all(widget.compact ? 12 : 16),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                icon,
+                const Spacer(),
+                if (badge != null) badge,
+              ]),
+              const Spacer(),
+              label,
+              statusLine,
+              if (showChip)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: _Chip(
+                      key: Key('lighting.chip.$_id'),
+                      text: chip,
+                      warn: chip.contains('driving'),
+                      onLit: lit),
+                ),
+            ]),
+          ),
       ]),
     );
 
@@ -811,11 +835,38 @@ class _Hatch extends CustomPainter {
   bool shouldRepaint(_Hatch old) => old.color != color;
 }
 
-/// Lighting's Home widget: up to three comfort accessories marked "show on
-/// home" and the box's status dot. Guarded accessories never appear here.
+/// Lighting's Home widget: every comfort accessory marked "On the Lighting
+/// Home widget" (Settings › Relay box), latching or momentary (hold to
+/// sound), and the box's status dot. Guarded accessories never appear here
+/// (they need a hold). The tiles fill the span ([grid]); only when they do
+/// not fit does the header add "+N more", which opens Lighting.
 class LightingWidget extends StatefulWidget {
   const LightingWidget({super.key, required this.span});
   final GridSpan span;
+
+  /// A compact tile narrower than this truncates its label.
+  static const double minTileWidth = 140;
+
+  /// A compact tile's icon, label and state.
+  static const double minTileHeight = 104;
+
+  /// A one-line tile ([AccessoryTile.row]): label and state beside the icon.
+  static const double minRowHeight = 64;
+
+  static const double gap = 10;
+
+  /// The tiles that fit in [size]: (columns, rows, one-line tiles).
+  /// Compact tiles when two fit side by side; in a narrow widget, one-line
+  /// tiles down its height; in one small cell, two compact tiles (their
+  /// labels may be cut short there).
+  static (int, int, bool) grid(Size size) {
+    final cols = ((size.width + gap) / (minTileWidth + gap)).floor();
+    final rows = ((size.height + gap) / (minTileHeight + gap)).floor();
+    if (cols >= 2) return (cols, math.max(1, rows), false);
+    final lines = ((size.height + gap) / (minRowHeight + gap)).floor();
+    if (lines >= 2) return (1, lines, true);
+    return (size.width >= 200 ? 2 : 1, 1, false);
+  }
 
   @override
   State<LightingWidget> createState() => _LightingWidgetState();
@@ -857,44 +908,85 @@ class _LightingWidgetState extends State<LightingWidget> {
       for (final a in port.accessories)
         if (a.showOnHome &&
             a.tier == AccessoryTier.comfort &&
-            a.kind == AccessoryKind.latching)
+            a.kind != AccessoryKind.trigger)
           a
-    ].take(widget.span.cols >= 2 ? 3 : 2).toList();
+    ];
     final dot = switch (link) {
       'ready' => p.charge,
       'offline' || 'yielded' => p.warn,
       _ => p.fault,
     };
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Text('Lighting', style: t.label.copyWith(fontWeight: FontWeight.w700)),
-        const Spacer(),
-        Container(
-            key: const Key('widget.lighting.dot'),
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-      ]),
-      const SizedBox(height: 10),
-      Expanded(
-        child: picks.isEmpty
-            ? Center(
-                child: Text('Pick toggles in Settings › Relay box',
-                    style: t.small))
-            : Row(children: [
-                for (final (i, a) in picks.indexed) ...[
-                  if (i > 0) const SizedBox(width: 10),
-                  Expanded(
-                    child: AccessoryTile(
-                        key: Key('widget.lighting.${a.id}'),
-                        config: a,
-                        port: port,
-                        compact: true),
+    const header = 30.0, gap = LightingWidget.gap;
+    return LayoutBuilder(builder: (context, c) {
+      final (cols, rows, line) = LightingWidget.grid(
+          Size(c.maxWidth, math.max(0, c.maxHeight - header - gap)));
+      final shown = picks.take(cols * rows).toList();
+      final more = picks.length - shown.length;
+      Widget slot(int i) => i < shown.length
+          ? AccessoryTile(
+              key: Key('widget.lighting.${shown[i].id}'),
+              config: shown[i],
+              port: port,
+              compact: !line,
+              row: line)
+          : const SizedBox.shrink();
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: header,
+          child: Row(children: [
+            Expanded(
+              child: Text('Lighting',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.label.copyWith(fontWeight: FontWeight.w700)),
+            ),
+
+            // Not every toggle fits: the rest are in Lighting.
+            if (more > 0)
+              Semantics(
+                button: true,
+                label: '$more more lights: open Lighting',
+                child: GestureDetector(
+                  key: const Key('widget.lighting.more'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => context.dashRead.open(kLightingAppId),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text('+$more more',
+                        style: t.small.copyWith(
+                            color: p.accent, fontWeight: FontWeight.w700)),
                   ),
-                ],
-              ]),
-      ),
-    ]);
+                ),
+              ),
+            Container(
+                key: const Key('widget.lighting.dot'),
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+          ]),
+        ),
+        const SizedBox(height: gap),
+        Expanded(
+          child: picks.isEmpty
+              ? Center(
+                  child: Text('Pick toggles in Settings › Relay box',
+                      style: t.small))
+              : Column(children: [
+                  for (var r = 0; r < rows; r++) ...[
+                    if (r > 0) const SizedBox(height: gap),
+                    Expanded(
+                      child: Row(children: [
+                        for (var col = 0; col < cols; col++) ...[
+                          if (col > 0) const SizedBox(width: gap),
+                          Expanded(child: slot(r * cols + col)),
+                        ],
+                      ]),
+                    ),
+                  ],
+                ]),
+        ),
+      ]);
+    });
   }
 }
 
