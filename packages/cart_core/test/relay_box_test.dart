@@ -709,16 +709,20 @@ void main() {
       });
     });
 
-    test('the low beams are sensed, never switched', () {
+    test('a sensed light (an old saved map) is never a tile or switched', () {
       fakeAsync((fa) {
-        final r = Rig(fa, map: AccessoryMap.defaults);
+        final r = Rig(fa,
+            map: AccessoryMap([
+              ...AccessoryMap.defaults.accessories,
+              AccessoryCatalog.config(
+                  'light.low_beam', const SensedInput('ill')),
+            ]));
         expect(r.port.accessories.map((a) => a.id),
-            ['light.running', 'light.rope', 'light.low_beam']);
+            ['light.running', 'light.rope']);
         expect(r.box.status.missingRoles, isEmpty);
         final res = r.run(r.port.set('light.low_beam', on: true));
         expect(res.outcome, AccessoryOutcome.refused);
-        expect(
-            r.port.unavailableReason('light.low_beam'), 'From the dash switch');
+        expect(r.port.unavailableReason('light.low_beam'), 'Not supported yet');
         expect(r.node.commands.where((c) => c.contains('write')), isEmpty);
         r.dispose();
       });

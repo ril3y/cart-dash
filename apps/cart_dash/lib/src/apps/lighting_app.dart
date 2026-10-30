@@ -10,6 +10,7 @@ import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../lighting/lighting_automation.dart';
+import '../lighting/sensing.dart';
 import '../relay/relay_ui.dart';
 import '../shell/pane.dart';
 import '../widgets/widget_spec.dart' show GridSpan;
@@ -18,8 +19,9 @@ import '../widgets/widget_spec.dart' show GridSpan;
 /// accessory tiles (docs/specs/relay-box-and-mesh-integration.md §8), the
 /// headlights first, each showing the box's readback and every state a
 /// command can be in; All lights off (parked) and Restore in the header.
-/// Without one: the headlight state from the head unit's ILL input, and on
-/// the Mac the simulator toggle standing in for it.
+/// Without one: on the Mac the simulator toggle standing in for the
+/// headlight input. Sensed headlights are never a tile: the status bar's
+/// telltale shows them (Lighting settings › Sensing picks the input).
 class LightingPane extends StatelessWidget {
   const LightingPane({super.key});
 
@@ -45,42 +47,48 @@ class _IllOnly extends StatelessWidget {
     final bus = context.bus;
     final b = context.dash.backend;
     final sim = b.simLights != null;
-    final known = bus[Keys.bodyLights] != null;
     final on = bus.flag(Keys.bodyLights) ?? false;
     void toggle() => b.setSimLights(!on);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const PaneHeader(title: 'Lighting'),
+      const PaneHeader(title: 'Lighting', trailing: LightingSettingsButton()),
       const SizedBox(height: 8),
-      CartTile(
-        key: const Key('lighting.tile'),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-        onTap: sim ? toggle : null,
-        semanticLabel: 'Headlights',
-        child: Row(children: [
-          HeadlampIcon(size: 36, color: on ? p.text : p.textFaint),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Text('Headlights',
-                style: t.label
-                    .copyWith(color: p.text, fontWeight: FontWeight.w700)),
-          ),
-          if (known || sim)
+      if (!sim)
+        ListenableBuilder(
+          listenable: context.dash.sensedLights.settings,
+          builder: (context, _) => Text(
+              context.dash.sensedLights.sensing
+                  ? 'No relay box. The headlights show in the status bar '
+                      'while they are on.'
+                  : 'No relay box. Choose a headlight input in Lighting '
+                      'settings to show the headlights in the status bar.',
+              key: const Key('lighting.noBox'),
+              style: t.small),
+        )
+      else ...[
+        CartTile(
+          key: const Key('lighting.tile'),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+          onTap: toggle,
+          semanticLabel: 'Headlights',
+          child: Row(children: [
+            HeadlampIcon(size: 36, color: on ? p.text : p.textFaint),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Text('Headlights',
+                  style: t.label
+                      .copyWith(color: p.text, fontWeight: FontWeight.w700)),
+            ),
             Switch(
               key: const Key('lighting.headlights'),
               value: on,
-              onChanged: sim ? (_) => toggle() : null,
-            )
-          else
-            Text('—', key: const Key('lighting.unknown'), style: t.label),
-        ]),
-      ),
-      const SizedBox(height: 14),
-      if (sim || known)
-        Text(
-            sim
-                ? "Simulated: stands in for the head unit's ILL input."
-                : "Follows the head unit's ILL input.",
+              onChanged: (_) => toggle(),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        Text("Simulated: stands in for the head unit's ILL input.",
             style: t.small),
+      ],
       const SizedBox(height: 6),
       Text(
           'With Theme on Auto the dash turns to night while the '
@@ -186,12 +194,7 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
                 label: const Text('Restore'),
               ),
             ),
-          IconButton(
-            key: const Key('lighting.auto.settings'),
-            tooltip: 'Automatic',
-            onPressed: () => showLightingAutoSettings(context),
-            icon: const Icon(Icons.tune_rounded),
-          ),
+          const LightingSettingsButton(),
           const SizedBox(width: 6),
           AllLightsOffButton(
               key: const Key('lighting.allOff'), onResult: _showToast),
@@ -290,21 +293,44 @@ List<String> automationLines(LightingAutomation a) {
   ];
 }
 
-/// Lighting › Automatic: each switched light's rules, as chips. On when
-/// any of Key on, Headlights on, Dark; Off when Charging or Headlights off
-/// (Off wins).
+/// The header's sliders: Lighting settings.
+class LightingSettingsButton extends StatelessWidget {
+  const LightingSettingsButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        key: const Key('lighting.auto.settings'),
+        tooltip: 'Lighting settings',
+        onPressed: () => showLightingAutoSettings(context),
+        icon: const Icon(Icons.tune_rounded),
+      );
+}
+
+/// Lighting settings. Sensing: where the headlight indicator reads the
+/// headlights (only the sources this unit has). Automatic: each switched
+/// light's rules, as chips. On when any of Key on, Headlights on, Dark;
+/// Off when Charging or Headlights off (Off wins); the headlight ones need
+/// a headlight input.
 Future<void> showLightingAutoSettings(BuildContext context) {
   final dash = context.dashRead;
   final s = dash.lightingAutoSettings;
   final a = dash.lightingAuto;
+  final sensed = dash.sensedLights;
   // The dialog's route sits above the dash's theme: take the type here.
   final t = context.type;
+  final warn = context.palette.warn;
   return showDialog<void>(
     context: context,
     builder: (context) => ListenableBuilder(
-      listenable: s,
+      listenable: Listenable.merge([s, sensed.settings]),
       builder: (context, _) {
         final lights = a.switched;
+        final sensing = sensed.sensing;
+        Widget heading(String text) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(text,
+                  style: t.body.copyWith(fontWeight: FontWeight.w700)),
+            );
         Widget chip(String key, String label, bool on, VoidCallback tap) =>
             Padding(
               padding: const EdgeInsets.only(right: 6),
@@ -316,89 +342,125 @@ Future<void> showLightingAutoSettings(BuildContext context) {
                   onSelected: (_) => tap()),
             );
         return AlertDialog(
-          title: const Text('Automatic'),
+          title: const Text('Lighting settings'),
           content: SizedBox(
             width: 680,
-            child: lights.isEmpty
-                ? Text('Give a relay a light first.', style: t.caption)
-                : SingleChildScrollView(
-                    child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final l in lights)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    SizedBox(
-                                      width: 190,
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: Text(l.label,
-                                            style: t.body.copyWith(
-                                                fontWeight: FontWeight.w600)),
-                                      ),
-                                    ),
-                                    Expanded(child: Builder(builder: (context) {
-                                      final r = s.rulesFor(l.id);
-                                      Widget row(String title,
-                                              List<Widget> chips) =>
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                                bottom: 4),
-                                            child: Row(children: [
-                                              SizedBox(
-                                                  width: 80,
-                                                  child: Text(title,
-                                                      style: t.caption)),
-                                              ...chips,
-                                            ]),
-                                          );
-                                      return Column(children: [
-                                        row('On when', [
-                                          for (final (o, label) in const [
-                                            (LightOn.key, 'Key on'),
-                                            (
-                                              LightOn.headlights,
-                                              'Headlights on'
-                                            ),
-                                            (LightOn.dark, 'Dark'),
-                                          ])
-                                            chip(
-                                                'lighting.auto.${l.id}.${o.name}',
-                                                label,
-                                                r.on.contains(o),
-                                                () => s.setRules(
-                                                    l.id, r.toggleOn(o))),
-                                        ]),
-                                        row('Off when', [
-                                          for (final (o, label) in const [
-                                            (LightOff.charging, 'Charging'),
-                                            (
-                                              LightOff.headlightsOff,
-                                              'Headlights off'
-                                            ),
-                                          ])
-                                            chip(
-                                                'lighting.auto.${l.id}.${o.name}',
-                                                label,
-                                                r.off.contains(o),
-                                                () => s.setRules(
-                                                    l.id, r.toggleOff(o))),
-                                        ]),
-                                      ]);
-                                    })),
+            child: SingleChildScrollView(
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    heading('Headlights indicator'),
+                    SegmentedButton<HeadlightSource>(
+                      key: const Key('lighting.sensing.headlights'),
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final o in sensed.offered)
+                          ButtonSegment(
+                              value: o,
+                              label: Text(o.label,
+                                  key: Key(
+                                      'lighting.sensing.headlights.${o.id}'))),
+                      ],
+                      selected: {sensed.active},
+                      onSelectionChanged: (v) =>
+                          sensed.settings.headlights = v.single,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                        sensed.offered.length == 1
+                            ? 'This head unit has no headlight input.'
+                            : 'A green headlight in the status bar '
+                                'while the headlights are on.',
+                        style: t.caption),
+                    const SizedBox(height: 20),
+                    heading('Automatic'),
+                    if (lights.isEmpty)
+                      Text('Give a relay a light first.', style: t.caption),
+                    for (final l in lights)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: 190,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(l.label,
+                                      style: t.body.copyWith(
+                                          fontWeight: FontWeight.w600)),
+                                ),
+                              ),
+                              Expanded(child: Builder(builder: (context) {
+                                final r = s.rulesFor(l.id);
+                                Widget row(String title, List<Widget> chips) =>
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: Row(children: [
+                                        SizedBox(
+                                            width: 80,
+                                            child:
+                                                Text(title, style: t.caption)),
+                                        ...chips,
+                                      ]),
+                                    );
+                                return Column(children: [
+                                  row('On when', [
+                                    for (final (o, label) in const [
+                                      (LightOn.key, 'Key on'),
+                                      (LightOn.headlights, 'Headlights on'),
+                                      (LightOn.dark, 'Dark'),
+                                    ])
+                                      chip(
+                                          'lighting.auto.${l.id}.${o.name}',
+                                          label,
+                                          r.on.contains(o),
+                                          () =>
+                                              s.setRules(l.id, r.toggleOn(o))),
                                   ]),
-                            ),
-                          Text(
-                              'Change a light yourself and it stays that way until '
-                              'what its rules watch changes. All lights off '
-                              'holds until the next key-on.',
-                              style: t.caption),
-                        ]),
-                  ),
+                                  row('Off when', [
+                                    for (final (o, label) in const [
+                                      (LightOff.charging, 'Charging'),
+                                      (
+                                        LightOff.headlightsOff,
+                                        'Headlights off'
+                                      ),
+                                    ])
+                                      chip(
+                                          'lighting.auto.${l.id}.${o.name}',
+                                          label,
+                                          r.off.contains(o),
+                                          () =>
+                                              s.setRules(l.id, r.toggleOff(o))),
+                                  ]),
+                                  if (!sensing &&
+                                      (r.on.contains(LightOn.headlights) ||
+                                          r.off.contains(
+                                              LightOff.headlightsOff)))
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                          'Headlight rules: needs '
+                                          'headlight sensing (Lighting '
+                                          'settings)',
+                                          key: Key(
+                                              'lighting.auto.${l.id}.needsSensing'),
+                                          style:
+                                              t.caption.copyWith(color: warn)),
+                                    ),
+                                ]);
+                              })),
+                            ]),
+                      ),
+                    if (lights.isNotEmpty)
+                      Text(
+                          'Change a light yourself and it stays that way '
+                          'until what its rules watch changes. All '
+                          'lights off holds until the next key-on.',
+                          style: t.caption),
+                  ]),
+            ),
           ),
           actions: [
             TextButton(
@@ -538,56 +600,8 @@ class _AccessoryTileState extends State<AccessoryTile>
     unawaited(widget.port.release(_id));
   }
 
-  /// A light the dash only senses (the low beams, from the dash switch on
-  /// the ILL input): its state, no button.
-  Widget _sensed(BuildContext context) {
-    final p = context.palette;
-    final t = context.type;
-    final ill = context.bus[Keys.bodyLights];
-    final known = ill != null && ill.isFresh;
-    final on = known && (ill.asBool ?? false);
-    final fg = on ? p.background : p.text;
-    return Semantics(
-      label:
-          '${widget.config.label}: ${known ? (on ? 'on' : 'off') : 'unknown'}',
-      child: Container(
-        padding: EdgeInsets.all(widget.compact ? 12 : 16),
-        decoration: BoxDecoration(
-          color: on ? p.text : p.surface,
-          borderRadius: BorderRadius.circular(CartMetrics.tileRadius),
-          border: Border.all(color: on ? p.text : p.line, width: 2),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          accessoryIcon(widget.config.icon,
-              size: widget.compact ? 26 : 34, color: on ? kLampGreen : fg),
-          const Spacer(),
-          Text(widget.config.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.label.copyWith(
-                  color: fg,
-                  fontWeight: FontWeight.w700,
-                  fontSize: widget.compact ? 18 : 22)),
-          Text(known ? (on ? 'On' : 'Off') : 'Not sensed yet',
-              key: Key('lighting.status.$_id'),
-              style: t.small.copyWith(
-                  color: on ? p.background.withValues(alpha: .8) : p.textDim,
-                  fontWeight: FontWeight.w600)),
-          if (!widget.compact)
-            Text('From the dash switch',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.caption.copyWith(
-                    color:
-                        on ? p.background.withValues(alpha: .7) : p.textDim)),
-        ]),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (widget.config.provider is SensedInput) return _sensed(context);
     final p = context.palette;
     final t = context.type;
     final bus = context.bus;

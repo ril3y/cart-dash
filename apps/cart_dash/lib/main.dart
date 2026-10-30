@@ -25,6 +25,7 @@ import 'src/faults/fault_log.dart';
 import 'src/head_unit/audio/sound_sync.dart';
 import 'src/head_unit/resolver.dart';
 import 'src/lighting/lighting_auto_settings.dart';
+import 'src/lighting/sensing.dart';
 import 'src/log/session_log.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
@@ -91,6 +92,11 @@ Future<void> main() async {
   final relayStore = await PrefsRelayStore.load(prefs);
   // Lighting › Automatic (the per-light rules).
   final lightingAuto = await LightingAutoSettings.load(prefs);
+  // Lighting settings › Sensing: the headlight input (migrated from a
+  // saved accessory map that sensed the low beams from ILL).
+  final sensedLights = SensedLights(
+      settings: await SensingSettings.load(prefs, relay: relayStore),
+      headUnitIll: unit.headlightInput());
   // Message history (docs/specs/2026-10-27-messages-app.md §8): SQLite
   // under app support once it is known (below); in memory without one.
   MessageStore messages = MemoryMessageStore();
@@ -175,6 +181,9 @@ Future<void> main() async {
       batteryStore: PrefsBatteryStore(prefs),
       mesh: usbMeshConnector,
       relayStore: relayStore,
+      // The owner's headlight input on real controller data; the simulator
+      // keeps its own toggle.
+      lights: c.excar == SourceMode.sim ? null : sensedLights.input,
       // The simulated box's traffic never reaches the real history.
       messages: c.relay == RelayMode.live ? messages : MemoryMessageStore());
   // Where the cart is wired to the unit (QF), default to live
@@ -226,6 +235,7 @@ Future<void> main() async {
     notices: notices,
     relayStore: relayStore,
     lightingAuto: lightingAuto,
+    sensedLights: sensedLights,
     messageSettings: messageSettings,
     speech: speech,
     // The head unit's Home key does what the rail's Home icon does.
@@ -250,6 +260,7 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
     BatteryEstimateStore? batteryStore,
     MeshConnector? mesh,
     RelayBoxStore? relayStore,
+    LightsInput? lights,
     MessageStore? messages}) {
   if (c.excar == SourceMode.replay) {
     throw UnsupportedError('Controller replay: captures are not bundled '
@@ -275,5 +286,6 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
       batteryStore: c.excar == SourceMode.live ? batteryStore : null,
       meshConnector: mesh,
       relayStore: relayStore,
+      lights: lights,
       messageStore: messages);
 }

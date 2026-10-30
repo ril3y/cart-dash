@@ -171,8 +171,9 @@ class CartCore {
   /// - Charger: `sim` ([simCharger] or a new [SimulatedCharger]), `live`
   ///   (needs [chargerConnector] from `cart_ble`, or [liveChargerTransport]);
   ///   `replay` / `bridge` throw [UnsupportedError] (not wired yet).
-  /// - [lights]: the `body.lights` input; default a [SimLightsToggle] when
-  ///   the controller is simulated, otherwise none ([NoLightsInput]).
+  /// - [lights]: the `body.lights` input (the app's [SelectableLightsInput]
+  ///   on real data); default a [SimLightsToggle] when the controller is
+  ///   simulated, otherwise none ([NoLightsInput]).
   /// - [location]: builds the `gps.*` input (the app passes the head unit's
   ///   receiver on Android); default with a simulated controller is a
   ///   [SimLocationSource] driving its demo loop at `drive.speed_mph`, so the
@@ -315,8 +316,9 @@ class CartCore {
     // Simulated lights and GPS only go with the simulated cart: on real
     // controller data a missing input stays missing (no made-up values).
     // The headlights are the cart's own (its hand control and relays), so
-    // `body.lights` is the head unit's ILL input only, never a relay box
-    // readback (owner, 2026-10-27).
+    // `body.lights` is the headlight input the app passes (the owner's
+    // choice in Lighting settings, e.g. the head unit's ILL wire), never a
+    // relay box readback (owner, 2026-10-27).
     final simCart = config.excar == SourceMode.sim;
     final input =
         lights ?? (simCart ? SimLightsToggle() : const NoLightsInput());

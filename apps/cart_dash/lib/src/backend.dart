@@ -131,7 +131,8 @@ class CoreBackend implements DashBackend {
   bool _adminClaimed = false;
 
   /// Builds a core for [config] (not started: call [start]).
-  /// [location] builds the `gps.*` input (default: cart_core's sim loop).
+  /// [location] builds the `gps.*` input (default: cart_core's sim loop);
+  /// [lights] the `body.lights` input (default: cart_core's choice).
   static CoreBackend create(SourceConfig config, CartAssets assets,
           {BridgeConnector? bridgeConnector,
           ChargerConnector? chargerConnector,
@@ -144,6 +145,7 @@ class CoreBackend implements DashBackend {
           BatteryEstimateStore? batteryStore,
           MeshConnector? meshConnector,
           RelayBoxStore? relayStore,
+          LightsInput? lights,
           MessageStore? messageStore}) =>
       CoreBackend(CartCore.create(
           config: config,
@@ -159,6 +161,7 @@ class CoreBackend implements DashBackend {
           batteryStore: batteryStore,
           meshConnector: meshConnector,
           relayStore: relayStore,
+          lights: lights,
           messageStore: messageStore,
           // Reconnects and their reasons, a few lines at most, in logcat.
           log: (line) => debugPrint('controller link: $line')));

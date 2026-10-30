@@ -187,6 +187,32 @@ void main() {
       await core.stop();
     });
 
+    test("the owner's headlight input: selected, switched off, back", () async {
+      final ill = _FakeLights();
+      final lights = SelectableLightsInput();
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.bridge),
+          assets: assets,
+          lights: lights,
+          bridgeConnector: BridgeConnector((h, p) async => _ClosableLink()));
+      core.start();
+      expect(core.bus.latest(Keys.bodyLights), isNull, reason: 'not sensed');
+      lights.select(ill);
+      expect(core.bus.latest(Keys.bodyLights), isNull, reason: 'no reading');
+      ill.emit(true);
+      expect(core.bus.value(Keys.bodyLights), isTrue);
+      expect(core.bus.latest(Keys.bodyLights)!.source, 'hu.ill');
+      lights.select(null);
+      expect(core.bus.latest(Keys.bodyLights)!.value, isNull,
+          reason: 'Not sensed: unknown, so no telltale');
+      ill.emit(false);
+      expect(core.bus.latest(Keys.bodyLights)!.value, isNull);
+      lights.select(ill);
+      expect(core.bus.value(Keys.bodyLights), isFalse);
+      expect(core.simLights, isNull);
+      await core.stop();
+    });
+
     test('simulated controller keeps the simulated GPS and lights', () async {
       final core =
           CartCore.create(config: const SourceConfig(), assets: assets);
@@ -265,4 +291,18 @@ class _ClosableLink implements SerialLink {
 
   @override
   Future<void> close() async => closed = true;
+}
+
+class _FakeLights implements LightsInput {
+  final _c = StreamController<bool?>.broadcast(sync: true);
+  bool? _on;
+  void emit(bool on) => _c.add(_on = on);
+  @override
+  Stream<bool?> get changes => _c.stream;
+  @override
+  bool? get current => _on;
+  @override
+  String get source => 'hu.ill';
+  @override
+  SignalQuality get quality => SignalQuality.live;
 }

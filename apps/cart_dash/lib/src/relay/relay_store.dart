@@ -31,6 +31,7 @@ class PrefsRelayStore extends ChangeNotifier implements RelayBoxStore {
     final s = PrefsRelayStore._(prefs);
     final raw = await prefs.getString(key);
     if (raw != null) {
+      s._stored = true;
       try {
         s._fromJson(jsonDecode(raw) as Map<String, dynamic>);
       } on Object catch (e) {
@@ -41,6 +42,7 @@ class PrefsRelayStore extends ChangeNotifier implements RelayBoxStore {
   }
 
   final SharedPreferencesAsync? _prefs;
+  bool _stored = false;
   BoxBinding? _binding;
   AccessoryMap? _map;
   Set<String> _lastOn = {};
@@ -64,6 +66,12 @@ class PrefsRelayStore extends ChangeNotifier implements RelayBoxStore {
     _map = map;
     _changed();
   }
+
+  /// The map as saved (null: never edited, [accessoryMap] is the defaults).
+  AccessoryMap? get savedMap => _map;
+
+  /// Whether `relay.v1` existed at load (the box was used before).
+  bool get stored => _stored;
 
   @override
   Set<String> get lastOn => _lastOn;
