@@ -54,10 +54,10 @@ sealed class AccessoryProvider {
       };
 }
 
-/// A light the dash only senses, never switches (owner, 2026-10-27: the
-/// cart's own hand control and factory relays stay in charge of the
-/// headlights). `ill`: the head unit's ILL input on the headlight feed
-/// (`body.lights`). The seam for a relay-box input later (high beams).
+/// A light the dash only senses, never switches. Read from maps saved
+/// before the headlight input became a Lighting setting (the app migrates
+/// `light.low_beam` = `ill` to that setting and drops the entry); no
+/// longer part of [AccessoryMap.defaults], never shown as a tile.
 final class SensedInput extends AccessoryProvider {
   const SensedInput(this.source);
 
@@ -275,13 +275,18 @@ class AccessoryMap {
   /// The default map (owner, 2026-10-27): CH1 running lights (inverted:
   /// wired through the relay's NC contact, so they stay on if the box or
   /// head unit is off), CH2 rope lights, CH3-CH6 unassigned (the owner maps
-  /// them). The low beams are sensed from the dash switch (ILL), never
-  /// switched. Every restore policy is `never`.
+  /// them). Every restore policy is `never`. Sensed lights (the low beams
+  /// on the ILL wire) are not accessories: the app's Lighting settings
+  /// choose the headlight input, shown as a status-bar telltale only.
   static final AccessoryMap defaults = AccessoryMap([
     AccessoryCatalog.config('light.running', const RelayChannel('RELAY_1')),
     AccessoryCatalog.config('light.rope', const RelayChannel('RELAY_2')),
-    AccessoryCatalog.config('light.low_beam', const SensedInput('ill')),
   ]);
+
+  /// This map without its [SensedInput] entries (maps saved before the
+  /// headlight input became a Lighting setting carry one).
+  AccessoryMap withoutSensed() =>
+      AccessoryMap(accessories.where((a) => a.provider is! SensedInput));
 
   AccessoryConfig? operator [](String id) {
     for (final a in accessories) {

@@ -852,15 +852,14 @@ class _ChannelEditorState extends State<_ChannelEditor> {
     if (there == null) return name;
     final role = there.role;
     if (role == widget.role) return name;
-    return role == null
-        ? '$name — from the dash switch'
-        : '$name — on ${channelName(role)}';
+    return role == null ? name : '$name — on ${channelName(role)}';
   }
 
   @override
   Widget build(BuildContext context) {
     final a = widget.current;
     final set = widget.onChanged;
+    final sensing = context.dash.sensedLights.sensing;
     Widget seg<T extends Object>(
       String key,
       List<(T, String)> opts,
@@ -891,19 +890,20 @@ class _ChannelEditorState extends State<_ChannelEditor> {
                   items: [
                     const DropdownMenuItem(value: null, child: Text('Nothing')),
                     for (final id in Keys.accessoryIds)
-                      DropdownMenuItem(
-                        key: Key('relay.edit.id.$id'),
-                        value: id,
-                        // A sensed function (the low beams, from the dash
-                        // switch) is never put on a relay.
-                        enabled: widget.map[id]?.role != null ||
-                            widget.map[id] == null,
-                        child: Text(
-                          _option(id),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      // Sensed lights are never switched: not offered (the
+                      // low beams while Lighting settings senses them).
+                      if (id == a?.id ||
+                          !(widget.map[id]?.provider is SensedInput ||
+                              (id == 'light.low_beam' && sensing)))
+                        DropdownMenuItem(
+                          key: Key('relay.edit.id.$id'),
+                          value: id,
+                          child: Text(
+                            _option(id),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
                   ],
                   onChanged: widget.onPick,
                 ),

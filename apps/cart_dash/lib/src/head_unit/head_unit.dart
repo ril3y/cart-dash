@@ -1,5 +1,11 @@
 import 'package:cart_core/cart_core.dart'
-    show LocationSource, RelayMode, SerialConnector, SourceConfig, SourceMode;
+    show
+        LightsInput,
+        LocationSource,
+        RelayMode,
+        SerialConnector,
+        SourceConfig,
+        SourceMode;
 import 'package:media_source/media_source.dart';
 
 import '../bluetooth/phone_bluetooth.dart';
@@ -76,6 +82,11 @@ abstract class HeadUnit {
   /// The unit's GPS receiver; null = none (the demo loop instead). Live by
   /// default where present (`GPS_SOURCE` overrides).
   LocationSource Function()? locationSourceFactory() => null;
+
+  /// The unit's headlight input (its ILL wire), offered in Lighting
+  /// settings as a headlight indicator source; null = the unit has none.
+  /// Take it once (main.dart hands it to SensedLights).
+  LightsInput? headlightInput() => null;
 
   /// The phone's music; null = none (NoMediaSource).
   MediaSource? mediaSource() => null;

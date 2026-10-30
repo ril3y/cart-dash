@@ -11,6 +11,7 @@ import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
 import 'package:cart_dash/src/lighting/darkness.dart';
 import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
+import 'package:cart_dash/src/lighting/sensing.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
@@ -411,6 +412,7 @@ DashController controllerFor(
   WeatherService? weather,
   Listenable? homeKey,
   LightingAutoSettings? lightingAuto,
+  SensedLights? sensedLights,
   DarknessSource? darkness,
   MessageSpeech? speech,
   MessageSettings? messageSettings,
@@ -440,6 +442,7 @@ DashController controllerFor(
       // Lighting rules off unless a test turns them on: they would add their
       // own commands to every relay test.
       lightingAuto: lightingAuto ?? LightingAutoSettings.manual(),
+      sensedLights: sensedLights,
       darkness: darkness,
       speech: speech,
       messageSettings: messageSettings,
@@ -1107,7 +1110,7 @@ Map<String, Object?> relayReady({Map<String, bool> on = const {}}) => {
     };
 
 /// Six switched functions, all active-high: the relay screens' fixture (the
-/// shipped default map has two relays and the sensed low beams).
+/// shipped default map has two relays).
 final kSix = AccessoryMap([
   for (final (id, role) in const [
     ('light.low_beam', 'RELAY_1'),

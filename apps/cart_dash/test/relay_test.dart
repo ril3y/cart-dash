@@ -10,6 +10,7 @@ import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/control/control_tiles.dart';
 import 'package:cart_dash/src/control/notice_center.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/lighting/sensing.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/relay/relay_store.dart';
 import 'package:cart_dash/src/relay/relay_ui.dart';
@@ -289,8 +290,9 @@ void main() {
     });
   });
 
-  testWidgets('the shipped map: low beams sensed from the dash switch',
-      (tester) async {
+  testWidgets(
+      'the shipped map: no Low beams tile; sensed headlights are the '
+      'telltale only', (tester) async {
     final b =
         FakeBackend(config: const SourceConfig(relay: RelayMode.sim), values: {
       ...parked(lights: true),
@@ -301,11 +303,10 @@ void main() {
     b.accessories.map = AccessoryMap.defaults;
     b.admin.setStatus(readyRelay());
     final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
-    expect(status(tester, 'light.low_beam'), 'On');
-    expect(find.text('From the dash switch'), findsOneWidget);
-    await tester.tap(tile('light.low_beam'), warnIfMissed: false);
-    await tester.pump();
-    expect(b.accessories.calls, isEmpty, reason: 'sensed: no button');
+    expect(tile('light.low_beam'), findsNothing);
+    expect(find.text('Low beams'), findsNothing);
+    expect(find.text('Not sensed yet'), findsNothing);
+    expect(find.text('From the dash switch'), findsNothing);
     expect(
         tester
             .widget<HeadlampIcon>(find.byKey(const Key('status.headlights')))
@@ -313,7 +314,11 @@ void main() {
         kLampGreen);
     b.put({Keys.bodyLights: false});
     await tester.pump(const Duration(milliseconds: 600));
-    expect(status(tester, 'light.low_beam'), 'Off');
+    expect(find.byKey(const Key('status.headlights')), findsNothing);
+    // Not sensed: body.lights unknown, no telltale.
+    b.put({Keys.bodyLights: null});
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const Key('status.headlights')), findsNothing);
     c.dispose();
   });
 
@@ -924,6 +929,43 @@ void main() {
 
     String text(WidgetTester tester, String key) =>
         tester.widget<Text>(find.byKey(Key(key))).data!;
+
+    testWidgets(
+        'sensed lights are never offered: the low beams while Lighting '
+        'senses them, an old sensed entry always', (tester) async {
+      final b = relayBackend();
+      b.accessories.map = AccessoryMap([
+        ...kSix.accessories.where((a) => a.id != 'light.overhead'),
+        AccessoryCatalog.config('light.underglow', const SensedInput('ill')),
+      ]);
+      final sensed = SensedLights(
+          settings: SensingSettings.memory(), headUnitIll: SimLightsToggle());
+      final c = await pumpDash(
+          tester,
+          controllerFor(b,
+              app: kSettingsAppId, page: kRelayBoxPage, sensedLights: sensed));
+      List<String?> offered() => [
+            for (final i in tester
+                .widget<DropdownButton<String?>>(
+                    find.byKey(const Key('relay.edit.id')))
+                .items!)
+              i.value
+          ];
+      sensed.settings.headlights = HeadlightSource.headUnitIll;
+      await tester.pump();
+      await openChannel(tester, 'RELAY_1');
+      expect(offered(), contains('light.low_beam'),
+          reason: 'already on this channel: kept so it can be changed');
+      await openChannel(tester, 'RELAY_6');
+      expect(offered(), isNot(contains('light.low_beam')));
+      expect(offered(), isNot(contains('light.underglow')));
+      expect(find.textContaining('dash switch'), findsNothing);
+      sensed.settings.headlights = HeadlightSource.none;
+      await tester.pump();
+      expect(offered(), contains('light.low_beam'), reason: 'not sensed');
+      expect(offered(), isNot(contains('light.underglow')));
+      c.dispose();
+    });
 
     testWidgets(
         'a function on another channel shows where; Move takes it (with '

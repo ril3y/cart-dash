@@ -155,7 +155,11 @@ class AccessoryService implements AccessoryCommandPort {
   Stream<String> get toasts => _toasts.stream;
 
   @override
-  List<AccessoryConfig> get accessories => _map().accessories;
+  List<AccessoryConfig> get accessories => [
+        // Sensed lights are never tiles (a status-bar telltale only).
+        for (final a in _map().accessories)
+          if (a.provider is! SensedInput) a
+      ];
 
   _Channel _ch(String id) => _channels.putIfAbsent(id, () => _Channel(id));
 
@@ -409,9 +413,7 @@ class AccessoryService implements AccessoryCommandPort {
     if (a == null) return 'Not set up';
     final role = a.role;
     if (role == null) {
-      return a.provider is SensedInput
-          ? 'From the dash switch'
-          : 'Not supported yet';
+      return 'Not supported yet';
     }
     final off = _box.offlineReason;
     if (off != null) return off;

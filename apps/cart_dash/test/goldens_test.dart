@@ -441,7 +441,7 @@ void main() {
   });
 
   // Lighting's rules: the status line (running lights on with the key, by
-  // default), and the Automatic settings (per-light chips).
+  // default), and Lighting settings (Sensing, then per-light chips).
   for (final dialog in [false, true]) {
     final name = dialog ? 'lighting_auto_settings_day' : 'lighting_auto_day';
     testWidgets(name, (tester) async {
@@ -466,8 +466,8 @@ void main() {
   }
 
   // The shipped map (owner, 2026-10-27): running lights (inverted, on
-  // through NC) and rope lights on the box; the low beams sensed from the
-  // dash switch, a read-only tile.
+  // through NC) and rope lights on the box; sensed headlights are no tile,
+  // only the status-bar telltale.
   testWidgets('lighting_default (night)', (tester) async {
     final b =
         FakeBackend(config: const SourceConfig(relay: RelayMode.sim), values: {

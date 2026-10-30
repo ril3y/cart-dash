@@ -6,8 +6,8 @@
 ///   logged in sim mode; sent to the live charger and checked on the bus in
 ///   live mode ([ChargerCommandGate]).
 /// - "Release charger" via [CartCore.releaseCharger].
-/// - `body.lights` from a [LightsInput] (sim toggle now; the head unit's
-///   ILL broadcast later).
+/// - `body.lights` from a [LightsInput] (the sim toggle, or the app's
+///   [SelectableLightsInput]: the owner's headlight input, e.g. ILL).
 /// - `gps.*` from a [LocationSource] (sim loop on the Mac; the head unit's
 ///   receiver from the app on Android).
 /// - The relay box (accessories and the mesh radio) behind three

@@ -1,4 +1,5 @@
-import 'package:cart_core/cart_core.dart' show LocationSource, SerialConnector;
+import 'package:cart_core/cart_core.dart'
+    show LightsInput, LocationSource, SerialConnector;
 import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
@@ -12,6 +13,7 @@ import '../audio/head_unit_audio.dart';
 import '../audio/qf_audio.dart';
 import '../head_unit.dart';
 import 'android_system.dart';
+import 'qf/qf_headlight.dart';
 import 'qf/qf_media.dart';
 import 'qf/qf_phone_bluetooth.dart';
 import 'qf/qf_volume.dart';
@@ -107,6 +109,10 @@ class QfHeadUnit extends HeadUnit with AndroidSystem {
   @override
   LocationSource Function()? locationSourceFactory() =>
       () => AndroidLocationSource(rerequestAfter: gpsRerequestAfter);
+
+  /// The ILL wire, as the firmware reports it.
+  @override
+  LightsInput? headlightInput() => QfHeadlightInput();
 
   /// One reader for the external module, shared by the media source (for
   /// the connected phone's name) and Settings › Bluetooth.

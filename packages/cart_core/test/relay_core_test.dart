@@ -28,8 +28,7 @@ void main() {
     await waitFor(() => bus.value(Keys.accessory('light.running')) == true,
         what: 'running lights on through NC');
     final port = core.accessoryCommands;
-    expect(port.accessories.map((a) => a.id),
-        ['light.running', 'light.rope', 'light.low_beam']);
+    expect(port.accessories.map((a) => a.id), ['light.running', 'light.rope']);
     final r = await port.set('light.rope', on: true);
     expect(r.ok, isTrue, reason: '$r');
     expect(bus.value(Keys.accessory('light.rope')), isTrue);
@@ -76,18 +75,28 @@ void main() {
 
   group('AccessoryMap', () {
     test(
-        'defaults: running lights (inverted) and rope on CH1/CH2, low '
-        'beams sensed', () {
+        'defaults: running lights (inverted) and rope on CH1/CH2, nothing '
+        'sensed', () {
       final m = AccessoryMap.defaults;
-      expect(m.accessories.map((a) => a.id),
-          ['light.running', 'light.rope', 'light.low_beam']);
+      expect(m.accessories.map((a) => a.id), ['light.running', 'light.rope']);
       expect(m.roles, ['RELAY_1', 'RELAY_2']);
       expect(m['light.running']!.activeLow, isTrue, reason: 'NC, fail-on');
       expect(m['light.rope']!.activeLow, isFalse);
-      expect(m['light.low_beam']!.provider, const SensedInput('ill'));
+      expect(m.accessories.where((a) => a.provider is SensedInput), isEmpty);
       expect(m.accessories.map((a) => a.restore),
           everyElement(RestorePolicy.never));
       expect(AccessoryMap.fromJson(m.toJson()).toJson(), m.toJson());
+    });
+
+    test('a saved map with a sensed low beam still reads; withoutSensed', () {
+      final saved = AccessoryMap([
+        ...AccessoryMap.defaults.accessories,
+        AccessoryCatalog.config('light.low_beam', const SensedInput('ill')),
+      ]);
+      final m = AccessoryMap.fromJson(saved.toJson());
+      expect(m['light.low_beam']!.provider, const SensedInput('ill'));
+      expect(m.withoutSensed().accessories.map((a) => a.id),
+          ['light.running', 'light.rope']);
     });
 
     test('catalog: every function has defaults; beams lock while moving', () {

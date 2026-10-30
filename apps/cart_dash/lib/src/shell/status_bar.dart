@@ -331,7 +331,8 @@ class StatusBar extends StatelessWidget {
 /// each light function (running lights and low beams green, high beams
 /// blue, as on a car cluster), shown only when the function is bound and
 /// on; without a low-beam relay, the headlight icon follows `body.lights`
-/// (the ILL input). Like the parking brake, they show on every screen.
+/// (the headlight input Lighting settings chose; unknown, so hidden, while
+/// that is Not sensed). Like the parking brake, they show on every screen.
 ///
 /// The gear sits at the bar's outer edge on the info [side], the
 /// telltales running inwards from it. A tap on the gear or a brake opens
@@ -364,7 +365,8 @@ class DriveTelltales extends StatelessWidget {
     final low = relay('light.low_beam');
     final high = relay('light.high_beam');
     final running = relay('light.running');
-    // The ILL input's headlights, unless the low-beam relay already says.
+    // The sensed headlights (Lighting settings › Sensing), unless the
+    // low-beam relay already says.
     final lamp = !low && (bus.flag(Keys.bodyLights) ?? false);
     void lights() => context.dashRead.open('builtin.lighting');
     void controller() => context.dashRead.open('builtin.controller');
@@ -400,7 +402,7 @@ class DriveTelltales extends StatelessWidget {
             key: const Key('status.headlights.tap'),
             label: 'Lighting',
             onTap: lights,
-            // The low beams, sensed from the dash switch (ILL): green, as on
+            // The low beams, sensed (the ILL wire on this cart): green, as on
             // a car cluster.
             child: const HeadlampIcon(
                 key: Key('status.headlights'),

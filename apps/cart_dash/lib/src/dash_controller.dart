@@ -20,6 +20,7 @@ import 'head_unit/head_unit.dart';
 import 'lighting/darkness.dart';
 import 'lighting/lighting_auto_settings.dart';
 import 'lighting/lighting_automation.dart';
+import 'lighting/sensing.dart';
 import 'log/session_log.dart';
 import 'map/location_trail.dart';
 import 'map/map_tiles.dart';
@@ -92,6 +93,7 @@ class DashController extends ChangeNotifier {
     NoticeCenter? notices,
     PrefsRelayStore? relayStore,
     LightingAutoSettings? lightingAuto,
+    SensedLights? sensedLights,
     DarknessSource? darkness,
     MessageSettings? messageSettings,
     MessageSpeech? speech,
@@ -108,6 +110,8 @@ class DashController extends ChangeNotifier {
         _relayStatus = backend.relayStatus,
         relayStore = relayStore ?? PrefsRelayStore.memory(),
         lightingAutoSettings = lightingAuto ?? LightingAutoSettings.memory(),
+        sensedLights =
+            sensedLights ?? SensedLights(settings: SensingSettings.memory()),
         _darkness = darkness,
         messageSettings = messageSettings ?? MessageSettings.memory(),
         speech = speech ?? const NoMessageSpeech(),
@@ -181,10 +185,15 @@ class DashController extends ChangeNotifier {
     // Lighting's automations follow the bus (and the sun's position).
     _bus.addListener(_tickLighting);
     _tickLighting();
+    // A new headlight input changes what Lighting and Relay box offer.
+    sensedLights.settings.addListener(notifyListeners);
   }
 
   /// Lighting › Automatic.
   final LightingAutoSettings lightingAutoSettings;
+
+  /// Lighting settings › Sensing: the headlight input and its choices.
+  final SensedLights sensedLights;
   final DarknessSource? _darkness;
 
   /// Lighting's per-light rules (relay spec §3 "Automations"): the same
@@ -615,6 +624,7 @@ class DashController extends ChangeNotifier {
     weather.dispose();
     _noticeProducers.dispose();
     _bus.removeListener(_tickLighting);
+    sensedLights.settings.removeListener(notifyListeners);
     lightingAuto.dispose();
     messageAlerts.dispose();
     notices.dispose();
