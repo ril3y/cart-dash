@@ -525,7 +525,7 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
   @override
   String? get clickTestBlocked {
     if (!canCommand) return offlineReason;
-    if (motion.moving) return 'Only when parked';
+    if (motion.blockedReason case final why?) return why;
     return null;
   }
 

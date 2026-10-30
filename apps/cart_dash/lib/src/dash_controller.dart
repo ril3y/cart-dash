@@ -131,7 +131,9 @@ class DashController extends ChangeNotifier {
         faultLog = faultLog ?? FaultLog.memory(clock: clock),
         sessionLog = sessionLog ??
             SessionLog.memory(
-                clock: clock, invertPackCurrent: profile.invertPackCurrent),
+              clock: clock,
+              invertPackCurrent: profile.invertPackCurrent,
+            ),
         controllerStore = controllerStore ?? ControllerStore.memory(),
         powerMonitor = PowerMonitor(clock: clock) {
     _attachRecorders(backend);
@@ -189,11 +191,12 @@ class DashController extends ChangeNotifier {
   /// commands a tap would send, through the accessory port. Dark is dusk
   /// to dawn where the cart is.
   late final LightingAutomation lightingAuto = LightingAutomation(
-      port: () => _accessories,
-      bus: () => _backend.bus,
-      settings: lightingAutoSettings,
-      darkness: _darkness ?? SunDarkness(() => sky.fix),
-      clock: now);
+    port: () => _accessories,
+    bus: () => _backend.bus,
+    settings: lightingAutoSettings,
+    darkness: _darkness ?? SunDarkness(() => sky.fix),
+    clock: now,
+  );
 
   bool _ticking = false;
 
@@ -230,8 +233,10 @@ class DashController extends ChangeNotifier {
   void _syncTripKeep() => sessionLog.tripKeepMeters = settings.tripKeepMeters;
 
   /// Points every wall-clock label at the owner's zone and 12/24 h choice.
-  void _syncClock() => displayClock =
-      WallClock(zoneId: settings.timeZone, use24h: settings.use24h);
+  void _syncClock() => displayClock = WallClock(
+        zoneId: settings.timeZone,
+        use24h: settings.use24h,
+      );
 
   final DashSettings settings;
   final AppRegistry registry;
@@ -323,12 +328,13 @@ class DashController extends ChangeNotifier {
   late final NoticeProducers _noticeProducers = NoticeProducers(notices);
 
   void _attachNotices() => _noticeProducers.attach(
-      bus: _bus,
-      weather: weather,
-      faultLog: faultLog,
-      sessionLog: sessionLog,
-      media: media,
-      wifi: wifi);
+        bus: _bus,
+        weather: weather,
+        faultLog: faultLog,
+        sessionLog: sessionLog,
+        media: media,
+        wifi: wifi,
+      );
 
   DashBackend _backend;
 
@@ -356,11 +362,12 @@ class DashController extends ChangeNotifier {
   /// the screen, Control Center notices (docs/specs/2026-10-27-messages-
   /// app.md §7). Built-in shell code only; it holds the message port.
   late final MessageAlerts messageAlerts = MessageAlerts(
-      settings: messageSettings,
-      notices: notices,
-      speech: speech,
-      clock: now,
-      openMessages: (section) => open(kMessagesAppId, section: section ?? ''));
+    settings: messageSettings,
+    notices: notices,
+    speech: speech,
+    clock: now,
+    openMessages: (section) => open(kMessagesAppId, section: section ?? ''),
+  );
 
   /// The Messages composer beside the stage asked for the full width while
   /// its keyboard is up (a 10-key row needs it); cleared on send or hide.
@@ -445,8 +452,27 @@ class DashController extends ChangeNotifier {
   /// Home is in edit mode (long-press a widget, or Settings › Home).
   bool get editingHome => _editingHome;
 
+  /// A page with unsaved work (Settings › Relay box's draft map), asked
+  /// before the open app or Settings page changes. Returns true to let the
+  /// change happen now; false when it took over (a "Save changes?" prompt)
+  /// and will call `proceed` itself if the owner goes on. The page clears
+  /// it when it goes.
+  bool Function(VoidCallback proceed)? leaveGuard;
+
+  /// Whether [leaveGuard] holds back a change; [retry] redoes it once the
+  /// page lets go.
+  bool _heldBack(VoidCallback retry) {
+    final g = leaveGuard;
+    if (g == null) return false;
+    return !g(() {
+      if (identical(leaveGuard, g)) leaveGuard = null;
+      retry();
+    });
+  }
+
   /// Opens Home in edit mode.
   void editHome() {
+    if (_heldBack(editHome)) return;
     _current = kHomeAppId;
     _editingHome = true;
     notifyListeners();
@@ -471,6 +497,10 @@ class DashController extends ChangeNotifier {
     }
     final page = id == kSettingsAppId ? null : _settingsPage;
     if (id == _current && page == _settingsPage && section == null) return;
+    if ((id != _current || page != _settingsPage) &&
+        _heldBack(() => open(id, section: section))) {
+      return;
+    }
     _current = id;
     if (id != kMessagesAppId) _composeWide = false;
     _settingsPage = page;
@@ -485,6 +515,10 @@ class DashController extends ChangeNotifier {
   /// Opens Settings, on [page] when given (the status-bar fault icon opens
   /// `faults`); [backTo] is the app the page's Back returns to.
   void openSettings([String? page, String? backTo]) {
+    if ((_current != kSettingsAppId || page != _settingsPage) &&
+        _heldBack(() => openSettings(page, backTo))) {
+      return;
+    }
     _current = kSettingsAppId;
     _settingsPage = page;
     _settingsBackApp = backTo;
@@ -599,9 +633,11 @@ class DashController extends ChangeNotifier {
 
 /// Provides the [DashController] (and its [BusModel] via [BusScope]).
 class DashScope extends InheritedNotifier<DashController> {
-  const DashScope(
-      {super.key, required DashController controller, required super.child})
-      : super(notifier: controller);
+  const DashScope({
+    super.key,
+    required DashController controller,
+    required super.child,
+  }) : super(notifier: controller);
 
   static DashController of(BuildContext context) {
     final s = context.dependOnInheritedWidgetOfExactType<DashScope>();
@@ -640,10 +676,14 @@ class AppHost extends StatelessWidget {
     final app = dash.registry[appId]!;
     final child = app.pane(context);
     return switch (app.id) {
-      kChargingAppId =>
-        ChargerCommandScope._(port: dash._commands, child: child),
-      kLightingAppId =>
-        AccessoryCommandScope._(port: dash._accessories, child: child),
+      kChargingAppId => ChargerCommandScope._(
+          port: dash._commands,
+          child: child,
+        ),
+      kLightingAppId => AccessoryCommandScope._(
+          port: dash._accessories,
+          child: child,
+        ),
       kMessagesAppId => MeshMessageScope._(port: dash._mesh, child: child),
       kSettingsAppId => BoxAdminScope._(port: dash._admin, child: child),
       _ => child,
@@ -689,13 +729,14 @@ class LightsOffAction {
     if (r.ok) _dash.lightingAuto.manualAllOff();
     if (r.message == kDashSwitchHint) {
       _dash.notices.post(
-          kind: 'relay',
-          severity: NoticeSeverity.attention,
-          title: kDashSwitchHint,
-          body: 'The headlights are wired in parallel with the dash switch, '
-              'so Cart Dash cannot turn them off while it is on.',
-          route: 'app:$kLightingAppId',
-          dedupeKey: 'relay.dashswitch');
+        kind: 'relay',
+        severity: NoticeSeverity.attention,
+        title: kDashSwitchHint,
+        body: 'The headlights are wired in parallel with the dash switch, '
+            'so Cart Dash cannot turn them off while it is on.',
+        route: 'app:$kLightingAppId',
+        dedupeKey: 'relay.dashswitch',
+      );
     }
     return r;
   }
@@ -709,7 +750,9 @@ class LightingWidgetHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AccessoryCommandScope._(
-      port: HomeWidgetAccessoryPort(context.dash._accessories), child: child);
+        port: HomeWidgetAccessoryPort(context.dash._accessories),
+        child: child,
+      );
 }
 
 /// Wraps the Messages Home widget: the mesh message port, as the pane has
@@ -787,12 +830,18 @@ class HomeWidgetAccessoryPort implements AccessoryCommandPort {
   @override
   bool needsHold(String id, {required bool on}) => _port.needsHold(id, on: on);
   @override
-  String? blockedReason(String id,
-          {required bool on, AccessorySurface from = _from}) =>
+  String? blockedReason(
+    String id, {
+    required bool on,
+    AccessorySurface from = _from,
+  }) =>
       _port.blockedReason(id, on: on, from: _from);
   @override
-  Future<AccessoryResult> set(String id,
-          {required bool on, AccessorySurface from = _from}) =>
+  Future<AccessoryResult> set(
+    String id, {
+    required bool on,
+    AccessorySurface from = _from,
+  }) =>
       _port.set(id, on: on, from: _from);
   @override
   AccessoryHold beginHold(String id, {required bool on}) =>
@@ -800,7 +849,9 @@ class HomeWidgetAccessoryPort implements AccessoryCommandPort {
   @override
   Future<AccessoryResult> releaseHold(AccessoryHold hold) async =>
       const AccessoryResult(
-          AccessoryOutcome.refused, 'Open Lighting to confirm');
+        AccessoryOutcome.refused,
+        'Open Lighting to confirm',
+      );
   @override
   Duration get holdTime => _port.holdTime;
   @override

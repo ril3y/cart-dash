@@ -5,9 +5,15 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 /// "Moving" for the relay box's driving lockouts and the Messages
 /// keyboard (docs/specs/relay-box-and-mesh-integration.md §8): above
 /// [aboveMph] for at least [forAtLeast] on `drive.speed_mph`, falling back
-/// to `gps.speed_mph`. With neither fresh, the cart counts as **moving**
-/// (fails safe) unless the owner's override says unknown speed is parked
-/// (open question Q4, the escape hatch while EXCAR has not landed).
+/// to `gps.speed_mph`. A fresh speed always decides. With neither fresh,
+/// the cart is parked only when it **definitely** is:
+/// - the controller link is `off` (cable present, controller silent: the
+///   key is off or the cart is in ACC; the controller cannot drive), or
+/// - the parking brake (`drive.park_brake`) reads engaged, fresh.
+///
+/// Otherwise unknown speed counts as **moving** (fails safe: link
+/// connected but no speed yet, link lost, no controller at all) unless the
+/// owner's override says unknown speed is parked (open question Q4).
 ///
 /// Stricter than the dash's display rule (`BusModel.moving`): this one
 /// gates commands.
@@ -55,11 +61,20 @@ class MotionRule {
   /// Whether a speed source is live.
   bool get speedKnown => speedMph != null;
 
+  /// With no speed: the cart is known to be parked (controller off, or the
+  /// parking brake on).
+  bool get _knownParked {
+    final link = _bus.latest(Keys.ctrlLink);
+    if (link != null && link.isFresh && link.value == 'off') return true;
+    final brake = _bus.latest(Keys.parkBrake);
+    return brake != null && brake.isFresh && (brake.asBool ?? false);
+  }
+
   bool get moving {
     final v = speedMph;
     if (v == null) {
       _aboveSince = null;
-      return !_unknownIsParked();
+      return !_knownParked && !_unknownIsParked();
     }
     if (v <= aboveMph) {
       _aboveSince = null;
@@ -71,4 +86,13 @@ class MotionRule {
   }
 
   bool get parked => !moving;
+
+  /// Why a parked-only action is refused now, in a few words for the
+  /// screen, or null when parked.
+  String? get blockedReason {
+    if (!moving) return null;
+    return speedKnown
+        ? 'Only while stopped'
+        : 'Only while stopped: no speed reading';
+  }
 }

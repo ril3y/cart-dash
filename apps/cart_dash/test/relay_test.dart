@@ -36,11 +36,20 @@ FakeBackend relayBackend(
 
 Finder tile(String id) => find.byKey(Key('lighting.tile.$id'));
 
+/// Opens [role]'s editor in Settings › Relay box.
+Future<void> openChannel(WidgetTester tester, String role) async {
+  await reveal(tester, 'relay.channel.$role');
+  await tester.tap(find.descendant(
+      of: find.byKey(Key('relay.channel.$role')),
+      matching: find.text(role.replaceFirst('RELAY_', 'CH '))));
+  await tester.pump();
+}
+
 /// Scrolls Settings › Relay box until [key] is built, then to the middle
 /// of the list.
-Future<void> reveal(WidgetTester tester, String key) async {
+Future<void> reveal(WidgetTester tester, String key, {bool up = false}) async {
   final f = find.byKey(Key(key));
-  await tester.scrollUntilVisible(f, 200,
+  await tester.scrollUntilVisible(f, up ? -200 : 200,
       scrollable: find
           .descendant(
               of: find.byKey(const Key('relay.list')),
@@ -497,25 +506,25 @@ void main() {
       c.dispose();
     });
 
-    testWidgets('the accessory editor saves a new map', (tester) async {
+    testWidgets('the accessory editor edits the draft; Save saves it',
+        (tester) async {
       final b = relayBackend();
       final c = await pumpDash(
           tester, controllerFor(b, app: kSettingsAppId, page: kRelayBoxPage));
-      await reveal(tester, 'relay.channel.RELAY_5');
-      await tester.tap(find.descendant(
-          of: find.byKey(const Key('relay.channel.RELAY_5')),
-          matching: find.text('Rope lights')));
-      await tester.pump();
+      await openChannel(tester, 'RELAY_5');
       await tester.enterText(
           find.byKey(const Key('relay.edit.label')), 'Cooler');
-      await reveal(tester, 'relay.edit.save');
-      tester
-          .widget<FilledButton>(find.byKey(const Key('relay.edit.save')))
-          .onPressed!();
+      await tester.pump();
+      expect(b.admin.calls, isEmpty, reason: 'only the draft changed');
+      expect(find.byKey(const Key('relay.edited.RELAY_5')), findsOneWidget);
+      expect(find.byKey(const Key('relay.edit.save')), findsNothing,
+          reason: 'no Save per channel any more');
+      await tester.tap(find.byKey(const Key('relay.save')));
       await tester.pump();
       expect(b.admin.calls, ['map']);
       expect(b.accessories.map['light.rope']!.label, 'Cooler');
       expect(b.accessories.map['light.rope']!.role, 'RELAY_5');
+      await tester.pump(const Duration(seconds: 5));
       c.dispose();
     });
 
@@ -743,5 +752,210 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     final b = await DashSettings.load(prefs, defaultColor: Colors.white);
     expect(b.sources?.relay, RelayMode.sim);
+  });
+
+  group('Settings › Relay box: one draft, one Save (owner, 2026-10-30)', () {
+    Future<DashController> page(WidgetTester tester, FakeBackend b) => pumpDash(
+        tester, controllerFor(b, app: kSettingsAppId, page: kRelayBoxPage));
+
+    Future<void> pick(WidgetTester tester, String id) async {
+      await reveal(tester, 'relay.edit.id');
+      await tester.tap(find.byKey(const Key('relay.edit.id')));
+      await tester.pumpAndSettle();
+      // The menu builds only the items near the selected one.
+      final item = find.byKey(Key('relay.edit.id.$id'));
+      if (item.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(item, -80,
+            scrollable: find.byType(Scrollable).last);
+      }
+      await tester.tap(item.last);
+      await tester.pumpAndSettle();
+    }
+
+    String text(WidgetTester tester, String key) =>
+        tester.widget<Text>(find.byKey(Key(key))).data!;
+
+    testWidgets(
+        'a function on another channel shows where; Move takes it (with '
+        'its settings) and leaves the old channel with nothing',
+        (tester) async {
+      final b = relayBackend();
+      final c = await page(tester, b);
+      // Running lights (CH 3) get a label first: it must move with them.
+      await openChannel(tester, 'RELAY_3');
+      await tester.enterText(find.byKey(const Key('relay.edit.label')), 'DRL');
+      await tester.pump();
+      await openChannel(tester, 'RELAY_6');
+      final items = tester
+          .widget<DropdownButton<String?>>(
+              find.byKey(const Key('relay.edit.id')))
+          .items!;
+      String option(String id) =>
+          (items.firstWhere((i) => i.value == id).child as Text).data!;
+      expect(option('light.running'), 'Running lights — on CH 3');
+      expect(option('aux.fan'), 'Fan', reason: 'free: just its name');
+      await pick(tester, 'light.running');
+      expect(find.text('DRL is on CH 3'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('relay.move.cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('relay.edited.RELAY_6')), findsNothing);
+
+      await pick(tester, 'light.running');
+      await tester.tap(find.byKey(const Key('relay.move.confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('relay.edited.RELAY_6')), findsOneWidget);
+      await reveal(tester, 'relay.channel.RELAY_3', up: true);
+      expect(find.byKey(const Key('relay.edited.RELAY_3')), findsOneWidget);
+      expect(text(tester, 'relay.changes'), '2 changes');
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('relay.channel.RELAY_3')),
+              matching: find.text('Nothing wired')),
+          findsOneWidget);
+      expect(b.admin.calls, isEmpty);
+
+      await tester.tap(find.byKey(const Key('relay.save')));
+      await tester.pump();
+      final running = b.accessories.map['light.running']!;
+      expect(running.role, 'RELAY_6');
+      expect(running.label, 'DRL');
+      expect(b.accessories.map.byRole('RELAY_3'), isNull);
+      expect(b.accessories.map['light.overhead'], isNull,
+          reason: 'CH 6 had the overhead lights; they made way');
+      await tester.pump(const Duration(seconds: 5));
+      c.dispose();
+    });
+
+    testWidgets('Discard drops every change', (tester) async {
+      final b = relayBackend();
+      final before = b.accessories.map.toJson().toString();
+      final c = await page(tester, b);
+      await openChannel(tester, 'RELAY_5');
+      await pick(tester, 'aux.fan');
+      expect(find.byKey(const Key('relay.saveBar')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('relay.discard')));
+      await tester.pump();
+      expect(find.byKey(const Key('relay.saveBar')), findsNothing);
+      expect(find.byKey(const Key('relay.edited.RELAY_5')), findsNothing);
+      expect(b.accessories.map.toJson().toString(), before);
+      expect(b.admin.calls, isEmpty);
+      c.dispose();
+    });
+
+    testWidgets('Save: a spinner, then "Saved ✓" for a few seconds',
+        (tester) async {
+      final b = relayBackend();
+      final gate = b.admin.mapGate = Completer<void>();
+      final c = await page(tester, b);
+      await openChannel(tester, 'RELAY_5');
+      await pick(tester, 'aux.fan');
+      await tester.tap(find.byKey(const Key('relay.save')));
+      await tester.pump();
+      expect(find.byKey(const Key('relay.saving')), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
+      expect(
+          tester
+              .widget<FilledButton>(find.byKey(const Key('relay.save')))
+              .onPressed,
+          isNull,
+          reason: 'one save at a time');
+      gate.complete();
+      await tester.pump();
+      expect(text(tester, 'relay.saved'), 'Saved ✓ · relay box updated');
+      expect(find.byKey(const Key('relay.edited.RELAY_5')), findsNothing);
+      expect(b.accessories.map.byRole('RELAY_5')!.id, 'aux.fan');
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byKey(const Key('relay.saved')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byKey(const Key('relay.saveBar')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('a failed save says so and keeps the draft', (tester) async {
+      final b = relayBackend();
+      b.admin.mapError = Exception('store unavailable');
+      final c = await page(tester, b);
+      await openChannel(tester, 'RELAY_5');
+      await pick(tester, 'aux.fan');
+      await tester.tap(find.byKey(const Key('relay.save')));
+      await tester.pump();
+      expect(text(tester, 'relay.saveError'), contains('Not saved'));
+      expect(find.byKey(const Key('relay.edited.RELAY_5')), findsOneWidget);
+      expect(b.accessories.map['light.rope']!.role, 'RELAY_5');
+      // Fixed: the same draft saves.
+      b.admin.mapError = null;
+      await tester.tap(find.byKey(const Key('relay.save')));
+      await tester.pump();
+      expect(find.byKey(const Key('relay.saved')), findsOneWidget);
+      expect(b.accessories.map.byRole('RELAY_5')!.id, 'aux.fan');
+      await tester.pump(const Duration(seconds: 5));
+      c.dispose();
+    });
+
+    testWidgets(
+        'leaving with unsaved changes asks: Keep editing, Discard, Save',
+        (tester) async {
+      final b = relayBackend();
+      final c = await page(tester, b);
+      await openChannel(tester, 'RELAY_5');
+      await pick(tester, 'aux.fan');
+
+      // Back: Keep editing stays.
+      await tester.tap(find.byKey(const Key('pane.back')));
+      await tester.pumpAndSettle();
+      expect(find.text('Save changes?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('relay.leave.keep')));
+      await tester.pumpAndSettle();
+      expect(c.settingsPage, kRelayBoxPage);
+      expect(find.byKey(const Key('relay.edited.RELAY_5')), findsOneWidget);
+
+      // Another app: Save, then go.
+      await tester.tap(find.byKey(const Key('rail.builtin.home')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('relay.leave.save')));
+      await tester.pumpAndSettle();
+      expect(c.currentApp, kHomeAppId);
+      expect(b.accessories.map.byRole('RELAY_5')!.id, 'aux.fan');
+      expect(c.leaveGuard, isNull, reason: 'the page let go');
+
+      // Back again, change, Discard: goes without saving.
+      c.openSettings(kRelayBoxPage);
+      await tester.pumpAndSettle();
+      await openChannel(tester, 'RELAY_5');
+      await pick(tester, 'light.underglow');
+      await tester.tap(find.byKey(const Key('pane.back')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('relay.leave.discard')));
+      await tester.pumpAndSettle();
+      expect(c.settingsPage, isNull);
+      expect(b.accessories.map.byRole('RELAY_5')!.id, 'aux.fan');
+      expect(b.admin.calls, ['map']);
+      c.dispose();
+    });
+
+    testWidgets('no changes: leaving asks nothing', (tester) async {
+      final b = relayBackend();
+      final c = await page(tester, b);
+      await tester.tap(find.byKey(const Key('pane.back')));
+      await tester.pumpAndSettle();
+      expect(find.text('Save changes?'), findsNothing);
+      expect(c.settingsPage, isNull);
+      c.dispose();
+    });
+
+    testWidgets('the click test says why it is off, never "Click (parked)"',
+        (tester) async {
+      final b = relayBackend();
+      b.admin.clickBlocked = 'Only while stopped: no speed reading';
+      final c = await page(tester, b);
+      await reveal(tester, 'relay.click.RELAY_1');
+      expect(find.text('Click (parked)'), findsNothing);
+      final button = tester
+          .widget<TextButton>(find.byKey(const Key('relay.click.RELAY_1')));
+      expect(button.onPressed, isNull);
+      expect(text(tester, 'relay.click.RELAY_1.why'),
+          'Only while stopped: no speed reading');
+      c.dispose();
+    });
   });
 }

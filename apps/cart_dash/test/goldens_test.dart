@@ -521,6 +521,37 @@ void main() {
     c.dispose();
   });
 
+  // Settings › Relay box with a draft (owner, 2026-10-30): an edited row,
+  // the bar under the page ("1 change · Discard · Save"), and the click
+  // test off with its reason under it.
+  testWidgets('settings_relaybox_draft (day)', (tester) async {
+    final b = FakeBackend(
+        config: const SourceConfig(relay: RelayMode.sim),
+        values: {...parked(), ...relayReady()});
+    b.admin.setStatus(readyRelay());
+    b.admin.clickBlocked = 'Only while stopped: no speed reading';
+    final c = controllerFor(b,
+        app: 'builtin.settings', page: kRelayBoxPage, theme: ThemeChoice.day);
+    await pumpDash(tester, c);
+    final row = find.byKey(const Key('relay.channel.RELAY_5'));
+    await tester.scrollUntilVisible(row, 200,
+        scrollable: find
+            .descendant(
+                of: find.byKey(const Key('relay.list')),
+                matching: find.byType(Scrollable))
+            .first);
+    await tester.tap(find.descendant(of: row, matching: find.text('CH 5')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('relay.edit.label')), 'Cooler');
+    await tester.pump();
+    await tester.runAsync(
+        () => Scrollable.ensureVisible(tester.element(row), alignment: 0.15));
+    await tester.pump();
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_relaybox_draft_day.png'));
+    c.dispose();
+  });
+
   testWidgets('regen while moving (day)', (tester) async {
     final b = FakeBackend(values: {
       ...cruising(),

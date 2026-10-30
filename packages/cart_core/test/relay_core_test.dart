@@ -186,4 +186,69 @@ void main() {
       fa.flushTimers(flushPeriodicTimers: false);
     });
   });
+
+  group('MotionRule: definitely parked with no speed', () {
+    late VehicleBus bus;
+    late BusWriter w;
+    late MotionRule m;
+    final at = DateTime(2026, 10, 30);
+    void put(String k, Object? v, {bool stale = false}) => w.put(k, v,
+        quality: stale ? SignalQuality.stale : SignalQuality.live,
+        source: 't',
+        at: at);
+    setUp(() {
+      bus = VehicleBus();
+      w = bus.claimWriter();
+      m = MotionRule(bus, clock: () => at);
+    });
+
+    test('controller link off (key off / ACC): parked', () {
+      put(Keys.ctrlLink, 'off');
+      expect(m.moving, isFalse);
+      expect(m.blockedReason, isNull);
+    });
+
+    test('parking brake on: parked; off or stale: still moving', () {
+      put(Keys.ctrlLink, 'connected');
+      put(Keys.parkBrake, true);
+      expect(m.moving, isFalse);
+      put(Keys.parkBrake, false);
+      expect(m.moving, isTrue);
+      put(Keys.parkBrake, true, stale: true);
+      expect(m.moving, isTrue, reason: 'a stale brake proves nothing');
+    });
+
+    test('unknown speed with the link connected, lost or absent: moving', () {
+      expect(m.moving, isTrue, reason: 'no controller at all');
+      expect(m.blockedReason, 'Only while stopped: no speed reading');
+      for (final link in ['connected', 'lost', 'connecting', 'none']) {
+        put(Keys.ctrlLink, link);
+        expect(m.moving, isTrue, reason: link);
+      }
+    });
+
+    test('a fresh speed always decides: not less safe while moving', () {
+      fakeAsync((fa) {
+        final now = fa.getClock(at).now;
+        final bus = VehicleBus();
+        final w = bus.claimWriter();
+        final m = MotionRule(bus, clock: now)..start();
+        void put(String k, Object? v) =>
+            w.put(k, v, quality: SignalQuality.live, source: 't', at: now());
+        // The brake reads on and the controller link says off, but the GPS
+        // says 12 mph: moving.
+        put(Keys.parkBrake, true);
+        put(Keys.ctrlLink, 'off');
+        put(Keys.gpsSpeedMph, 12.0);
+        fa.elapse(const Duration(seconds: 3));
+        put(Keys.gpsSpeedMph, 12.0);
+        expect(m.moving, isTrue);
+        expect(m.blockedReason, 'Only while stopped');
+        put(Keys.gpsSpeedMph, 0.5);
+        expect(m.moving, isFalse);
+        m.stop();
+        fa.flushTimers(flushPeriodicTimers: false);
+      });
+    });
+  });
 }
