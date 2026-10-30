@@ -68,6 +68,9 @@ class ExcarBusSource {
 
   String get source => 'excar.${mode.name}';
   bool get isRunning => _running;
+
+  /// Why [connect] last ended `lost` (for the link log).
+  Object? lastError;
   bool get stopRequested => _stopRequested;
 
   /// More consecutive failed transactions than allowed: reconnect.
@@ -155,10 +158,12 @@ class ExcarBusSource {
       _writer.markStale(source: source);
       _linkState('off');
       return false;
-    } on ExcarTransactionException {
+    } on ExcarTransactionException catch (e) {
+      lastError = e;
       _linkState('lost');
       return false;
-    } on ExcarProtocolException {
+    } on ExcarProtocolException catch (e) {
+      lastError = e;
       _linkState('lost');
       return false;
     }

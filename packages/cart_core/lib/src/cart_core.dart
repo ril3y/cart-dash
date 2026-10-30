@@ -20,6 +20,7 @@ import 'excar_source.dart';
 import 'fault_views.dart';
 import 'gps.dart';
 import 'lights.dart';
+import 'link_log.dart';
 import 'relay/message_store.dart';
 import 'relay/ports.dart';
 import 'relay/relay_box.dart';
@@ -134,6 +135,7 @@ class CartCore {
     required DateTime Function() clock,
     required this.reconnectDelay,
     required this.silentRetryDelay,
+    required void Function(String line) log,
     SimulatedCharger? simCharger,
     ChargingScript? chargingScript,
     this.simLights,
@@ -152,6 +154,7 @@ class CartCore {
         _gps = gps,
         _relay = relay,
         _excarLinkFactory = excarLinkFactory,
+        _linkLog = LinkLog(log, clock: clock),
         _assets = assets,
         _now = clock,
         _simCharger = simCharger,
@@ -209,6 +212,7 @@ class CartCore {
     Duration simChargeLength = const Duration(minutes: 3),
     Duration reconnectDelay = const Duration(seconds: 2),
     Duration silentRetryDelay = const Duration(seconds: 4),
+    void Function(String line)? log,
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     LimitSettings limits = const LimitSettings(),
     CartInputs? cartInputs,
@@ -349,6 +353,7 @@ class CartCore {
       clock: now,
       reconnectDelay: reconnectDelay,
       silentRetryDelay: silentRetryDelay,
+      log: log ?? (line) => developer.log(line, name: 'cart_core.controller'),
       simCharger: sim,
       chargingScript: script,
       simLights: input is SimLightsToggle ? input : null,
@@ -382,6 +387,9 @@ class CartCore {
   final GpsBusSource _gps;
   final RelayBox _relay;
   final Future<SerialLink> Function() _excarLinkFactory;
+
+  /// Reconnect attempts and their reasons, at a low rate.
+  final LinkLog _linkLog;
   final CartAssets _assets;
   final DateTime Function() _now;
   final SimulatedCharger? _simCharger;
@@ -469,9 +477,18 @@ class CartCore {
         // ... or while the controller was being identified. While it is
         // silent (key off) the retries stay `off`: no `connecting` flicker.
         final quiet = bus.latest(Keys.ctrlLink)?.value == 'off';
-        if (await src.connect(announce: !quiet) && _started) await src.run();
+        if (await src.connect(announce: !quiet)) {
+          _linkLog.note('connected', src.tableName ?? '?');
+          if (_started) await src.run();
+          if (_started) _linkLog.note('lost', 'no answers mid-session');
+        } else if (bus.latest(Keys.ctrlLink)?.value == 'off') {
+          _linkLog.note('off', 'no reply to GETINFO (key off)');
+        } else {
+          _linkLog.note('lost', 'identify failed: ${src.lastError}');
+        }
       } on SerialLinkAbsentException {
-        // No cable: nothing to read, and nothing worth logging every 2 s.
+        // No cable: nothing to read.
+        _linkLog.note('none', 'no cable');
         if (_started) {
           _writer.markStale(source: source);
           _writer.put(Keys.ctrlLink, 'none',
@@ -482,6 +499,7 @@ class CartCore {
         // mismatch; the log says which.
         developer.log('controller link lost',
             name: 'cart_core', error: e, stackTrace: st);
+        _linkLog.note('lost', '$e');
         if (_started) {
           _writer.put(Keys.ctrlLink, 'lost',
               quality: config.excar.quality, source: source, at: _now());

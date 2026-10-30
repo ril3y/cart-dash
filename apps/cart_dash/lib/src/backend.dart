@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cart_core/cart_core.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 /// What the dash needs from the car side. The real one wraps [CartCore];
 /// tests and goldens use a fake over a plain [VehicleBus].
@@ -158,7 +159,9 @@ class CoreBackend implements DashBackend {
           batteryStore: batteryStore,
           meshConnector: meshConnector,
           relayStore: relayStore,
-          messageStore: messageStore));
+          messageStore: messageStore,
+          // Reconnects and their reasons, a few lines at most, in logcat.
+          log: (line) => debugPrint('controller link: $line')));
 
   @override
   SourceConfig get config => _core.config;

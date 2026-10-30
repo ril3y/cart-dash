@@ -182,6 +182,13 @@ itself, and `body.acc` is high in ACC mode), so silence on a present cable is th
   is live or the charger is plugged in and fresh. A BMS or shunt SOC always shows.
 - **No cable:** the app's USB link throws `UsbCableAbsentException` (a
   `SerialLinkAbsentException`), so it reads `none`, not `lost`.
+- **Recovery (2026-10-31):** every reconnect closes the old port and opens a fresh connection
+  (`SIO_RESET`, 38400 8N1, DTR/RTS), so a wedged FTDI or a dropped session comes back by itself.
+  The one stuck case was below that: a USB permission request at boot that Android never answered.
+  The old native code kept every later open waiting on it, so it showed "Lost" until a replug.
+  `UsbChannel` now asks for one device at a time and gives up on a request after 20 s, so the next
+  attempt asks again. Reconnects are logged at a low rate as `controller link: ...` (tag `flutter`),
+  and permission requests as tag `CartUsb`.
 - **Open:** a key-off signal that doesn't depend on silence. Candidates: the QF `ACC_OFF` broadcast
   (only says the head unit's ACC dropped) or a separate key-sense wire. The trip detector
   (`cart_log`) still treats `off` like no controller, falling back to `body.acc`.
@@ -190,6 +197,7 @@ itself, and `body.acc` is high in ACC mode), so silence on a present cable is th
 
 | When | What | Commit |
 |---|---|---|
+| 2026-10-31 | Controller "Lost" until a replug: an unanswered USB permission request at boot is now re-asked (one device at a time, 20 s cap); reconnect log in logcat | `fix/controller-relink` |
 | 2026-10-28 | USB hang fix: own `cartdash/usb` channel (bounded kernel transfers, no USB I/O on the main thread) replaces usb_serial/felHR85 for the relay box and the controller cable; a hung box shows as not connected and reconnects | `fix/usb-hang` |
 | 2026-10-28 | Cart off (key off, ACC): `ctrl.link` `none` / `off` told apart; controller figures and the estimate's SOC blank while off; calm "Cart off" on the stage and status bar; quieter silent retries | `feature/controller-silent` |
 | 2026-10-27 | Messages app (MA1-MA5): SQLite history, two-pane chat with the dash's ASCII keyboard and quick replies, send states with earned checks, banner/chime/wake/notices, Hear (Android TTS), rail badge, Home widget; `SimMeshKnobs` seam for the sim box | `706f5f6`, `0ad8627`, `37ac57a`, `0367ca1` |
