@@ -43,6 +43,14 @@ import java.util.concurrent.atomic.AtomicInteger
  *   results.
  * - A failed or timed-out write or control transfer fails the call; the Dart
  *   side then closes the port and its owner reconnects.
+ * - **USB permission is asked one device at a time, and never waited on
+ *   forever.** At boot the relay box and the controller cable both need it at
+ *   once; on the K706 (2026-10-31) one of two concurrent requests got no
+ *   answer at all, the old code never asked again for that device, and the
+ *   controller stayed "Lost" until the cable was replugged. Now an unanswered
+ *   request is given up after [PERMISSION_WAIT_MS] (its opens answer null, so
+ *   the owner retries and asks again), and the next device is asked only once
+ *   the current one has an answer.
  * - Lines are only ever changed when Dart asks (the relay box's
  *   `dtrHighRtsLow` discipline lives in Dart); open touches neither DTR nor
  *   RTS, and CDC refuses a 1200-baud line coding (it reboots an ESP32-S3 into
@@ -67,7 +75,14 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
     private val ports = HashMap<Int, Port>()
     private val nextHandle = AtomicInteger(1)
     private var sink: EventChannel.EventSink? = null
-    private val pendingPermission = HashMap<Int, MutableList<() -> Unit>>()
+    // Opens waiting for a device's USB permission, by device id, in the
+    // order asked; [asking] is the one request out with Android right now.
+    private val asks = LinkedHashMap<Int, PermissionAsk>()
+    private var asking: PermissionAsk? = null
+
+    private class PermissionAsk(val device: UsbDevice) {
+        val waiters = mutableListOf<() -> Unit>()
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
@@ -80,10 +95,14 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
                     for (p in ports.values.filter { it.device.deviceId == d.deviceId }) {
                         closePort(p, "detached")
                     }
+                    asks[d.deviceId]?.let { finishAsk(it) }
                     emit(mapOf("t" to "detach", "id" to d.deviceId))
                 }
                 ACTION_PERMISSION -> device?.let { d ->
-                    pendingPermission.remove(d.deviceId)?.forEach { it() }
+                    val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                    Log.i(TAG, "USB permission for ${d.deviceName}: " +
+                        if (granted) "granted" else "refused")
+                    asks[d.deviceId]?.let { finishAsk(it) }
                 }
             }
         }
@@ -178,6 +197,9 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
         val go = {
             if (!manager.hasPermission(device)) {
                 result.success(null)
+            } else if (manager.deviceList.values.none { it.deviceId == device.deviceId }) {
+                // Unplugged while the permission was being asked.
+                result.success(null)
             } else {
                 // Opening and claiming touch the device: off the main thread.
                 worker.execute {
@@ -202,19 +224,53 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
             go()
             return
         }
-        val waiting = pendingPermission.getOrPut(device.deviceId) { mutableListOf() }
-        waiting.add(go)
-        if (waiting.size == 1) {
-            val intent = Intent(ACTION_PERMISSION).setPackage(context.packageName)
-            val pi = PendingIntent.getBroadcast(context, device.deviceId, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT)
-            manager.requestPermission(device, pi)
+        asks.getOrPut(device.deviceId) { PermissionAsk(device) }.waiters.add(go)
+        nextAsk()
+    }
+
+    /** Sends the next permission request, if none is out (main thread). */
+    private fun nextAsk() {
+        if (asking != null) return
+        val ask = asks.values.firstOrNull() ?: return
+        asking = ask
+        val d = ask.device
+        Log.i(TAG, "asking USB permission for ${d.deviceName} " +
+            "(%04x:%04x)".format(d.vendorId, d.productId))
+        val intent = Intent(ACTION_PERMISSION).setPackage(context.packageName)
+        val pi = PendingIntent.getBroadcast(context, d.deviceId, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT)
+        try {
+            manager.requestPermission(d, pi)
+        } catch (e: Exception) {
+            Log.w(TAG, "USB permission request for ${d.deviceName} failed", e)
+            finishAsk(ask)
+            return
         }
+        main.postDelayed({
+            if (asking === ask) {
+                Log.w(TAG, "no answer to the USB permission request for ${d.deviceName} " +
+                    "in ${PERMISSION_WAIT_MS / 1000} s; the next open asks again")
+                finishAsk(ask)
+            }
+        }, PERMISSION_WAIT_MS)
+    }
+
+    /** Answers [ask]'s opens (each checks the permission itself: null when
+     *  still not granted) and moves on to the next device (main thread). */
+    private fun finishAsk(ask: PermissionAsk) {
+        if (asks[ask.device.deviceId] === ask) asks.remove(ask.device.deviceId)
+        if (asking === ask) asking = null
+        ask.waiters.forEach { it() }
+        ask.waiters.clear()
+        nextAsk()
     }
 
     /** Ends [p] now for Dart, and releases the device on a worker thread. */
     private fun closePort(p: Port, why: String) {
         if (ports.remove(p.handle) == null) return
+        // Only the unusual closes (a detach, the app closing): the owner's
+        // own closes come every few seconds while the key is off.
+        if (why != "closed") Log.i(TAG, "port ${p.handle} (${p.device.deviceName}): $why")
         p.stop()
         emit(mapOf("t" to "closed", "h" to p.handle, "why" to why))
         worker.execute { p.release() }
@@ -455,6 +511,7 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
         private const val TAG = "CartUsb"
         private const val ACTION_PERMISSION = "com.ril3y.cartdash.USB_PERMISSION"
         private const val READ_MS = 200
+        private const val PERMISSION_WAIT_MS = 20_000L
         private const val CDC_SET_LINE_CODING = 0x20
         private const val CDC_SET_CONTROL_LINE_STATE = 0x22
         private const val SIO_RESET = 0
