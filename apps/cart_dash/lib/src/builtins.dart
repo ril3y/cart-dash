@@ -177,11 +177,19 @@ List<AppEntry> builtInApps() => [
         pane: (_) => const LightingPane(),
         widgets: [
           // Comfort toggles only; the host hands it the accessory port
-          // restricted to the Home-widget surface.
+          // restricted to the Home-widget surface. Every size: the toggles
+          // fill a grid that fits it.
           WidgetSpec(
             id: 'builtin.lighting.toggles',
             title: 'Lighting',
-            spans: const [GridSpan.small, GridSpan.wide],
+            spans: const [
+              GridSpan.small,
+              GridSpan.wide,
+              GridSpan.tall,
+              GridSpan.large,
+              GridSpan(1, 3),
+              GridSpan.full,
+            ],
             defaultSpan: GridSpan.wide,
             builder: (_, span) =>
                 LightingWidgetHost(child: LightingWidget(span: span)),

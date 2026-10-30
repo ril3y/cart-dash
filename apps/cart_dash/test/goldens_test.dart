@@ -16,6 +16,7 @@ import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/widgets/home_layout.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:cart_ui/cart_ui.dart';
@@ -521,6 +522,37 @@ void main() {
     c.dispose();
   });
 
+  // Settings › Relay box with a draft (owner, 2026-10-30): an edited row,
+  // the bar under the page ("1 change · Discard · Save"), and the click
+  // test off with its reason under it.
+  testWidgets('settings_relaybox_draft (day)', (tester) async {
+    final b = FakeBackend(
+        config: const SourceConfig(relay: RelayMode.sim),
+        values: {...parked(), ...relayReady()});
+    b.admin.setStatus(readyRelay());
+    b.admin.clickBlocked = 'Only while stopped: no speed reading';
+    final c = controllerFor(b,
+        app: 'builtin.settings', page: kRelayBoxPage, theme: ThemeChoice.day);
+    await pumpDash(tester, c);
+    final row = find.byKey(const Key('relay.channel.RELAY_5'));
+    await tester.scrollUntilVisible(row, 200,
+        scrollable: find
+            .descendant(
+                of: find.byKey(const Key('relay.list')),
+                matching: find.byType(Scrollable))
+            .first);
+    await tester.tap(find.descendant(of: row, matching: find.text('CH 5')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('relay.edit.label')), 'Cooler');
+    await tester.pump();
+    await tester.runAsync(
+        () => Scrollable.ensureVisible(tester.element(row), alignment: 0.15));
+    await tester.pump();
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_relaybox_draft_day.png'));
+    c.dispose();
+  });
+
   testWidgets('regen while moving (day)', (tester) async {
     final b = FakeBackend(values: {
       ...cruising(),
@@ -550,6 +582,51 @@ void main() {
         matchesGoldenFile('goldens/home_red_derate_night.png'));
     c.dispose();
   });
+
+  // The Lighting widget on Home at every kind of size (owner, 2026-10-30):
+  // six toggles marked for Home; a small one ends in "+N more", a large
+  // one shows them all.
+  for (final (name, span) in const [
+    ('small', GridSpan.small),
+    ('tall', GridSpan.tall),
+    ('large', GridSpan.large),
+  ]) {
+    testWidgets('home_lighting_${name}_day', (tester) async {
+      final b = FakeBackend(
+          config: const SourceConfig(relay: RelayMode.sim),
+          values: {
+            ...parked(),
+            ...relayReady(on: {'light.rope': true}),
+            for (final id in ['light.underglow', 'aux.fan', 'aux.1'])
+              Keys.accessory(id): false,
+          });
+      b.admin.setStatus(readyRelay());
+      b.accessories.map = AccessoryMap([
+        for (final (id, role) in const [
+          ('light.running', 'RELAY_1'),
+          ('light.rope', 'RELAY_2'),
+          ('light.overhead', 'RELAY_3'),
+          ('light.underglow', 'RELAY_4'),
+          ('aux.fan', 'RELAY_5'),
+          ('aux.1', 'RELAY_6'),
+        ])
+          AccessoryCatalog.config(id, RelayChannel(role))
+              .copyWith(activeLow: false, showOnHome: true),
+      ]);
+      final registry = AppRegistry.memory(builtInApps());
+      final c = controllerFor(b,
+          app: kHomeAppId,
+          theme: ThemeChoice.day,
+          registry: registry,
+          homeLayout: HomeLayout.memory(registry, [
+            Placement('builtin.lighting.toggles', span: span),
+          ]));
+      await pumpDash(tester, c);
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/home_lighting_${name}_day.png'));
+      c.dispose();
+    });
+  }
 
   // Each built-in widget at both sizes, with live data and with nothing on
   // the bus ("—"), day and night: one small golden per widget and state.

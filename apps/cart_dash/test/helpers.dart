@@ -1041,9 +1041,18 @@ class FakeAdminPort implements BoxAdminPort {
   Stream<RelayStatus> get statusChanges => _status.stream;
   @override
   AccessoryMap get accessoryMap => _accessories.map;
+
+  /// Holds a save until completed (the spinner).
+  Completer<void>? mapGate;
+
+  /// Makes the next saves fail.
+  Exception? mapError;
+
   @override
   Future<void> setAccessoryMap(AccessoryMap map) async {
     calls.add('map');
+    await mapGate?.future;
+    if (mapError case final e?) throw e;
     _accessories.map = map;
   }
 
