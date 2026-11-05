@@ -2,6 +2,7 @@
 // (never hard-coded), offered only where the head unit has one, migrated
 // from maps that sensed the low beams from ILL, and shown only as the
 // status-bar telltale.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
@@ -11,6 +12,7 @@ import 'package:cart_dash/src/head_unit/units/qf/qf_headlight.dart';
 import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
 import 'package:cart_dash/src/lighting/sensing.dart';
 import 'package:cart_dash/src/relay/relay_store.dart';
+import 'package:cart_dash/src/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -89,6 +91,81 @@ void main() {
     expect(q.current, isTrue);
     expect(q.source, 'hu.ill');
     await sub.cancel();
+  });
+
+  testWidgets(
+      'QfHeadlightInput: a read that never answers does not stop '
+      'polling', (tester) async {
+    var prop = false;
+    var hang = true;
+    final q = QfHeadlightInput(
+        read: () => hang ? Completer<bool?>().future : Future.value(prop));
+    final seen = <bool?>[];
+    final sub = q.changes.listen(seen.add);
+    await tester.pump(const Duration(seconds: 1));
+    hang = false;
+    prop = true;
+    await tester.pump(const Duration(seconds: 2));
+    expect(seen, [true], reason: 'given up after readTimeout, then read');
+    unawaited(sub.cancel());
+  });
+
+  testWidgets(
+      'the telltale follows the ILL prop on and off within 1 s (Theme '
+      'Auto, so the day/night flip rides along)', (tester) async {
+    var prop = false;
+    var reads = 0;
+    final ill = QfHeadlightInput(read: () async {
+      reads++;
+      return prop;
+    });
+    final sensed = SensedLights(
+        settings:
+            SensingSettings.memory(headlights: HeadlightSource.headUnitIll),
+        headUnitIll: ill);
+    final b = FakeBackend(
+        config: const SourceConfig(relay: RelayMode.sim),
+        values: {...parked(), ...relayReady()});
+    b.admin.setStatus(readyRelay());
+    // The backend's body.lights, as cart_core's BodyLightsSource feeds it.
+    final feed =
+        sensed.input.changes.listen((v) => b.put({Keys.bodyLights: v}));
+    final c = await pumpDash(
+        tester,
+        controllerFor(b,
+            app: kLightingAppId,
+            theme: ThemeChoice.auto,
+            sensedLights: sensed));
+    final lamp = find.byKey(const Key('status.headlights'));
+    Future<Duration> until(bool shown) async {
+      var t = Duration.zero;
+      while ((lamp.evaluate().isNotEmpty) != shown) {
+        if (t > const Duration(seconds: 5)) break;
+        await tester.pump(const Duration(milliseconds: 50));
+        t += const Duration(milliseconds: 50);
+      }
+      return t;
+    }
+
+    expect(lamp, findsNothing);
+    for (var i = 0; i < 2; i++) {
+      prop = true;
+      expect(await until(true), lessThanOrEqualTo(const Duration(seconds: 1)));
+      await tester.pump(const Duration(seconds: 3));
+      prop = false;
+      expect(await until(false), lessThanOrEqualTo(const Duration(seconds: 1)));
+      await tester.pump(const Duration(seconds: 3));
+    }
+    expect(reads, greaterThan(20), reason: 'kept polling throughout');
+    // Not sensed: the poller stops (nothing listens to it any more).
+    sensed.settings.headlights = HeadlightSource.none;
+    await tester.pump(const Duration(seconds: 1));
+    expect(lamp, findsNothing);
+    final stopped = reads;
+    await tester.pump(const Duration(seconds: 2));
+    expect(reads, stopped, reason: 'no polling while not sensed');
+    unawaited(feed.cancel());
+    c.dispose();
   });
 
   group('persistence and migration', () {
