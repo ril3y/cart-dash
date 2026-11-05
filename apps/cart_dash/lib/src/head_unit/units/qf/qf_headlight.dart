@@ -13,7 +13,8 @@ import 'package:flutter/services.dart';
 class QfHeadlightInput implements LightsInput {
   QfHeadlightInput(
       {Future<bool?> Function()? read,
-      this.interval = const Duration(milliseconds: 500)})
+      this.interval = const Duration(milliseconds: 500),
+      this.readTimeout = const Duration(seconds: 2)})
       : _read = read ?? _readProp {
     _changes = StreamController<bool?>.broadcast(
         onListen: _startPolling, onCancel: _stopPolling);
@@ -25,6 +26,7 @@ class QfHeadlightInput implements LightsInput {
 
   final Future<bool?> Function() _read;
   final Duration interval;
+  final Duration readTimeout;
   late final StreamController<bool?> _changes;
   Timer? _timer;
   bool? _on;
@@ -40,16 +42,22 @@ class QfHeadlightInput implements LightsInput {
     _timer = null;
   }
 
-  /// One read; a change goes out on [changes]. A failed or absent read
-  /// keeps the last value.
+  /// One read; a change goes out on [changes] and to logcat
+  /// ("headlight: on (read 12 ms)", only on a change, so it can be timed
+  /// against the firmware's own log). A failed, absent or late read keeps
+  /// the last value; a read that never answers is given up after
+  /// [readTimeout], so it cannot stop the polling.
   @visibleForTesting
   Future<void> poll() async {
     if (_reading) return;
     _reading = true;
+    final sw = Stopwatch()..start();
     try {
-      final v = await _read();
+      final v = await _read().timeout(readTimeout);
       if (v != null && v != _on && !_changes.isClosed) {
         _on = v;
+        debugPrint('headlight: ${v ? 'on' : 'off'} '
+            '(read ${sw.elapsedMilliseconds} ms)');
         _changes.add(v);
       }
     } on Object catch (e) {
