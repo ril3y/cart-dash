@@ -155,8 +155,10 @@ class BusModel extends ChangeNotifier {
     final charging = flag(Keys.chargerCharging) ?? false;
     final plugged = flag(Keys.chargerAcPresent) ?? false;
     final c = number(Keys.chargerSocPct), p = number(Keys.packSocPct);
-    final fromCharger =
-        (charging || plugged) ? c != null : p == null && c != null;
+    // The charger's figure only while it is plugged in: unplugged, it is
+    // whatever it said at the end of the last charge (33 % on the cart on
+    // ACC, 2026-11-05), not the pack now.
+    final fromCharger = (charging || plugged) && c != null;
     final key = fromCharger ? Keys.chargerSocPct : Keys.packSocPct;
     return DisplaySoc(fromCharger ? c : p, stale(key), fromCharger);
   }

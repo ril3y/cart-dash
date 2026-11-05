@@ -122,6 +122,17 @@ void main() {
       m.dispose();
     });
 
+    // On the cart (2026-11-05): key on ACC, charger unplugged, and the
+    // stage showed 33 % from the charger's last charge session.
+    test("cart off: an unplugged charger's old SOC is not shown", () {
+      put({...driving(), Keys.ctrlLink: 'off', Keys.chargerSocPct: 33.0});
+      put({Keys.chargerAcPresent: false, Keys.chargerCharging: false},
+          stale: true);
+      final m = BusModel(bus);
+      expect(m.displaySoc.value, isNull);
+      m.dispose();
+    });
+
     test('cart off: a BMS or shunt stands on its own', () {
       put({
         ...driving(),
