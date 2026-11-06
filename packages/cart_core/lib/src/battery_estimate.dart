@@ -58,8 +58,9 @@ class PackModel {
   /// Share of [ratedAh] between the dash's 100 % and 0 %.
   final double usableFraction;
 
-  /// `pack.current` reads charge as positive on this cart (the profile's
-  /// `invertPackCurrent`).
+  /// The controller's DCCurrent reads charge as positive on this cart (the
+  /// profile's `invertPackCurrent`). Applied once, where the controller's
+  /// readings enter the bus (`ExcarBusSource`); nothing after it flips.
   final bool invertCurrent;
 
   /// Amp-hours per 1 % on the dash's scale.
@@ -274,7 +275,7 @@ class BatteryEstimator {
     final raw = s?.asDouble;
     if (s == null || !s.isFresh || raw == null) return null;
     if (_now().difference(s.timestamp) > maxGap) return null;
-    return pack.invertCurrent ? -raw : raw;
+    return raw;
   }
 
   void _onSignal(Signal s) {

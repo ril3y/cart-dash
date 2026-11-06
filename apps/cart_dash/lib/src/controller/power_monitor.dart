@@ -116,7 +116,7 @@ class PowerMonitor extends ChangeNotifier {
     if (link != 'connected') return;
     if (bus.stale(Keys.packVoltage) || bus.stale(Keys.packCurrent)) return;
     final v = bus.number(Keys.packVoltage);
-    final a = profile.packSign(bus.number(Keys.packCurrent));
+    final a = bus.number(Keys.packCurrent);
     if (v == null || a == null) return;
     final at = bus[Keys.packVoltage]?.timestamp ?? _now();
     if (_lastSampleAt != null && !at.isAfter(_lastSampleAt!)) return;

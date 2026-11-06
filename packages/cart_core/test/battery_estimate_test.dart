@@ -104,11 +104,11 @@ void main() {
     });
   });
 
-  test('the inverted-current profile flips the sign', () {
+  test('the inverted-current flag is not applied again (the source did)', () {
     fakeAsync((a) {
       begin(a, pack: const PackModel(invertCurrent: true));
       seedBdi(50);
-      drive(-66, 60);
+      drive(66, 60);
       expect(soc(), closeTo(49, .1));
     });
   });

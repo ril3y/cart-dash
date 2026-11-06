@@ -43,6 +43,7 @@ class ExcarBusSource {
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     this.pollerConfig = const PollerConfig(),
     this.nominalPackV,
+    this.invertPackCurrent = false,
     this.wakeSettle = const Duration(seconds: 3),
     InputMap? cartInputs,
     List<InputMap> defaultInputMaps = const [],
@@ -62,6 +63,12 @@ class ExcarBusSource {
   /// The cart profile's pack voltage (null: no range check, see the class
   /// doc).
   final double? nominalPackV;
+
+  /// The cart profile's `invertPackCurrent`: this controller's DCCurrent
+  /// reads charge as positive. Applied here, once, to `pack.current`,
+  /// `drive.power_kw` and the limit check, so every reader sees draw
+  /// positive.
+  final bool invertPackCurrent;
   final Duration wakeSettle;
   final BusWriter _writer;
   final DateTime Function() _now;
@@ -315,6 +322,8 @@ class ExcarBusSource {
     return last != null && (v - last).abs() <= v * .1;
   }
 
+  num _sign(num v) => invertPackCurrent ? -v : v;
+
   void _publish(ExcarSnapshot s) {
     final voltsOk = _voltsOk(s);
     _reading(s, 'VehSpeedKmh', Keys.speedKmh);
@@ -322,7 +331,7 @@ class ExcarBusSource {
     _reading(s, 'MotorSpeed', Keys.motorRpm);
     _reading(s, 'ThroOpening', Keys.throttlePct);
     if (voltsOk) _reading(s, 'DCVoltage', Keys.packVoltage);
-    _reading(s, 'DCCurrent', Keys.packCurrent);
+    _reading(s, 'DCCurrent', Keys.packCurrent, _sign);
     _reading(s, 'BatBdiPercentage', Keys.packSocPct);
     _reading(s, 'MotorCurrent', Keys.ctrlMotorCurrent);
     _reading(s, 'KSIVoltage', Keys.ctrlKsiVoltage);
@@ -364,7 +373,7 @@ class ExcarBusSource {
     // Pack power (draw positive, regen negative).
     final v = s['DCVoltage'], a = s['DCCurrent'];
     if (voltsOk && v?.value != null && a?.value != null) {
-      _put(Keys.powerKw, v!.value! * a!.value! / 1000, s.time,
+      _put(Keys.powerKw, v!.value! * _sign(a!.value!) / 1000, s.time,
           fresh: v.isFresh && a.isFresh);
     }
 
@@ -373,11 +382,12 @@ class ExcarBusSource {
     if (packV != null) {
       _put(Keys.ctrlUvDeratePct, underVoltageDeratePct(packV, limits), s.time);
     }
+    final amps = _fresh(s, 'DCCurrent');
     final inputs = LimitInputs(
       motorRpm: _fresh(s, 'MotorSpeed'),
       motorCurrentA: _fresh(s, 'MotorCurrent'),
       packVoltage: packV,
-      packCurrentA: _fresh(s, 'DCCurrent'),
+      packCurrentA: amps == null ? null : _sign(amps).toDouble(),
       throttlePct: _fresh(s, 'ThroOpening'),
       igbtTempC: _fresh(s, 'IGBTTemperature'),
       motorTempC: _fresh(s, 'MotorTemperature'),

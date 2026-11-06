@@ -624,8 +624,9 @@ void main() {
         c.dispose();
       });
 
-      testWidgets('invertPackCurrent flips power and pack current',
-          (tester) async {
+      testWidgets(
+          "invertPackCurrent is cart_core's (applied at the source): the "
+          'dash shows the bus as it is', (tester) async {
         final json = File(CartProfile.assetPath)
             .readAsStringSync()
             .replaceFirst(
@@ -642,9 +643,10 @@ void main() {
           initialApp: 'builtin.home',
         );
         await pumpDash(tester, c);
-        expect(valueText(tester, 'stage.kw'), '−2.4');
-        expect(line(tester).regen, closeTo(2.4 / profile.maxRegenKw, 1e-9));
-        expect(profile.packSign(133.6), -133.6);
+        expect(valueText(tester, 'stage.kw'), isNot(startsWith('−')));
+        expect(line(tester).regen, 0);
+        expect(
+            profile.battery.model(invertCurrent: true).invertCurrent, isTrue);
         c.dispose();
       });
     });
@@ -978,7 +980,7 @@ void main() {
     });
 
     testWidgets(
-        'the tracker integrates the live bus (packSign applied) and '
+        'the tracker integrates the live bus and '
         'saves to shared_preferences', (tester) async {
       SharedPreferencesAsyncPlatform.instance =
           InMemorySharedPreferencesAsync.empty();

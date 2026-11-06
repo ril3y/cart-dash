@@ -98,6 +98,7 @@ void main() {
       {bool drive = true,
       Map<String, int> poke = const {},
       bool withCart = true,
+      bool invert = false,
       double? nominalPackV = 48}) async {
     final clock = FakeClock();
     final table = await tables.varTable('TFW-P0301');
@@ -119,6 +120,7 @@ void main() {
         cartInputs: withCart ? ownerCart : null,
         defaultInputMaps: await tables.inputMaps(),
         nominalPackV: nominalPackV,
+        invertPackCurrent: invert,
         clock: clock.now);
     expect(await src.connect(), isTrue);
     return (src, bus, clock);
@@ -199,6 +201,30 @@ void main() {
     // Cross-check speed from rpm agrees with VehSpeedKmh in the sim.
     expect(bus.number(Keys.speedFromRpmMph), closeTo(0, 0.1));
     await src.close();
+  });
+
+  test(
+      "the profile's invertPackCurrent flips pack.current and power once, "
+      'at the source', () async {
+    final (a, busA, clockA) = await rig();
+    final (b, busB, clockB) = await rig(invert: true);
+    var compared = 0;
+    for (var i = 0; i < 120; i++) {
+      clockA.advance(const Duration(milliseconds: 100));
+      clockB.advance(const Duration(milliseconds: 100));
+      await a.step();
+      await b.step();
+      final x = busA.number(Keys.packCurrent),
+          y = busB.number(Keys.packCurrent);
+      if (x == null || y == null || x == 0) continue;
+      expect(y, -x);
+      expect(busB.number(Keys.powerKw),
+          closeTo(-busA.number(Keys.powerKw)!, 1e-9));
+      compared++;
+    }
+    expect(compared, greaterThan(10));
+    await a.close();
+    await b.close();
   });
 
   group('pack voltage after a wake', () {

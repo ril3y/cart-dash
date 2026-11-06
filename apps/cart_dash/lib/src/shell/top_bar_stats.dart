@@ -109,12 +109,13 @@ extension TopBarStatsOf on AppRegistry {
   }
 }
 
-StatReading _bus(BuildContext context, String key, int decimals, String unit,
-    {bool signed = false}) {
+StatReading _bus(BuildContext context, String key, int decimals, String unit) {
   final bus = context.bus;
-  var v = bus.number(key);
-  if (signed) v = context.dash.profile.packSign(v);
-  return (value: fixed(v, decimals), unit: unit, stale: bus.stale(key));
+  return (
+    value: fixed(bus.number(key), decimals),
+    unit: unit,
+    stale: bus.stale(key)
+  );
 }
 
 const _battery = 'builtin.battery', _controller = 'builtin.controller';
@@ -173,7 +174,7 @@ final List<TopBarStat> batteryStats = [
     id: 'pack.current',
     label: 'Pack current',
     icon: Icons.swap_vert_rounded,
-    read: (c) => _bus(c, Keys.packCurrent, 0, 'A', signed: true),
+    read: (c) => _bus(c, Keys.packCurrent, 0, 'A'),
     panes: const {_battery, _controller},
     widgets: const {
       'builtin.battery.health': _detailed,
@@ -234,7 +235,7 @@ final List<TopBarStat> controllerStats = [
     id: 'drive.power_kw',
     label: 'Power (kW)',
     icon: Icons.speed_rounded,
-    read: (c) => _bus(c, Keys.powerKw, 1, 'kW', signed: true),
+    read: (c) => _bus(c, Keys.powerKw, 1, 'kW'),
     section: 'power',
     aside: _stage,
     panes: const {_controller},

@@ -244,7 +244,7 @@ class _PackFacts extends StatelessWidget {
       ),
       Expanded(
         child: SmoothNumber(
-          value: context.dash.profile.packSign(bus.number(Keys.packCurrent)),
+          value: bus.number(Keys.packCurrent),
           snap: bus.stale(Keys.packCurrent),
           builder: (context, a) => Fact(
               label: 'Current',
@@ -364,11 +364,10 @@ class BatteryWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bus = context.bus;
-    final profile = context.dash.profile;
     return BatteryHealthLoader(builder: (context, snap) {
       final v = snap.hasError ? null : snap.data;
       final volts = fixed(bus.number(Keys.packVoltage), 1);
-      final amps = fixed(profile.packSign(bus.number(Keys.packCurrent)), 1);
+      final amps = fixed(bus.number(Keys.packCurrent), 1);
       return Glance(
         label: 'Battery',
         figure: v?.grade ?? '—',

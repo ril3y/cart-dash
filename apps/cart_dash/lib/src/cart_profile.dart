@@ -116,16 +116,14 @@ class CartProfile {
   final double maxRegenKw;
 
   /// The controller's DCCurrent sign is unverified while driving (every
-  /// capture so far was parked). True flips pack current and pack power
-  /// everywhere the dash shows them, so regen reads negative/green.
+  /// capture so far was parked). True says it reads charge as positive;
+  /// cart_core flips it once, where the controller's readings enter the
+  /// bus (`pack.current`, `drive.power_kw`), so the whole dash and the
+  /// pack model (`battery.current`) agree.
   final bool invertPackCurrent;
 
   /// Map app tiles.
   final MapConfig map;
-
-  /// Pack current or pack power (`pack.current`, `drive.power_kw`) as
-  /// shown: draw positive, regen negative. The one place the sign is set.
-  double? packSign(double? v) => v == null || !invertPackCurrent ? v : -v;
 
   /// The traction pack, for the Trip app's range estimate.
   final PackSpec battery;

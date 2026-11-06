@@ -21,6 +21,8 @@ import 'fault_views.dart';
 import 'gps.dart';
 import 'lights.dart';
 import 'link_log.dart';
+import 'pack_adapters.dart';
+import 'pack_fusion.dart';
 import 'relay/message_store.dart';
 import 'relay/ports.dart';
 import 'relay/relay_box.dart';
@@ -143,9 +145,11 @@ class CartCore {
     LimitSettings limits = const LimitSettings(),
     CartInputs? cartInputs,
     BatteryEstimator? battery,
+    required PackFusion packFusion,
     PackModel pack = const PackModel(),
   })  : _writer = writer,
         _battery = battery,
+        _packFusion = packFusion,
         _pack = pack,
         _cartInputs = cartInputs,
         _charger = charger,
@@ -329,6 +333,14 @@ class CartCore {
                 clock: now)
             : NoLocationSource());
 
+    // The pack in one vocabulary (`battery.*`): the charger and the
+    // controller today; a BMS or shunt driver adds a PushedPackAdapter.
+    final packFusion = PackFusion(
+        bus: bus,
+        writer: writer,
+        adapters: [const ChargerPackAdapter(), ControllerPackAdapter()],
+        clock: now);
+
     // The battery: the estimate when nothing measures the pack. A BMS or a
     // shunt (not built yet) would replace it.
     final battery = batteryMonitor == 'none'
@@ -363,6 +375,7 @@ class CartCore {
       limits: limits,
       cartInputs: cartInputs,
       battery: battery,
+      packFusion: packFusion,
       pack: pack,
     );
   }
@@ -401,6 +414,7 @@ class CartCore {
   ExcarBusSource? _excar;
   final CartInputs? _cartInputs;
   final BatteryEstimator? _battery;
+  final PackFusion _packFusion;
   final PackModel _pack;
   List<InputMap>? _inputMaps;
   SerialLink? _excarLink;
@@ -445,6 +459,7 @@ class CartCore {
     _lights.start();
     _gps.start();
     _charger.start();
+    _packFusion.start();
     unawaited(_battery?.start());
     _excarLoop = _runExcar();
     _sweep = Timer.periodic(
@@ -473,6 +488,7 @@ class CartCore {
             mode: config.excar,
             limits: _limits,
             nominalPackV: _pack.nominalV,
+            invertPackCurrent: _pack.invertCurrent,
             controllerConfig: _controllerConfig,
             cartInputs: _cartInputs == null ? null : cartInputsMap(_cartInputs),
             defaultInputMaps: maps,
@@ -656,6 +672,7 @@ class CartCore {
     await _relay.stop();
     await _gps.stop();
     await _battery?.stop();
+    await _packFusion.stop();
     await _charger.dispose();
     await _gate.dispose();
     await _simCharger?.dispose();

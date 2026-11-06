@@ -173,8 +173,8 @@ class _LiveTabState extends State<_LiveTab> {
     final dash = context.dash;
     final store = dash.controllerStore;
     bool st(String k) => bus.stale(k);
-    final amps = dash.profile.packSign(bus.number(Keys.packCurrent));
-    final kw = dash.profile.packSign(bus.number(Keys.powerKw));
+    final amps = bus.number(Keys.packCurrent);
+    final kw = bus.number(Keys.powerKw);
     final figures = [
       _Figure('Pack voltage', _n(bus, Keys.packVoltage, 2, ' V'),
           key: const Key('controller.live.volts'), stale: st(Keys.packVoltage)),
@@ -844,7 +844,7 @@ class ControllerPowerWidget extends StatelessWidget {
       builder: (context, _) {
         final bus = context.bus;
         final v = bus.number(Keys.packVoltage);
-        final a = dash.profile.packSign(bus.number(Keys.packCurrent));
+        final a = bus.number(Keys.packCurrent);
         final r = m.resistance;
         final lines = [
           glanceLine(
