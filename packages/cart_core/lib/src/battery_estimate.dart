@@ -501,7 +501,7 @@ class BatteryEstimator {
       _restFirst = null;
       return;
     }
-    final s = _bus.latest(Keys.packVoltage);
+    final s = _bus.latest(Keys.batteryVoltage);
     final v = s?.asDouble;
     if (s == null || !s.isFresh || v == null) return;
     if ((v - first.$1).abs() > restSpread ||
