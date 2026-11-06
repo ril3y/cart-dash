@@ -438,13 +438,24 @@ class _ArchSoc extends StatelessWidget {
         const SizedBox(width: 14),
         Container(width: 2, height: 32, color: p.line),
         const SizedBox(width: 14),
+        // An estimate (the pack's charge over recent Wh/mi), so it says
+        // so: on the cart, "27 mi" read as the trip's distance.
         Semantics(
-          label: 'Range',
-          child: ValueText(fixed(mi),
-              key: const Key('stage.range'),
-              unit: 'mi',
-              style: big.copyWith(fontWeight: FontWeight.w600),
-              unitStyle: t.label.copyWith(fontSize: 29)),
+          label: 'Estimated range',
+          child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text('est ',
+                    key: const Key('stage.rangeEst'),
+                    style: t.label.copyWith(fontSize: 24)),
+                ValueText(fixed(mi),
+                    key: const Key('stage.range'),
+                    unit: 'mi',
+                    style: big.copyWith(fontWeight: FontWeight.w600),
+                    unitStyle: t.label.copyWith(fontSize: 29)),
+              ]),
         ),
       ],
     ]);

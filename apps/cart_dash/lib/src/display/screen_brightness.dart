@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// This window's backlight (`cartdash/screen`, ScreenChannel.kt): Cart Dash
-/// lowers it while dimmed and hands it back to the system on wake. It sets
-/// `WindowManager.LayoutParams.screenBrightness` on its own window only, so
-/// it needs no permission and ends with the window. Off Android every call
+/// The backlight (`cartdash/screen`, ScreenChannel.kt): Cart Dash lowers it
+/// while dimmed and puts it back on wake. It writes the system brightness
+/// (the K706 ignores a window's own brightness), keeping the level before a
+/// dim until it is put back. Off Android every call
 /// is a no-op and the dim overlay does all the dimming. Which one comes
 /// from the head unit (`HeadUnit.screenBrightness()`).
 abstract class ScreenBrightness {
