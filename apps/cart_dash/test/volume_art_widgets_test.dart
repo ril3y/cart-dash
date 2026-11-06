@@ -111,6 +111,30 @@ void main() {
       unawaited(bt.close());
       unawaited(vol.close());
     });
+
+    // Full screen, the Media pane has no rail (owner, 2026-11-06).
+    testWidgets('the Media pane has its own volume and mute', (tester) async {
+      final c = await pumpDash(
+          tester, controllerFor(FakeBackend(values: parked()), media: media));
+      c.open('builtin.media');
+      await tester.pump();
+      await reading(tester, 8);
+      expect(text(tester, 'media.volume.value'), '8');
+      expect(tester.widget<Slider>(find.byKey(const Key('media.volume'))).value,
+          8);
+
+      final r = tester.getRect(find.byKey(const Key('media.volume')));
+      await tester.tapAt(Offset(r.right - 30, r.center.dy));
+      await tester.pump();
+      expect(calls.single, startsWith('set '));
+      expect(int.parse(calls.single.split(' ').last), greaterThan(25));
+
+      await tap(tester, 'media.mute');
+      expect(calls.last, 'setMuted true');
+      c.dispose();
+      unawaited(bt.close());
+      unawaited(vol.close());
+    });
   });
 
   testWidgets('Settings › Media: album art lookup is off until switched on',

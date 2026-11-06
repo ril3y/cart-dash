@@ -163,6 +163,73 @@ class Transport extends StatelessWidget {
   }
 }
 
+/// Mute and a volume slider for the Media pane, which is full screen and
+/// so has no rail (owner, 2026-11-06). The head unit's own level, as on the
+/// rail; nothing without one ([NoMediaSource]).
+class MediaVolume extends StatelessWidget {
+  const MediaVolume({super.key, required this.media, required this.state});
+  final MediaSource media;
+  final MediaState state;
+
+  @override
+  Widget build(BuildContext context) {
+    if (media is NoMediaSource) return const SizedBox.shrink();
+    final p = context.palette;
+    final max = media.maxVolume <= 0 ? 1 : media.maxVolume;
+    final muted = state.muted;
+    return Row(children: [
+      Semantics(
+        button: true,
+        label: muted ? 'Unmute' : 'Mute',
+        child: GestureDetector(
+          key: const Key('media.mute'),
+          behavior: HitTestBehavior.opaque,
+          onTap: media.toggleMute,
+          child: SizedBox(
+            width: 64,
+            height: 64,
+            child: Icon(
+                muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                size: 30,
+                color: muted ? p.textFaint : p.text),
+          ),
+        ),
+      ),
+      Expanded(
+        child: SliderTheme(
+          data: SliderThemeData(
+            trackHeight: 10,
+            activeTrackColor: muted ? p.textFaint : p.accent,
+            inactiveTrackColor: p.line,
+            thumbColor: p.text,
+            overlayColor: p.accent.withValues(alpha: .15),
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 13),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 30),
+            showValueIndicator: ShowValueIndicator.never,
+            tickMarkShape: SliderTickMarkShape.noTickMark,
+          ),
+          child: Slider(
+            key: const Key('media.volume'),
+            value: state.volume.clamp(0, max).toDouble(),
+            max: max.toDouble(),
+            divisions: max,
+            semanticFormatterCallback: (v) => '${v.round()}',
+            onChanged: (v) => media.setVolume(v.round()),
+          ),
+        ),
+      ),
+      SizedBox(
+        width: 44,
+        child: Text('${state.volume}',
+            key: const Key('media.volume.value'),
+            textAlign: TextAlign.end,
+            style: context.type.body
+                .copyWith(color: muted ? p.textFaint : p.text)),
+      ),
+    ]);
+  }
+}
+
 String _subtitle(MediaState s) {
   final t = s.track;
   final phone = s.source?.name;
@@ -374,6 +441,8 @@ class MediaPane extends StatelessWidget {
           _progress(context, s),
           const SizedBox(height: 8),
           Center(child: Transport(media: m, state: s, size: 80)),
+          const SizedBox(height: 12),
+          MediaVolume(media: m, state: s),
           const Spacer(),
           _Phones(phones: s.phones),
         ]),
@@ -392,6 +461,8 @@ class MediaPane extends StatelessWidget {
         _progress(context, s),
         const SizedBox(height: 4),
         Center(child: Transport(media: m, state: s, size: 72)),
+        const SizedBox(height: 8),
+        MediaVolume(media: m, state: s),
         const Spacer(),
         _Phones(phones: s.phones),
       ]);

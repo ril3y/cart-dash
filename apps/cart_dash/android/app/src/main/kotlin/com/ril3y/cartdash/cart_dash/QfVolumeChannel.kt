@@ -39,8 +39,8 @@ import java.lang.reflect.Method
  * from anywhere shows up.
  *
  * Methods (cartdash/qfvolume): set{volume}, setMuted{muted}.
- * Events (cartdash/qfvolume/events): {available: false} once without the
- * firmware, else {available, canSet, volume, max, muted, type} on change.
+ * Events (cartdash/qfvolume/events): {available: false} while the firmware
+ * has no volume (not yet, early in a boot, or never), else {available, canSet, volume, max, muted, type} on change.
  */
 class QfVolumeChannel(private val context: Context, messenger: BinaryMessenger) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
@@ -71,8 +71,13 @@ class QfVolumeChannel(private val context: Context, messenger: BinaryMessenger) 
         EventChannel(messenger, "cartdash/qfvolume/events").setStreamHandler(this)
     }
 
-    /** The firmware keeps its volume here (absent on any other device). */
-    private val available: Boolean by lazy { SysProps.get("sys.media.vol") != null }
+    /**
+     * The firmware keeps its volume here (absent on any other device).
+     * Read each time, not once: Cart Dash is Home and starts about 20 s
+     * into a cold boot, before the firmware has set it (2026-11-06: the
+     * rail read 0 all drive while the keys worked).
+     */
+    private val available: Boolean get() = SysProps.get("sys.media.vol") != null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = send(force = false)
@@ -88,10 +93,6 @@ class QfVolumeChannel(private val context: Context, messenger: BinaryMessenger) 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         sink = events
         last = null
-        if (!available) {
-            events.success(mapOf("available" to false))
-            return
-        }
         val f = IntentFilter().apply {
             addAction(ACTION_VOLUME_CHANGED)
             addAction(ACTION_MUTE)
@@ -156,8 +157,8 @@ class QfVolumeChannel(private val context: Context, messenger: BinaryMessenger) 
 
     private fun send(force: Boolean) {
         val s = sink ?: return
-        if (!available) return
-        val r = reading()
+        // Until the firmware has set its volume: say so once, keep polling.
+        val r = if (available) reading() else mapOf("available" to false)
         if (!force && r == last) return
         last = r
         s.success(r)
