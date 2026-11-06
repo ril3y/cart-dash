@@ -541,7 +541,8 @@ class _ChargeReadout extends StatelessWidget {
     final post = postChargeLine(stage);
     final line = !charging
         ? null
-        : chargeCountdownLine(stage, bus.number(Keys.chargerMinutesLeft));
+        : chargeCountdownLine(stage, bus.number(Keys.chargerMinutesLeft),
+            soc: soc.value);
     return Column(mainAxisSize: MainAxisSize.min, children: [
       SmoothNumber(
         value: soc.value,

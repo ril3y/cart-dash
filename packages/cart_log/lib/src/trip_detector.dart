@@ -271,6 +271,7 @@ class TripDetector implements SessionDetector {
         Keys.packVoltage,
         Keys.packCurrent,
         Keys.powerKw,
+        Keys.batterySocPct,
         Keys.packSocPct,
         Keys.ctrlMotorTempC,
         Keys.ctrlIgbtTempC,
@@ -362,7 +363,10 @@ class TripDetector implements SessionDetector {
         _sawOff = true;
         return events;
       }
-      final soc = read(Keys.packSocPct);
+      // The dash's own SOC; the controller's BDI only without it (it sits
+      // at 87.5 for good on the owner's cart, 2026-11-06).
+      final est = read(Keys.batterySocPct);
+      final soc = est != null && est.isFresh ? est : read(Keys.packSocPct);
       _current = store.insertSession(SessionRecord(
         type: type,
         sim: key.sim,

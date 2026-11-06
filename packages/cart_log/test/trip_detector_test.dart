@@ -103,6 +103,13 @@ void main() {
     expect(d.kept, isFalse);
   });
 
+  test("the start SOC is the dash's estimate, the BDI only without it", () {
+    step(0, {...on(ksi: 0)});
+    step(10, {...on(), Keys.batterySocPct: 62.4});
+    expect(d.current!.startSoc, 62.4);
+    expect(d.signals, contains(Keys.batterySocPct));
+  });
+
   test('kept once the odometer has gone 500 yd; ends at key off', () {
     step(0, on(odo: 1000));
     step(60, on(odo: 1000.3));

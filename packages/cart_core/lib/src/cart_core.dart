@@ -472,6 +472,7 @@ class CartCore {
             writer: _writer,
             mode: config.excar,
             limits: _limits,
+            nominalPackV: _pack.nominalV,
             controllerConfig: _controllerConfig,
             cartInputs: _cartInputs == null ? null : cartInputsMap(_cartInputs),
             defaultInputMaps: maps,

@@ -98,6 +98,7 @@ class TripAnalyzer implements SessionAnalyzer {
         Keys.speedMph,
         Keys.packVoltage,
         Keys.packCurrent,
+        Keys.batterySocPct,
         Keys.packSocPct,
         Keys.ctrlMotorTempC,
         Keys.ctrlIgbtTempC,
@@ -123,7 +124,11 @@ class TripAnalyzer implements SessionAnalyzer {
         SamplePoint(p.at, value: invertCurrent ? -p.value! : p.value),
     ];
     final speed = nums(Keys.speedMph);
-    final soc = nums(Keys.packSocPct);
+    // SOC from the dash's own estimate when the trip recorded it; the
+    // controller's BDI (frozen at 87.5 on the owner's cart, 2026-11-06)
+    // only for trips from before it was recorded.
+    final est = nums(Keys.batterySocPct);
+    final soc = est.isNotEmpty ? est : nums(Keys.packSocPct);
     final m = <String, double>{
       TripMetrics.durationS:
           end.difference(session.startedAt).inMilliseconds / 1000,
@@ -187,7 +192,11 @@ class TripAnalyzer implements SessionAnalyzer {
       }
     }
 
-    final s0 = session.startSoc ?? (soc.isEmpty ? null : soc.first.value);
+    // The stored start may be the BDI (no estimate yet at the start): with
+    // estimate samples, start and end both come from them.
+    final s0 = est.isNotEmpty
+        ? est.first.value
+        : session.startSoc ?? (soc.isEmpty ? null : soc.first.value);
     if (s0 != null) m[TripMetrics.socStart] = s0;
     if (soc.isNotEmpty) m[TripMetrics.socEnd] = soc.last.value!;
     for (final (k, name) in const [

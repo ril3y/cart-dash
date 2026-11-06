@@ -58,7 +58,13 @@ void main() {
   /// The estimate itself (the bus has it rounded, every 5 s).
   double? soc() => est.soc;
 
-  test('nothing published until a seed; the controller SOC seeds it', () {
+  /// The controller's BDI, taken once the charger has had its 30 s.
+  void seedBdi(double pct) {
+    put(Keys.packSocPct, pct);
+    step(const Duration(seconds: 30));
+  }
+
+  test('nothing published until a seed; the controller SOC seeds it last', () {
     fakeAsync((a) {
       begin(a);
       step(const Duration(seconds: 6));
@@ -66,6 +72,8 @@ void main() {
       expect(bus.latest(Keys.batterySocPct), isNull);
       put(Keys.packSocPct, 80);
       step();
+      expect(soc(), isNull, reason: 'the charger gets 30 s to speak first');
+      step(const Duration(seconds: 30));
       expect(bus.number(Keys.batterySocPct), 80);
       expect(bus.value(Keys.batterySocSource), 'estimate');
       expect(bus.value(Keys.batterySocAnchor), 'controller');
@@ -80,8 +88,7 @@ void main() {
   test('counts draw and regen; a gap is not counted', () {
     fakeAsync((a) {
       begin(a);
-      put(Keys.packSocPct, 80);
-      step();
+      seedBdi(80);
       // 66 A for a minute = 1.1 Ah = 1 %.
       drive(66, 60);
       expect(soc(), closeTo(79, .1));
@@ -100,8 +107,7 @@ void main() {
   test('the inverted-current profile flips the sign', () {
     fakeAsync((a) {
       begin(a, pack: const PackModel(invertCurrent: true));
-      put(Keys.packSocPct, 50);
-      step();
+      seedBdi(50);
       drive(-66, 60);
       expect(soc(), closeTo(49, .1));
     });
@@ -111,7 +117,7 @@ void main() {
       () {
     fakeAsync((a) {
       begin(a);
-      put(Keys.packSocPct, 50);
+      seedBdi(50);
       put(Keys.chargerCharging, true);
       put(Keys.chargerAmpHours, 0.0);
       step();
@@ -151,7 +157,7 @@ void main() {
   test('a new charge (the counter drops) counts from zero', () {
     fakeAsync((a) {
       begin(a);
-      put(Keys.packSocPct, 40);
+      seedBdi(40);
       put(Keys.chargerCharging, true);
       put(Keys.chargerAmpHours, 30.0);
       step();
@@ -159,6 +165,51 @@ void main() {
       put(Keys.chargerAmpHours, 2.2);
       step();
       expect(soc(), closeTo(40 + 2.2 * .85 / 1.1, .05));
+    });
+  });
+
+  group('controller BDI', () {
+    test("the charger's SOC wins over a BDI that came first", () {
+      fakeAsync((a) {
+        begin(a);
+        put(Keys.packSocPct, 87.5);
+        step(const Duration(seconds: 5));
+        put(Keys.chargerSocPct, 60);
+        step(const Duration(seconds: 30));
+        expect(soc(), 60);
+        expect(bus.value(Keys.batterySocAnchor), 'charger');
+      });
+    });
+
+    test("a BDI seed gives way to the charger's SOC, nothing after it", () {
+      fakeAsync((a) {
+        begin(a);
+        seedBdi(87.5);
+        expect(bus.value(Keys.batterySocAnchor), 'controller');
+        put(Keys.chargerSocPct, 60);
+        step();
+        expect(soc(), 60);
+        expect(bus.value(Keys.batterySocAnchor), 'charger');
+        put(Keys.chargerSocPct, 70);
+        step();
+        expect(soc(), 60);
+      });
+    });
+
+    test('a BDI that does not move across a drive never seeds', () {
+      fakeAsync((a) {
+        begin(a);
+        put(Keys.packSocPct, 87.5);
+        // 132 A for 40 s = 1.5 Ah out, the BDI still 87.5.
+        drive(132, 40);
+        expect(soc(), isNull);
+        expect(bus.latest(Keys.batterySocPct), isNull);
+        // It moves: live after all.
+        put(Keys.packSocPct, 86);
+        step(const Duration(seconds: 5));
+        expect(soc(), closeTo(86, .2));
+        expect(bus.value(Keys.batterySocAnchor), 'controller');
+      });
     });
   });
 
@@ -198,35 +249,77 @@ void main() {
   });
 
   group('rest voltage (lead-acid)', () {
-    MemoryStore saved({required Duration off, required Duration sinceFull}) {
+    MemoryStore saved(
+        {required Duration off,
+        required Duration sinceFull,
+        String anchor = 'full'}) {
       final start = DateTime(2026, 10, 27, 8);
       return MemoryStore({
         'v': 1,
         'at': start.subtract(off).toIso8601String(),
         'soc': 60.0,
         'ahSinceFull': 44.0,
-        'anchor': 'full',
+        'anchor': anchor,
         'lastFull': start.subtract(sinceFull).toIso8601String(),
       });
     }
 
-    test('after 4 h off, moves half way to the voltage SOC', () {
+    /// The controller reading [volts] at [amps] every half second for 3 s.
+    void rest(double volts, {double amps = 0.4}) {
+      for (var i = 0; i < 6; i++) {
+        put(Keys.packCurrent, amps);
+        put(Keys.packVoltage, volts);
+        step();
+      }
+    }
+
+    test('after 4 h off, a steady voltage moves it half way to its SOC', () {
       fakeAsync((a) {
         begin(a,
             store: saved(
                 off: const Duration(hours: 6),
                 sinceFull: const Duration(days: 2)));
         final restored = est.soc!;
-        // 2.103 V/cell = 90 % true = 80 % on the dash.
+        // The first reading after the controller wakes can be bogus (35-46 V
+        // on a pack resting at 50 V, 2026-11-06): one reading is not enough.
         put(Keys.packCurrent, 0.4);
-        put(Keys.packVoltage, 2.103 * 24);
+        put(Keys.packVoltage, 40.0);
         step();
+        expect(soc(), closeTo(restored, .05));
+        // 2.103 V/cell = 90 % true = 80 % on the dash, held for 3 s.
+        rest(2.103 * 24);
         expect(soc(), closeTo((restored + 80) / 2, .1));
         expect(bus.value(Keys.batterySocAnchor), 'rest_voltage');
         // Once per rest.
-        put(Keys.packVoltage, 2.122 * 24);
-        step();
+        rest(2.122 * 24);
         expect(soc(), closeTo((restored + 80) / 2, .1));
+      });
+    });
+
+    test('a voltage outside nominal +-30 % never anchors, however steady', () {
+      fakeAsync((a) {
+        begin(a,
+            store: saved(
+                off: const Duration(hours: 6),
+                sinceFull: const Duration(days: 2)));
+        final restored = est.soc!;
+        rest(30.0);
+        expect(soc(), closeTo(restored, .05));
+        // The check is still open for a real one.
+        rest(2.103 * 24);
+        expect(soc(), closeTo((restored + 80) / 2, .1));
+      });
+    });
+
+    test('replaces a controller seed outright', () {
+      fakeAsync((a) {
+        begin(a,
+            store: saved(
+                off: const Duration(hours: 6),
+                sinceFull: const Duration(days: 2),
+                anchor: 'controller'));
+        rest(2.103 * 24);
+        expect(soc(), closeTo(80, .1));
       });
     });
 
@@ -237,10 +330,8 @@ void main() {
                 off: const Duration(hours: 6),
                 sinceFull: const Duration(hours: 7)));
         final restored = est.soc!;
-        put(Keys.packCurrent, 0.0);
-        put(Keys.packVoltage, 2.122 * 24);
-        step();
-        expect(soc(), restored);
+        rest(2.122 * 24, amps: 0);
+        expect(soc(), closeTo(restored, .05));
       });
     });
 
@@ -251,9 +342,7 @@ void main() {
                 off: const Duration(hours: 6),
                 sinceFull: const Duration(days: 2)));
         final restored = est.soc!;
-        put(Keys.packCurrent, 40.0);
-        put(Keys.packVoltage, 2.0 * 24);
-        step();
+        rest(2.0 * 24, amps: 40);
         expect(est.soc, closeTo(restored, .1));
       });
       fakeAsync((a) {
@@ -263,10 +352,8 @@ void main() {
                 off: const Duration(hours: 6),
                 sinceFull: const Duration(days: 2)));
         final restored = est.soc!;
-        put(Keys.packCurrent, 0.0);
-        put(Keys.packVoltage, 2.0 * 24);
-        step();
-        expect(soc(), restored);
+        rest(2.0 * 24, amps: 0);
+        expect(soc(), closeTo(restored, .05));
       });
     });
   });

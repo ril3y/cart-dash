@@ -49,6 +49,23 @@ void main() {
     expect(m[TripMetrics.durationS], 3600);
   });
 
+  test("SOC from the dash's estimate; the BDI only for old trips", () {
+    // The controller's BDI frozen at 87.5 (2026-11-06), the trip started
+    // before the estimate was seeded, so the stored start is the BDI.
+    final m = a.summarize(trip(600, startSoc: 87.5), {
+      Keys.packSocPct: series([(0, 87.5), (600, 87.5)]),
+      Keys.batterySocPct: series([(5, 71.0), (600, 64.5)]),
+    });
+    expect(m[TripMetrics.socStart], 71);
+    expect(m[TripMetrics.socEnd], 64.5);
+    // A trip stored before battery.soc_pct was recorded still summarises.
+    final old = a.summarize(trip(600, startSoc: 90), {
+      Keys.packSocPct: series([(0, 90.0), (600, 85.0)]),
+    });
+    expect(old[TripMetrics.socStart], 90);
+    expect(old[TripMetrics.socEnd], 85);
+  });
+
   test('regen is summed apart; net = out − regen; held values, no trapezoid',
       () {
     // 100 s at +40 A then 100 s at −20 A, 50 V throughout.

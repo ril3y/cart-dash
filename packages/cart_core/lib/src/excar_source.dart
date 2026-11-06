@@ -20,6 +20,12 @@ const double _kmhPerMph = 1.609344;
 /// names the map and `ctrl.inputs_verified` lists the inputs it has checked
 /// on a real cart (the UI shows only those).
 ///
+/// `pack.voltage` (and the power, sag and derate figures made from it) is
+/// held back for [wakeSettle] after each [connect], and never published
+/// outside [nominalPackV] ±30 % (without a nominal: unless it agrees with
+/// the cycle before). The first reading after the controller wakes can be
+/// 35-46 V on a pack that rests at 50 V (2026-11-06).
+///
 /// Poll plan: the driver's fast lane (~10 Hz) and slow lane (round-robin),
 /// plus the active fault/alarm masks (8 bytes each, read twice) every
 /// [maskEveryCycles] cycles. Nothing a subscriber does changes this plan.
@@ -36,6 +42,8 @@ class ExcarBusSource {
     this.maskEveryCycles = 10,
     ExcarControllerConfig controllerConfig = const ExcarControllerConfig(),
     this.pollerConfig = const PollerConfig(),
+    this.nominalPackV,
+    this.wakeSettle = const Duration(seconds: 3),
     InputMap? cartInputs,
     List<InputMap> defaultInputMaps = const [],
     DateTime Function()? clock,
@@ -50,6 +58,11 @@ class ExcarBusSource {
   final LimitSettings limits;
   final int maskEveryCycles;
   final PollerConfig pollerConfig;
+
+  /// The cart profile's pack voltage (null: no range check, see the class
+  /// doc).
+  final double? nominalPackV;
+  final Duration wakeSettle;
   final BusWriter _writer;
   final DateTime Function() _now;
   final _limitFilter = LimitReasonFilter();
@@ -57,6 +70,8 @@ class ExcarBusSource {
   ExcarInfo? info;
   int _cycle = 0;
   bool _running = false;
+  DateTime? _connectedAt;
+  double? _lastVolts;
 
   /// Sticky: once [stop] is called, [run] never (re)starts polling.
   bool _stopRequested = false;
@@ -170,6 +185,8 @@ class ExcarBusSource {
     _select();
     _poller = _newPoller();
     _cycle = 0;
+    _connectedAt = _now();
+    _lastVolts = null;
     _linkState('connected');
     return true;
   }
@@ -284,12 +301,27 @@ class ExcarBusSource {
     return r != null && r.isFresh ? r.value?.toDouble() : null;
   }
 
+  /// Whether this cycle's `DCVoltage` may be published (see the class doc).
+  bool _voltsOk(ExcarSnapshot s) {
+    final v = s['DCVoltage']?.value?.toDouble();
+    final last = _lastVolts;
+    _lastVolts = v;
+    final at = _connectedAt;
+    if (v == null || (at != null && _now().difference(at) < wakeSettle)) {
+      return false;
+    }
+    final n = nominalPackV;
+    if (n != null) return (v - n).abs() <= n * .3;
+    return last != null && (v - last).abs() <= v * .1;
+  }
+
   void _publish(ExcarSnapshot s) {
+    final voltsOk = _voltsOk(s);
     _reading(s, 'VehSpeedKmh', Keys.speedKmh);
     _reading(s, 'VehSpeedKmh', Keys.speedMph, (v) => v / _kmhPerMph);
     _reading(s, 'MotorSpeed', Keys.motorRpm);
     _reading(s, 'ThroOpening', Keys.throttlePct);
-    _reading(s, 'DCVoltage', Keys.packVoltage);
+    if (voltsOk) _reading(s, 'DCVoltage', Keys.packVoltage);
     _reading(s, 'DCCurrent', Keys.packCurrent);
     _reading(s, 'BatBdiPercentage', Keys.packSocPct);
     _reading(s, 'MotorCurrent', Keys.ctrlMotorCurrent);
@@ -331,13 +363,13 @@ class ExcarBusSource {
 
     // Pack power (draw positive, regen negative).
     final v = s['DCVoltage'], a = s['DCCurrent'];
-    if (v?.value != null && a?.value != null) {
+    if (voltsOk && v?.value != null && a?.value != null) {
       _put(Keys.powerKw, v!.value! * a!.value! / 1000, s.time,
           fresh: v.isFresh && a.isFresh);
     }
 
     // Limit chip.
-    final packV = _fresh(s, 'DCVoltage');
+    final packV = voltsOk ? _fresh(s, 'DCVoltage') : null;
     if (packV != null) {
       _put(Keys.ctrlUvDeratePct, underVoltageDeratePct(packV, limits), s.time);
     }

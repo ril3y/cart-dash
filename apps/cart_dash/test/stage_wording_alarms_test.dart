@@ -41,6 +41,17 @@ void main() {
       expect(chargeCountdownLine(null, null), isNull);
     });
 
+    test('no "Full in" at 100 % or in the finish stage', () {
+      expect(chargeCountdownLine('absorb', 175, soc: 100), 'Topping off');
+      expect(chargeCountdownLine('finish', 175, soc: 97), 'Topping off');
+      expect(chargeCountdownLine('done', 175), 'Topping off');
+      expect(chargeCountdownLine('absorb', 175, soc: 99.6), 'Topping off',
+          reason: 'shows as 100 %');
+      expect(chargeCountdownLine('balance', 175, soc: 100), 'Balancing');
+      expect(chargeCountdownLine('absorb', 175, soc: 99),
+          startsWith('Full in '));
+    });
+
     test('stage word: capitalised, empty stays empty', () {
       expect(stageWord('bulk'), 'Bulk');
       expect(stageWord('Float'), 'Float');
