@@ -73,6 +73,12 @@ New bus namespace `battery.*` (cart_core is the only writer, as for everything e
 
 ## Step 1: the estimate (no monitor) — BUILT
 
+Since 2026-11-06 the estimate reads only the pack model (`battery.*`,
+`2026-10-27-pack-data-model.md`, "As built"): below, `pack.current` / `pack.voltage` are
+`battery.current` / `battery.voltage` (any device; draw is negative there), "charging" is
+`battery.state`, the charger's counter is `battery.charge_ah` (or the pack model's own count), and
+a measured SOC (BMS, shunt) is passed through. A charge with no stages is full by taper.
+
 `packages/cart_core/lib/src/battery_estimate.dart`, `BatteryEstimator`. Pure Dart, reads the bus and
 publishes `battery.*`.
 

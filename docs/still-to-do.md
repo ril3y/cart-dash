@@ -3,7 +3,7 @@
 The one list of open work for Cart Dash on the owner's cart.
 - Updated as items land; a done item moves to "Recently done" with its commit.
 - The details live in the linked specs; this page is the index.
-- Last updated **2026-10-27** (branch `feature/live-data`).
+- Last updated **2026-11-06** (branch `feature/pack-model`).
 
 Legend:
 - 🧑 needs the owner or the cart;
@@ -13,21 +13,19 @@ Legend:
 
 ## Next up (agreed order)
 
-1. 🛠 **One pack data model**: `PackReading` + `PackFusion`, with controller and charger adapters,
-   publishing `battery.*`. Trips, charges, health and SOC then read only `battery.*`.
-   [spec](specs/2026-10-27-pack-data-model.md)
-2. 🛠 **cart_log v2**:
-   - charge and trip detectors and analyzers on `battery.*`;
-   - a legacy map for stored sessions;
-   - "same math, different devices" tests.
-3. 🛠 **Pack health from the dash's own sessions**, so the live cart gets a grade without the
+1. 🧑 **Pack model on the cart** (`feature/pack-model`, built 2026-11-06): check on the unit that
+   a Lester charge still opens one charge session (now on `battery.state`), the arch SOC holds 99 %
+   until equalize, the Battery app and top bar show the charger's volts while charging, and a drive
+   records `battery.*` with more resistance steps. [spec](specs/2026-10-27-pack-data-model.md)
+2. 🛠 **Pack health from the dash's own sessions**, so the live cart gets a grade without the
    Lester's history. Today it says "needs the charge history".
-4. 🛠 **BMS support with scan-and-pick setup** (Settings › Battery › Add a battery):
-   - `packages/battery_bms` over the owner's `bms_core` drivers;
+3. 🛠 **BMS support with scan-and-pick setup** (Settings › Battery › Add a battery):
+   - `packages/battery_bms` over the owner's `bms_core` drivers, pushing `PackReading`s into a
+     `PushedPackAdapter(PackRole.bms)`;
    - bench-tested on the Lossigy (JBD BMS).
 
    [spec](specs/2026-10-27-battery-sources.md) step 2
-5. 🛠 **Victron shunt** (`victron_ble`, passive adverts). Battery-sources step 3.
+4. 🛠 **Victron shunt** (`victron_ble`, passive adverts). Battery-sources step 3.
 
 ## Needs the owner or the cart 🧑
 
@@ -197,6 +195,7 @@ itself, and `body.acc` is high in ACC mode), so silence on a present cable is th
 
 | When | What | Commit |
 |---|---|---|
+| 2026-11-06 | One pack data model: `PackReading` + `PackFusion` (charger and controller adapters, `PushedPackAdapter` for a BMS/shunt) publish `battery.*` with one sign; estimate, charge/trip detectors and analyzers, charts on `battery.*`; v1 sessions through `LegacyPackMap`; "same math, different devices" and "no device names" tests; lone pack-voltage spikes held back | `ee062ef`, `d8e13d7`, `a448a15` |
 | 2026-10-31 | Controller "Lost" until a replug: an unanswered USB permission request at boot is now re-asked (one device at a time, 20 s cap); reconnect log in logcat | `fix/controller-relink` |
 | 2026-10-28 | USB hang fix: own `cartdash/usb` channel (bounded kernel transfers, no USB I/O on the main thread) replaces usb_serial/felHR85 for the relay box and the controller cable; a hung box shows as not connected and reconnects | `fix/usb-hang` |
 | 2026-10-28 | Cart off (key off, ACC): `ctrl.link` `none` / `off` told apart; controller figures and the estimate's SOC blank while off; calm "Cart off" on the stage and status bar; quieter silent retries | `feature/controller-silent` |
