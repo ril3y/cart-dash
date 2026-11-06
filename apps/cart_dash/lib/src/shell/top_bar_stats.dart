@@ -163,7 +163,7 @@ final List<TopBarStat> batteryStats = [
     id: 'pack.voltage',
     label: 'Pack voltage',
     icon: Icons.electric_bolt_rounded,
-    read: (c) => _bus(c, Keys.packVoltage, 1, 'V'),
+    read: (c) => _bus(c, Keys.batteryVoltage, 1, 'V'),
     panes: const {_battery, _controller},
     widgets: const {
       'builtin.battery.health': _detailed,
@@ -174,7 +174,12 @@ final List<TopBarStat> batteryStats = [
     id: 'pack.current',
     label: 'Pack current',
     icon: Icons.swap_vert_rounded,
-    read: (c) => _bus(c, Keys.packCurrent, 0, 'A'),
+    // Draw positive, as the dash shows pack current everywhere.
+    read: (c) => (
+      value: fixed(c.bus.drawAmps, 0),
+      unit: 'A',
+      stale: c.bus.stale(Keys.batteryCurrent)
+    ),
     panes: const {_battery, _controller},
     widgets: const {
       'builtin.battery.health': _detailed,

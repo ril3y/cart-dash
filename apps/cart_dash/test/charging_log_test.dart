@@ -150,7 +150,8 @@ void main() {
     expect(open, isNotNull);
     expect(open!.sim, isTrue);
     final store = c.sessionLog.store;
-    expect(store.samples([Keys.chargerVolts], kNow, kNow)[Keys.chargerVolts],
+    expect(
+        store.samples([Keys.batteryVoltage], kNow, kNow)[Keys.batteryVoltage],
         isNotEmpty);
     expect(c.sessionLog.charges(sim: false), isEmpty);
     expect(c.sessionLog.charges(sim: true), hasLength(1));

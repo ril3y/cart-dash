@@ -31,8 +31,8 @@ Map<String, Object?> on(
     {
       Keys.ctrlLink: 'connected',
       Keys.ctrlKsiVoltage: ksi,
-      Keys.packVoltage: 50.0,
-      Keys.packSocPct: 80.0,
+      Keys.batteryVoltage: 50.0,
+      Keys.batterySocPct: 80.0,
       Keys.ctrlOdometerKm: odo,
       if (lat != null) Keys.gpsFix: true,
       if (lat != null) Keys.gpsLat: lat,
@@ -72,7 +72,7 @@ void main() {
     });
 
     test('without KSI, fresh controller data means on', () {
-      bus.set({Keys.ctrlLink: 'connected', Keys.packVoltage: 50.0}, at(0));
+      bus.set({Keys.ctrlLink: 'connected', Keys.speedMph: 0.0}, at(0));
       expect(KeyState.of(bus.call).why, 'link');
       expect(KeyState.of(bus.call).on, isTrue);
     });
@@ -86,7 +86,7 @@ void main() {
     });
 
     test('plugged into the charger is off, whatever the controller says', () {
-      bus.set({...on(), Keys.chargerAcPresent: true}, at(0));
+      bus.set({...on(), Keys.batteryPlugged: true}, at(0));
       expect(KeyState.of(bus.call).on, isFalse);
     });
   });
@@ -292,7 +292,7 @@ void main() {
       put(s, {
         ...on(odo: 1000 + (s ~/ 20) * 0.1),
         Keys.speedMph: 12.0,
-        Keys.packCurrent: s.isEven ? 60.0 : 20.0,
+        Keys.batteryCurrent: s.isEven ? -60.0 : -20.0,
       });
       r.tick(at(s));
     }

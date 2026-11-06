@@ -98,8 +98,7 @@ class SessionChart extends StatelessWidget {
           minSpan: s.axis == ChartAxis.left ? 4 : 10,
           points: [
             for (final pt in samples[s.key] ?? const <SamplePoint>[])
-              if (pt.value case final v?)
-                ChartPoint(_sec(pt.at), s.magnitude ? v.abs() : v)
+              if (pt.value case final v?) ChartPoint(_sec(pt.at), s.plotted(v))
           ],
         ),
     ];
@@ -318,7 +317,7 @@ class ChargeHistoryList extends StatelessWidget {
             final open = s.isOpen;
             final dur = durationText(
                 (open ? now : s.endedAt!).difference(s.startedAt).inMinutes);
-            final ah = open ? dash.bus.number(Keys.chargerAmpHours) : e.ahIn;
+            final ah = open ? dash.bus.number(Keys.batteryChargeAh) : e.ahIn;
             return InkWell(
               key: Key('charging.history.$i'),
               onTap: () => onOpen(e),

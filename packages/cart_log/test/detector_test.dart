@@ -27,16 +27,16 @@ final t0 = DateTime(2026, 10, 26, 20);
 DateTime at(int seconds) => t0.add(Duration(seconds: seconds));
 
 Map<String, Object?> charging({num? minutes, bool ac = true, num soc = 40}) => {
-      Keys.chargerCharging: true,
-      Keys.chargerAcPresent: ac,
-      Keys.chargerSocPct: soc,
-      Keys.chargerMinutesCharging: minutes,
+      Keys.batteryState: 'charging',
+      Keys.batteryPlugged: ac,
+      Keys.batterySocPct: soc,
+      Keys.batteryChargeMinutes: minutes,
     };
 
 Map<String, Object?> idle({bool ac = true}) => {
-      Keys.chargerCharging: false,
-      Keys.chargerAcPresent: ac,
-      Keys.chargerMinutesCharging: null,
+      Keys.batteryState: 'resting',
+      Keys.batteryPlugged: ac,
+      Keys.batteryChargeMinutes: null,
     };
 
 void main() {

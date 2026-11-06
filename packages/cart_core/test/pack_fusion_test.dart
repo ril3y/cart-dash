@@ -146,6 +146,24 @@ void main() {
       expect(b(Keys.batteryState)!.value, PackStates.resting);
     });
 
+    test('a charger that still says it charges holds a quiet spell', () {
+      for (var s = 0; s <= 10; s++) {
+        charger({Keys.chargerCharging: true, Keys.chargerAmps: 12.0}, s);
+        f.update(at(s));
+      }
+      expect(b(Keys.batteryState)!.value, PackStates.charging);
+      for (var s = 11; s <= 60; s++) {
+        charger({Keys.chargerCharging: true, Keys.chargerAmps: 0.1}, s);
+        f.update(at(s));
+      }
+      expect(b(Keys.batteryState)!.value, PackStates.charging);
+      for (var s = 61; s <= 72; s++) {
+        charger({Keys.chargerCharging: false, Keys.chargerAmps: 0.0}, s);
+        f.update(at(s));
+      }
+      expect(b(Keys.batteryState)!.value, PackStates.resting);
+    });
+
     test('draw is discharging at once', () {
       put({Keys.packCurrent: 30.0}, 0);
       f.update(at(0));

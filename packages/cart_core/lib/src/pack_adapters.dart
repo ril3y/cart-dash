@@ -2,10 +2,11 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'pack_fusion.dart';
 
-/// Fresh value of [key], or null.
-Signal? _fresh(PackBusRead read, String key) {
+/// The value of [key] when it is fresh (or, with [stale], when it is
+/// stale: the last known), else null.
+Signal? _pick(PackBusRead read, String key, bool stale) {
   final s = read(key);
-  return s != null && s.isFresh && s.value != null ? s : null;
+  return s != null && s.isStale == stale && s.value != null ? s : null;
 }
 
 /// The newest of [signals] (time, quality, source of the reading).
@@ -34,6 +35,11 @@ Signal? _newest(Iterable<Signal?> signals) {
 /// step (load, or a long gap such as a wake) comes with a current change
 /// or repeats. After [spikeReset] without a reading the next one is taken
 /// as it is.
+///
+/// With `ctrl.link` `off` (cable there, controller silent: key off) or
+/// `none` (no cable) it says nothing at all, not even its last values:
+/// there is no controller to have read them from (as the dash blanks the
+/// controller's own figures then).
 class ControllerPackAdapter implements PackAdapter {
   ControllerPackAdapter({
     this.spikeVolts = 3,
@@ -54,8 +60,12 @@ class ControllerPackAdapter implements PackAdapter {
   PackRole get role => PackRole.controller;
 
   @override
-  List<String> get inputs =>
-      const [Keys.packVoltage, Keys.packCurrent, Keys.packSocPct];
+  List<String> get inputs => const [
+        Keys.packVoltage,
+        Keys.packCurrent,
+        Keys.packSocPct,
+        Keys.ctrlLink
+      ];
 
   /// [v] measured at [at], with the draw [a] beside it: accepted, or the
   /// last good voltage while it waits for confirmation.
@@ -81,10 +91,17 @@ class ControllerPackAdapter implements PackAdapter {
   }
 
   @override
-  PackReading? read(PackBusRead read, DateTime now) {
-    final v = _fresh(read, Keys.packVoltage);
-    final a = _fresh(read, Keys.packCurrent);
-    final soc = _fresh(read, Keys.packSocPct);
+  PackReading? read(PackBusRead read, DateTime now) => _read(read, false);
+
+  @override
+  PackReading? lastKnown(PackBusRead read) => _read(read, true);
+
+  PackReading? _read(PackBusRead read, bool stale) {
+    final link = read(Keys.ctrlLink)?.value;
+    if (link == 'off' || link == 'none') return null;
+    final v = _pick(read, Keys.packVoltage, stale);
+    final a = _pick(read, Keys.packCurrent, stale);
+    final soc = _pick(read, Keys.packSocPct, stale);
     final s = _newest([v, a, soc]);
     if (s == null) return null;
     final draw = a?.asDouble;
@@ -93,8 +110,13 @@ class ControllerPackAdapter implements PackAdapter {
       at: s.timestamp,
       source: s.source,
       quality: s.quality,
-      voltage: volts == null ? null : _voltage(volts, draw, v!.timestamp),
-      current: draw == null ? null : -draw,
+      voltage: volts == null
+          ? null
+          : stale
+              ? (_ok?.$1 ?? volts)
+              : _voltage(volts, draw, v!.timestamp),
+      // 0 stays 0 (not −0.0, which prints as "-0.0").
+      current: draw == null ? null : (draw == 0 ? 0.0 : -draw),
       soc: soc?.asDouble,
       socKind: SocKind.estimated,
     );
@@ -128,8 +150,13 @@ class ChargerPackAdapter implements PackAdapter {
       ];
 
   @override
-  PackReading? read(PackBusRead read, DateTime now) {
-    final signals = {for (final k in inputs) k: _fresh(read, k)};
+  PackReading? read(PackBusRead read, DateTime now) => _read(read, false);
+
+  @override
+  PackReading? lastKnown(PackBusRead read) => _read(read, true);
+
+  PackReading? _read(PackBusRead read, bool stale) {
+    final signals = {for (final k in inputs) k: _pick(read, k, stale)};
     final s = _newest(signals.values);
     if (s == null) return null;
     double? n(String k) => signals[k]?.asDouble;

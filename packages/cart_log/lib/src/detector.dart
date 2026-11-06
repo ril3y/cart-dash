@@ -1,5 +1,6 @@
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'extras.dart';
 import 'model.dart';
 import 'store.dart';
 
@@ -55,29 +56,32 @@ abstract interface class SessionDetector {
   void persist();
 }
 
-/// Detects charges from the charger's bus keys.
+/// Detects charges from the pack model (`battery.*`), whatever sees the
+/// charge: a charger, a BMS, a shunt, or a controller that measures the
+/// current going in.
 ///
-/// - **Opens** when the charger reports (fresh) charging and AC is not
-///   reported absent. Started at the charger's own count when the head unit
-///   arrives mid-charge (`charger.minutes_charging`: start = now − minutes,
-///   as charger-kit's `ChargeCycle`), else when first seen.
-/// - **Closes** on charge complete (not charging, AC present) or AC
-///   unplugged (`charger.ac_present` false), after [closeDebounce] so one
-///   odd reading doesn't end a charge; the end is when it was first seen
-///   not charging.
-/// - **Link lost** (no fresh charger data, e.g. a BLE blip, or the charger
-///   losing power when unplugged): the session stays open for [lostGrace],
+/// - **Opens** when `battery.state` is (fresh) `charging` and a charger is
+///   not reported unplugged (`battery.plugged` false). Started at the
+///   device's own count when the head unit arrives mid-charge
+///   (`battery.charge_minutes`: start = now − minutes, as charger-kit's
+///   `ChargeCycle`), else when first seen.
+/// - **Closes** once it is not charging any more: complete, or unplugged
+///   when `battery.plugged` says so, after [closeDebounce] so one odd
+///   reading doesn't end a charge; the end is when it was first seen not
+///   charging.
+/// - **Link lost** (no fresh state, e.g. a BLE blip, or the charger losing
+///   power when unplugged): the session stays open for [lostGrace],
 ///   then closes at the last time it was seen (`lost`). If the same charge
 ///   shows up again within [resumeGap] it is reopened, not duplicated.
 /// - **App restart:** a session left open in the store is resumed on the
-///   first fresh status when the charger is still charging, it was last seen
-///   within [resumeGap] and the charger's implied start agrees within
+///   first fresh status when it is still charging, it was last seen
+///   within [resumeGap] and the device's implied start agrees within
 ///   [startTolerance]; otherwise it is closed where it was last seen and, if
 ///   charging, a new one opens.
 /// - A charge whose implied start jumps later than the open one's (a new
 ///   charge began while the head unit was away) replaces it.
 ///
-/// Simulated data is kept apart (`sim` sessions), and the simulator's
+/// Simulated data is kept apart (`sim` sessions), and a simulated
 /// minutes-charging count is ignored: the charging script compresses an
 /// 8 h charge into minutes, so it would date the start hours back.
 class ChargeDetector implements SessionDetector {
@@ -104,21 +108,15 @@ class ChargeDetector implements SessionDetector {
 
   @override
   List<String> get signals => const [
-        Keys.chargerVolts,
-        Keys.chargerAmps,
-        Keys.chargerStage,
-        Keys.chargerPhase,
-        Keys.chargerAmpHours,
-        Keys.chargerSocPct,
-        Keys.chargerMinutesLeft,
-        Keys.chargerAcVolts,
-        Keys.chargerAcPresent,
-        Keys.chargerBatteryTempC,
-        Keys.chargerCharging,
-        // From the controller, when its link is up during the charge.
-        Keys.packVoltage,
-        Keys.packCurrent,
-        Keys.packSocPct,
+        Keys.batteryVoltage,
+        Keys.batteryCurrent,
+        Keys.batteryState,
+        Keys.batteryPlugged,
+        Keys.batteryStage,
+        Keys.batteryChargeAh,
+        Keys.batterySocPct,
+        Keys.batteryTempC,
+        ...ChargerExtras.keys,
       ];
 
   SessionRecord? _current;
@@ -165,8 +163,8 @@ class ChargeDetector implements SessionDetector {
   @override
   List<SessionEvent> update(BusRead read, DateTime now) {
     final events = <SessionEvent>[];
-    final c = read(Keys.chargerCharging);
-    final fresh = c != null && c.isFresh && c.asBool != null;
+    final c = read(Keys.batteryState);
+    final fresh = c != null && c.isFresh && c.asString != null;
     if (!fresh) {
       final open = _current;
       if (open != null &&
@@ -184,11 +182,11 @@ class ChargeDetector implements SessionDetector {
       return s != null && s.isFresh ? s.asDouble : null;
     }
 
-    final acSig = read(Keys.chargerAcPresent);
-    final ac = acSig != null && acSig.isFresh ? acSig.asBool : null;
-    final charging = c.asBool!;
+    final plugSig = read(Keys.batteryPlugged);
+    final ac = plugSig != null && plugSig.isFresh ? plugSig.asBool : null;
+    final charging = c.value == 'charging';
     final active = charging && (ac ?? true);
-    final minutes = sim ? null : freshNum(Keys.chargerMinutesCharging);
+    final minutes = sim ? null : freshNum(Keys.batteryChargeMinutes);
     final implied = active && minutes != null && minutes >= 0
         ? now.subtract(Duration(seconds: (minutes * 60).round()))
         : null;
@@ -236,7 +234,7 @@ class ChargeDetector implements SessionDetector {
         startedAt: fromCount ? implied : now,
         startKnown: implied != null || _sawIdle,
         lastSeenAt: now,
-        startSoc: _sawIdle || young ? freshNum(Keys.chargerSocPct) : null,
+        startSoc: _sawIdle || young ? freshNum(Keys.batterySocPct) : null,
       ));
       _savedAt = now;
       _pendingSince = null;
@@ -258,7 +256,7 @@ class ChargeDetector implements SessionDetector {
     if (implied != null &&
         open.startKnown &&
         implied.difference(open.startedAt) > startTolerance) {
-      // The charger's count restarted: a new charge began while we were
+      // The device's count restarted: a new charge began while we were
       // away. End the old one where it was last seen; open the new one.
       _close(open.lastSeenAt, EndReasons.replaced, events);
       return [...events, ...update(read, now)];

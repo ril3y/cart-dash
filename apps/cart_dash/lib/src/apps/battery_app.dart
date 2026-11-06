@@ -232,24 +232,24 @@ class _PackFacts extends StatelessWidget {
     return Row(children: [
       Expanded(
         child: SmoothNumber(
-          value: bus.number(Keys.packVoltage),
-          snap: bus.stale(Keys.packVoltage),
+          value: bus.number(Keys.batteryVoltage),
+          snap: bus.stale(Keys.batteryVoltage),
           snapDelta: kSnapVolts,
           builder: (context, v) => Fact(
               label: 'Pack',
               value: v == null ? null : '${fixed(v, 1)} V',
               valueKey: const Key('battery.packV'),
-              stale: bus.stale(Keys.packVoltage)),
+              stale: bus.stale(Keys.batteryVoltage)),
         ),
       ),
       Expanded(
         child: SmoothNumber(
-          value: bus.number(Keys.packCurrent),
-          snap: bus.stale(Keys.packCurrent),
+          value: bus.drawAmps,
+          snap: bus.stale(Keys.batteryCurrent),
           builder: (context, a) => Fact(
               label: 'Current',
               value: a == null ? null : '${fixed(a)} A',
-              stale: bus.stale(Keys.packCurrent)),
+              stale: bus.stale(Keys.batteryCurrent)),
         ),
       ),
     ]);
@@ -366,8 +366,8 @@ class BatteryWidget extends StatelessWidget {
     final bus = context.bus;
     return BatteryHealthLoader(builder: (context, snap) {
       final v = snap.hasError ? null : snap.data;
-      final volts = fixed(bus.number(Keys.packVoltage), 1);
-      final amps = fixed(bus.number(Keys.packCurrent), 1);
+      final volts = fixed(bus.number(Keys.batteryVoltage), 1);
+      final amps = fixed(bus.drawAmps, 1);
       return Glance(
         label: 'Battery',
         figure: v?.grade ?? '—',
@@ -384,8 +384,8 @@ class BatteryWidget extends StatelessWidget {
             ? Glance.column([
                 glanceLine(context, '${volts ?? '—'} V · ${amps ?? '—'} A',
                     key: const Key('widget.battery.pack'),
-                    color: bus.stale(Keys.packVoltage) ||
-                            bus.stale(Keys.packCurrent)
+                    color: bus.stale(Keys.batteryVoltage) ||
+                            bus.stale(Keys.batteryCurrent)
                         ? context.palette.textFaint
                         : null),
                 if (v != null)

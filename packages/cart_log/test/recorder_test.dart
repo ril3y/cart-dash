@@ -36,40 +36,41 @@ void main() {
   void charge(int from, int to) {
     for (var s = from; s <= to; s++) {
       put({
-        Keys.chargerCharging: true,
-        Keys.chargerAcPresent: true,
-        Keys.chargerStage: s < 60 ? 'bulk' : 'absorb',
-        Keys.chargerVolts: 50 + 0.01 * s,
-        Keys.chargerAmps: 10.0,
-        Keys.chargerAmpHours: 10.0 * s / 3600,
-        Keys.chargerMinutesCharging: s ~/ 60,
+        Keys.batteryState: 'charging',
+        Keys.batteryPlugged: true,
+        Keys.batteryStage: s < 60 ? 'bulk' : 'absorb',
+        Keys.batteryVoltage: 50 + 0.01 * s,
+        Keys.batteryCurrent: 10.0,
+        Keys.batteryChargeAh: 10.0 * s / 3600,
+        Keys.batteryChargeMinutes: s ~/ 60,
       }, s);
       rec.tick(at(s));
     }
   }
 
   test('records nothing while no session is open', () {
-    put({Keys.chargerCharging: false, Keys.chargerVolts: 52.0}, 0);
+    put({Keys.batteryState: 'resting', Keys.batteryVoltage: 52.0}, 0);
     for (var s = 0; s < 20; s++) {
       rec.tick(at(s));
     }
     expect(store.counts().samples, 0);
   });
 
-  test('records the curve every 5 s while charging, writes in batches', () {
-    put({Keys.chargerCharging: false}, 0);
+  test('records the curve every 2 s while charging, writes in batches', () {
+    put({Keys.batteryState: 'resting'}, 0);
     rec.tick(at(0));
     charge(1, 120);
     rec.flush();
     final s = store.samples(
-        [Keys.chargerVolts, Keys.chargerAmps, Keys.chargerStage],
+        [Keys.batteryVoltage, Keys.batteryCurrent, Keys.batteryStage],
         at(0),
         at(200));
-    // Volts drift 0.05 V per 5 s (under the 0.2 V deadband): every 5 s.
-    expect(s[Keys.chargerVolts]!.length, inInclusiveRange(23, 25));
-    expect(s[Keys.chargerAmps]!.length, inInclusiveRange(23, 25));
+    // Volts drift 0.02 V per 2 s (under the 0.1 V deadband): the pack's
+    // 2 s heartbeat, for volts and the steady amps alike.
+    expect(s[Keys.batteryVoltage]!.length, inInclusiveRange(59, 61));
+    expect(s[Keys.batteryCurrent]!.length, inInclusiveRange(59, 61));
     // Stage: first value, the change at 60 s, then the 1 min heartbeat.
-    expect([for (final p in s[Keys.chargerStage]!) p.text],
+    expect([for (final p in s[Keys.batteryStage]!) p.text],
         ['bulk', 'absorb', 'absorb']);
     expect(changes.where((c) => c.samples.isNotEmpty).length, lessThan(30),
         reason: 'batched, not per sample');
@@ -77,27 +78,27 @@ void main() {
 
   test('a jump past the deadband is recorded at once', () {
     charge(0, 10);
-    final before = store
-        .samples([Keys.chargerAmps], at(0), at(100))[Keys.chargerAmps]!.length;
-    put({Keys.chargerAmps: 2.0}, 11.5);
+    final before = store.samples(
+        [Keys.batteryCurrent], at(0), at(100))[Keys.batteryCurrent]!.length;
+    put({Keys.batteryCurrent: 2.0}, 11.5);
     rec.tick(at(11.5));
     rec.flush(at(11.5));
-    final after =
-        store.samples([Keys.chargerAmps], at(0), at(100))[Keys.chargerAmps]!;
+    final after = store
+        .samples([Keys.batteryCurrent], at(0), at(100))[Keys.batteryCurrent]!;
     expect(after.length, before + 1);
     expect(after.last.value, 2.0);
   });
 
   test('a reading from just before the open is stamped at the start', () {
     put({
-      Keys.chargerCharging: true,
-      Keys.chargerAcPresent: true,
-      Keys.chargerStage: 'bulk',
+      Keys.batteryState: 'charging',
+      Keys.batteryPlugged: true,
+      Keys.batteryStage: 'bulk',
     }, 0.4);
     rec.tick(at(1));
     final s = rec.current(SessionTypes.charge)!;
-    final stage = store.samples([Keys.chargerStage], s.startedAt, at(10));
-    expect(stage[Keys.chargerStage]!.single.at, s.startedAt);
+    final stage = store.samples([Keys.batteryStage], s.startedAt, at(10));
+    expect(stage[Keys.batteryStage]!.single.at, s.startedAt);
   });
 
   test('stale values are not recorded', () {
@@ -112,10 +113,10 @@ void main() {
   });
 
   test('close stores the summary metrics', () {
-    put({Keys.chargerCharging: false}, 0);
+    put({Keys.batteryState: 'resting'}, 0);
     rec.tick(at(0));
     charge(1, 600);
-    put({Keys.chargerCharging: false, Keys.chargerAcPresent: true}, 601);
+    put({Keys.batteryState: 'resting', Keys.batteryPlugged: true}, 601);
     for (var s = 601; s <= 620; s++) {
       rec.tick(at(s));
     }
@@ -134,10 +135,10 @@ void main() {
   test('dispose flushes buffered samples and leaves the session open', () {
     final mem = MemoryLogStore();
     final r = Recorder(mem)..attach(bus);
-    put({Keys.chargerCharging: true, Keys.chargerAmps: 10.0}, 1);
+    put({Keys.batteryState: 'charging', Keys.batteryCurrent: 10.0}, 1);
     r.tick(at(1));
     final n = mem.counts().samples;
-    put({Keys.chargerAmps: 3.0}, 3);
+    put({Keys.batteryCurrent: 3.0}, 3);
     r.tick(at(3));
     expect(mem.counts().samples, n, reason: 'still buffered');
     r.dispose();
@@ -149,15 +150,15 @@ void main() {
     final file = SqliteLogStore.memory();
     final r1 = Recorder(file);
     r1.attach(bus);
-    put({Keys.chargerCharging: false}, 0);
+    put({Keys.batteryState: 'resting'}, 0);
     r1.tick(at(0));
     for (var s = 1; s <= 60; s++) {
       put({
-        Keys.chargerCharging: true,
-        Keys.chargerAcPresent: true,
-        Keys.chargerVolts: 55.0,
-        Keys.chargerAmps: 12.0,
-        Keys.chargerMinutesCharging: s ~/ 60
+        Keys.batteryState: 'charging',
+        Keys.batteryPlugged: true,
+        Keys.batteryVoltage: 55.0,
+        Keys.batteryCurrent: 12.0,
+        Keys.batteryChargeMinutes: s ~/ 60
       }, s);
       r1.tick(at(s));
     }
@@ -170,11 +171,11 @@ void main() {
     final r2 = Recorder(file, clock: () => at(90));
     r2.attach(bus);
     put({
-      Keys.chargerCharging: true,
-      Keys.chargerAcPresent: true,
-      Keys.chargerVolts: 55.1,
-      Keys.chargerAmps: 12.0,
-      Keys.chargerMinutesCharging: 1
+      Keys.batteryState: 'charging',
+      Keys.batteryPlugged: true,
+      Keys.batteryVoltage: 55.1,
+      Keys.batteryCurrent: 12.0,
+      Keys.batteryChargeMinutes: 1
     }, 90);
     r2.tick(at(90));
     expect(r2.current(SessionTypes.charge)!.id, id);

@@ -33,11 +33,24 @@ void main() {
       writer.put(key, v, quality: SignalQuality.live, source: 't', at: now());
 
   /// Starts an estimator over a fresh bus at 2026-10-27 08:00.
-  void begin(FakeAsync a, {MemoryStore? store, PackModel pack = owner}) {
+  void begin(FakeAsync a,
+      {MemoryStore? store, PackModel pack = owner, PackAdapter? device}) {
     async = a;
     now = a.getClock(DateTime(2026, 10, 27, 8)).now;
     bus = VehicleBus();
     writer = bus.claimWriter();
+    // The devices' keys reach the estimate through the pack model, as on
+    // the cart.
+    PackFusion(
+            bus: bus,
+            writer: writer,
+            adapters: [
+              if (device != null) device,
+              const ChargerPackAdapter(),
+              ControllerPackAdapter()
+            ],
+            clock: now)
+        .start();
     est = BatteryEstimator(
         bus: bus, writer: writer, pack: pack, store: store, clock: now);
     unawaited(est.start());
@@ -53,6 +66,18 @@ void main() {
       put(Keys.packCurrent, amps);
       step();
     }
+  }
+
+  /// A charger plugged in and charging at [amps], held long enough for
+  /// the pack model to call it a charge. Returns the estimate then.
+  double? startCharge({double ah = 0, double amps = 20}) {
+    put(Keys.chargerAcPresent, true);
+    put(Keys.chargerCharging, true);
+    put(Keys.chargerAmps, amps);
+    put(Keys.chargerAmpHours, ah);
+    step(const Duration(seconds: 11));
+    expect(bus.value(Keys.batteryState), 'charging');
+    return est.soc;
   }
 
   /// The estimate itself (the bus has it rounded, every 5 s).
@@ -92,7 +117,8 @@ void main() {
       // 66 A for a minute = 1.1 Ah = 1 %.
       drive(66, 60);
       expect(soc(), closeTo(79, .1));
-      // Regen puts some back.
+      // Regen puts some back (moving: regen is never a charge).
+      put(Keys.speedMph, 12.0);
       drive(-33, 60);
       expect(soc(), closeTo(79.5, .1));
       // The reading goes quiet (link lost, key off): the last current
@@ -118,16 +144,14 @@ void main() {
     fakeAsync((a) {
       begin(a);
       seedBdi(50);
-      put(Keys.chargerCharging, true);
-      put(Keys.chargerAmpHours, 0.0);
-      step();
+      final s0 = startCharge()!;
       put(Keys.chargerAmpHours, 11.0);
       step();
       // 11 Ah x 0.85 = 9.35 Ah = 8.5 %.
-      expect(soc(), closeTo(58.5, .05));
+      expect(soc(), closeTo(s0 + 8.5, .05));
       // The controller's own idle draw is not counted while charging.
       drive(5, 30);
-      expect(soc(), closeTo(58.5, .05));
+      expect(soc(), closeTo(s0 + 8.5, .05));
       put(Keys.chargerAmpHours, 90.0);
       step();
       expect(soc(), 99);
@@ -158,13 +182,74 @@ void main() {
     fakeAsync((a) {
       begin(a);
       seedBdi(40);
-      put(Keys.chargerCharging, true);
-      put(Keys.chargerAmpHours, 30.0);
-      step();
-      expect(soc(), 40, reason: 'the first reading is the baseline');
+      final s0 = startCharge(ah: 30)!;
+      expect(s0, closeTo(40, .1), reason: 'the first reading is the baseline');
       put(Keys.chargerAmpHours, 2.2);
       step();
-      expect(soc(), closeTo(40 + 2.2 * .85 / 1.1, .05));
+      expect(soc(), closeTo(s0 + 2.2 * .85 / 1.1, .05));
+    });
+  });
+
+  group('no device names', () {
+    test('a measured SOC is passed through, 100 is full', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a,
+            device: bms,
+            pack: const PackModel(
+                chemistry: PackChemistry.lithium,
+                nominalV: 51.2,
+                ratedAh: 100,
+                usableFraction: .9));
+        void push(double soc) => bms.push(PackReading(
+            at: now(),
+            source: 'bms.test',
+            voltage: 53,
+            current: 0,
+            soc: soc,
+            socKind: SocKind.measured));
+        push(64);
+        step();
+        expect(soc(), 64);
+        step(const Duration(seconds: 5));
+        expect(bus.value(Keys.batterySocSource), 'bms');
+        expect(bus.value(Keys.batterySocAnchor), 'measured');
+        push(100);
+        step();
+        expect(soc(), 100);
+        expect(bus.value(Keys.batterySocAnchor), 'full');
+      });
+    });
+
+    test(
+        'a charge with no stages is full by taper (current under taperC at '
+        'the absorption voltage, held)', () {
+      fakeAsync((a) {
+        // A shunt and a charger that says nothing: only V and A.
+        final shunt = PushedPackAdapter(PackRole.shunt);
+        begin(a, device: shunt);
+        seedBdi(60);
+        void push(double v, double amps) => shunt.push(PackReading(
+            at: now(), source: 'shunt.test', voltage: v, current: amps));
+        for (var i = 0; i < 60; i++) {
+          push(56, 20);
+          step(const Duration(seconds: 1));
+        }
+        expect(bus.value(Keys.batteryState), 'charging');
+        expect(soc(), lessThan(99.1));
+        // 220 Ah x 0.02 = 4.4 A at 2.40 V/cell x 24 = 57.6 V.
+        for (var i = 0; i < 4 * 60; i++) {
+          push(58.2, 4);
+          step(const Duration(seconds: 1));
+        }
+        expect(soc(), lessThan(100), reason: 'not held long enough yet');
+        for (var i = 0; i < 70; i++) {
+          push(58.2, 4);
+          step(const Duration(seconds: 1));
+        }
+        expect(soc(), 100);
+        expect(bus.value(Keys.batterySocAnchor), 'full');
+      });
     });
   });
 
@@ -174,6 +259,7 @@ void main() {
         begin(a);
         put(Keys.packSocPct, 87.5);
         step(const Duration(seconds: 5));
+        put(Keys.chargerAcPresent, true);
         put(Keys.chargerSocPct, 60);
         step(const Duration(seconds: 30));
         expect(soc(), 60);
@@ -186,6 +272,7 @@ void main() {
         begin(a);
         seedBdi(87.5);
         expect(bus.value(Keys.batterySocAnchor), 'controller');
+        put(Keys.chargerAcPresent, true);
         put(Keys.chargerSocPct, 60);
         step();
         expect(soc(), 60);

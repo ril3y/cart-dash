@@ -89,7 +89,7 @@ void main() {
   });
 
   test("the profile's current sign is applied", () {
-    const inv = TripAnalyzer(invertCurrent: true);
+    const inv = TripAnalyzer(legacy: LegacyPackMap(invertPackCurrent: true));
     final m = inv.summarize(trip(100), {
       Keys.packVoltage: every(100, (_) => 50, step: 10),
       Keys.packCurrent: every(100, (_) => -30, step: 10),

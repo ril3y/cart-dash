@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'charge_summary.dart' show SessionAnalyzer;
+import 'legacy.dart';
 import 'model.dart';
 import 'trip_detector.dart';
 
@@ -55,8 +56,9 @@ abstract final class TripMetrics {
 
 const double _mPerMile = 1609.344;
 
-/// Sums up a trip. Pure; [invertCurrent] is the cart profile's
-/// `invertPackCurrent` (draw positive, regen negative after it).
+/// Sums up a trip from the pack model (`battery.*`: whatever measures the
+/// pack, a controller, a BMS or a shunt) and the motion and controller
+/// keys. Pure. Draw is −`battery.current`.
 ///
 /// **Energy** is V × A over time with each recorded value held until its
 /// next sample (the recorder writes a value again once it moves past its
@@ -65,16 +67,19 @@ const double _mPerMile = 1609.344;
 /// (the link was down), not a flat line. Draw and regen are summed apart.
 class TripAnalyzer implements SessionAnalyzer {
   const TripAnalyzer({
-    this.invertCurrent = false,
     this.maxGap = const Duration(seconds: 30),
     this.loadAmps = 20,
     this.restAmps = 5,
     this.stepAmps = 30,
     this.stepWithin = const Duration(seconds: 2),
     this.minSteps = 5,
+    this.legacy = const LegacyPackMap(),
   });
 
-  final bool invertCurrent;
+  /// Reads trips recorded before `battery.*` (v1: the controller's
+  /// `pack.*`, with the profile's sign).
+  final LegacyPackMap legacy;
+
   final Duration maxGap;
   final double loadAmps;
   final double restAmps;
@@ -94,41 +99,38 @@ class TripAnalyzer implements SessionAnalyzer {
   int get version => 1;
 
   @override
-  List<String> get inputs => const [
+  List<String> get inputs => LegacyPackMap.withSources(type, const [
         Keys.speedMph,
-        Keys.packVoltage,
-        Keys.packCurrent,
+        Keys.batteryVoltage,
+        Keys.batteryCurrent,
         Keys.batterySocPct,
-        Keys.packSocPct,
         Keys.ctrlMotorTempC,
         Keys.ctrlIgbtTempC,
         Keys.ctrlBoardTempC,
         Keys.ctrlOdometerKm,
         Keys.gpsLat,
         Keys.gpsLon,
-      ];
+      ]);
 
   @override
   Map<String, double> summarize(
     SessionRecord session,
-    Map<String, List<SamplePoint>> samples,
+    Map<String, List<SamplePoint>> recorded,
   ) {
+    final samples = legacy.resolve(type, recorded);
     final end = session.endedAt ?? session.lastSeenAt;
     List<SamplePoint> nums(String k) => [
           for (final p in samples[k] ?? const <SamplePoint>[])
             if (p.value != null) p,
         ];
-    final volts = nums(Keys.packVoltage);
+    final volts = nums(Keys.batteryVoltage);
+    // Draw positive, regen negative, for the sums below.
     final amps = [
-      for (final p in nums(Keys.packCurrent))
-        SamplePoint(p.at, value: invertCurrent ? -p.value! : p.value),
+      for (final p in nums(Keys.batteryCurrent))
+        SamplePoint(p.at, value: -p.value!),
     ];
     final speed = nums(Keys.speedMph);
-    // SOC from the dash's own estimate when the trip recorded it; the
-    // controller's BDI (frozen at 87.5 on the owner's cart, 2026-11-06)
-    // only for trips from before it was recorded.
-    final est = nums(Keys.batterySocPct);
-    final soc = est.isNotEmpty ? est : nums(Keys.packSocPct);
+    final soc = nums(Keys.batterySocPct);
     final m = <String, double>{
       TripMetrics.durationS:
           end.difference(session.startedAt).inMilliseconds / 1000,
@@ -192,11 +194,9 @@ class TripAnalyzer implements SessionAnalyzer {
       }
     }
 
-    // The stored start may be the BDI (no estimate yet at the start): with
-    // estimate samples, start and end both come from them.
-    final s0 = est.isNotEmpty
-        ? est.first.value
-        : session.startSoc ?? (soc.isEmpty ? null : soc.first.value);
+    // The stored start may be from before the estimate was seeded: with
+    // SOC samples, start and end both come from them.
+    final s0 = soc.isNotEmpty ? soc.first.value : session.startSoc;
     if (s0 != null) m[TripMetrics.socStart] = s0;
     if (soc.isNotEmpty) m[TripMetrics.socEnd] = soc.last.value!;
     for (final (k, name) in const [
@@ -338,13 +338,13 @@ class TripGap {
 abstract final class TripCapabilities {
   /// What cannot be shown, given [has] (key → available).
   static List<TripGap> gaps(bool Function(String key) has) => [
-        if (!has(Keys.packCurrent))
+        if (!has(Keys.batteryCurrent))
           const TripGap(
             'current',
             'No pack current: no energy, regen, Wh/mi, Ah, peak current '
                 'or pack resistance',
           ),
-        if (!has(Keys.packVoltage))
+        if (!has(Keys.batteryVoltage))
           const TripGap(
             'voltage',
             'No pack voltage: no energy, Wh/mi, voltage sag or pack '
@@ -358,7 +358,8 @@ abstract final class TripCapabilities {
             'distance',
             'No odometer and no GPS: no distance, so no Wh/mi',
           ),
-        if (!has(Keys.packSocPct)) const TripGap('soc', 'No state of charge'),
+        if (!has(Keys.batterySocPct))
+          const TripGap('soc', 'No state of charge'),
         if (!has(Keys.ctrlMotorTempC) && !has(Keys.ctrlIgbtTempC))
           const TripGap('temps', 'No motor or controller temperature'),
         if (!has(Keys.gpsLat) || !has(Keys.gpsLon))

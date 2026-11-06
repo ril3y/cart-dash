@@ -38,17 +38,19 @@ class TripEntry {
 /// Notifies when samples are written (every few seconds while charging)
 /// and when a session opens or closes, never per bus update.
 class SessionLog extends ChangeNotifier {
-  /// [invertPackCurrent]: the cart profile's sign for `pack.current`
-  /// (trip energy is summed with draw positive, regen negative).
+  /// [invertPackCurrent]: the cart profile's sign for `pack.current`, for
+  /// trips recorded before `battery.*` ([LegacyPackMap]; new sessions
+  /// record the pack model, signed once at the source).
   SessionLog(this.store,
       {DateTime Function()? clock,
       List<SessionDetector>? detectors,
       bool invertPackCurrent = false})
       : _now = clock ?? DateTime.now,
-        tripAnalyzer = TripAnalyzer(invertCurrent: invertPackCurrent) {
+        legacy = LegacyPackMap(invertPackCurrent: invertPackCurrent) {
+    tripAnalyzer = TripAnalyzer(legacy: legacy);
     recorder = Recorder(store,
         detectors: detectors ?? [ChargeDetector(store), TripDetector(store)],
-        analyzers: [const ChargeAnalyzer(), tripAnalyzer],
+        analyzers: [ChargeAnalyzer(legacy: legacy), tripAnalyzer],
         clock: _now,
         log: (m) => debugPrint(m));
     _sub = recorder.changes.listen(_onChange);
@@ -60,7 +62,10 @@ class SessionLog extends ChangeNotifier {
       SessionLog(MemoryLogStore(),
           clock: clock, invertPackCurrent: invertPackCurrent);
 
-  final TripAnalyzer tripAnalyzer;
+  late final TripAnalyzer tripAnalyzer;
+
+  /// Reads sessions recorded before `battery.*`.
+  final LegacyPackMap legacy;
 
   final LogStore store;
   final DateTime Function() _now;
@@ -70,8 +75,8 @@ class SessionLog extends ChangeNotifier {
 
   /// The open charge's and the open trip's samples, per key (their
   /// charts' keys).
-  late final _charge = _LiveSeries(chart.keys);
-  late final _trip = _LiveSeries(tripKeys);
+  late final _charge = _LiveSeries(SessionTypes.charge, chart.keys, legacy);
+  late final _trip = _LiveSeries(SessionTypes.trip, tripKeys, legacy);
   DateTime? _countsAt;
 
   static const chart = ChartSpec.charge;
@@ -212,11 +217,14 @@ class SessionLog extends ChangeNotifier {
   }
 
   /// A session's samples for [spec] (detail view); [keys] instead of the
-  /// spec's when given.
+  /// spec's when given. A session recorded before `battery.*` has those
+  /// series filled from the keys it did record ([LegacyPackMap]).
   Map<String, List<SamplePoint>> samplesFor(SessionRecord s,
       {ChartSpec spec = chart, Iterable<String>? keys}) {
     try {
-      return store.samples(keys ?? spec.keys, s.startedAt, s.endedAt ?? _now());
+      final load = LegacyPackMap.withSources(s.type, keys ?? spec.keys);
+      return legacy.resolve(
+          s.type, store.samples(load, s.startedAt, s.endedAt ?? _now()));
     } on Object catch (e) {
       debugPrint('cart_log: samples failed: $e');
       return const {};
@@ -249,8 +257,11 @@ class SessionLog extends ChangeNotifier {
 /// One open session's samples of a few keys, loaded from the store when the
 /// session changes and appended as the recorder writes.
 class _LiveSeries {
-  _LiveSeries(this.keys);
+  _LiveSeries(this.type, List<String> keys, this.legacy)
+      : keys = LegacyPackMap.withSources(type, keys);
+  final String type;
   final List<String> keys;
+  final LegacyPackMap legacy;
   final Map<String, List<SamplePoint>> _by = {};
 
   /// The session the samples belong to; -1 = reload on the next read.
@@ -261,7 +272,8 @@ class _LiveSeries {
   List<SamplePoint> read(String key, SessionRecord? open, LogStore store,
       DateTime Function() now) {
     _sync(open, store, now);
-    return _by[key] ?? const [];
+    // A session opened before `battery.*` was recorded.
+    return legacy.resolve(type, _by)[key] ?? const [];
   }
 
   void _sync(SessionRecord? open, LogStore store, DateTime Function() now) {

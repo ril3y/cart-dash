@@ -86,6 +86,10 @@ abstract interface class PackAdapter {
   /// The device's reading now from fresh values only; null when it says
   /// nothing (link down, asleep).
   PackReading? read(PackBusRead read, DateTime now);
+
+  /// Its last known values (quality stale), for a field no device has
+  /// fresh: the dash greys the last value instead of blanking it.
+  PackReading? lastKnown(PackBusRead read);
 }
 
 /// For a driver that is not on the bus (a BMS or a shunt through its own
@@ -117,6 +121,24 @@ class PushedPackAdapter implements PackAdapter {
     }
     return r;
   }
+
+  @override
+  PackReading? lastKnown(PackBusRead read) {
+    final r = _last;
+    return r == null
+        ? null
+        : PackReading(
+            at: r.at,
+            source: r.source,
+            quality: SignalQuality.stale,
+            voltage: r.voltage,
+            current: r.current,
+            plugged: r.plugged,
+            stage: r.stage,
+            chargeAh: r.chargeAh,
+            chargeMinutes: r.chargeMinutes,
+            tempsC: r.tempsC);
+  }
 }
 
 /// Values of `battery.state`.
@@ -138,10 +160,13 @@ abstract final class PackStates {
 ///   Each value keeps its device's source and quality.
 /// - `battery.state` from `battery.current`: `charging` once above
 ///   [chargeAmps] for [chargeAfter] while the cart is not moving (regen
-///   down a long hill is not a charge); back out once under [holdAmps] for
-///   [restAfter]; `discharging` below −[dischargeAmps]; `resting`
-///   otherwise. With no current at all, a device's own "charging" decides
-///   (a charger reporting while the controller sleeps).
+///   down a long hill is not a charge), at once when a device also says it
+///   is charging; back out once under [holdAmps] for
+///   [restAfter] (not while a device still says it is charging and nothing
+///   flows out: a charger between stages); `discharging` below
+///   −[dischargeAmps]; `resting` otherwise. With no current at all, a
+///   device's own "charging" says `charging` (a charger reporting while
+///   the controller sleeps); anything else is unknown (stale).
 /// - `battery.charge_ah`: the device's counter when one has it, else the
 ///   charge current counted from where it first rose above [chargeAmps]
 ///   (source [countSource]).
@@ -189,6 +214,7 @@ class PackFusion {
   Timer? _timer;
 
   final _readings = <PackRole, PackReading>{};
+  List<PackReading> _stale = const [];
   String? _state;
   DateTime? _overSince, _underSince, _countedTo;
   double _countedAh = 0;
@@ -238,6 +264,14 @@ class PackFusion {
       ranked.add((_rank(a.role, r), a.role, r));
     }
     ranked.sort((a, b) => b.$1.compareTo(a.$1));
+    // Last known values, by plain rank, for what nobody has fresh.
+    final stale = <PackReading>[
+      for (final a in [
+        ...adapters
+      ]..sort((x, y) => (ranks[y.role] ?? 0).compareTo(ranks[x.role] ?? 0)))
+        if (a.lastKnown(_bus.latest) case final r?) r
+    ];
+    _stale = stale;
 
     (PackReading, T)? pick<T>(T? Function(PackReading r) f) {
       for (final (_, _, r) in ranked) {
@@ -297,6 +331,25 @@ class PackFusion {
     }
   }
 
+  (PackReading, Object)? _lastKnown(String key) {
+    Object? field(PackReading r) => switch (key) {
+          Keys.batteryVoltage => r.voltage,
+          Keys.batteryCurrent => r.current,
+          Keys.batteryPlugged => r.plugged,
+          Keys.batteryStage => r.stage,
+          Keys.batteryChargeAh => r.chargeAh,
+          Keys.batteryChargeMinutes => r.chargeMinutes,
+          Keys.batteryTempC =>
+            r.tempsC.isEmpty ? null : r.tempsC.reduce((a, b) => a > b ? a : b),
+          _ => null,
+        };
+    for (final r in _stale) {
+      final v = field(r);
+      if (v != null) return (r, v);
+    }
+    return null;
+  }
+
   void _decideState(
       (PackReading, double)? amps, (PackReading, bool)? hint, DateTime now) {
     final speed = _bus.latest(Keys.speedMph);
@@ -311,7 +364,12 @@ class PackFusion {
       // Count the charge from where the current first rose, so the 10 s
       // before it is called a charge are in it.
       final countFrom = _countedTo;
-      if (_overSince != null && countFrom != null && a > 0) {
+      // Only a current measured lately: a held reading of a link that has
+      // gone quiet is not a charge.
+      if (_overSince != null &&
+          countFrom != null &&
+          a > 0 &&
+          now.difference(r.at) <= maxStep) {
         final dt = now.difference(countFrom);
         if (dt > Duration.zero && dt <= maxStep) {
           _countedAh += a * dt.inMicroseconds / Duration.microsecondsPerHour;
@@ -335,24 +393,32 @@ class PackFusion {
       final idle =
           a < -dischargeAmps ? PackStates.discharging : PackStates.resting;
       if (was == PackStates.charging) {
+        // A device that still says it charges holds a charge through a
+        // quiet spell (a charger between stages) unless current flows out.
+        final held = (hint?.$2 ?? false) && a >= -dischargeAmps;
         final under = _underSince;
-        final out =
-            moving || (under != null && now.difference(under) >= restAfter);
+        final out = moving ||
+            (!held && under != null && now.difference(under) >= restAfter);
         next = out ? idle : PackStates.charging;
       } else {
+        // A device that says it charges, with the current to show it,
+        // needs no wait (the wait is for regen, which no device calls a
+        // charge).
         final o = _overSince;
-        next = o != null && now.difference(o) >= chargeAfter
+        final said = (hint?.$2 ?? false) && over;
+        next = said || (o != null && now.difference(o) >= chargeAfter)
             ? PackStates.charging
             : idle;
       }
       if (next != PackStates.charging && !over) _overSince = null;
     } else {
       _overSince = _underSince = _countedTo = null;
-      if (hint != null) {
-        final (r, charging) = hint;
-        from = r;
-        if (charging && was != PackStates.charging) _countedAh = 0;
-        next = charging ? PackStates.charging : PackStates.resting;
+      // Only "charging" is news: an idle charger does not know whether
+      // the pack is resting or being drawn from.
+      if (hint != null && hint.$2) {
+        from = hint.$1;
+        if (was != PackStates.charging) _countedAh = 0;
+        next = PackStates.charging;
       }
     }
     if (next == null || from == null) {
@@ -364,13 +430,27 @@ class PackFusion {
         quality: from.quality, source: from.source, at: from.at);
   }
 
-  /// Publishes [v] with its device's source, quality and time; with no
-  /// value, the last one goes stale.
+  /// Publishes [v] with its device's source, quality and time. With no
+  /// fresh value: a device's last known one, stale (the dash greys it);
+  /// when no device has even that, nothing is known (null, stale).
   void _put(String key, (PackReading, Object?)? v) {
     if (v == null || v.$2 == null) {
-      final last = _bus.latest(key);
-      if (last != null && last.isFresh) _writer.publish(last.toStale());
       if (key == Keys.batteryState) _state = null;
+      final last = _bus.latest(key);
+      final old = _lastKnown(key);
+      if (old != null) {
+        final (r, value) = old;
+        _writer.put(key, value,
+            quality: SignalQuality.stale, source: r.source, at: r.at);
+      } else if (last != null && (last.isFresh || last.value != null)) {
+        _writer.publish(Signal(
+            key: key,
+            value: null,
+            unit: last.unit,
+            quality: SignalQuality.stale,
+            timestamp: last.timestamp,
+            source: last.source));
+      }
       return;
     }
     final (r, value) = v;

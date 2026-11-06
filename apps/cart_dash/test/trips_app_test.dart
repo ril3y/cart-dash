@@ -203,7 +203,8 @@ void main() {
                   lastSeenAt: kNow),
               samples: {
                 Keys.speedMph: at(speeds),
-                Keys.packCurrent: at([-20, 0, 60]),
+                // Into the pack: regen 20 A, then a 60 A draw.
+                Keys.batteryCurrent: at([20, 0, -60]),
               },
               end: kNow,
               live: true,

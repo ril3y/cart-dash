@@ -50,6 +50,48 @@ void main() {
     });
   });
 
+  group('socBacked', () {
+    late VehicleBus bus;
+    late BusWriter w;
+    final at = DateTime(2026, 10, 27, 9);
+    void put(String k, Object v) =>
+        w.put(k, v, quality: SignalQuality.live, source: 't', at: at);
+
+    setUp(() {
+      bus = VehicleBus();
+      w = bus.claimWriter();
+      put(Keys.batterySocPct, 63.4);
+      put(Keys.batterySocSource, 'estimate');
+    });
+
+    test('an estimate with nothing feeding it is not backed', () {
+      final m = BusModel(bus);
+      expect(m.socBacked, isFalse);
+      m.dispose();
+    });
+
+    test('any device measuring the pack backs it (a BMS, a shunt, ...)', () {
+      put(Keys.batteryCurrent, -3.2);
+      var m = BusModel(bus);
+      expect(m.socBacked, isTrue);
+      m.dispose();
+      w.markStale(namespace: Namespace.battery);
+      put(Keys.batterySocPct, 63.4);
+      put(Keys.batterySocSource, 'estimate');
+      put(Keys.batteryState, 'charging');
+      m = BusModel(bus);
+      expect(m.socBacked, isTrue);
+      m.dispose();
+    });
+
+    test('a measured SOC stands on its own', () {
+      put(Keys.batterySocSource, 'bms');
+      final m = BusModel(bus);
+      expect(m.socBacked, isTrue);
+      m.dispose();
+    });
+  });
+
   group('profile battery block', () {
     test("the bundled profile: the owner's flooded pack, no monitor", () {
       final b = loadProfile().battery;
