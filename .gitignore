@@ -12,3 +12,4 @@ art/out/**/*_rerender.png
 
 # tools/coverage.sh output
 /coverage/
+apps/cart_dash/test/failures/
