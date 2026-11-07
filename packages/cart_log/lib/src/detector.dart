@@ -72,14 +72,21 @@ abstract interface class SessionDetector {
 /// - **Link lost** (no fresh state, e.g. a BLE blip, or the charger losing
 ///   power when unplugged): the session stays open for [lostGrace],
 ///   then closes at the last time it was seen (`lost`). If the same charge
-///   shows up again within [resumeGap] it is reopened, not duplicated.
+///   shows up again within [resumeGap] it is reopened, not duplicated. So
+///   is a charge closed any other way whose device count ties the new
+///   one to it (the Lester finishes in current pulses; a head unit that
+///   restarts between two sees the charge end, then go on).
 /// - **App restart:** a session left open in the store is resumed on the
 ///   first fresh status when it is still charging, it was last seen
 ///   within [resumeGap] and the device's implied start agrees within
 ///   [startTolerance]; otherwise it is closed where it was last seen and, if
 ///   charging, a new one opens.
 /// - A charge whose implied start jumps later than the open one's (a new
-///   charge began while the head unit was away) replaces it.
+///   charge began while the head unit was away) replaces it. One whose
+///   count says it began earlier than the open one by more than
+///   [startTolerance] dates the open one back: a start the detector took
+///   from a seen idle (the controller up before the charger after a
+///   restart) was the dash's, not the charge's.
 ///
 /// Simulated data is kept apart (`sim` sessions), and a simulated
 /// minutes-charging count is ignored: the charging script compresses an
@@ -213,10 +220,13 @@ class ChargeDetector implements SessionDetector {
         _sawIdle = true;
         return events;
       }
+      // The same charge again: one that was lost, or any recent one the
+      // charger's count ties this to (a charge finishing in pulses across
+      // a restart). Without a count only a lost one is the same.
       final last = store.latestSession(type, sim: sim);
       if (last != null &&
           !last.isOpen &&
-          last.endReason == EndReasons.lost &&
+          (last.endReason == EndReasons.lost || implied != null) &&
           now.difference(last.lastSeenAt) <= resumeGap &&
           _sameStart(last, implied)) {
         _current = last.copyWith(reopen: true, lastSeenAt: now);
@@ -263,9 +273,12 @@ class ChargeDetector implements SessionDetector {
     }
     var next = open.copyWith(lastSeenAt: now);
     var changed = false;
-    if (!open.startKnown &&
-        implied != null &&
-        implied.isBefore(open.startedAt)) {
+    // The charger's count dates the start: back from first seen, or, when
+    // the start was taken from a seen idle (the controller up before the
+    // charger after a restart), back past the tolerance.
+    if (implied != null &&
+        open.startedAt.difference(implied) >
+            (open.startKnown ? startTolerance : Duration.zero)) {
       next = next.copyWith(startedAt: implied, startKnown: true);
       changed = true;
     }

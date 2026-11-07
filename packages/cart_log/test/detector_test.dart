@@ -100,6 +100,57 @@ void main() {
     expect(d.current!.startKnown, isTrue);
   });
 
+  // The K706 after an app restart mid-charge (2026-11-06 21:40): the
+  // controller came up first (resting), then the charger's current
+  // (charging, no count yet), then its status with the count (3 h 15 m).
+  // The start was stamped at the restart and never corrected.
+  test("a start taken from a seen idle yields to the charger's count", () {
+    step(0, idle());
+    step(10, charging());
+    expect(d.current!.startedAt, at(10));
+    expect(d.current!.startKnown, isTrue);
+    bus.set(charging(minutes: 195), at(20));
+    final e = d.update(bus.call, at(20));
+    expect(e.single, isA<SessionUpdated>());
+    expect(d.current!.startedAt, at(20).subtract(const Duration(minutes: 195)));
+    expect(d.current!.startKnown, isTrue);
+  });
+
+  // The K706 again (22:19 → 22:27): the unit went down mid-charge and came
+  // back as the charger was finishing: first a resting pulse (the stored
+  // session closes as complete), then the last charging pulse of the same
+  // charge. One charge, one session.
+  test('restart into a finishing charge: the last pulse reopens the session',
+      () {
+    step(0, charging(minutes: 0));
+    step(600, charging(minutes: 10));
+    d.persist();
+    final id = d.current!.id;
+    final d2 = ChargeDetector(store);
+    bus.set(idle(), at(1200));
+    final closed =
+        (major(d2.update(bus.call, at(1200))).single as SessionClosed).session;
+    expect(closed.endReason, EndReasons.complete);
+    bus.set(charging(minutes: 20), at(1210));
+    final e = major(d2.update(bus.call, at(1210)));
+    expect(e.single, isA<SessionResumed>());
+    expect(d2.current!.id, id);
+    expect(store.sessions(SessionTypes.charge, sim: false), hasLength(1));
+  });
+
+  // But a charge that completed and a new one with no count to tie them
+  // stay apart (a BMS or shunt sees a charge, not which one).
+  test('a completed charge is not reopened by a countless new one', () {
+    step(0, charging(minutes: 0));
+    step(600, charging(minutes: 10));
+    step(900, idle());
+    step(920);
+    expect(d.current, isNull);
+    final e = step(1200, charging());
+    expect(e.single, isA<SessionOpened>());
+    expect(store.sessions(SessionTypes.charge, sim: false), hasLength(2));
+  });
+
   test('closes on charge complete after the debounce, ended when first seen',
       () {
     step(0, idle());
