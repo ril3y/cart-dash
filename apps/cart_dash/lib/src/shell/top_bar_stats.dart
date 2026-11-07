@@ -255,6 +255,7 @@ final List<TopBarStat> controllerStats = [
           ? '${cap[1]} mph'
           : switch (r) {
               'Battery sag' => 'Low V',
+              'Voltage sag' => 'Sag',
               'Thermal' => 'Hot',
               'Power limited' => 'Full',
               _ => r,

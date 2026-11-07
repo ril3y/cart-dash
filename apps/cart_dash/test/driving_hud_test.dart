@@ -236,7 +236,8 @@ void main() {
       final speedAt = tester.getRect(find.byKey(const Key('hud.speed')));
       for (final (reason, text, warn) in [
         ('Speed cap 25 mph', 'Limit 25 mph', false),
-        ('Battery sag', 'Low battery', true),
+        ('Battery sag', 'Low voltage', true),
+        ('Voltage sag', 'Voltage sag', false),
         ('Thermal', 'Running hot', true),
       ]) {
         b.put({Keys.ctrlLimitReason: reason});

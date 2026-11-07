@@ -459,8 +459,14 @@ void main() {
       b.put({Keys.ctrlLimitReason: 'Battery sag'});
       await tick(tester);
       final line = tester.widget<Text>(find.byKey(const Key('stage.limit')));
-      expect(line.data, 'Low battery: less power');
+      expect(line.data, 'Low voltage: less power');
       expect(line.style!.color, CartPalette.day.warn);
+      // A light sag on a hard pull says so without warning.
+      b.put({Keys.ctrlLimitReason: 'Voltage sag'});
+      await tick(tester);
+      final light = tester.widget<Text>(find.byKey(const Key('stage.limit')));
+      expect(light.data, 'Voltage sag: a little less power');
+      expect(light.style!.color, isNot(CartPalette.day.warn));
       b.put({Keys.ctrlLimitReason: null});
       await tick(tester);
       expect(find.byKey(const Key('stage.limit')), findsNothing);

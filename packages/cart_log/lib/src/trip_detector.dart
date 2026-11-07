@@ -278,6 +278,9 @@ class TripDetector implements SessionDetector {
         Keys.ctrlOdometerKm,
         Keys.gpsLat,
         Keys.gpsLon,
+        // What held the cart back ("Voltage sag", "Speed cap 25", ...), so
+        // a trip shows when and how often.
+        Keys.ctrlLimitReason,
       ];
 
   SessionRecord? _current;

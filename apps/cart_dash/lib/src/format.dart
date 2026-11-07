@@ -64,7 +64,10 @@ String kwText(double? kw) {
   final cap = RegExp(r'^Speed cap\s+(\d+)').firstMatch(reason);
   if (cap != null) return (text: 'Limited to ${cap[1]} mph', warning: false);
   return switch (reason) {
-    'Battery sag' => (text: 'Low battery: less power', warning: true),
+    // A deep sag (30 % or more of the power gone); a light one is normal
+    // on a hard pull and does not warn.
+    'Battery sag' => (text: 'Low voltage: less power', warning: true),
+    'Voltage sag' => (text: 'Voltage sag: a little less power', warning: false),
     'Thermal' => (text: 'Running hot: less power', warning: true),
     'Power limited' => (text: 'At full power', warning: false),
     _ => (text: reason, warning: false),
@@ -80,7 +83,8 @@ String kwText(double? kw) {
   final cap = RegExp(r'^Speed cap\s+(\d+)').firstMatch(reason!);
   if (cap != null) return (text: 'Limit ${cap[1]} mph', warning: false);
   return switch (reason) {
-    'Battery sag' => (text: 'Low battery', warning: true),
+    'Battery sag' => (text: 'Low voltage', warning: true),
+    'Voltage sag' => (text: 'Voltage sag', warning: false),
     'Thermal' => (text: 'Running hot', warning: true),
     'Power limited' => (text: 'Full power', warning: false),
     _ => line,

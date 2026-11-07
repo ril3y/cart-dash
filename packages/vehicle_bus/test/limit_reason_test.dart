@@ -134,17 +134,28 @@ void main() {
           isNull);
     });
 
-    test('hill: pack sags below 43.33 V while drawing = Battery sag', () {
+    test('hill: a light sag below 43.33 V while drawing = Voltage sag', () {
       final a = analyzeLimit(LimitInputs(
           motorRpm: mphToRpm(18),
           motorCurrentA: 320,
           packVoltage: 43.1,
           packCurrentA: 250,
           throttlePct: 100));
-      expect(a.reason, LimitReason.batterySag);
-      expect(a.label, 'Battery sag');
+      expect(a.reason, LimitReason.voltageSag);
+      expect(a.label, 'Voltage sag');
       expect(a.uvDeratePct, closeTo(93.1, 0.1));
       expect(a.all, contains(LimitReason.powerLimited));
+    });
+
+    test('deep sag below 42.33 V while drawing = Battery sag', () {
+      final a = analyzeLimit(const LimitInputs(
+          motorRpm: 3000,
+          motorCurrentA: 320,
+          packVoltage: 42.0,
+          packCurrentA: 260,
+          throttlePct: 100));
+      expect(a.reason, LimitReason.batterySag);
+      expect(a.all, isNot(contains(LimitReason.voltageSag)));
     });
 
     test('low voltage during regen is not sag', () {
@@ -162,6 +173,8 @@ void main() {
       expect(reason(const LimitInputs(activeAlarmCodes: {23})),
           LimitReason.batterySag);
       expect(reason(const LimitInputs(uvDegradeCoeffPct: 90)),
+          LimitReason.voltageSag);
+      expect(reason(const LimitInputs(uvDegradeCoeffPct: 70)),
           LimitReason.batterySag);
       expect(reason(const LimitInputs(uvDegradeCoeffPct: 100)), isNull);
     });
@@ -184,7 +197,7 @@ void main() {
           igbtTempC: 90));
       expect(a.all, [
         LimitReason.thermal,
-        LimitReason.batterySag,
+        LimitReason.voltageSag,
         LimitReason.speedCap,
         LimitReason.powerLimited,
       ]);
