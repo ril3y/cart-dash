@@ -1,5 +1,7 @@
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'extras.dart';
+import 'legacy.dart';
 import 'model.dart';
 
 /// Turns a closed session and its samples into metrics. Pure; versioned so
@@ -19,7 +21,9 @@ abstract interface class SessionAnalyzer {
 abstract final class ChargeMetrics {
   static const durationS = 'duration_s';
 
-  /// The charger's own amp-hour counter at the end (what it put in).
+  /// The charge counter at the end (`battery.charge_ah`: a device's own
+  /// counter, else the pack model's count of the charge current). The
+  /// name is from v1, when only the charger had one.
   static const ahCharger = 'ah_charger';
 
   /// ∫A dt from the recorded curve (gaps over [ChargeAnalyzer.maxGap] not
@@ -45,14 +49,24 @@ abstract final class ChargeMetrics {
   static const coveredS = 'covered_s';
 }
 
-/// The best "Ah in" for a charge: the charger's counter, else the curve.
+/// The best "Ah in" for a charge: the counter, else the curve.
 double? chargeAhIn(Map<String, double> m) =>
     m[ChargeMetrics.ahCharger] ?? m[ChargeMetrics.ahIntegrated];
 
-/// Sums up a charge: duration, Ah and Wh in, peak amps, end volts, AC line,
-/// battery temperature, SOC start/end, and time per stage.
+/// Sums up a charge from the pack model (`battery.*`): duration, Ah and Wh
+/// in, peak amps, end volts, pack temperature, SOC start/end (the dash's
+/// own), time per stage when a device reports stages, and the charger's
+/// AC line when one does ([ChargerExtras]).
+///
+/// v2: on `battery.*`; SOC end is the dash's `battery.soc_pct` (v1: the
+/// charger's own estimate).
 class ChargeAnalyzer implements SessionAnalyzer {
-  const ChargeAnalyzer({this.maxGap = const Duration(minutes: 2)});
+  const ChargeAnalyzer(
+      {this.maxGap = const Duration(minutes: 2),
+      this.legacy = const LegacyPackMap()});
+
+  /// Reads sessions recorded before `battery.*` (v1).
+  final LegacyPackMap legacy;
 
   /// A longer silence between two samples is a gap (no data), not a flat
   /// line: it is left out of the integrals.
@@ -62,33 +76,34 @@ class ChargeAnalyzer implements SessionAnalyzer {
   String get type => SessionTypes.charge;
 
   @override
-  int get version => 1;
+  int get version => 2;
 
   @override
-  List<String> get inputs => const [
-        Keys.chargerVolts,
-        Keys.chargerAmps,
-        Keys.chargerAmpHours,
-        Keys.chargerAcVolts,
-        Keys.chargerBatteryTempC,
-        Keys.chargerSocPct,
-        Keys.chargerStage,
-      ];
+  List<String> get inputs => LegacyPackMap.withSources(type, const [
+        Keys.batteryVoltage,
+        Keys.batteryCurrent,
+        Keys.batteryChargeAh,
+        Keys.batteryTempC,
+        Keys.batterySocPct,
+        Keys.batteryStage,
+        ChargerExtras.acVolts,
+      ]);
 
   @override
   Map<String, double> summarize(
-      SessionRecord session, Map<String, List<SamplePoint>> samples) {
+      SessionRecord session, Map<String, List<SamplePoint>> recorded) {
+    final samples = legacy.resolve(type, recorded);
     final end = session.endedAt ?? session.lastSeenAt;
     List<SamplePoint> nums(String k) => [
           for (final p in samples[k] ?? const <SamplePoint>[])
             if (p.value != null) p
         ];
-    final volts = nums(Keys.chargerVolts);
-    final amps = nums(Keys.chargerAmps);
-    final ah = nums(Keys.chargerAmpHours);
-    final ac = nums(Keys.chargerAcVolts);
-    final temp = nums(Keys.chargerBatteryTempC);
-    final soc = nums(Keys.chargerSocPct);
+    final volts = nums(Keys.batteryVoltage);
+    final amps = nums(Keys.batteryCurrent);
+    final ah = nums(Keys.batteryChargeAh);
+    final ac = nums(ChargerExtras.acVolts);
+    final temp = nums(Keys.batteryTempC);
+    final soc = nums(Keys.batterySocPct);
 
     final m = <String, double>{
       ChargeMetrics.durationS:
@@ -133,7 +148,7 @@ class ChargeAnalyzer implements SessionAnalyzer {
     if (s0 != null) m[ChargeMetrics.socStart] = s0;
     if (soc.isNotEmpty) m[ChargeMetrics.socEnd] = soc.last.value!;
     for (final e
-        in stageTimes(samples[Keys.chargerStage] ?? const [], end).entries) {
+        in stageTimes(samples[Keys.batteryStage] ?? const [], end).entries) {
       m[ChargeMetrics.stageS(e.key)] = e.value;
     }
     return m;

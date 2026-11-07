@@ -20,12 +20,19 @@ String? postChargeLine(String? stage) => switch (stage) {
     };
 
 /// The line under the SOC while charging (car stage, idle saver): what the
-/// charger is doing post-charge, "Topping off" with no time left, else
-/// "Full in …"; null without a countdown.
-String? chargeCountdownLine(String? stage, num? minutes) {
+/// charger is doing post-charge, "Topping off" with no time left, in the
+/// finish stage or at a [soc] that shows as 100 %, else "Full in …"; null
+/// without a countdown. The charger's minutes-left figure runs on past full:
+/// the dash read "Full in 2 h 55 m" under 100 % (2026-11-06).
+String? chargeCountdownLine(String? stage, num? minutes, {num? soc}) {
   final post = postChargeLine(stage);
   if (post != null) return post;
-  if (minutes != null && minutes <= 0) return 'Topping off';
+  if ((minutes != null && minutes <= 0) ||
+      (soc != null && soc >= 99.5) ||
+      stage == 'finish' ||
+      stage == 'done') {
+    return 'Topping off';
+  }
   final left = durationText(minutes);
   return left == null ? null : 'Full in $left';
 }

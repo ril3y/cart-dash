@@ -77,7 +77,8 @@ A session is a time span with a type, its source, and a summary filled in when i
   controller key/KSI state (`KeyState`, `KSIVoltage`), controller link up/down, head unit
   `ACC_ON`/`ACC_OFF`. Parked time inside a trip stays in the trip. Carries GPS track + controller
   signals.
-- **Charge:** starts when the charger has AC and starts charging, ends at charge complete or AC
+- **Charge:** starts when the pack is charging (`battery.state`, whatever sees it: since
+  2026-11-06, `2026-10-27-pack-data-model.md`), ends when it stops or a charger reports AC
   unplugged. Start time is backdated with the Lester "minutes charging" count when the head unit
   connects mid-charge (charger-kit already does this). Carries the curve, stages, Ah, AC volts,
   battery temperature.

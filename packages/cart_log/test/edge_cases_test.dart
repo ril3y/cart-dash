@@ -35,10 +35,10 @@ List<SessionEvent> major(List<SessionEvent> e) => [
     ];
 
 Map<String, Object?> charging({num? minutes, bool ac = true, num soc = 40}) => {
-      Keys.chargerCharging: true,
-      Keys.chargerAcPresent: ac,
-      Keys.chargerSocPct: soc,
-      Keys.chargerMinutesCharging: minutes,
+      Keys.batteryState: 'charging',
+      Keys.batteryPlugged: ac,
+      Keys.batterySocPct: soc,
+      Keys.batteryChargeMinutes: minutes,
     };
 
 Map<String, Object?> keyOn({double odo = 1000}) => {
@@ -257,7 +257,7 @@ void main() {
           lastSeenAt: at(0)));
       s.close();
       // The recorder may still flush once while the app goes away.
-      s.addSamples([SampleRow(Keys.chargerAmps, at(1), value: 3)]);
+      s.addSamples([SampleRow(Keys.batteryCurrent, at(1), value: 3)]);
       s.updateSession(a.copyWith(lastSeenAt: at(5)));
       s.deleteSession(a.id!);
       s.close();
@@ -283,9 +283,9 @@ void main() {
     });
 
     test('a sample row prints its value or text', () {
-      expect(SampleRow(Keys.chargerAmps, at(0), value: 3).toString(),
+      expect(SampleRow(Keys.batteryCurrent, at(0), value: 3).toString(),
           contains('=3'));
-      expect(SampleRow(Keys.chargerStage, at(0), text: 'bulk').toString(),
+      expect(SampleRow(Keys.batteryStage, at(0), text: 'bulk').toString(),
           contains('=bulk'));
     });
   });

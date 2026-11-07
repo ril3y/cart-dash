@@ -1,7 +1,8 @@
 # One pack data model: every battery, charger and monitor speaks the same language
 
-**Status:** DESIGN, 2026-10-27. Goes **before** battery-sources step 2 (BMS), so a BMS is just one
-more adapter. Builds on `2026-10-27-battery-sources.md` (step 1 built), `2026-10-26-sessions-and-telemetry-design.md`
+**Status:** steps 1-2 BUILT 2026-11-06 (`feature/pack-model`: `ee062ef`, `d8e13d7`, `a448a15`);
+designed 2026-10-27. Goes **before** battery-sources step 2 (BMS), so a BMS is just one
+more adapter. Where the build differs from the design below, "As built" at the end says so. Builds on `2026-10-27-battery-sources.md` (step 1 built), `2026-10-26-sessions-and-telemetry-design.md`
 (cart_log) and `hardware-profiles.md`.
 
 **Owner:** "lets make sure that the trip data and bms/battery data is not tightly coupled but generic
@@ -59,8 +60,9 @@ A plain value in cart_core (pure Dart). Every pack-facing device produces it.
 ## How several sources become one pack: `PackFusion` (cart_core)
 
 - Adapters push `PackReading`s:
-  - `ControllerPackAdapter` (from `pack.*`, applying the profile's `invertPackCurrent`, **the only
-    place the sign is set**);
+  - `ControllerPackAdapter` (from `pack.*`: draw positive on the bus becomes + into the pack. The
+    profile's `invertPackCurrent` is applied once, earlier, where the controller's readings enter
+    the bus, see "As built");
   - `ChargerPackAdapter` (from `charger.*`);
   - `BmsPackAdapter` (from `packages/battery_bms`, step 2);
   - `ShuntPackAdapter` (step 3);
@@ -82,8 +84,9 @@ A plain value in cart_core (pure Dart). Every pack-facing device produces it.
 - **`battery.state` when no device says:** from the current, with hysteresis:
   - `charging` above +1 A for 10 s;
   - `discharging` below −1 A;
-  - `idle` otherwise;
-  - `full` only from a device (charger done, BMS 100 % measured) or the estimate's full anchor.
+  - `idle` otherwise (built as `resting`);
+  - `full` only from a device (charger done, BMS 100 % measured) or the estimate's full anchor
+    (not built: "full" is the estimate's anchor, `battery.soc_anchor`, not a state).
 - Raw device keys (`pack.*`, `charger.*`) stay on the bus for the device pages and the logs.
 
 ## The math on the common vocabulary
@@ -134,8 +137,8 @@ All in cart_log, pure Dart, versioned (the existing `SessionAnalyzer.version`):
   `battery.*` and fall back to a fixed legacy map for v1 sessions:
   - `charger.amps` → current (+);
   - `charger.volts` → voltage;
-  - `pack.current` → current (sign flipped, with the profile's invert at recording time, which is
-    saved in the session's meta);
+  - `pack.current` → current (sign flipped, with the profile's invert; sessions have no meta, so
+    the profile's flag as it is now, which is what v1 used when it summed up);
   - `pack.voltage` → voltage;
   - `pack.soc_pct` / `charger.soc_pct` → SOC (estimated).
 - Recomputing old summaries gives the same numbers as v1. A test proves it on the stored fixtures.
@@ -166,3 +169,62 @@ All in cart_log, pure Dart, versioned (the existing `SessionAnalyzer.version`):
 3. `PackHealth` from sessions. The Battery app grades the live cart without charger history.
 4. Then battery-sources step 2: `packages/battery_bms` is just a `BmsPackAdapter` plus the
    scan-and-pick setup, tested on the bench Lossigy (JBD).
+
+## As built (2026-11-06)
+
+Code: `packages/cart_core/lib/src/pack_fusion.dart` (`PackReading`, `PackAdapter`,
+`PushedPackAdapter`, `PackFusion`), `pack_adapters.dart` (`ControllerPackAdapter`,
+`ChargerPackAdapter`), `packages/cart_log/lib/src/legacy.dart` (`LegacyPackMap`), `extras.dart`
+(`ChargerExtras`).
+
+- **Keys** (vehicle_bus): `battery.voltage` (V), `battery.current` (A, + into the pack),
+  `battery.state` (`charging | discharging | resting`), `battery.plugged`, `battery.stage`,
+  `battery.charge_ah` (Ah), `battery.charge_minutes` (min), `battery.temp_c` (°C, the warmest
+  probe), `battery.device_soc_pct` / `_kind` (`measured | estimated`) / `_role`
+  (`bms | shunt | charger | controller`). Cells, cycles, SOH, FETs: in `PackReading`, not on the
+  bus yet (battery-sources step 2).
+- **The sign, once.** `invertPackCurrent` is applied in `ExcarBusSource`, where the controller's
+  readings enter the bus (`pack.current`, `drive.power_kw`, the limit check): the Controller page,
+  the power meter and the pack model then agree, and `CartProfile.packSign`, the estimate's flip
+  and `TripAnalyzer.invertCurrent` are gone. `ControllerPackAdapter` maps draw-positive to the
+  pack's + into the pack. A BMS or shunt adapter converts its own sign.
+- **Ranks** (`PackFusion.defaultRanks`, overridable): BMS 100, shunt 90, charger 60, controller
+  50. A charger's voltage and current rank above the controller only while it charges (its
+  `charging` flag or > 1 A); idle, it is the last resort. SOC: measured before estimated, then
+  plain rank. Only fresh readings count; a field no device has fresh falls back to a device's last
+  known value (stale), else null. Every value keeps its device's `source` and quality.
+- **The controller says nothing while `ctrl.link` is `off` or `none`** (as the dash blanks its
+  figures then).
+- **State.** `charging` after 10 s above +1 A while not moving (`drive.speed_mph` ≥ 1: regen
+  down a hill is never a charge), or at once when a device also says it charges; it stays
+  `charging` while a device says so and nothing flows out (a charger between stages), else ends
+  10 s under 0.5 A. With no current at all, a device's `charging = true` is the state; an idle
+  charger alone says nothing.
+- **`battery.charge_ah`**: a device counter when there is one, else the current counted from where
+  it first rose above 1 A (source `battery.count`).
+- **Lone voltage spikes** (`ControllerPackAdapter`): a reading more than 3 V from the last with
+  under 30 A of load change is held until a second reading confirms it (40.98 V between 49.97 and
+  50.07 V at 0 A on the cart's first trips, 2026-11-06).
+- **The estimate** reads only `battery.*`: counts `battery.current`; while charging, the
+  `battery.charge_ah` steps × efficiency (a new counter source is a new baseline); passes a
+  measured SOC through (`battery.soc_source` = its role, anchor `measured`; 100 = full); full also
+  at `equalize`/`balance`, a device's own 100 % while plugged, or (a charge with no stages) by
+  **taper**: current ≤ `taperC` × rated Ah at ≥ `taperCellVolts` per cell for 5 min (flooded 0.02 C
+  / 2.40 V, AGM/gel 0.02 C / 2.35 V, LiFePO4 0.05 C / 3.45 V). Seeds from `battery.device_soc_*`
+  (the charger's only while plugged in).
+- **cart_log**: `ChargeDetector` opens/closes on `battery.state` (`battery.plugged` for
+  "unplugged", `battery.charge_minutes` to backdate); `ChargeAnalyzer` v2 (SOC end is the dash's
+  `battery.soc_pct`; v1 took the charger's); `TripAnalyzer` (still v1: same metrics) and
+  `TripDetector` on `battery.*` (the plug rule is `battery.plugged` / `battery.state`); the charge
+  and trip charts plot `battery.*` (trip amps as draw). The charger's AC line is the one named
+  extra. New sessions record `battery.*` (volts and amps every 2 s, sooner on a 0.1 V / 0.5 A move)
+  instead of `pack.*` / `charger.*`.
+- **Legacy**: `LegacyPackMap` fills each `battery.*` series a session did not record from its v1
+  key (per session type) for analyzers, charts and the live series; also the start of a session
+  open across the update. `test/fixtures/legacy_v1_*` (captured with the v1 code) recompute to the
+  same numbers.
+- **Tests**: `cart_core/test/same_math_test.dart` (one charge and one trip through controller +
+  Lester, BMS only, shunt + dumb charger, controller only: same sessions, metrics and SOC),
+  `no_device_names_test.dart`, `pack_fusion_test.dart`, `cart_log/test/legacy_test.dart`.
+- **Not built**: `PackHealth` (step 3), the BMS driver (step 4), new charts. `ChargerExtras` and
+  `LegacyPackMap` are the only device keys left in cart_log.

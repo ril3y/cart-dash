@@ -63,6 +63,17 @@ export 'src/fault_views.dart'
         runtimeHms;
 export 'src/gps.dart';
 export 'src/lights.dart';
+export 'src/pack_adapters.dart' show ChargerPackAdapter, ControllerPackAdapter;
+export 'src/pack_fusion.dart'
+    show
+        PackAdapter,
+        PackBusRead,
+        PackFusion,
+        PackReading,
+        PackRole,
+        PackStates,
+        PushedPackAdapter,
+        SocKind;
 export 'src/relay/accessory_map.dart';
 export 'src/relay/box_binding.dart';
 export 'src/relay/console_guard.dart'

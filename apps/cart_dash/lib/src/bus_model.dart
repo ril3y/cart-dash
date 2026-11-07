@@ -164,13 +164,25 @@ class BusModel extends ChangeNotifier {
   }
 
   /// `battery.soc_pct` has a live source behind it: a BMS or shunt, or an
-  /// estimate the controller (live) or the charger (plugged in, fresh) is
-  /// feeding.
+  /// estimate something is feeding: the controller (live), a device
+  /// measuring the pack (a fresh `battery.current` or `battery.state`), or
+  /// the charger plugged in.
   bool get socBacked {
     if (text(Keys.batterySocSource) != 'estimate') return true;
     if (_controller.isLive) return true;
+    bool fresh(String k) => _values[k]?.value != null && !stale(k);
+    if (fresh(Keys.batteryCurrent) || fresh(Keys.batteryState)) return true;
     bool on(String k) => !stale(k) && (flag(k) ?? false);
-    return on(Keys.chargerAcPresent) || on(Keys.chargerCharging);
+    return on(Keys.batteryPlugged) ||
+        on(Keys.chargerAcPresent) ||
+        on(Keys.chargerCharging);
+  }
+
+  /// The pack current as the dash shows it, draw positive: the pack
+  /// model's `battery.current` is positive into the pack.
+  double? get drawAmps {
+    final a = number(Keys.batteryCurrent);
+    return a == null ? null : (a == 0 ? 0.0 : -a);
   }
 
   @override

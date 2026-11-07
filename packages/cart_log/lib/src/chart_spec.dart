@@ -1,5 +1,6 @@
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'legacy.dart';
 import 'model.dart';
 
 /// Which side's scale a plotted signal uses.
@@ -12,7 +13,8 @@ class PlotSignal {
       required this.axis,
       this.decimals = 1,
       this.zeroBased = false,
-      this.magnitude = false});
+      this.magnitude = false,
+      this.negate = false});
   final String key;
   final String label;
   final ChartAxis axis;
@@ -25,6 +27,13 @@ class PlotSignal {
   /// Plot the size of the value, never its sign (speed: reverse is
   /// negative on the bus), so a zero-based axis starts at 0.
   final bool magnitude;
+
+  /// Plot −value: a trip's amps as draw (`battery.current` is positive
+  /// into the pack), so a drive reads upward like the power meter.
+  final bool negate;
+
+  /// [v] as plotted.
+  double plotted(double v) => magnitude ? v.abs() : (negate ? -v : v);
 
   String? get unit => Keys.spec(key)?.unit;
 }
@@ -55,18 +64,24 @@ class ChartSpec {
         if (bandKey != null) bandKey!,
       ];
 
-  /// The charge curve: charger volts (left) and amps (right), stage bands.
+  /// What to load from the store: [keys] and, for sessions recorded
+  /// before `battery.*`, the keys that stand in for them
+  /// ([LegacyPackMap.resolve] then fills [keys]).
+  List<String> get storedKeys => LegacyPackMap.withSources(sessionType, keys);
+
+  /// The charge curve: pack volts (left) and amps in (right), stage bands
+  /// when a device reports stages.
   static const charge = ChartSpec(
     sessionType: SessionTypes.charge,
     signals: [
-      PlotSignal(Keys.chargerVolts, label: 'Volts', axis: ChartAxis.left),
-      PlotSignal(Keys.chargerAmps,
+      PlotSignal(Keys.batteryVoltage, label: 'Volts', axis: ChartAxis.left),
+      PlotSignal(Keys.batteryCurrent,
           label: 'Amps', axis: ChartAxis.right, zeroBased: true),
     ],
-    bandKey: Keys.chargerStage,
+    bandKey: Keys.batteryStage,
   );
 
-  /// A trip: speed (left) and pack amps (right).
+  /// A trip: speed (left) and pack amps drawn (right).
   static const tripSpeed = ChartSpec(
     sessionType: SessionTypes.trip,
     signals: [
@@ -75,18 +90,18 @@ class ChartSpec {
           axis: ChartAxis.left,
           zeroBased: true,
           magnitude: true),
-      PlotSignal(Keys.packCurrent,
-          label: 'Amps', axis: ChartAxis.right, zeroBased: true),
+      PlotSignal(Keys.batteryCurrent,
+          label: 'Amps', axis: ChartAxis.right, zeroBased: true, negate: true),
     ],
   );
 
-  /// A trip: pack volts (left, the sag) and amps (right).
+  /// A trip: pack volts (left, the sag) and amps drawn (right).
   static const tripVolts = ChartSpec(
     sessionType: SessionTypes.trip,
     signals: [
-      PlotSignal(Keys.packVoltage, label: 'Volts', axis: ChartAxis.left),
-      PlotSignal(Keys.packCurrent,
-          label: 'Amps', axis: ChartAxis.right, zeroBased: true),
+      PlotSignal(Keys.batteryVoltage, label: 'Volts', axis: ChartAxis.left),
+      PlotSignal(Keys.batteryCurrent,
+          label: 'Amps', axis: ChartAxis.right, zeroBased: true, negate: true),
     ],
   );
 }

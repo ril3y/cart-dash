@@ -57,6 +57,13 @@ class FakeBackend implements DashBackend {
   @override
   final VehicleBus bus = VehicleBus();
   late final BusWriter _w = bus.claimWriter();
+
+  /// The pack model over the devices' keys, as cart_core runs it: tests
+  /// put the devices' values and the dash reads `battery.*`.
+  late final PackFusion _pack = PackFusion(
+      bus: bus,
+      writer: _w,
+      adapters: [const ChargerPackAdapter(), ControllerPackAdapter()]);
   final BatteryHealthView? health;
   final FaultHistoryView? history;
 
@@ -97,6 +104,7 @@ class FakeBackend implements DashBackend {
         source: 'test',
       ));
     }
+    _pack.update(at ?? kNow);
   }
 
   @override

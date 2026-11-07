@@ -552,7 +552,8 @@ class _ChargeReadout extends StatelessWidget {
     final post = postChargeLine(stage);
     final line = !charging
         ? null
-        : chargeCountdownLine(stage, bus.number(Keys.chargerMinutesLeft));
+        : chargeCountdownLine(stage, bus.number(Keys.chargerMinutesLeft),
+            soc: soc.value);
     return Column(mainAxisSize: MainAxisSize.min, children: [
       SmoothNumber(
         value: soc.value,
@@ -621,7 +622,7 @@ class _PowerReadout extends StatelessWidget {
     final profile = context.dash.profile;
     final stale = bus.stale(Keys.powerKw);
     return SmoothNumber(
-      value: profile.packSign(bus.number(Keys.powerKw)),
+      value: bus.number(Keys.powerKw),
       snap: stale,
       builder: (context, kw) {
         final regen = kw != null && kw < -0.05;

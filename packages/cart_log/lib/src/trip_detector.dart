@@ -33,9 +33,10 @@ class KeyState {
   static const unknown = KeyState(null, why: 'no source');
 
   /// Best source first:
-  /// 1. The charger plugged in or charging (fresh): off. The cart cannot
-  ///    drive on the charger, and a controller that stays powered during a
-  ///    charge must not open a trip.
+  /// 1. Plugged in or charging (fresh `battery.plugged` /
+  ///    `battery.state`): off. The cart cannot drive on the charger, and a
+  ///    controller that stays powered during a charge must not open a
+  ///    trip.
   /// 2. The controller: `ctrl.link` connected with fresh data. KSI
   ///    (`ctrl.ksi_voltage`) decides when fresh (≥ [kKsiOnVolts] = on);
   ///    otherwise fresh controller data means on (a key-powered controller
@@ -51,9 +52,11 @@ class KeyState {
       return s != null && s.isFresh ? s.asBool : null;
     }
 
-    if ((fresh(Keys.chargerAcPresent) ?? false) ||
-        (fresh(Keys.chargerCharging) ?? false)) {
-      final s = read(Keys.chargerAcPresent) ?? read(Keys.chargerCharging)!;
+    final state = read(Keys.batteryState);
+    final charging =
+        state != null && state.isFresh && state.value == 'charging';
+    if ((fresh(Keys.batteryPlugged) ?? false) || charging) {
+      final s = charging ? state : read(Keys.batteryPlugged)!;
       return KeyState(false,
           sim: s.quality == SignalQuality.sim, source: s.source, why: 'plug');
     }
@@ -67,11 +70,7 @@ class KeyState {
             source: ksi.source,
             why: 'ksi');
       }
-      for (final k in const [
-        Keys.packVoltage,
-        Keys.speedMph,
-        Keys.packCurrent
-      ]) {
+      for (final k in const [Keys.speedMph, Keys.motorRpm]) {
         final s = read(k);
         if (s != null && s.isFresh && s.value != null) {
           return KeyState(true,
@@ -268,10 +267,10 @@ class TripDetector implements SessionDetector {
   @override
   List<String> get signals => const [
         Keys.speedMph,
-        Keys.packVoltage,
-        Keys.packCurrent,
+        Keys.batteryVoltage,
+        Keys.batteryCurrent,
         Keys.powerKw,
-        Keys.packSocPct,
+        Keys.batterySocPct,
         Keys.ctrlMotorTempC,
         Keys.ctrlIgbtTempC,
         Keys.ctrlBoardTempC,
@@ -365,7 +364,9 @@ class TripDetector implements SessionDetector {
         _sawOff = true;
         return events;
       }
-      final soc = read(Keys.packSocPct);
+      // The dash's own SOC (never a device's: the controller's BDI sits at
+      // 87.5 for good on the owner's cart, 2026-11-06).
+      final soc = read(Keys.batterySocPct);
       _current = store.insertSession(SessionRecord(
         type: type,
         sim: key.sim,

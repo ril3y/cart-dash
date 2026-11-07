@@ -155,7 +155,7 @@ class DrivingHud extends StatelessWidget {
         height: _powerRow,
         child: Center(
           child: HudPowerBar(
-              kw: (profile?.packSign ?? _same)(bus.number(Keys.powerKw)),
+              kw: bus.number(Keys.powerKw),
               stale: bus.stale(Keys.powerKw),
               maxDrawKw: profile?.maxDrawKw ?? 10,
               maxRegenKw: profile?.maxRegenKw ?? 5),
@@ -543,5 +543,3 @@ class _PowerBarPainter extends CustomPainter {
       o.draw != draw ||
       o.regen != regen;
 }
-
-double? _same(double? v) => v;

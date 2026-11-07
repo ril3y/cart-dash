@@ -34,7 +34,7 @@ String distanceText(double meters) {
 /// volts in the text colour.
 Color tripLineColor(PlotSignal s, CartPalette p) => switch (s.key) {
       Keys.speedMph => p.accent,
-      Keys.packCurrent => p.warn,
+      Keys.batteryCurrent => p.warn,
       _ => p.text,
     };
 

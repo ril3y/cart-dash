@@ -213,7 +213,8 @@ class _SaverBlock extends StatelessWidget {
     // Same words as the car stage.
     final leftLine = charging
         ? chargeCountdownLine(
-            bus.text(Keys.chargerStage), bus.number(Keys.chargerMinutesLeft))
+            bus.text(Keys.chargerStage), bus.number(Keys.chargerMinutesLeft),
+            soc: soc.value)
         : null;
     return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
       // Scale-down only: "100%" with the bolt still fits the block.

@@ -21,8 +21,9 @@ enum Namespace {
   /// The head unit's own GPS receiver (position, course, fix).
   gps,
 
-  /// The pack as the dash understands it: the one state of charge, from
-  /// a BMS, a shunt or the estimate (docs/specs/2026-10-27-battery-sources.md).
+  /// The pack as the dash understands it, whatever measures it: one
+  /// voltage, current, state and state of charge, from a BMS, a shunt, the
+  /// charger or the controller (docs/specs/2026-10-27-pack-data-model.md).
   battery,
 
   /// Switched accessories (lights, fan, horn): the relay box's readback
@@ -123,6 +124,12 @@ const _speedRec = RecordHint(every: Duration(seconds: 5), deadband: 0.5);
 const _kwRec = RecordHint(every: Duration(seconds: 5), deadband: 0.1);
 const _tempRec = RecordHint(every: Duration(minutes: 1), deadband: 1);
 
+/// The fused pack voltage and current (`battery.*`), which trips use for
+/// sag and the resistance steps: every 2 s, and as soon as they move (the
+/// cart's first trips had them only every 3-5 s, too few step pairs).
+const _packVRec = RecordHint(every: Duration(seconds: 2), deadband: 0.1);
+const _packARec = RecordHint(every: Duration(seconds: 2), deadband: 0.5);
+
 /// Any 0.1 km step of the controller's odometer.
 const _odoRec = RecordHint(every: Duration(minutes: 1), deadband: 0.05);
 
@@ -201,7 +208,21 @@ abstract final class Keys {
   static const gpsSpeedMph = 'gps.speed_mph';
   static const gpsAccuracyM = 'gps.accuracy_m';
 
-  // battery.*  (one source at a time: bms, shunt or estimate)
+  // battery.*  The pack in one vocabulary, whatever measures it
+  // (docs/specs/2026-10-27-pack-data-model.md): cart_core's PackFusion
+  // publishes the readings from the best device that has them; the SOC
+  // keys come from the estimate (or a measured SOC passed through).
+  static const batteryVoltage = 'battery.voltage';
+  static const batteryCurrent = 'battery.current';
+  static const batteryState = 'battery.state';
+  static const batteryPlugged = 'battery.plugged';
+  static const batteryStage = 'battery.stage';
+  static const batteryChargeAh = 'battery.charge_ah';
+  static const batteryChargeMinutes = 'battery.charge_minutes';
+  static const batteryTempC = 'battery.temp_c';
+  static const batteryDeviceSocPct = 'battery.device_soc_pct';
+  static const batteryDeviceSocKind = 'battery.device_soc_kind';
+  static const batteryDeviceSocRole = 'battery.device_soc_role';
   static const batterySocPct = 'battery.soc_pct';
   static const batterySocSource = 'battery.soc_source';
   static const batterySocAnchor = 'battery.soc_anchor';
@@ -293,7 +314,9 @@ abstract final class Keys {
         unit: 'A',
         maxAge: _fast,
         record: _ampsRec,
-        description: 'Pack current (DCCurrent); negative = regen'),
+        description: 'Pack current (DCCurrent) as the controller sees it: '
+            "draw positive, regen negative (after the cart profile's "
+            'invertPackCurrent)'),
     const KeySpec(packSocPct, ValueKind.number,
         unit: '%',
         maxAge: _slow,
@@ -453,6 +476,62 @@ abstract final class Keys {
             'drive.speed_mph)'),
     const KeySpec(gpsAccuracyM, ValueKind.number,
         unit: 'm', maxAge: _gps, description: 'Horizontal accuracy'),
+    const KeySpec(batteryVoltage, ValueKind.number,
+        unit: 'V',
+        maxAge: _charger,
+        record: _packVRec,
+        description: 'Pack voltage, from the best device that measures it '
+            '(source names it)'),
+    const KeySpec(batteryCurrent, ValueKind.number,
+        unit: 'A',
+        maxAge: _charger,
+        record: _packARec,
+        description: 'Pack current: positive = into the pack (charge, '
+            'regen), negative = out (draw). The one sign convention'),
+    const KeySpec(batteryState, ValueKind.text,
+        maxAge: _charger,
+        record: _eventRec,
+        description: 'charging | discharging | resting, from the current '
+            '(with hysteresis); a device that says it charges only when '
+            'nothing measures the current'),
+    const KeySpec(batteryPlugged, ValueKind.boolean,
+        maxAge: _charger,
+        record: _eventRec,
+        description: 'A charger is connected (a device that can tell)'),
+    const KeySpec(batteryStage, ValueKind.text,
+        maxAge: _charger,
+        record: _eventRec,
+        description: 'Charge stage when a device reports one: bulk | absorb '
+            '| finish | equalize | balance | idle | phase N'),
+    const KeySpec(batteryChargeAh, ValueKind.number,
+        unit: 'Ah',
+        maxAge: _charger,
+        record: _ahRec,
+        description: "Ah into the pack this charge: a device's counter, "
+            'else counted from battery.current while charging'),
+    const KeySpec(batteryChargeMinutes, ValueKind.number,
+        unit: 'min',
+        maxAge: _charger,
+        description: "Minutes this charge has run by a device's own count "
+            '(dates a charge first seen mid-way)'),
+    const KeySpec(batteryTempC, ValueKind.number,
+        unit: '°C',
+        maxAge: _charger,
+        record: _slowRec,
+        description: 'Warmest pack temperature a device reports'),
+    const KeySpec(batteryDeviceSocPct, ValueKind.number,
+        unit: '%',
+        maxAge: _charger,
+        description: "The best SOC a device reports (input to the dash's "
+            'own battery.soc_pct)'),
+    const KeySpec(batteryDeviceSocKind, ValueKind.text,
+        maxAge: _charger,
+        description: 'measured | estimated: how far to trust '
+            'battery.device_soc_pct'),
+    const KeySpec(batteryDeviceSocRole, ValueKind.text,
+        maxAge: _charger,
+        description: 'bms | shunt | charger | controller: the kind of '
+            'device behind battery.device_soc_pct'),
     const KeySpec(batterySocPct, ValueKind.number,
         unit: '%',
         maxAge: _battery,
@@ -466,7 +545,7 @@ abstract final class Keys {
         maxAge: _battery,
         record: _eventRec,
         description: 'Estimate pinned to: full | rest_voltage | controller | '
-            'charger'),
+            'charger | measured'),
     const KeySpec(batteryAhSinceFull, ValueKind.number,
         unit: 'Ah',
         maxAge: _battery,

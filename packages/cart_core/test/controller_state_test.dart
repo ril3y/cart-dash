@@ -161,12 +161,13 @@ void main() {
 
       // Key on: connected and fresh.
       await waitFor(() => state() == ControllerState.live, what: 'live');
-      expect(c.bus.latest(Keys.packVoltage)!.isFresh, isTrue);
+      // (Speed: the pack voltage is held back for 3 s after a wake.)
+      expect(c.bus.latest(Keys.speedMph)!.isFresh, isTrue);
 
       // Key off mid-session: the reads fail, the figures go stale.
       key.on = false;
-      await waitFor(() => c.bus.latest(Keys.packVoltage)!.isStale,
-          what: 'stale volts');
+      await waitFor(() => c.bus.latest(Keys.speedMph)!.isStale,
+          what: 'stale speed');
       expect(state(), isNot(ControllerState.live));
 
       // The reconnect gets no GETINFO reply: the cart is off.

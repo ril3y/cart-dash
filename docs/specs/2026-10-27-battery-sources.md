@@ -73,6 +73,12 @@ New bus namespace `battery.*` (cart_core is the only writer, as for everything e
 
 ## Step 1: the estimate (no monitor) — BUILT
 
+Since 2026-11-06 the estimate reads only the pack model (`battery.*`,
+`2026-10-27-pack-data-model.md`, "As built"): below, `pack.current` / `pack.voltage` are
+`battery.current` / `battery.voltage` (any device; draw is negative there), "charging" is
+`battery.state`, the charger's counter is `battery.charge_ah` (or the pack model's own count), and
+a measured SOC (BMS, shunt) is passed through. A charge with no stages is full by taper.
+
 `packages/cart_core/lib/src/battery_estimate.dart`, `BatteryEstimator`. Pure Dart, reads the bus and
 publishes `battery.*`.
 
@@ -90,26 +96,32 @@ publishes `battery.*`.
   - **Capped at 99 % while charging.** Only the charger saying it's done makes 100 %.
 
 **Anchors (where the count is pinned to a known point):**
-- **Full:** the charger reports `finish`, `equalize` or `balance`, or its own SOC reaches 100. The
-  estimate becomes 100 %, `ah_since_full` 0, anchor `full`. This is the main anchor for a cart that's
-  plugged in every night.
+- **Full:** the charger reports `equalize` or `balance`, or its own SOC reaches 100. (Not `finish`:
+  on the Lester that is charge phase 3, still charging; equalize and balance are the post-charge
+  state.) The estimate becomes 100 %, `ah_since_full` 0, anchor `full`. This is the main anchor
+  for a cart that's plugged in every night.
 - **Rest voltage (lead-acid only):**
   - When:
     - at the first fresh `pack.voltage` after the cart rested at least **4 h** (the gap since the
-      last saved estimate);
+      last saved estimate) that is within 30 % of nominal and holds within 0.3 V for 2 s (the first
+      reading after the controller wakes can be 35-46 V on a pack resting at 50 V, 2026-11-06; the
+      EXCAR source also holds `pack.voltage` back for 3 s after each connect);
     - current under 2 A;
     - not charging;
     - and no full charge in the last **12 h** (surface charge reads high).
   - What: the open-circuit voltage gives the true SOC, and the estimate moves **half way** toward
-    it. One reading is noisy, so it nudges and never jumps.
+    it. One reading is noisy, so it nudges and never jumps (except over a `controller` seed, which
+    it replaces).
   - Flooded table (`kFloodedRestVolts`): 2.122 V/cell = 100 %, 2.017 V = 50 %, 1.918 V = 10 %,
     1.893 V = 0 %, in steps of 10 (the usual 12 V table ÷ 6). The pack voltage is divided by the cell
     count (`nominalV / 2`). AGM and gel use the same table for now.
   - True SOC → dash scale: `(true − (100 − usable)) / usable`, clamped 0–100.
   - Not used for lithium: its voltage curve is too flat.
-- **First start, nothing saved:** the first of the controller's BDI (anchor `controller`) or the
-  charger's SOC (`charger`) to arrive. Nothing is published until one does. (Seeding from rest voltage
-  alone was dropped: the rest check needs the saved time off.)
+- **First start, nothing saved:** the charger's SOC (anchor `charger`). The controller's BDI
+  (`controller`) only after 30 s with nothing else, and never one that has not moved while more than
+  0.5 Ah were counted out (the EXCAR's BDI sits at 87.5 for good, 2026-11-06). A `controller` seed
+  gives way to the charger's SOC when it arrives. Nothing is published until a seed. (Seeding from
+  rest voltage alone was dropped: the rest check needs the saved time off.)
 
 **Between runs:**
 - Saved every 30 s while it changes, and on stop:

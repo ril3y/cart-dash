@@ -67,6 +67,8 @@ void main() {
   });
 
   late MuteLink lastLink;
+  late SimTarget lastTarget;
+  late VarTable lastTable;
 
   // The owner's cart profile inputs (apps/cart_dash/assets/cart/
   // cart_profile.json `controller` + `inputs`), as the app hands them in.
@@ -95,13 +97,16 @@ void main() {
   Future<(ExcarBusSource, VehicleBus, FakeClock)> rig(
       {bool drive = true,
       Map<String, int> poke = const {},
-      bool withCart = true}) async {
+      bool withCart = true,
+      bool invert = false,
+      double? nominalPackV = 48}) async {
     final clock = FakeClock();
     final table = await tables.varTable('TFW-P0301');
     final link = MuteLink(SimulatedExcarLink.fromSeed(assets.simSeedJson!,
         scenarioTable: drive ? table : null, elapsed: () => clock.elapsed));
     lastLink = link;
-    final target = (link.inner as SimulatedExcarLink).target;
+    final target = lastTarget = (link.inner as SimulatedExcarLink).target;
+    lastTable = table;
     for (final e in poke.entries) {
       target.setU16(table[e.key].addr, e.value);
     }
@@ -114,15 +119,20 @@ void main() {
         controllerConfig: fastController,
         cartInputs: withCart ? ownerCart : null,
         defaultInputMaps: await tables.inputMaps(),
+        nominalPackV: nominalPackV,
+        invertPackCurrent: invert,
         clock: clock.now);
     expect(await src.connect(), isTrue);
     return (src, bus, clock);
   }
 
+  /// Past the wake hold-back on `pack.voltage`.
+  const awake = Duration(seconds: 3);
+
   test('parked (no scenario): values from the owner dump, sim quality',
       () async {
     final (src, bus, clock) = await rig(drive: false);
-    clock.advance(const Duration(milliseconds: 100));
+    clock.advance(awake);
     await src.step();
     expect(bus.text(Keys.ctrlLink), 'connected');
     expect(bus.number(Keys.packVoltage), 50.41);
@@ -191,6 +201,90 @@ void main() {
     // Cross-check speed from rpm agrees with VehSpeedKmh in the sim.
     expect(bus.number(Keys.speedFromRpmMph), closeTo(0, 0.1));
     await src.close();
+  });
+
+  test(
+      "the profile's invertPackCurrent flips pack.current and power once, "
+      'at the source', () async {
+    final (a, busA, clockA) = await rig();
+    final (b, busB, clockB) = await rig(invert: true);
+    var compared = 0;
+    for (var i = 0; i < 120; i++) {
+      clockA.advance(const Duration(milliseconds: 100));
+      clockB.advance(const Duration(milliseconds: 100));
+      await a.step();
+      await b.step();
+      final x = busA.number(Keys.packCurrent),
+          y = busB.number(Keys.packCurrent);
+      if (x == null || y == null || x == 0) continue;
+      expect(y, -x);
+      expect(busB.number(Keys.powerKw),
+          closeTo(-busA.number(Keys.powerKw)!, 1e-9));
+      compared++;
+    }
+    expect(compared, greaterThan(10));
+    await a.close();
+    await b.close();
+  });
+
+  group('pack voltage after a wake', () {
+    void setVolts(double times) {
+      final a = lastTable['DCVoltage'].addr;
+      lastTarget.setU16(a, (lastTarget.u16(a) * times).round());
+    }
+
+    test('held back for 3 s after connect, then published', () async {
+      final (src, bus, clock) = await rig(drive: false);
+      for (var i = 0; i < 29; i++) {
+        clock.advance(const Duration(milliseconds: 100));
+        await src.step();
+      }
+      expect(bus.latest(Keys.packVoltage), isNull);
+      expect(bus.latest(Keys.powerKw), isNull);
+      expect(bus.latest(Keys.ctrlUvDeratePct), isNull);
+      expect(bus.number(Keys.speedMph), 0, reason: 'the rest is not held');
+      clock.advance(const Duration(milliseconds: 100));
+      await src.step();
+      expect(bus.number(Keys.packVoltage), 50.41);
+      await src.close();
+    });
+
+    test('outside nominal +-30 % is never published', () async {
+      final (src, bus, clock) = await rig(drive: false);
+      clock.advance(awake);
+      await src.step();
+      expect(bus.number(Keys.packVoltage), 50.41);
+      // 50.41 V x 0.6 = 30.2 V on a 48 V pack, held long enough for the
+      // driver's jump gate to accept it.
+      setVolts(.6);
+      for (var i = 0; i < 10; i++) {
+        clock.advance(const Duration(milliseconds: 100));
+        await src.step();
+      }
+      expect(bus.number(Keys.packVoltage), 50.41);
+      expect(bus.latest(Keys.ctrlLimitReason)!.value, isNull,
+          reason: 'no sag from a bogus reading');
+      await src.close();
+    });
+
+    test('with no nominal, a reading must agree with the one before', () async {
+      final (src, bus, clock) = await rig(drive: false, nominalPackV: null);
+      clock.advance(awake);
+      await src.step();
+      expect(bus.latest(Keys.packVoltage), isNull, reason: 'nothing before');
+      clock.advance(const Duration(milliseconds: 100));
+      await src.step();
+      expect(bus.number(Keys.packVoltage), 50.41);
+      setVolts(.75);
+      clock.advance(const Duration(milliseconds: 100));
+      await src.step();
+      expect(bus.number(Keys.packVoltage), 50.41, reason: 'a jump');
+      clock.advance(const Duration(milliseconds: 100));
+      await src.step();
+      expect(bus.number(Keys.packVoltage), closeTo(50.41 * .75, .05),
+          reason: 'it held');
+      await src.close();
+    });
   });
 
   group('input map: park brake / brake pedal', () {
@@ -277,7 +371,7 @@ void main() {
   test('a silent controller: values go stale, the loop ends, link lost',
       () async {
     final (src, bus, clock) = await rig(drive: false);
-    clock.advance(const Duration(milliseconds: 100));
+    clock.advance(awake);
     await src.step();
     expect(bus.latest(Keys.packVoltage)!.isFresh, isTrue);
     lastLink.mute = true;

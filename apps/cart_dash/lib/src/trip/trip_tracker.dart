@@ -16,9 +16,8 @@ TripConfig tripConfigFor(CartProfile profile) => TripConfig(
     usableWh: profile.battery.usableWh,
     defaultWhPerMile: profile.battery.defaultWhPerMile);
 
-/// What the [TripMeter] sees of [bus] at [at]: fresh values only, pack
-/// current and power through [CartProfile.packSign] (so the trip agrees
-/// with the stage's power line).
+/// What the [TripMeter] sees of [bus] at [at]: fresh values only, the pack
+/// from the pack model (`battery.*`, current as draw positive).
 TripSample tripSampleFrom(BusModel bus, CartProfile profile, DateTime at) {
   double? n(String k) => bus.stale(k) ? null : bus.number(k);
   bool? f(String k) => bus.stale(k) ? null : bus.flag(k);
@@ -27,11 +26,16 @@ TripSample tripSampleFrom(BusModel bus, CartProfile profile, DateTime at) {
     at: at,
     speedMph: n(Keys.speedMph),
     odometerKm: n(Keys.ctrlOdometerKm),
-    packVolts: n(Keys.packVoltage),
-    packAmps: profile.packSign(n(Keys.packCurrent)),
+    packVolts: n(Keys.batteryVoltage),
+    packAmps: bus.stale(Keys.batteryCurrent) ? null : bus.drawAmps,
     socPct: soc.stale ? null : soc.value,
-    charging: f(Keys.chargerCharging),
-    pluggedIn: f(Keys.chargerAcPresent),
+    charging: bus.stale(Keys.batteryState)
+        ? null
+        : switch (bus.text(Keys.batteryState)) {
+            null => null,
+            final s => s == 'charging',
+          },
+    pluggedIn: f(Keys.batteryPlugged),
   );
 }
 
