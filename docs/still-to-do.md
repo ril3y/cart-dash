@@ -3,7 +3,7 @@
 The one list of open work for Cart Dash on the owner's cart.
 - Updated as items land; a done item moves to "Recently done" with its commit.
 - The details live in the linked specs; this page is the index.
-- Last updated **2026-11-06** (branch `feature/pack-model`).
+- Last updated **2026-11-07** (branch `feature/live-data`).
 
 Legend:
 - 🧑 needs the owner or the cart;
@@ -13,10 +13,17 @@ Legend:
 
 ## Next up (agreed order)
 
-1. 🧑 **Pack model on the cart** (`feature/pack-model`, built 2026-11-06): check on the unit that
-   a Lester charge still opens one charge session (now on `battery.state`), the arch SOC holds 99 %
-   until equalize, the Battery app and top bar show the charger's volts while charging, and a drive
-   records `battery.*` with more resistance steps. [spec](specs/2026-10-27-pack-data-model.md)
+1. 🧑 **Pack model on the cart** (`feature/pack-model`, installed 2026-11-06 21:40). Seen so far:
+   the arch SOC held 99 % and "To full" was sane; a drive (trip 73) recorded `battery.*` with
+   71 resistance steps. **One charge opened three sessions** (60/65/70): the install restart,
+   a start the detector took from the controller's idle and never dated back, and the unit going
+   down at 22:19 then waking into the Lester's finish-stage pulses. Fixed in `d1dc376`
+   (backdate past a known start; reopen a closed charge the count ties the new one to). Still to
+   watch: the next charge is one session; `battery.state` flips to `resting` the same second a
+   finish pulse reads 0 A (22:15:54, 22:17:11), which the model's hold rule should prevent and
+   a replay (`pack_fusion_pulse_test.dart`) does not reproduce. Rows 60 and 65 on the unit are
+   leftovers (70 is the whole charge: 42.5 Ah, 4 h 2 m).
+   [spec](specs/2026-10-27-pack-data-model.md)
 2. 🛠 **Pack health from the dash's own sessions**, so the live cart gets a grade without the
    Lester's history. Today it says "needs the charge history".
 3. 🛠 **BMS support with scan-and-pick setup** (Settings › Battery › Add a battery):
