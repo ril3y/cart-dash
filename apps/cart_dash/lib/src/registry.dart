@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'shell/top_bar_stats.dart';
 import 'widgets/widget_spec.dart';
 
 /// A built-in app (and later a mini app): what the shell needs to place it.
@@ -11,7 +13,16 @@ import 'widgets/widget_spec.dart';
 /// - [widgets]: the live glances it offers for Home (the owner places them).
 /// - [status]: a small status-bar widget shown while the app itself is not
 ///   on screen (e.g. Media's now-playing glyph); return null to hide it.
-/// - [rail]: has an icon on the right rail (Home, Media, Apps, Settings).
+///   The bar makes it a tap target that opens the app.
+/// - [topBarStats]: live figures the owner can pin to the status bar
+///   (Settings › Display › Top bar); a tap on one opens the app.
+/// - [rail]: has an icon on the right rail (Home, Media, Apps, Settings);
+///   [railWhen], when set, keeps it off the rail until it returns true
+///   (Messages: once a relay box is bound), and [badge] draws over the icon
+///   (Messages' unread count).
+/// - [focus]: opens full width (the focus layout): the car stage gives way
+///   to the driving HUD while the app is open. The owner can flip it per
+///   app (Apps › Edit); this is the default.
 class AppEntry {
   const AppEntry({
     required this.id,
@@ -20,7 +31,12 @@ class AppEntry {
     required this.pane,
     this.widgets = const [],
     this.status,
+    this.topBarStats = const [],
     this.rail = false,
+    this.railWhen,
+    this.badge,
+    this.focus = false,
+    this.fullScreen = false,
     this.locked = false,
   });
 
@@ -31,7 +47,22 @@ class AppEntry {
   final WidgetBuilder pane;
   final List<WidgetSpec> widgets;
   final Widget? Function(BuildContext context)? status;
+  final List<TopBarStat> topBarStats;
   final bool rail;
+
+  /// On the rail only while this says so (Lighting and Messages: once a
+  /// relay box is bound); null = always, when [rail] is set.
+  final bool Function(BuildContext context)? railWhen;
+
+  /// A badge over the rail icon (Messages: the unread count); null = none.
+  final Widget? Function(BuildContext context)? badge;
+  final bool focus;
+
+  /// Takes the whole screen while the cart is stopped: no top bar, rail,
+  /// stage or driving HUD, only the pane and a Home button (Charging: you
+  /// aren't driving while it charges). Moving falls back to the focus
+  /// layout, HUD and all.
+  final bool fullScreen;
 
   /// Cannot be disabled (Home, Apps and Settings, so the owner can't lock
   /// themselves out; Settings is also always on the rail).
@@ -52,6 +83,9 @@ class AppRegistry extends ChangeNotifier {
   final Map<String, AppEntry> _apps;
   List<String> _order;
   final Set<String> _disabled = {};
+
+  /// The owner's focus choices that differ from the app's default.
+  final Map<String, bool> _focus = {};
 
   factory AppRegistry.memory(List<AppEntry> apps) => AppRegistry._(null, apps);
 
@@ -93,6 +127,24 @@ class AppRegistry extends ChangeNotifier {
     _changed();
   }
 
+  /// Whether [id] opens in the focus layout: the owner's choice, else the
+  /// app's own default ([AppEntry.focus]). Home never does.
+  bool wantsFocus(String id) {
+    final a = _apps[id];
+    if (a == null || id == 'builtin.home') return false;
+    return _focus[id] ?? a.focus;
+  }
+
+  /// [AppEntry.fullScreen] for [id] (false for unknown ids).
+  bool wantsFullScreen(String id) => _apps[id]?.fullScreen ?? false;
+
+  void setFocus(String id, bool on) {
+    final a = _apps[id];
+    if (a == null || id == 'builtin.home') return;
+    on == a.focus ? _focus.remove(id) : _focus[id] = on;
+    _changed();
+  }
+
   /// Moves [id] by [delta] places among the registered apps.
   void move(String id, int delta) {
     final ids = [for (final a in all) a.id];
@@ -110,7 +162,7 @@ class AppRegistry extends ChangeNotifier {
   void _changed() {
     notifyListeners();
     final p = _prefs;
-    if (p != null) p.setString(key, jsonEncode(_toJson()));
+    if (p != null) unawaited(p.setString(key, jsonEncode(_toJson())));
   }
 
   List<Map<String, Object?>> _toJson() => [
@@ -118,11 +170,12 @@ class AppRegistry extends ChangeNotifier {
           {
             'id': _order[i],
             'enabled': !_disabled.contains(_order[i]),
-            'order': i
+            'order': i,
+            if (_focus[_order[i]] case final f?) 'focus': f,
           },
       ];
 
-  void _fromJson(List rows) {
+  void _fromJson(List<Object?> rows) {
     final stored = [
       for (final r in rows) (r as Map).cast<String, Object?>(),
     ]..sort((a, b) => (a['order'] as int).compareTo(b['order'] as int));
@@ -135,5 +188,11 @@ class AppRegistry extends ChangeNotifier {
         for (final r in stored)
           if (r['enabled'] == false) r['id'] as String
       ]);
+    _focus
+      ..clear()
+      ..addAll({
+        for (final r in stored)
+          if (r['focus'] case final bool f) r['id'] as String: f
+      });
   }
 }

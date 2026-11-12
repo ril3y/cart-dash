@@ -112,7 +112,7 @@ class ChargingScript {
           minutesRemaining: left,
           postChargeState: 1);
     }
-    return ChargeFrame(
+    return const ChargeFrame(
         stage: ChargeStage.done,
         phase: -1,
         volts: 52.4,

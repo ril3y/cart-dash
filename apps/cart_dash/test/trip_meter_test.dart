@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/trip/trip_meter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -106,18 +105,6 @@ void main() {
       drive(m, t0.add(const Duration(minutes: 4)), 10,
           (at, _) => s(at, a: 50, charging: null, plugged: null));
       expect(m.drive.whOut, greaterThan(0));
-    });
-
-    test('packSign: an inverted profile turns the draw into regen', () {
-      final inv = CartProfile.parse(jsonEncode({
-        ...jsonDecode(loadProfileJson()) as Map<String, dynamic>,
-        'limits': {'invertPackCurrent': true},
-      }));
-      final m = TripMeter(cfg);
-      drive(m, t0, 10, (at, _) => s(at, a: inv.packSign(30)));
-      expect(m.drive.whOut, 0);
-      expect(m.drive.whIn, greaterThan(0));
-      expect(loadProfile().packSign(30), 30);
     });
   });
 

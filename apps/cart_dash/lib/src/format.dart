@@ -1,3 +1,5 @@
+import 'time/wall_clock.dart';
+
 /// Display helpers. Null -> null (ValueText shows an em dash).
 String? fixed(double? v, [int decimals = 0]) => v?.toStringAsFixed(decimals);
 
@@ -62,10 +64,30 @@ String kwText(double? kw) {
   final cap = RegExp(r'^Speed cap\s+(\d+)').firstMatch(reason);
   if (cap != null) return (text: 'Limited to ${cap[1]} mph', warning: false);
   return switch (reason) {
-    'Battery sag' => (text: 'Low battery: less power', warning: true),
+    // A deep sag (30 % or more of the power gone); a light one is normal
+    // on a hard pull and does not warn.
+    'Battery sag' => (text: 'Low voltage: less power', warning: true),
+    'Voltage sag' => (text: 'Voltage sag: a little less power', warning: false),
     'Thermal' => (text: 'Running hot: less power', warning: true),
     'Power limited' => (text: 'At full power', warning: false),
     _ => (text: reason, warning: false),
+  };
+}
+
+/// The driving HUD's one short limit line (it has about 180 px at 24 px):
+/// "Limit 25 mph", "Low battery"; null when nothing limits. Same reasons
+/// and warning flags as [limitLine].
+({String text, bool warning})? hudLimitLine(String? reason) {
+  final line = limitLine(reason);
+  if (line == null) return null;
+  final cap = RegExp(r'^Speed cap\s+(\d+)').firstMatch(reason!);
+  if (cap != null) return (text: 'Limit ${cap[1]} mph', warning: false);
+  return switch (reason) {
+    'Battery sag' => (text: 'Low voltage', warning: true),
+    'Voltage sag' => (text: 'Voltage sag', warning: false),
+    'Thermal' => (text: 'Running hot', warning: true),
+    'Power limited' => (text: 'Full power', warning: false),
+    _ => line,
   };
 }
 
@@ -84,12 +106,13 @@ const _months = [
   'Dec',
 ];
 
-/// "2:05" today, "Oct 15" before.
+/// "2:05" (or "14:05") today, "Oct 15" before, in the owner's zone
+/// ([displayClock]).
 String shortDateText(DateTime at, DateTime now) {
-  final l = at.toLocal();
-  if (l.year == now.year && l.month == now.month && l.day == now.day) {
-    final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
-    return '$h:${l.minute.toString().padLeft(2, '0')}';
+  final l = displayClock.wall(at);
+  final n = displayClock.wall(now);
+  if (l.year == n.year && l.month == n.month && l.day == n.day) {
+    return displayClock.time(at);
   }
   return '${_months[l.month - 1]} ${l.day}';
 }

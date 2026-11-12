@@ -7,5 +7,8 @@
 	<!-- EXCAR bridge mode: TCP to tools/excar_tcp_bridge.py (localhost:5331). -->
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- Charger live: BLE to the Lester charger. -->
+	<key>com.apple.security.device.bluetooth</key>
+	<true/>
 </dict>
 </plist>

@@ -1,0 +1,208 @@
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x1 (POWERON),boot:0x29 (SPI_FAST_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce3808,len:0x4bc
+load:0x403c9700,len:0xbd8
+load:0x403cc700,len:0x2a0c
+entry 0x403c98d0
+E (235) esp_core_dump_flash: No core dump partition found!
+E (235) esp_core_dump_flash: No core dump partition found!
+
+=== BattleMesh ESP32-S3 Platform ===
+Board: Heltec WiFi LoRa 32 V3
+WiFi/BT disabled for power savings
+CPU frequency: 240 MHz
+[BM2-NVS] Initialized, free entries: 421
+=================================
+ BattleMesh 2.0
+ Version: 2.0.0-alpha
+ Build:   v0.16.0-135-g2e86d89-dirty
+ Built:   2026-08-17T18:35Z
+ Platform: ESP32S3
+=================================
+Log level: DEBUG
+SPI configured
+Resetting SX1262 via hardware reset pin...
+setSyncWord OK (0x4242)
+Radio initialized with BattleMesh parameters
+  Freq: 915.0 MHz, SF10, BW125 kHz
+TCXO configuration via DIO3...
+  Using RadioLib TCXO parameter
+ESP32S3: DIO1 ISR registered on pin 14 (with callback)
+[OK] Radio initialized
+[Identity] Loaded keypair from storage, node_id=56979EDBCF94AF44
+[NetworkKey] Loaded from storage - mesh is SECURED
+[NetworkKey] Protocol keys derived from network key
+[OK] Identity initialized
+[Identity] Public key: 8E9B5EE8C319C55106FEDC546AE63BB83B32187B22F742FED11649A1FBF713B2
+[Identity] Node ID: 56979EDBCF94AF44
+Mode: Gateway
+[Protocol] Capabilities: clock=CRYSTAL, rf=17dBm, mem=3
+[Protocol] Node ID: 56979EDBCF94AF44, Network: 0
+[Protocol] Peer capacity: 32
+[Protocol] DM handler registered (DM, KEY_REQUEST, KEY_RESPONSE)
+[Protocol] Observation consensus handler registered (W1-2/W1-3)
+[Protocol] Tier control handlers registered (T5/T6)
+[Protocol] Remote GPIO handler registered (CTRL 0x1E, 0 controllers enrolled)
+[OK] Protocol layer initialized
+[DynamicNode] Epoch callback registered for partition healing
+[CLUSTER] Id synced to BeaconHandler: 233 (persisted)
+[DynamicNode] Cluster id restored: 233
+[DynamicNode] TimeConsensus enabled (PRD 2.3)
+[DynamicNode] State: ORPHAN, Score: 15
+[OK] DynamicNode initialized
+[OK] GR-TDMA: Group 1 of 4
+[OK] EventBus initialized
+[OK] GPIO Registry initialized (8 roles)
+[OK] PowerModeManager initialized
+[INF][DISP] SSD1306 initialized
+[OK] Display initialized
+[OK] CLI commands registered
+[INF][WiFi] Initializing WiFi subsystem
+[INF][WiFi] WiFi manager task started
+[INF][WiFi] WiFi subsystem initialized
+[OK] WiFi subsystem initialized
+[INF][WiFiCred] Initializing credential store
+[WRN][WiFiCred] No stored credentials found
+[WDT] Task 'RadioTask' subscribed to watchdog
+[RadioTask] Registered with watchdog
+[RadioTask] Started
+[OK] RadioTask created
+[WDT] Task 'NodeTask' subscribed to watchdog
+[NodeTask] Registered with watchdog
+[NodeTask] Started
+[OK] NodeTask created
+[OK] CLITask created
+[CLITask] Started
+Type 'help' for available commands
+> 
+[OK] BattleMesh 2.0 started
+=================================
+[Power] Initial state: MAINS (config: MAINS)
+[Display] Timeout timer started
+[EVT] 5815 PACKET_TX RSSI=0 SNR=0 len=34
+[INF][BEACON] New authority: 89E23971C06E3B42 score=91
+[EVT] SYNC.ACQUIRED src=89E23971C06E3B42 offset=120276760
+[INF][BEACON] Adopted authority scale: SMALL (groups=4)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=30 offset=120276760ms score=91
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[MERGE] Epoch synced to BeaconHandler: 9133
+[NetworkKey] Epoch changed to 9133 - keys re-derived
+[DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 19 ms
+[DBG][RADIO] LBT: Channel clear after 1 retries, 109 ms backoff
+[DBG][PROTO] TX AUTHORITY_BEACON seq=0 score=78 peers=1 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=0 score=78
+[EVT] 6764 PACKET_RX RSSI=-37 SNR=16 len=39
+[EVT] 6796 PEER_DISCOVERED count=1
+[EVT] 6796 STATE_CHANGED 1->2
+[EVT] 0 SYNC_ACHIEVED
+[EVT] 7616 PACKET_TX RSSI=0 SNR=0 len=39
+[PWR] Boot grace period ended
+[DBG][RADIO] Loop 500, ISR count: 3
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=31 offset=120276754ms score=91
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 11761 PACKET_RX RSSI=-37 SNR=17 len=39
+[DBG][PROTO] TX AUTHORITY_BEACON seq=1 score=78 peers=1 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=1 score=78
+[EVT] 12754 PACKET_TX RSSI=0 SNR=0 len=39
+json on
+{"mode":"json","status":"enabled"}
+> [DBG][RADIO] Loop 1000, ISR count: 6
+[DBG][BEACON] Outlier offset 120276697 (smoothed: 120276749, dev: -60)
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=32 offset=120276697ms score=91
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 16769 PACKET_RX RSSI=-37 SNR=16 len=39
+log debug
+{"level":"DEBUG","levelNum":4,"saved":true}
+> [DBG][PROTO] TX AUTHORITY_BEACON seq=2 score=77 peers=1 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=2 score=77
+[EVT] 18580 PACKET_TX RSSI=0 SNR=0 len=39
+send hello-from-fixture
+[INF][DM] Broadcast sent (18 bytes, TTL=4, counter=1)
+{"sent":true,"bytes":47}
+> [EVT] 19950 PACKET_TX RSSI=0 SNR=0 len=47
+[DBG][PROTO]   -> OK
+[EVT] 20875 PACKET_RX RSSI=-37 SNR=5 len=47
+dm send 89E23971C06E3B42 fixture-dm
+[DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 13 ms
+[DBG][RADIO] LBT: Channel busy, retry 2/5, backoff 34 ms
+[DBG][RADIO] LBT: Channel busy, retry 3/5, backoff 58 ms
+[DBG][RADIO] LBT: Channel busy, retry 4/5, backoff 148 ms
+[DBG][RADIO] LBT: Channel clear after 4 retries, 470 ms backoff
+[INF][DM] KEY_REQUEST sent for 89E23971...
+[DBG][DM] No key - KEY_REQUEST sent
+{"sent":false,"queued":true,"dst":"89E23971C06E3B42"}
+[EVT] DM.QUEUED dst=89E23971C06E3B42 len=10
+> [DBG][RADIO] Loop 1500, ISR count: 14
+[DBG][DM] KEY_REQUEST: our own, not re-flooding
+[DBG][PROTO]   -> OK
+[EVT] 22925 PACKET_RX RSSI=-42 SNR=14 len=24
+[DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 14 ms
+[DBG][RADIO] LBT: Channel busy, retry 2/5, backoff 25 ms
+[DBG][RADIO] LBT: Channel busy, retry 3/5, backoff 51 ms
+[DBG][RADIO] LBT: Channel busy, retry 4/5, backoff 97 ms
+[DBG][RADIO] LBT: Channel busy, retry 5/5, backoff 208 ms
+[WRN][RADIO] LBT: Max retries exceeded, forcing TX (total wait: 665 ms)
+[DBG][PROTO] TX AUTHORITY_BEACON seq=3 score=77 peers=1 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=3 score=77
+[EVT] 24940 PACKET_TX RSSI=0 SNR=0 len=39
+[INF][DM] KEY_RESPONSE: cert verified, key cached for 0xE289
+[DBG][DM] session key from keycache: 3BC6E0AC...
+[DM] Created session for peer 89E23971... at slot 0
+[DBG][DM] sharedSecret: 667D187C...
+[DBG][DM] sessionId=17674
+[DBG][DM] ourPubKey: 22D08A67...
+[DBG][DM] peerPubKey: 3BC6E0AC...
+[DBG][DM] cmp=-1 (ourPubKey < peerPubKey)
+[DBG][DM] chainKeyTx: 639EE6F5...
+[DBG][DM] chainKeyRx: 5A856147...
+[DBG][DM] Established session with 89E23971...
+[INF][DM] Encrypted message to 89E23971... (10 bytes, TTL=4)
+[DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 19 ms
+[DBG][RADIO] LBT: Channel busy, retry 2/5, backoff 39 ms
+[DBG][RADIO] LBT: Channel busy, retry 3/5, backoff 64 ms
+[DBG][RADIO] LBT: Channel busy, retry 4/5, backoff 158 ms
+[DBG][RADIO] LBT: Channel busy, retry 5/5, backoff 313 ms
+[WRN][RADIO] LBT: Max retries exceeded, forcing TX (total wait: 855 ms)
+[INF][DM] Pending DM sent after key exchange (55 bytes)
+[DBG][PROTO]   -> OK
+[EVT] 25990 PACKET_RX RSSI=-37 SNR=16 len=58
+[DBG][RADIO] Loop 2000, ISR count: 24
+[DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 18 ms
+[DBG][RADIO] LBT: Channel busy, retry 2/5, backoff 38 ms
+[DBG][RADIO] LBT: Channel busy, retry 3/5, backoff 59 ms
+[DBG][RADIO] LBT: Channel clear after 3 retries, 287 ms backoff
+[DBG][PROTO] TX AUTHORITY_BEACON seq=4 score=78 peers=1 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=4 score=78
+[EVT] 29938 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=35 offset=120276742ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 31090 PACKET_RX RSSI=-37 SNR=16 len=39
+[DBG][RADIO] Loop 2500, ISR count: 27
+[DBG][PROTO] TX AUTHORITY_BEACON seq=5 score=77 peers=1 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=5 score=77
+[EVT] 35316 PACKET_TX RSSI=0 SNR=0 len=39
+[DBG][BEACON] RX beacon from 89E23971C06E3B42 seq=36 offset=120276733ms score=89
+[EVT] BEACON.RX type=AUTHORITY rssi=-37 snr=8 src=89E23971C06E3B42
+[DBG][PROTO]   -> OK
+[EVT] 36165 PACKET_RX RSSI=-37 SNR=16 len=39
+[DBG][PROTO] Observation from 89E23971C06E3B42 about F1A9EF6F522D9DB8: RSSI=-30
+[DBG][PROTO]   -> OK
+[EVT] 38533 PACKET_RX RSSI=-37 SNR=17 len=37
+[EVT] 38533 PEER_DISCOVERED count=2
+[DBG][RADIO] Loop 3000, ISR count: 33
+[DBG][RADIO] LBT: Channel busy, retry 1/5, backoff 15 ms
+[DBG][RADIO] LBT: Channel busy, retry 2/5, backoff 35 ms
+[DBG][RADIO] LBT: Channel busy, retry 3/5, backoff 66 ms
+[DBG][RADIO] LBT: Channel busy, retry 4/5, backoff 143 ms
+[DBG][RADIO] LBT: Channel busy, retry 5/5, backoff 169 ms
+[DBG][RADIO] LBT: Channel clear after 5 retries, 698 ms backoff
+[DBG][PROTO] TX AUTHORITY_BEACON seq=6 score=80 peers=2 epoch=9133
+[EVT] BEACON.TX type=AUTHORITY seq=6 score=80
+[EVT] 41963 PACKET_TX RSSI=0 SNR=0 len=39

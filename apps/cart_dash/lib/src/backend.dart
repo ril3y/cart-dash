@@ -1,15 +1,19 @@
 import 'dart:async';
 
 import 'package:cart_core/cart_core.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 /// What the dash needs from the car side. The real one wraps [CartCore];
 /// tests and goldens use a fake over a plain [VehicleBus].
 ///
 /// There is deliberately no generic command method and no command method at
-/// all on this interface: the three confirmed charger commands live behind a
+/// all on this interface: the confirmed charger commands live behind a
 /// [ChargerCommandPort] that is claimed once (by the `DashController`) and
-/// handed only to the built-in Charging screen. The other actions are
-/// release/reclaim and the lights simulator toggle.
+/// handed only to the built-in Charging screen; the relay box's accessory,
+/// message and admin commands behind three more claim-once ports, handed
+/// only to Lighting, Messages and Settings › Devices
+/// (docs/specs/relay-box-and-mesh-integration.md §4.2). The other actions
+/// are release/reclaim and the lights simulator toggle.
 abstract class DashBackend {
   SourceConfig get config;
   VehicleBus get bus;
@@ -18,12 +22,40 @@ abstract class DashBackend {
   /// [StateError], so a pane that reaches the backend cannot get it.
   ChargerCommandPort claimChargerCommands();
 
+  /// Accessory commands (Lighting and its Home widget). Claim-once.
+  AccessoryCommandPort claimAccessoryCommands();
+
+  /// Messages over the cart's mesh radio (Messages). Claim-once.
+  MeshMessagePort claimMeshMessages();
+
+  /// Relay box binding, map and diagnostics (Settings › Devices).
+  /// Claim-once.
+  BoxAdminPort claimBoxAdmin();
+
+  /// The relay box's state (read-only: the status bar and notices).
+  RelayStatus get relayStatus;
+  Stream<RelayStatus> get relayStatusChanges;
+
   Future<BatteryHealthView> batteryHealth({List<WateringLog> watering});
   Future<FaultCatalog> faultCatalog();
   Future<FaultHistoryView> readFaultHistory();
 
+  /// Controller app: stored settings, live values, identity (read-only).
+  Future<ControllerReadout> readControllerSettings();
+
+  /// Live readings (READMEM only); with [groups], only those vendor groups.
+  Future<ControllerReadout> readControllerLive({Set<String>? groups});
+  ControllerInfoView? get controllerInfo;
+
+  /// The controller input map in use (null before the controller is
+  /// identified): the cart profile's inputs or the vendor default.
+  InputMapView? get inputMap;
+
   bool get chargerReleased;
   Future<void> setChargerReleased(bool released);
+
+  /// Reconnect to the charger now instead of after the backoff.
+  void retryCharger();
 
   /// Null when `body.lights` comes from a real input (no sim toggle).
   bool? get simLights;
@@ -51,7 +83,9 @@ abstract class ChargerCommandPort {
 
   /// Mints a [ConfirmedIntent] from [hold] (rejected when it was held under
   /// [IntentIssuer.minHold] by the issuer's clock) and executes it. Returns
-  /// a short note for the user. Throws [IntentRejected].
+  /// a short note for the user once done (live: once the charger confirmed
+  /// the effect). Throws [IntentRejected] (refused, nothing sent) or
+  /// [ChargerCommandFailed] (live: not sent, or sent but not confirmed).
   Future<String> release(ChargerHold hold);
 }
 
@@ -92,17 +126,45 @@ class CoreBackend implements DashBackend {
 
   final CartCore _core;
   bool _claimed = false;
+  bool _accessoriesClaimed = false;
+  bool _meshClaimed = false;
+  bool _adminClaimed = false;
 
   /// Builds a core for [config] (not started: call [start]).
-  /// [location] builds the `gps.*` input (default: cart_core's sim loop).
+  /// [location] builds the `gps.*` input (default: cart_core's sim loop);
+  /// [lights] the `body.lights` input (default: cart_core's choice).
   static CoreBackend create(SourceConfig config, CartAssets assets,
           {BridgeConnector? bridgeConnector,
-          LocationSource Function()? location}) =>
+          ChargerConnector? chargerConnector,
+          SerialConnector? serialConnector,
+          LocationSource Function()? location,
+          CartInputs? cartInputs,
+          bool Function()? chargerNoticeAccepted,
+          PackModel pack = const PackModel(),
+          String batteryMonitor = 'none',
+          BatteryEstimateStore? batteryStore,
+          MeshConnector? meshConnector,
+          RelayBoxStore? relayStore,
+          LightsInput? lights,
+          MessageStore? messageStore}) =>
       CoreBackend(CartCore.create(
           config: config,
           assets: assets,
           bridgeConnector: bridgeConnector,
-          location: location));
+          chargerConnector: chargerConnector,
+          serialConnector: serialConnector,
+          location: location,
+          cartInputs: cartInputs,
+          chargerNoticeAccepted: chargerNoticeAccepted,
+          pack: pack,
+          batteryMonitor: batteryMonitor,
+          batteryStore: batteryStore,
+          meshConnector: meshConnector,
+          relayStore: relayStore,
+          lights: lights,
+          messageStore: messageStore,
+          // Reconnects and their reasons, a few lines at most, in logcat.
+          log: (line) => debugPrint('controller link: $line')));
 
   @override
   SourceConfig get config => _core.config;
@@ -117,6 +179,38 @@ class CoreBackend implements DashBackend {
   }
 
   @override
+  AccessoryCommandPort claimAccessoryCommands() {
+    if (_accessoriesClaimed) {
+      throw StateError('accessory commands already claimed');
+    }
+    _accessoriesClaimed = true;
+    return _core.accessoryCommands;
+  }
+
+  @override
+  MeshMessagePort claimMeshMessages() {
+    if (_meshClaimed) throw StateError('mesh messages already claimed');
+    _meshClaimed = true;
+    return _core.meshMessages;
+  }
+
+  @override
+  BoxAdminPort claimBoxAdmin() {
+    if (_adminClaimed) throw StateError('box admin already claimed');
+    _adminClaimed = true;
+    return _core.boxAdmin;
+  }
+
+  /// The simulated relay box's mesh traffic (`relay=sim` only): for tests
+  /// and the developer. Not on [DashBackend], so no app can reach it.
+  SimMeshKnobs? get simMesh => _core.simMesh;
+
+  @override
+  RelayStatus get relayStatus => _core.relayStatus;
+  @override
+  Stream<RelayStatus> get relayStatusChanges => _core.relayStatusChanges;
+
+  @override
   Future<BatteryHealthView> batteryHealth(
           {List<WateringLog> watering = const []}) =>
       _core.batteryHealth(watering: watering);
@@ -129,6 +223,20 @@ class CoreBackend implements DashBackend {
 
   @override
   bool get chargerReleased => _core.chargerReleased;
+
+  @override
+  void retryCharger() => _core.retryCharger();
+
+  @override
+  Future<ControllerReadout> readControllerSettings() =>
+      _core.readControllerSettings();
+  @override
+  Future<ControllerReadout> readControllerLive({Set<String>? groups}) =>
+      _core.readControllerLive(groups: groups);
+  @override
+  ControllerInfoView? get controllerInfo => _core.controllerInfo;
+  @override
+  InputMapView? get inputMap => _core.inputMap;
 
   @override
   Future<void> setChargerReleased(bool released) async {

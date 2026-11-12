@@ -2,11 +2,12 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../dash_controller.dart';
+import '../head_unit/audio/sound_page.dart' show kSoundAppId;
 import '../shell/pane.dart';
 
 /// Apps: every enabled app as a tile (tap opens it); Edit switches to the
-/// list with on/off and order (persisted). Home, Apps and Settings are
-/// always on. Built-ins use the same registry mini apps will use (M6).
+/// list with on/off, full width (the focus layout) and order (persisted).
+/// Home, Apps and Settings are always on. Built-ins use the same registry mini apps will use.
 class AppsPane extends StatefulWidget {
   const AppsPane({super.key});
 
@@ -44,33 +45,48 @@ class _Grid extends StatelessWidget {
     final dash = context.dash;
     final apps = [
       for (final a in dash.registry.enabled)
-        if (a.id != 'builtin.apps' && a.id != kHomeAppId) a
+        if (a.id != 'builtin.apps' &&
+            a.id != kHomeAppId &&
+            (a.id != kSoundAppId || dash.sound != null))
+          a
     ];
-    return GridView.count(
-      crossAxisCount: 3,
-      mainAxisSpacing: 16,
-      crossAxisSpacing: 16,
-      childAspectRatio: 1.05,
-      children: [
-        for (final a in apps)
-          CartTile(
-            key: Key('apps.open.${a.id}'),
-            semanticLabel: a.label,
-            onTap: () => a.id == kSettingsAppId
-                ? context.dashRead.openSettings()
-                : context.dashRead.open(a.id),
-            child:
-                Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(a.icon, size: 38, color: p.text),
-              const SizedBox(height: 12),
-              Text(a.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.body.copyWith(fontWeight: FontWeight.w600)),
-            ]),
-          ),
-      ],
-    );
+    // Tiles about 150 px across: 3 columns at 512 px, 4 beside the
+    // narrower stage (~608 px).
+    return LayoutBuilder(
+        builder: (context, box) => GridView.count(
+              crossAxisCount: (box.maxWidth / 150).floor().clamp(3, 6),
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 16,
+              childAspectRatio: 1.05,
+              children: [
+                for (final a in apps)
+                  CartTile(
+                    key: Key('apps.open.${a.id}'),
+                    semanticLabel: a.label,
+                    onTap: () => a.id == kSettingsAppId
+                        ? context.dashRead.openSettings()
+                        : context.dashRead.open(a.id),
+                    child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(a.icon, size: 38, color: p.text),
+                          const SizedBox(height: 12),
+                          // Shrinks a long name ("Controller") to fit the
+                          // tile rather than cutting it off.
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(a.label,
+                                  maxLines: 1,
+                                  style: t.body
+                                      .copyWith(fontWeight: FontWeight.w600)),
+                            ),
+                          ),
+                        ]),
+                  ),
+              ],
+            ));
   }
 }
 
@@ -81,8 +97,13 @@ class _EditList extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
-    final reg = context.dash.registry;
-    final all = reg.all;
+    final dash = context.dash;
+    final reg = dash.registry;
+    // Sound only where the head unit has sound settings.
+    final all = [
+      for (final a in reg.all)
+        if (a.id != kSoundAppId || dash.sound != null) a
+    ];
     return ListView.separated(
       itemCount: all.length,
       separatorBuilder: (_, __) => Divider(height: 1, color: p.line),
@@ -106,6 +127,19 @@ class _EditList extends StatelessWidget {
                 key: Key('apps.${a.id}.enabled'),
                 value: on,
                 onChanged: (v) => reg.setEnabled(a.id, v),
+              ),
+            // Full width (the focus layout) or beside the car stage.
+            if (a.id == kHomeAppId)
+              const SizedBox(width: 48)
+            else
+              IconButton(
+                key: Key('apps.${a.id}.focus'),
+                tooltip:
+                    reg.wantsFocus(a.id) ? 'Full width' : 'Beside the cart',
+                onPressed: () => reg.setFocus(a.id, !reg.wantsFocus(a.id)),
+                icon: Icon(Icons.open_in_full_rounded,
+                    size: 26,
+                    color: reg.wantsFocus(a.id) ? p.accent : p.textFaint),
               ),
             IconButton(
               key: Key('apps.${a.id}.up'),

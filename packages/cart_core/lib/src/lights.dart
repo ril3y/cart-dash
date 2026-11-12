@@ -4,12 +4,14 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 
 /// Where `body.lights` comes from.
 ///
-/// Real source (later, `cart_platform`): the head unit's ILL wire on the
-/// cart's 12 V headlight feed, reported by the QF001 firmware as the
-/// `com.qf.action.headlight_state` broadcast (verify in M1). The motor
-/// controller has no light inputs.
+/// Real sources come from the app (its HeadUnit layer: the head unit's ILL
+/// wire on the cart's 12 V headlight feed, `sys.qf.vehicle.headlight_state`
+/// on the QF firmware), chosen by the owner through a
+/// [SelectableLightsInput]. The motor controller has no light inputs.
 abstract interface class LightsInput {
-  Stream<bool> get changes;
+  /// Each new reading; null = the input no longer senses the lights (its
+  /// source was switched off), so `body.lights` goes unknown.
+  Stream<bool?> get changes;
   bool? get current;
   String get source;
   SignalQuality get quality;
@@ -42,6 +44,67 @@ class SimLightsToggle implements LightsInput {
   Future<void> dispose() => _changes.close();
 }
 
+/// No lights input wired (real cart data before the head unit's ILL
+/// broadcast is read): `body.lights` is never published, so nothing claims
+/// the lights are on or off.
+class NoLightsInput implements LightsInput {
+  const NoLightsInput();
+  @override
+  Stream<bool> get changes => const Stream.empty();
+  @override
+  bool? get current => null;
+  @override
+  String get source => 'body.none';
+  @override
+  SignalQuality get quality => SignalQuality.live;
+}
+
+/// The owner's choice of headlight input (the app's Lighting settings),
+/// switchable while running: [select] another input, or null for none.
+/// Switching to none publishes null, so `body.lights` goes unknown and
+/// nothing shows the lights on.
+class SelectableLightsInput implements LightsInput {
+  SelectableLightsInput([LightsInput? initial]) {
+    select(initial);
+  }
+
+  LightsInput? _inner;
+  StreamSubscription<bool?>? _sub;
+  final _changes = StreamController<bool?>.broadcast(sync: true);
+
+  /// The chosen input (null: none).
+  LightsInput? get selected => _inner;
+
+  void select(LightsInput? input) {
+    if (identical(input, _inner) && _sub != null) return;
+    final had = _inner != null;
+    unawaited(_sub?.cancel());
+    _sub = null;
+    _inner = input;
+    if (input == null) {
+      if (had) _changes.add(null);
+      return;
+    }
+    _sub = input.changes.listen(_changes.add);
+    final c = input.current;
+    if (c != null || had) _changes.add(c);
+  }
+
+  @override
+  Stream<bool?> get changes => _changes.stream;
+  @override
+  bool? get current => _inner?.current;
+  @override
+  String get source => _inner?.source ?? 'body.none';
+  @override
+  SignalQuality get quality => _inner?.quality ?? SignalQuality.live;
+
+  Future<void> dispose() async {
+    await _sub?.cancel();
+    await _changes.close();
+  }
+}
+
 /// Mirrors a [LightsInput] onto `body.lights`.
 class BodyLightsSource {
   BodyLightsSource(this.input, this._writer, {DateTime Function()? clock})
@@ -50,7 +113,7 @@ class BodyLightsSource {
   final LightsInput input;
   final BusWriter _writer;
   final DateTime Function() _now;
-  StreamSubscription<bool>? _sub;
+  StreamSubscription<bool?>? _sub;
 
   void start() {
     final c = input.current;
@@ -58,7 +121,7 @@ class BodyLightsSource {
     _sub ??= input.changes.listen(_publish);
   }
 
-  void _publish(bool on) => _writer.put(Keys.bodyLights, on,
+  void _publish(bool? on) => _writer.put(Keys.bodyLights, on,
       quality: input.quality, source: input.source, at: _now());
 
   Future<void> stop() async {

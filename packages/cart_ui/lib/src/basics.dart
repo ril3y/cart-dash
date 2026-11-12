@@ -1,33 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'tokens.dart';
-
-/// A borderless soft panel (sheets and dialogs). Not for stats: stats are
-/// plain text.
-class CartPanel extends StatelessWidget {
-  const CartPanel({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(20),
-    this.color,
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ?? context.palette.surface,
-        borderRadius: BorderRadius.circular(CartMetrics.tileRadius),
-      ),
-      child: child,
-    );
-  }
-}
 
 /// The soft rounded tile for tappable things (home tiles, app tiles, list
 /// rows that open something). Darkens while pressed; a faint top highlight
@@ -41,12 +16,17 @@ class CartTile extends StatefulWidget {
     this.selected = false,
     this.radius = CartMetrics.tileRadius,
     this.semanticLabel,
+    this.color,
   });
 
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
   final bool selected;
+
+  /// The fill at rest ([CartPalette.surface] when null; Home's widgets
+  /// pass the see-through `glassTile` over the scene).
+  final Color? color;
   final double radius;
   final String? semanticLabel;
 
@@ -78,7 +58,7 @@ class _CartTileState extends State<CartTile> {
           duration: const Duration(milliseconds: 90),
           padding: widget.padding,
           decoration: BoxDecoration(
-            color: pressed ? p.surfaceHigh : p.surface,
+            color: pressed ? p.surfaceHigh : (widget.color ?? p.surface),
             borderRadius: BorderRadius.circular(widget.radius),
             boxShadow: p.isNight
                 ? null
@@ -306,9 +286,87 @@ class HeadlampIcon extends StatelessWidget {
       );
 }
 
-class _HeadlampPainter extends CustomPainter {
-  _HeadlampPainter(this.color);
+/// The high-beam telltale (the lamp with four straight beams), drawn blue
+/// by convention ([kHighBeamBlue]).
+class HighBeamIcon extends StatelessWidget {
+  const HighBeamIcon({super.key, this.size = 32, this.color, this.label});
+  final double size;
+  final Color? color;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: CustomPaint(
+          size: Size(size * 1.2, size),
+          painter: _HeadlampPainter(color ?? kHighBeamBlue, high: true),
+        ),
+      );
+}
+
+/// The cluster's high-beam blue.
+const Color kHighBeamBlue = Color(0xFF1E6BFF);
+
+/// The cluster's lamp-on green (low beams, running lights).
+const Color kLampGreen = Color(0xFF1FA84F);
+
+/// The position (running) lights telltale: two small lamps back to back,
+/// each with three short rays.
+class RunningLightsIcon extends StatelessWidget {
+  const RunningLightsIcon({super.key, this.size = 32, this.color, this.label});
+  final double size;
+  final Color? color;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: CustomPaint(
+          size: Size(size * 1.4, size),
+          painter: _RunningPainter(color ?? context.palette.text),
+        ),
+      );
+}
+
+class _RunningPainter extends CustomPainter {
+  _RunningPainter(this.color);
   final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height, w = size.width, c = w / 2;
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = h * .085
+      ..strokeCap = StrokeCap.round;
+    final r = h * .2;
+    // Two half-discs, flat sides facing out, round sides touching.
+    for (final dir in [-1.0, 1.0]) {
+      final flat = c + dir * r * 1.1;
+      final lamp = Path()
+        ..moveTo(flat, h / 2 - r)
+        ..arcToPoint(Offset(flat, h / 2 + r),
+            radius: Radius.circular(r), clockwise: dir < 0)
+        ..close();
+      canvas.drawPath(lamp, pen);
+      for (final y in [-.22, 0.0, .22]) {
+        canvas.drawLine(Offset(flat + dir * h * .1, h / 2 + h * y),
+            Offset(flat + dir * h * .3, h / 2 + h * y * 1.4), pen);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RunningPainter o) => o.color != color;
+}
+
+class _HeadlampPainter extends CustomPainter {
+  _HeadlampPainter(this.color, {this.high = false});
+  final Color color;
+
+  /// Straight beams (high) instead of angled down (low).
+  final bool high;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -328,13 +386,122 @@ class _HeadlampPainter extends CustomPainter {
       ..lineTo(left, bottom)
       ..close();
     canvas.drawPath(lamp, pen);
+    if (high) {
+      // High beams, straight out.
+      for (final y in [.24, .41, .59, .76]) {
+        canvas.drawLine(Offset(w * .06, h * y), Offset(w * .36, h * y), pen);
+      }
+      return;
+    }
     // Low beams, angled down.
     for (final y in [.3, .5, .7]) {
-      canvas.drawLine(Offset(w * .06, h * y + h * .06),
-          Offset(w * .36, h * y), pen);
+      canvas.drawLine(
+          Offset(w * .06, h * y + h * .06), Offset(w * .36, h * y), pen);
     }
   }
 
   @override
-  bool shouldRepaint(_HeadlampPainter o) => o.color != color;
+  bool shouldRepaint(_HeadlampPainter o) => o.color != color || o.high != high;
+}
+
+/// The brake telltale: a "!" in a circle between two arcs, as on a car
+/// cluster (the generic brake symbol, not the "P" parking one). Material
+/// has no brake symbol.
+class BrakeIcon extends StatelessWidget {
+  const BrakeIcon({super.key, this.size = 32, this.color, this.label});
+  final double size;
+  final Color? color;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: CustomPaint(
+          size: Size(size * 1.3, size),
+          painter: _BrakePainter(color ?? context.palette.text),
+        ),
+      );
+}
+
+class _BrakePainter extends CustomPainter {
+  _BrakePainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height, w = size.width;
+    final c = Offset(w / 2, h / 2);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = h * .085
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(c, h * .3, pen);
+    // The arcs either side, about 100 degrees each.
+    final outer = Rect.fromCircle(center: c, radius: h * .45);
+    const sweep = 1.75;
+    canvas.drawArc(outer, math.pi - sweep / 2, sweep, false, pen);
+    canvas.drawArc(outer, -sweep / 2, sweep, false, pen);
+    // The "!".
+    canvas.drawLine(Offset(c.dx, h * .3), Offset(c.dx, h * .54), pen);
+    canvas.drawCircle(Offset(c.dx, h * .67), h * .05, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_BrakePainter o) => o.color != color;
+}
+
+/// The standard parking-brake telltale: a "P" in a circle with an arc
+/// either side.
+class ParkingBrakeIcon extends StatelessWidget {
+  const ParkingBrakeIcon({super.key, this.size = 32, this.color, this.label});
+  final double size;
+  final Color? color;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        child: CustomPaint(
+          size: Size(size * 1.3, size),
+          painter: _ParkingBrakePainter(color ?? context.palette.text),
+        ),
+      );
+}
+
+class _ParkingBrakePainter extends CustomPainter {
+  _ParkingBrakePainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height, w = size.width;
+    final c = Offset(w / 2, h / 2);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = h * .085
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawCircle(c, h * .3, pen);
+    final outer = Rect.fromCircle(center: c, radius: h * .45);
+    const sweep = 1.75;
+    canvas.drawArc(outer, math.pi - sweep / 2, sweep, false, pen);
+    canvas.drawArc(outer, -sweep / 2, sweep, false, pen);
+    // The "P": a stem and a bowl on its upper half.
+    final left = c.dx - h * .09, top = h * .34, bottom = h * .66;
+    final mid = h * .51, bowl = h * .085;
+    canvas.drawPath(
+        Path()
+          ..moveTo(left, bottom)
+          ..lineTo(left, top)
+          ..lineTo(c.dx + h * .02, top)
+          ..arcToPoint(Offset(c.dx + h * .02, mid),
+              radius: Radius.circular(bowl))
+          ..lineTo(left, mid),
+        pen..strokeWidth = h * .07);
+  }
+
+  @override
+  bool shouldRepaint(_ParkingBrakePainter o) => o.color != color;
 }

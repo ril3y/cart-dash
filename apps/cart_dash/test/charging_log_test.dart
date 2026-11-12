@@ -1,0 +1,160 @@
+// Charging › Now (live chart) and History, in the real pane (~960 px full
+// width, ~608 px beside the stage), and the recorder running from the
+// DashController.
+import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/apps/charging_app.dart';
+import 'package:cart_dash/src/log/session_log.dart';
+import 'package:cart_ui/cart_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers.dart';
+
+void main() {
+  testWidgets(
+      'full screen (focus, stopped): the figures beside the live chart; beside the '
+      'stage (focus off) the pane is about 608 px and the chart fills it',
+      (tester) async {
+    final b = FakeBackend(values: equalizing());
+    final c = controllerFor(b,
+        app: 'builtin.charging', sessionLog: sampleChargeLog());
+    c.sessionLog.recorder.tick(kNow);
+    await pumpDash(tester, c);
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    var pane = tester.getSize(find.byType(ChargingPane));
+    expect(pane.width, inInclusiveRange(1220, 1240));
+    final chart = find.byKey(const Key('charging.chart'));
+    expect(chart, findsOneWidget);
+    expect(tester.getSize(chart).width, greaterThan(pane.width * .6));
+    expect(tester.getSize(chart).height, greaterThan(220));
+    expect(
+        tester.getTopLeft(chart).dx,
+        greaterThan(
+            tester.getTopRight(find.byKey(const Key('charging.amps'))).dx),
+        reason: 'the figures stack left of the chart');
+    c.registry.setFocus('builtin.charging', false);
+    await tester.pump();
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    pane = tester.getSize(find.byType(ChargingPane));
+    expect(pane.width, inInclusiveRange(590, 630));
+    final size = tester.getSize(chart);
+    expect(size.width, pane.width);
+    expect(size.height, greaterThan(180));
+    final w = tester.widget<TimeSeriesChart>(chart);
+    expect(w.live, isTrue);
+    expect([for (final l in w.lines) l.unit], ['V', 'A']);
+    expect(w.lines.first.points.length, greaterThan(300));
+    expect([for (final band in w.bands) band.label],
+        ['Bulk', 'Absorb', 'Finish', 'Equalize']);
+    // The big figures are the legend.
+    expect(find.byKey(const Key('charging.amps')), findsOneWidget);
+    expect(find.byKey(const Key('charging.volts')), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('the live chart grows as the recorder writes', (tester) async {
+    final b = FakeBackend(values: {
+      ...parked(),
+      Keys.chargerCharging: true,
+      Keys.chargerAcPresent: true,
+      Keys.chargerStage: 'bulk',
+      Keys.chargerVolts: 50.0,
+      Keys.chargerAmps: 18.0,
+    });
+    final log = SessionLog.memory(clock: () => kNow);
+    final c = controllerFor(b, app: 'builtin.charging', sessionLog: log);
+    await pumpDash(tester, c);
+    TimeSeriesChart chart() =>
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('charging.chart')));
+    expect(chart().live, isFalse, reason: 'no session yet');
+    log.recorder.tick(kNow);
+    await tester.pump();
+    expect(log.currentCharge, isNotNull);
+    expect(chart().live, isTrue);
+    expect(chart().lines.first.points, hasLength(1));
+    // Five seconds on, a new reading: one more point, written at the next
+    // flush, and the chart follows without a pane rebuild.
+    final t5 = kNow.add(const Duration(seconds: 5));
+    b.put({Keys.chargerVolts: 50.4, Keys.chargerAmps: 17.9}, at: t5);
+    log.recorder.tick(t5);
+    await tester.pump();
+    expect(chart().lines.first.points, hasLength(2));
+    expect(chart().lines.first.points.last.v, 50.4);
+    c.dispose();
+  });
+
+  testWidgets('history: list of charges, then a charge with its curve',
+      (tester) async {
+    final b = FakeBackend(values: equalizing());
+    final c = controllerFor(b,
+        app: 'builtin.charging', sessionLog: sampleChargeLog());
+    c.sessionLog.recorder.tick(kNow);
+    await pumpDash(tester, c);
+    await tester.tap(find.byKey(const Key('charging.view.history')));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('charging.history')), findsOneWidget);
+    expect(find.byKey(const Key('charging.history.3')), findsOneWidget);
+    // Newest first; the running charge on top.
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('charging.history.0')),
+            matching: find.textContaining('Charging now')),
+        findsOneWidget);
+    final row = find.byKey(const Key('charging.history.1'));
+    expect(find.descendant(of: row, matching: find.text('7 h 32 m')),
+        findsOneWidget);
+    expect(find.descendant(of: row, matching: find.textContaining('Ah')),
+        findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('ended 62.4 V')),
+        findsOneWidget);
+    await tester.tap(row);
+    await tester.pump();
+    expect(find.byKey(const Key('charging.detail')), findsOneWidget);
+    final chart =
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('charging.chart')));
+    expect(chart.live, isFalse);
+    expect(chart.lines.first.points.length, greaterThan(400));
+    expect(find.text('Put in'), findsOneWidget);
+    expect(find.text('Time in each stage'.toUpperCase()), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pane.back')));
+    await tester.pump();
+    expect(find.byKey(const Key('charging.history')), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('history is empty until a charge is recorded', (tester) async {
+    final b = FakeBackend(values: parked());
+    final c = controllerFor(b, app: 'builtin.charging');
+    await pumpDash(tester, c);
+    await tester.tap(find.byKey(const Key('charging.view.history')));
+    await tester.pump();
+    expect(find.byKey(const Key('charging.history.empty')), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets(
+      'recording runs from the controller whatever screen is open, and '
+      'simulated charges stay apart from real ones', (tester) async {
+    final b = FakeBackend(values: {
+      ...parked(),
+      Keys.chargerCharging: true,
+      Keys.chargerAcPresent: true,
+      Keys.chargerVolts: 55.0,
+      Keys.chargerAmps: 12.0,
+    });
+    final c = controllerFor(b, app: 'builtin.home');
+    await pumpDash(tester, c);
+    await tester.pump(const Duration(seconds: 2));
+    final open = c.sessionLog.currentCharge;
+    expect(open, isNotNull);
+    expect(open!.sim, isTrue);
+    final store = c.sessionLog.store;
+    expect(
+        store.samples([Keys.batteryVoltage], kNow, kNow)[Keys.batteryVoltage],
+        isNotEmpty);
+    expect(c.sessionLog.charges(sim: false), isEmpty);
+    expect(c.sessionLog.charges(sim: true), hasLength(1));
+    c.dispose();
+  });
+}

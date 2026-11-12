@@ -218,6 +218,13 @@ class ScenarioDriver {
     target.setI16(a('ThroOpening'), f.throttlePct.round());
     target.setU16(a('FwdDI'), 1);
     target.setU16(a('RevDI'), 0);
+    // DISignal as on the owner's cart: bits 0, 2, 5 steady, bit 3 = forward,
+    // bit 14 = parking brake released (active-low). The park brake is set
+    // while stopped without throttle and released to drive.
+    if (table.contains('DISignal')) {
+      final parked = kmh < 0.1 && f.throttlePct == 0;
+      target.setU16(a('DISignal'), 0x002D | (parked ? 0 : 0x4000));
+    }
     final heat = (t / 60).clamp(0, 30);
     target.setI16(
         a('IGBTTemperature'), _base['IGBTTemperature']! + heat.round());

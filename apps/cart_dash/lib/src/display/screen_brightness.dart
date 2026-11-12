@@ -1,0 +1,58 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// The backlight (`cartdash/screen`, ScreenChannel.kt): Cart Dash lowers it
+/// while dimmed and puts it back on wake. It writes the system brightness
+/// (the K706 ignores a window's own brightness), keeping the level before a
+/// dim until it is put back. Off Android every call
+/// is a no-op and the dim overlay does all the dimming. Which one comes
+/// from the head unit (`HeadUnit.screenBrightness()`).
+abstract class ScreenBrightness {
+  const ScreenBrightness();
+
+  /// The backlight really changes (Android): the overlay then dims less.
+  bool get supported;
+
+  /// Lowers this window to [level] (0..1) of full brightness, never above
+  /// what the system has now (the head unit's night brightness stays).
+  Future<void> dim(double level);
+
+  /// Back to the system brightness.
+  Future<void> restore();
+}
+
+/// Mac/dev and tests.
+class NoScreenBrightness extends ScreenBrightness {
+  const NoScreenBrightness();
+  @override
+  bool get supported => false;
+  @override
+  Future<void> dim(double level) async {}
+  @override
+  Future<void> restore() async {}
+}
+
+/// Android: `cartdash/screen` `dim` / `restore`.
+class ChannelScreenBrightness extends ScreenBrightness {
+  const ChannelScreenBrightness();
+
+  static const _channel = MethodChannel('cartdash/screen');
+
+  @override
+  bool get supported => true;
+
+  @override
+  Future<void> dim(double level) =>
+      _call('dim', {'level': level.clamp(0.0, 1.0)});
+
+  @override
+  Future<void> restore() => _call('restore');
+
+  Future<void> _call(String method, [Object? args]) async {
+    try {
+      await _channel.invokeMethod<Object?>(method, args);
+    } on Object catch (e) {
+      debugPrint('screen: $method failed ($e)');
+    }
+  }
+}

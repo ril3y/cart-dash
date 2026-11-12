@@ -1,0 +1,19 @@
+name: bm2_client
+description: >-
+  BattleMesh 2.0 console client, ported from the BM2 phone app
+  (battlemesh2/app/lib/{transport,protocol,session} at c63d0f1): the byte
+  transport seam, line framer and classifier, parsers, the one-in-flight
+  command runner and the node session FSM, plus Cart Dash's
+  ProvisionProfile and a scripted FakeNode for tests and `relay=sim`. Pure
+  Dart; a driver package (only cart_core and cart_mesh may import it).
+version: 0.1.0
+publish_to: none
+
+environment:
+  # Null-aware list elements (`?_inFlight`) in command_runner.dart.
+  sdk: ^3.8.0
+
+dev_dependencies:
+  fake_async: ^1.3.1
+  lints: ^5.0.0
+  test: ^1.25.0

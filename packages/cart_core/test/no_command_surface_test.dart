@@ -1,6 +1,10 @@
-// M0 guarantees, checked on the source: cart_core never calls a charger
-// write or a profile read, and its public library does not hand out driver
-// objects that could.
+// Guarantees checked on the source: cart_core's only charger writes are
+// Start and Stop, in one place (`ChargerBusSource.send`, called only by
+// `ChargerCommandGate` after a confirmed intent); it never reads a profile;
+// its public library does not hand out driver objects; every relay-box
+// console write goes through ConsoleGuard; and the app's DashBackend has no
+// command method, only claim-once ports (relay-box-and-mesh-integration.md
+// §4.3).
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -8,10 +12,12 @@ import 'package:test/test.dart';
 import 'api_surface.dart';
 
 /// ChargerClient / ChargerSession members that write to the charger or read
-/// a profile (fn 36). None may be called from cart_core in M0.
+/// a profile (fn 36). None may be called from cart_core, except
+/// [_commandPath].
 const _forbiddenCalls = [
   'startCharge',
   'stopCharge',
+  'equalize',
   'resetCharger',
   'setClock',
   'setField',
@@ -34,19 +40,37 @@ Iterable<File> _dartFiles(String dir) => Directory(dir)
     .whereType<File>()
     .where((f) => f.path.endsWith('.dart'));
 
+/// The one command path: these calls, each exactly once, in this file.
+const _commandFile = 'lib/src/charger_source.dart';
+const _commandPath = ['withClient', 'startCharge', 'stopCharge'];
+
 void main() {
-  test('no charger write or profile call anywhere in cart_core/lib', () {
+  test(
+      'the only charger writes are Start and Stop, once each, in '
+      'ChargerBusSource.send', () {
     final call = RegExp(r'\.(' + _forbiddenCalls.join('|') + r')\s*\(');
     final hits = <String>[];
+    final allowed = <String>[];
     for (final f in _dartFiles('lib')) {
       final lines = f.readAsLinesSync();
+      final inCommandFile = f.path.replaceAll('\\', '/').endsWith(_commandFile);
       for (var i = 0; i < lines.length; i++) {
         final l = lines[i];
         if (l.trimLeft().startsWith('//')) continue;
-        if (call.hasMatch(l)) hits.add('${f.path}:${i + 1}: ${l.trim()}');
+        for (final m in call.allMatches(l)) {
+          if (inCommandFile && _commandPath.contains(m[1])) {
+            allowed.add(m[1]!);
+          } else {
+            hits.add('${f.path}:${i + 1}: ${l.trim()}');
+          }
+        }
       }
     }
     expect(hits, isEmpty, reason: hits.join('\n'));
+    expect(allowed..sort(), [..._commandPath]..sort());
+    final src = File(_commandFile).readAsStringSync();
+    expect(src, isNot(contains('equalize()')),
+        reason: 'Equalize is not a dash command');
   });
 
   test('the session is created without clock sync on connect', () {
@@ -58,7 +82,9 @@ void main() {
     final lib = File('lib/cart_core.dart').readAsStringSync();
     expect(lib, isNot(contains('package:lester_')));
     expect(lib, isNot(contains('package:excar_')));
-    expect(lib, contains("show CartCore, CartAssets, BridgeConnector"));
+    // Whitespace-insensitive: dart format may wrap the show list.
+    expect(lib.replaceAll(RegExp(r'\s+'), ' '),
+        contains('show CartCore, CartAssets, BridgeConnector'));
   });
 
   // Dart lets callers use members of an inferred type without importing its
@@ -89,5 +115,90 @@ void main() {
       expect(leaks.where((l) => l.contains('Leaky.new')), isEmpty);
       expect(leaks.where((l) => l.contains('_private')), isEmpty);
     }, timeout: const Timeout(Duration(minutes: 2)));
+  });
+
+  group('relay box', () {
+    String rel(File f) => f.path.replaceAll('\\', '/');
+
+    test('every console write in cart_core goes through ConsoleGuard', () {
+      // The runner, the raw transport and the NodeSession itself are only
+      // touched in mesh_node_session.dart, and there the runner only ever
+      // gets a GuardedLine's text.
+      final session = RegExp(r'\brunner\.run\(|\.runJson\(|\btransport\.write\('
+          r'|\bNodeSession\(');
+      const sessionFile = 'lib/src/relay/mesh_node_session.dart';
+      final hits = <String>[];
+      for (final f in _dartFiles('lib')) {
+        final lines = f.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          final l = lines[i];
+          if (l.trimLeft().startsWith('//')) continue;
+          if (!session.hasMatch(l)) continue;
+          final ok = rel(f).endsWith(sessionFile) &&
+              (l.contains('runner.run(g.line') || l.contains('NodeSession('));
+          if (!ok) hits.add('${f.path}:${i + 1}: ${l.trim()}');
+        }
+      }
+      expect(hits, isEmpty, reason: hits.join('\n'));
+      final src = File(sessionFile).readAsStringSync();
+      expect(src, contains('Future<CommandResult> run(GuardedLine g'));
+      expect(src, contains('openPreamble: ConsoleGuard.lineKill()'));
+      expect(src, contains('profile: ProvisionProfile.cartDash'));
+    });
+
+    test('only ConsoleGuard mints a GuardedLine', () {
+      final mint = RegExp(r'GuardedLine\._\(');
+      final hits = [
+        for (final f in _dartFiles('lib'))
+          if (!rel(f).endsWith('lib/src/relay/console_guard.dart') &&
+              mint.hasMatch(f.readAsStringSync()))
+            f.path,
+      ];
+      expect(hits, isEmpty);
+    });
+
+    test('no relay code spells a toggle or a never-sent command', () {
+      final forbidden = RegExp('[\'"](control gpio toggle|reboot|ota|'
+          r'json save|wifi|ble mode|ble pin|ble bonds|netkey)\b');
+      for (final f in _dartFiles('lib/src/relay')) {
+        if (rel(f).endsWith('console_guard.dart')) continue;
+        expect(forbidden.hasMatch(f.readAsStringSync()), isFalse,
+            reason: f.path);
+      }
+    });
+
+    test("the app's DashBackend has no command method, only claim-once ports",
+        () {
+      final src =
+          File('../../apps/cart_dash/lib/src/backend.dart').readAsStringSync();
+      final start = src.indexOf('abstract class DashBackend {');
+      expect(start, isNonNegative);
+      final body = src.substring(start, src.indexOf('\n}\n', start));
+      for (final claim in [
+        'ChargerCommandPort claimChargerCommands();',
+        'AccessoryCommandPort claimAccessoryCommands();',
+        'MeshMessagePort claimMeshMessages();',
+        'BoxAdminPort claimBoxAdmin();',
+      ]) {
+        expect(body, contains(claim));
+      }
+      // No generic command method and no accessory, mesh or console verb
+      // on the backend itself.
+      expect(
+          body,
+          isNot(matches(RegExp(
+              r'\b(sendCommand|command|setAccessory|writeRelay|runConsole|'
+              r'sendMessage|console)\s*\('))));
+      // Each claim throws on a second call (CoreBackend).
+      final core = src.substring(src.indexOf('class CoreBackend'));
+      for (final flag in [
+        'charger commands already claimed',
+        'accessory commands already claimed',
+        'mesh messages already claimed',
+        'box admin already claimed',
+      ]) {
+        expect(core, contains(flag));
+      }
+    });
   });
 }

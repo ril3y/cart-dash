@@ -1,0 +1,103 @@
+# Shared lint baseline for every package in this repo.
+#
+# Each package's analysis_options.yaml includes its recommended set
+# (package:lints/recommended.yaml, or package:flutter_lints/flutter.yaml for
+# Flutter packages) and then this file. Run everything with tools/check.sh;
+# see docs/quality/README.md.
+#
+# Suppressions: use `// ignore: rule_name` on the line with a short reason
+# after it. No `ignore_for_file` without a reason.
+
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+
+linter:
+  rules:
+    # Async hygiene. Fire-and-forget calls must say so with unawaited().
+    - unawaited_futures
+    - discarded_futures
+    - avoid_void_async
+    - unnecessary_await_in_return
+    - cancel_subscriptions
+    - close_sinks
+    - use_build_context_synchronously
+    - throw_in_finally
+    - only_throw_errors
+    - avoid_catches_without_on_clauses
+
+    # Types and inference.
+    - always_declare_return_types
+    - type_annotate_public_apis
+    - strict_top_level_inference
+    - avoid_dynamic_calls
+    - test_types_in_equals
+    - avoid_type_to_string
+    - no_runtimeType_toString
+    - use_to_and_as_if_applicable
+
+    # Locals and immutability.
+    - prefer_final_locals
+    - prefer_final_in_for_each
+    - omit_local_variable_types
+    - prefer_const_constructors
+    - prefer_const_constructors_in_immutables
+    - prefer_const_declarations
+    - prefer_const_literals_to_create_immutables
+    - avoid_field_initializers_in_const_classes
+
+    # Clarity.
+    - directives_ordering
+    - prefer_single_quotes
+    - avoid_escaping_inner_quotes
+    - avoid_bool_literals_in_conditional_expressions
+    - use_if_null_to_convert_nulls_to_bools
+    - prefer_null_aware_method_calls
+    - unnecessary_lambdas
+    - unnecessary_parenthesis
+    - unnecessary_statements
+    - unnecessary_breaks
+    - noop_primitive_operations
+    - literal_only_boolean_expressions
+    - join_return_with_assignment
+    - use_named_constants
+    - use_string_buffers
+    - use_enums
+    - use_setters_to_change_properties
+    - avoid_setters_without_getters
+    - avoid_returning_null_for_void
+    - avoid_unused_constructor_parameters
+    - matching_super_parameters
+    - deprecated_consistency
+    - prefer_asserts_in_initializer_lists
+    - sort_unnamed_constructors_first
+    - leading_newlines_in_multiline_strings
+    - missing_whitespace_between_adjacent_strings
+    - no_adjacent_strings_in_list
+
+    # Flutter widgets (harmless in pure Dart packages).
+    - sized_box_shrink_expand
+    - use_colored_box
+    - use_decorated_box
+
+    # Considered and left off:
+    # - avoid_multiple_declarations_per_line: `final h = .., m = ..;` is the
+    #   house style for paired values (painters, decoders); ~270 hits.
+    # - cascade_invocations: sequential canvas/builder calls read better
+    #   unchained; pure style churn (~150 hits).
+    # - comment_references: barrel-file library docs name exported types
+    #   that are not in scope there; dartdoc still resolves them.
+    # - avoid_redundant_argument_values: explicit defaults are used on
+    #   purpose (sizes, stroke caps, test scenarios) to document intent.
+    # - avoid_positional_boolean_parameters: changing them is an API change;
+    #   Flutter callbacks (ValueChanged<bool>) need them anyway.
+    # - avoid_slow_async_io: swapping to *Sync IO blocks the UI isolate.
+    # - unnecessary_null_checks: tests use `!` as an assertion on purpose.
+    # - require_trailing_commas: fights the dart format tall style.
+    # - always_specify_types / avoid_types_on_closure_parameters: contradict
+    #   omit_local_variable_types.
+    # - public_member_api_docs: app code, not a published API.
+    # - prefer_expression_function_bodies, sort_constructors_first: style
+    #   churn with no bug-catching value.

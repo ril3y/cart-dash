@@ -1,12 +1,15 @@
+import 'package:cart_log/cart_log.dart' show TripCapabilities;
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../shell/pane.dart';
 import '../trip/trip_tracker.dart';
 import '../widgets/glance.dart';
 import '../widgets/widget_spec.dart';
+import 'trip_views.dart';
 
 /// "512 Wh", "1.24 kWh"; null for unknown.
 String? energyText(double? wh) {
@@ -15,14 +18,17 @@ String? energyText(double? wh) {
   return '${(wh / 1000).toStringAsFixed(2)} kWh';
 }
 
-/// Trip: "This drive" and "Since charge" side by side (plain rows, no
-/// boxes): miles, energy out, regen back (green), net, Wh/mi, Ah/mi, regen
-/// share, average speed, moving time and when each started. The range
-/// itself is on the stage (once); this pane shows what it is based on.
-/// "Reset this drive" asks first, so a brush does not reset it (hold
-/// buttons stay reserved for charger commands).
-class TripPane extends StatelessWidget {
-  const TripPane({super.key});
+/// Trips › Now: "This drive" and "Since charge" side by side at the top
+/// (plain rows, no boxes): miles, energy out, regen back (green), net,
+/// Wh/mi, average speed and when each started. Under them the trip being
+/// recorded (speed or volts with amps, growing as it goes) and what the
+/// controller cannot give a trip. Wide (the focus layout) the table sits
+/// left and the chart beside it. The range itself is on the stage (once);
+/// this view shows what it is based on. "Reset this drive" asks first, so
+/// a brush does not reset it (hold buttons stay reserved for charger
+/// commands).
+class TripNowView extends StatelessWidget {
+  const TripNowView({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +39,6 @@ class TripPane extends StatelessWidget {
         final m = dash.trip.meter;
         final p = context.palette;
         final a = m.drive, b = m.sinceCharge;
-        String? pct(double? v) => v == null ? null : '${v.round()} %';
         String? mph(double? v) => v == null ? null : '${v.round()} mph';
         final rows = <_Metric>[
           _Metric('miles', 'Distance', (x) => '${fixed(x.miles, 1)} mi'),
@@ -42,36 +47,71 @@ class TripPane extends StatelessWidget {
               color: p.charge),
           _Metric('net', 'Net', (x) => energyText(x.whNet)),
           _Metric('whmi', 'Wh/mi', (x) => fixed(x.whPerMile)),
-          _Metric('ahmi', 'Ah/mi', (x) => fixed(x.ahPerMile, 2)),
-          _Metric('regenPct', 'Regen share', (x) => pct(x.regenPct),
-              color: p.charge),
           _Metric('avg', 'Avg speed', (x) => mph(x.avgMph)),
-          _Metric('moving', 'Moving time',
-              (x) => durationText(x.movingTime.inSeconds / 60)),
           _Metric('started', 'Started',
               (x) => shortDateText(x.startedAt, dash.now())),
         ];
-        return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const PaneHeader(title: 'Trip', back: true),
-              const _TripRow(
-                  id: null, label: '', a: 'THIS DRIVE', b: 'SINCE CHARGE'),
-              for (final (i, r) in rows.indexed)
-                _TripRow(
-                  id: r.id,
-                  label: r.label,
-                  a: r.value(a),
-                  b: r.value(b),
-                  color: r.color,
-                  last: i == rows.length - 1,
-                ),
-              const Spacer(),
-              _RangeBasis(meter: m),
-              const SizedBox(height: 12),
-              const _ResetRow(),
-              const SizedBox(height: 8),
-            ]);
+        final bus = context.bus;
+        final gaps = TripCapabilities.gaps((k) => bus[k] != null);
+        final table = [
+          const _TripRow(
+              id: null, label: '', a: 'THIS DRIVE', b: 'SINCE CHARGE'),
+          for (final (i, r) in rows.indexed)
+            _TripRow(
+              id: r.id,
+              label: r.label,
+              a: r.value(a),
+              b: r.value(b),
+              color: r.color,
+              last: i == rows.length - 1,
+            ),
+          TripGapNotes(gaps: gaps, only: const {'current', 'distance'}),
+        ];
+        return LayoutBuilder(builder: (context, box) {
+          // Wide (the focus layout): the table left, the chart beside it.
+          final wide = box.maxWidth >= kWidePane;
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const HudAvoid(child: TripStatusLine()),
+                const SizedBox(height: 4),
+                if (wide)
+                  Expanded(
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Whichever column the HUD is over starts below it.
+                          SizedBox(
+                            width: 500,
+                            child: HudAvoid(
+                              mode: HudAvoidMode.below,
+                              child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: table),
+                            ),
+                          ),
+                          const SizedBox(width: 28),
+                          const Expanded(
+                              child: HudAvoid(
+                                  mode: HudAvoidMode.below,
+                                  child: LiveTripChart())),
+                        ]),
+                  )
+                else ...[
+                  ...table,
+                  const SizedBox(height: 6),
+                  const Expanded(child: LiveTripChart()),
+                ],
+                const SizedBox(height: 6),
+                Row(children: [
+                  Expanded(child: _RangeBasis(meter: m)),
+                  const SizedBox(width: 12),
+                  const _ResetRow(),
+                ]),
+                const SizedBox(height: 8),
+              ]);
+        });
       },
     );
   }
@@ -112,7 +152,7 @@ class _TripRow extends StatelessWidget {
         fontWeight: FontWeight.w700,
         letterSpacing: 1.6,
         color: p.textDim);
-    final value = t.numberM.copyWith(fontSize: 22, color: color ?? p.text);
+    final value = t.numberM.copyWith(fontSize: 20, color: color ?? p.text);
     Widget cell(String? v, String trip) => Expanded(
           flex: 3,
           child: Text(v ?? '—',
@@ -126,7 +166,7 @@ class _TripRow extends StatelessWidget {
                   : (v == null ? value.copyWith(color: p.textFaint) : value)),
         );
     return Container(
-      height: header ? 30 : 41,
+      height: header ? 26 : 34,
       decoration: BoxDecoration(
           border: header || last
               ? null
@@ -147,16 +187,15 @@ class _ResetRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Row(children: [
-      const Spacer(),
+    return Row(mainAxisSize: MainAxisSize.min, children: [
       SizedBox(
-        height: 64,
+        height: 56,
         child: OutlinedButton.icon(
           key: const Key('trip.reset'),
           style: OutlinedButton.styleFrom(
               foregroundColor: p.text,
               side: BorderSide(color: p.line, width: 2),
-              padding: const EdgeInsets.symmetric(horizontal: 24)),
+              padding: const EdgeInsets.symmetric(horizontal: 18)),
           icon: const Icon(Icons.restart_alt_rounded, size: 26),
           label: Text('Reset this drive',
               style: context.type.body.copyWith(fontWeight: FontWeight.w700)),
@@ -178,7 +217,7 @@ class _ResetRow extends StatelessWidget {
                 ],
               ),
             );
-            if (ok == true && context.mounted) {
+            if ((ok ?? false) && context.mounted) {
               context.dashRead.trip.resetDrive();
             }
           },
@@ -188,13 +227,18 @@ class _ResetRow extends StatelessWidget {
   }
 }
 
-/// What the stage's range is based on (not the range itself).
+/// What the range is based on, and with Trips full width (the stage, whose
+/// arch shows the range, away) the range itself.
 class _RangeBasis extends StatelessWidget {
   const _RangeBasis({required this.meter});
   final TripMeter meter;
 
   @override
   Widget build(BuildContext context) {
+    final dash = context.dash;
+    final soc = context.bus.displaySoc;
+    final range =
+        !dash.focusLayout || soc.stale ? null : meter.rangeMiles(soc.value);
     final usable = energyText(meter.config.usableWh);
     final w = meter.rangeWhPerMile.round();
     final basis = meter.recentWhPerMile == null
@@ -205,7 +249,9 @@ class _RangeBasis extends StatelessWidget {
           size: 20, color: context.palette.textDim),
       const SizedBox(width: 8),
       Expanded(
-        child: Text('Range on the stage: SOC × $usable usable ÷ $basis',
+        child: Text(
+            '${range == null ? 'Range' : 'Range ${fixed(range)} mi'}: '
+            'SOC × $usable usable ÷ $basis',
             key: const Key('trip.basis'),
             maxLines: 2,
             style: context.type.caption),
@@ -214,11 +260,11 @@ class _RangeBasis extends StatelessWidget {
   }
 }
 
-/// Home widget: this drive's miles and Wh/mi; wide adds the regen share
-/// and a draw-vs-regen bar.
+/// Home widget: this drive's miles and Wh/mi; wide (2x1) or tall (1x2)
+/// adds the regen share and a draw-vs-regen bar.
 class TripWidget extends StatelessWidget {
-  const TripWidget({super.key, required this.size});
-  final WidgetSize size;
+  const TripWidget({super.key, required this.span});
+  final GridSpan span;
 
   @override
   Widget build(BuildContext context) {
@@ -238,7 +284,8 @@ class TripWidget extends StatelessWidget {
             glanceLine(context, w == null ? '— Wh/mi' : '${w.round()} Wh/mi',
                 key: const Key('widget.trip.whmi')),
           ],
-          side: size == WidgetSize.wide
+          stacked: span.cols == 1,
+          side: span.detailed
               ? Glance.column([
                   glanceLine(context,
                       regen == null ? 'Regen —' : 'Regen ${regen.round()} %',

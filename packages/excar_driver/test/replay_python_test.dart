@@ -117,18 +117,16 @@ void main() {
         ]) {
           expect(a[k], w[k], reason: '$key slot ${r.slot} $k');
         }
-        expect(a['confidence'], 'unverified');
         expect(r.raw, hasLength(28));
       }
     }
-    // The owner's notes: 2x UnderVoltage at 74:52:39 / :42 with the
-    // impossible 0.87 V @ 157.5 A (why analog history fields are unverified).
+    // The owner's notes: 2x UnderVoltage at 74:52:39 / :42, the pack
+    // collapsing to 0.87 V at 157.5 A while driving.
     final uv = f.faults.history.chronological;
     expect(uv.map((r) => f.faults.defFor(r)!.name),
         ['UnderVoltage', 'UnderVoltage']);
     expect(uv.first.analog.dcVoltageV, 0.87);
     expect(uv.first.analog.dcCurrentA, 157.5);
-    expect(UnverifiedAnalog.confidence, FieldConfidence.unverified);
     expect(f.alarms.history.chronological.map((r) => f.alarms.defFor(r)!.name),
         contains('GearFault'));
     // faults.hex has 5 bit-flipped replies; every one was rejected.
@@ -144,7 +142,7 @@ void main() {
     await c.connect();
     final raw = await c.readMany(c.table!.vars.values);
     final dump = pythonFullDump();
-    final rows = (dump['rows'] as List).cast<List>();
+    final rows = (dump['rows'] as List).cast<List<Object?>>();
     var n = 0;
     for (final r in rows) {
       final name = r[0] as String;

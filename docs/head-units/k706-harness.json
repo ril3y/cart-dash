@@ -1,0 +1,831 @@
+{
+  "headUnit": "k706",
+  "source": {
+    "app": "com.qf.carsettings (/system/priv-app/QF_CarSettings/QF_CarSettings.apk)",
+    "activity": "com.qf.carsettings.activity.CarSettingsActivity",
+    "fragment": "com.qf.carsettings.fragment.DeviceInterfaceFragment",
+    "tab": "'Device' (str_device_info_set), page title 'Interface Definition' / 接口定义",
+    "layouts": [
+      "fragment_device_interface",
+      "device_interface1_layout",
+      "device_interface1_page_[a-f]_layout",
+      "device_interface2_layout"
+    ],
+    "images": [
+      "icon_interface1 (rear-panel AV block, 6 sockets)",
+      "icon_interface2 / icon_interface2_10 (16-pin power plug, 15 A / 10 A fuse)",
+      "interface_page_powerseat (line drawing of 16-pin plug pair)"
+    ],
+    "platformSwitch": "QFApi.getCustomPlatform() == \"8581\" selects icon_interface2_10; this unit is ro.qf.platform=7862 -> icon_interface2 (15 A)"
+  },
+  "transcribed": "2026-10-26, from vendor layout text (labels only; the vendor view shows no wire colours)",
+  "conventions": {
+    "wireColor": "null everywhere: the vendor view does not show colours",
+    "faceRows": "pin order as drawn in the vendor view, top row then bottom row, left to right; bottom row is numbered right-to-left",
+    "uncertain": "true where the function is inferred from a terse label"
+  },
+  "physicalOrder": "Rear AV block left to right, per the vendor tab bar overlaid on the photo: C, D, E, F, A, B (tab widths 5:3:4:6:11:7, roughly proportional to socket width; not checked against the real unit). The 16-pin MAIN16 plug is separate.",
+  "connectors": [
+    {
+      "id": "A",
+      "name": "20-pin AV / audio / SIM",
+      "pinCount": 20,
+      "vendorCaption": "20Pin",
+      "faceRows": [
+        [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6",
+          "A7",
+          "A8",
+          "A9",
+          "A10"
+        ],
+        [
+          "A20",
+          "A19",
+          "A18",
+          "A17",
+          "A16",
+          "A15",
+          "A14",
+          "A13",
+          "A12",
+          "A11"
+        ]
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "label": "12V_OUT",
+          "function": "Switched +12 V output (accessory/camera supply)",
+          "wireColor": null,
+          "direction": "power",
+          "notes": "Which load the vendor intends is not stated; likely camera or antenna-booster supply.",
+          "uncertain": true
+        },
+        {
+          "pin": 2,
+          "label": "AUX1_R_IN",
+          "function": "AUX 1 audio input, right",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 3,
+          "label": "AUX1_L_IN",
+          "function": "AUX 1 audio input, left",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 4,
+          "label": "SIM1_DA",
+          "function": "SIM card data (external SIM holder)",
+          "wireColor": null,
+          "direction": "bus"
+        },
+        {
+          "pin": 5,
+          "label": "SIM1_DET",
+          "function": "SIM card detect",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 6,
+          "label": "SIM1_CLK",
+          "function": "SIM card clock",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 7,
+          "label": "SIM1_RST",
+          "function": "SIM card reset",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 8,
+          "label": "VDDSIM1",
+          "function": "SIM card supply",
+          "wireColor": null,
+          "direction": "power"
+        },
+        {
+          "pin": 9,
+          "label": "AUX1_VIDEO_IN",
+          "function": "AUX 1 composite video input",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 10,
+          "label": "MIC_N",
+          "function": "External microphone, negative",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 11,
+          "label": "MIC_P",
+          "function": "External microphone, positive",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 12,
+          "label": "AUX2_VIDEO_IN",
+          "function": "AUX 2 composite video input",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 13,
+          "label": "RCA_OUTSUBSL",
+          "function": "Line-level subwoofer output, left",
+          "wireColor": null,
+          "direction": "out",
+          "notes": "Label read as 'RCA out, sub, L'.",
+          "uncertain": true
+        },
+        {
+          "pin": 14,
+          "label": "RCA_OUTSUBSR",
+          "function": "Line-level subwoofer output, right",
+          "wireColor": null,
+          "direction": "out",
+          "notes": "Label read as 'RCA out, sub, R'.",
+          "uncertain": true
+        },
+        {
+          "pin": 15,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 16,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 17,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 18,
+          "label": "RCA/FR_OUT",
+          "function": "Line-level (RCA) front-right pre-out",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 19,
+          "label": "RCA/FL_OUT",
+          "function": "Line-level (RCA) front-left pre-out",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 20,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "name": "12-pin 360 / AHD camera",
+      "pinCount": 12,
+      "vendorCaption": "12Pin",
+      "faceRows": [
+        [
+          "B1",
+          "B2",
+          "B3",
+          "B4",
+          "B5",
+          "B6"
+        ],
+        [
+          "B12",
+          "B11",
+          "B10",
+          "B9",
+          "B8",
+          "B7"
+        ]
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "label": "360/L_CTL",
+          "function": "360-camera left trigger",
+          "wireColor": null,
+          "direction": "in",
+          "notes": "Probably the left turn-signal sense used to switch the 360/side view; this unit has persist.sys.360_camera_func=false.",
+          "uncertain": true
+        },
+        {
+          "pin": 2,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 3,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 4,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 5,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 6,
+          "label": "360/5V_OUT",
+          "function": "+5 V supply for 360/AHD cameras",
+          "wireColor": null,
+          "direction": "power"
+        },
+        {
+          "pin": 7,
+          "label": "360/5V_OUT",
+          "function": "+5 V supply for 360/AHD cameras",
+          "wireColor": null,
+          "direction": "power"
+        },
+        {
+          "pin": 8,
+          "label": "360/AHD_LV_IN",
+          "function": "AHD camera video input, left view",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 9,
+          "label": "360/AHD_R_IN",
+          "function": "AHD camera video input, rear",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 10,
+          "label": "360/AHD_RV_IN",
+          "function": "AHD camera video input, right view",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 11,
+          "label": "360/AHD_F_IN",
+          "function": "AHD camera video input, front",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 12,
+          "label": "360/R_CTL",
+          "function": "360-camera right trigger",
+          "wireColor": null,
+          "direction": "in",
+          "notes": "Probably the right turn-signal sense (see B1).",
+          "uncertain": true
+        }
+      ]
+    },
+    {
+      "id": "C",
+      "name": "8-pin rear RCA / CAN-box / USB2",
+      "pinCount": 8,
+      "vendorCaption": "8Pin",
+      "faceRows": [
+        [
+          "C1",
+          "C2",
+          "C3",
+          "C4"
+        ],
+        [
+          "C8",
+          "C7",
+          "C6",
+          "C5"
+        ]
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 2,
+          "label": "RCA/RL_OUT",
+          "function": "Line-level (RCA) rear-left pre-out",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 3,
+          "label": "ARM/USB_DM2",
+          "function": "USB port 2 D- (SoC side)",
+          "wireColor": null,
+          "direction": "bus"
+        },
+        {
+          "pin": 4,
+          "label": "CAN_TX/MCU_RX",
+          "function": "Serial from CAN-bus decoder box TX into MCU RX",
+          "wireColor": null,
+          "direction": "in",
+          "notes": "This is the UART link to an external canbus decoder box, not a raw CAN-H/CAN-L pair."
+        },
+        {
+          "pin": 5,
+          "label": "CAN_RX/MCU_TX",
+          "function": "Serial from MCU TX to CAN-bus decoder box RX",
+          "wireColor": null,
+          "direction": "out",
+          "notes": "See C4."
+        },
+        {
+          "pin": 6,
+          "label": "ARM/USB_DP2",
+          "function": "USB port 2 D+ (SoC side)",
+          "wireColor": null,
+          "direction": "bus"
+        },
+        {
+          "pin": 7,
+          "label": "RCA/RR_OUT",
+          "function": "Line-level (RCA) rear-right pre-out",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 8,
+          "label": "PC_5V",
+          "function": "+5 V output (CAN box / USB 2 supply)",
+          "wireColor": null,
+          "direction": "power",
+          "notes": "Exact load not stated.",
+          "uncertain": true
+        }
+      ]
+    },
+    {
+      "id": "D",
+      "name": "4-pin USB",
+      "pinCount": 4,
+      "vendorCaption": "4Pin USB Connect",
+      "faceRows": [
+        [
+          "D1",
+          "D2"
+        ],
+        [
+          "D4",
+          "D3"
+        ]
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "label": "USB_5V_OUT",
+          "function": "USB VBUS +5 V",
+          "wireColor": null,
+          "direction": "power"
+        },
+        {
+          "pin": 2,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 3,
+          "label": "USB3_DM",
+          "function": "USB port 3 D-",
+          "wireColor": null,
+          "direction": "bus"
+        },
+        {
+          "pin": 4,
+          "label": "USB3_DP",
+          "function": "USB port 3 D+",
+          "wireColor": null,
+          "direction": "bus"
+        }
+      ]
+    },
+    {
+      "id": "E",
+      "name": "6-pin dual USB",
+      "pinCount": 6,
+      "vendorCaption": "6Pin USB Connect",
+      "faceRows": [
+        [
+          "E1",
+          "E2",
+          "E3"
+        ],
+        [
+          "E6",
+          "E5",
+          "E4"
+        ]
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "label": "USB_5V_OUT",
+          "function": "USB VBUS +5 V (shared by USB1/USB2)",
+          "wireColor": null,
+          "direction": "power"
+        },
+        {
+          "pin": 2,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 3,
+          "label": "USB1_DM",
+          "function": "USB port 1 D-",
+          "wireColor": null,
+          "direction": "bus"
+        },
+        {
+          "pin": 4,
+          "label": "USB1_DP",
+          "function": "USB port 1 D+",
+          "wireColor": null,
+          "direction": "bus"
+        },
+        {
+          "pin": 5,
+          "label": "USB2_DM",
+          "function": "USB port 2 D-",
+          "wireColor": null,
+          "direction": "bus",
+          "notes": "Vendor labels both C3/C6 and E5/E6 as USB '2'; one is probably a different port or a shared hub lane.",
+          "uncertain": true
+        },
+        {
+          "pin": 6,
+          "label": "USB2_DP",
+          "function": "USB port 2 D+",
+          "wireColor": null,
+          "direction": "bus",
+          "notes": "See E5.",
+          "uncertain": true
+        }
+      ]
+    },
+    {
+      "id": "F",
+      "name": "10-pin debug / IR / brake / camera / antennas",
+      "pinCount": 10,
+      "vendorCaption": "10Pin",
+      "faceRows": [
+        [
+          "F1",
+          "F2",
+          "F3",
+          "F4",
+          "F5"
+        ],
+        [
+          "F10",
+          "F9",
+          "F8",
+          "F7",
+          "F6"
+        ]
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "label": "DEBUG_ARM_TX",
+          "function": "SoC debug UART TX",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 2,
+          "label": "DEBUG_ARM_RX",
+          "function": "SoC debug UART RX",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 3,
+          "label": "IR",
+          "function": "IR remote receiver input",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 4,
+          "label": "12V_OUT",
+          "function": "Switched +12 V output (likely reverse-camera supply)",
+          "wireColor": null,
+          "direction": "power",
+          "notes": "Pairs naturally with F8 CCD/R_VIDEO; not stated by vendor.",
+          "uncertain": true
+        },
+        {
+          "pin": 5,
+          "label": "BRAKE",
+          "function": "Parking-brake sense input",
+          "wireColor": null,
+          "direction": "in",
+          "notes": "Feeds the vendor 'no video while driving' interlock; read back as Settings.Global qf.vehilce.handbrake."
+        },
+        {
+          "pin": 6,
+          "label": "BT_ANT",
+          "function": "Bluetooth antenna (RF)",
+          "wireColor": null,
+          "direction": "bus"
+        },
+        {
+          "pin": 7,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 8,
+          "label": "CCD/R_VIDEO",
+          "function": "Rear (reverse) camera composite video input",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 9,
+          "label": "GND",
+          "function": "Ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 10,
+          "label": "WIFI_ANT",
+          "function": "Wi-Fi antenna (RF)",
+          "wireColor": null,
+          "direction": "bus"
+        }
+      ]
+    },
+    {
+      "id": "MAIN16",
+      "name": "16-pin main power / speaker harness (fused)",
+      "pinCount": 16,
+      "vendorCaption": null,
+      "pinsShownByVendor": false,
+      "notes": "The vendor view shows this plug only as a photo (2x8 pins with an inline blade fuse: 15 A on this platform, 10 A on the 8581 platform variant) and a line drawing of the mating plug. It does NOT label any pin. The signals below are the ones that must be on this plug because they appear on no other connector A-F; pin numbers and wire colours are unknown and must be traced on the actual harness (often printed on its label sleeve).",
+      "uncertain": [
+        "wire colours not given",
+        "whether the owner's cart feeds B+ from a constant supply or ties it to the key-switched 12 V"
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "label": "GND",
+          "function": "ground",
+          "wireColor": null,
+          "direction": "ground"
+        },
+        {
+          "pin": 2,
+          "label": "B+",
+          "function": "to battery + (constant supply; keeps the unit alive with the key off)",
+          "wireColor": null,
+          "direction": "power"
+        },
+        {
+          "pin": 3,
+          "label": "ACC",
+          "function": "to car ACC (key-switched wake signal)",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 4,
+          "label": "ILL",
+          "function": "to car headlight + (illumination; sys.qf.vehicle.headlight_state)",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 5,
+          "label": "REVERSE",
+          "function": "reverse detection, from the rear camera's reverse control (sys.qf.backcar_state)",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 6,
+          "label": "SWC1",
+          "function": "steering wheel control 1 (resistor keys)",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 7,
+          "label": "SWC2",
+          "function": "steering wheel control 2 (resistor keys)",
+          "wireColor": null,
+          "direction": "in"
+        },
+        {
+          "pin": 8,
+          "label": "ANT",
+          "function": "+12 V out to active antenna or amplifier remote",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 9,
+          "label": "FR-",
+          "function": "front right speaker -",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 10,
+          "label": "RL-",
+          "function": "rear left speaker -",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 11,
+          "label": "FR+",
+          "function": "front right speaker +",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 12,
+          "label": "RL+",
+          "function": "rear left speaker +",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 13,
+          "label": "FL-",
+          "function": "front left speaker -",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 14,
+          "label": "RR+",
+          "function": "rear right speaker +",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 15,
+          "label": "FL+",
+          "function": "front left speaker +",
+          "wireColor": null,
+          "direction": "out"
+        },
+        {
+          "pin": 16,
+          "label": "RR-",
+          "function": "rear right speaker -",
+          "wireColor": null,
+          "direction": "out"
+        }
+      ],
+      "pinSource": "paper installation manual shipped with the unit (photographed 2026-10-26), 'Power Socket' G1-G16"
+    }
+  ],
+  "paperManual": {
+    "source": "paper installation manual shipped with the unit, photographed by the owner 2026-10-26",
+    "note": "The paper manual letters and numbers the rear sockets differently from the vendor 'Interface Definition' screen (the 'connectors' above). They may describe different hardware revisions; verify with a meter before relying on either.",
+    "sockets": {
+      "A": {
+        "pins": 12,
+        "note": "reserved for expansion sockets, not connected"
+      },
+      "B": {
+        "pins": 20,
+        "map": {
+          "1": "AMP_POW (M+)",
+          "2": "GND (RCA FL/FR) (M-)",
+          "3": "AUXIN_R",
+          "4": "AUX OUT_FL",
+          "5": "AUXIN_L",
+          "6": "AUX OUT_FR",
+          "7": "SIM0_DA",
+          "8": "GND (AUXIN)",
+          "9": "SIM0_DET",
+          "10": "GND",
+          "11": "SIM0_CKL",
+          "12": "GND",
+          "13": "SIM0_RST",
+          "14": "NC",
+          "15": "VDD_SIM0",
+          "16": "NC",
+          "17": "CVBS2_IN2",
+          "18": "CVBS1_IN1",
+          "19": "MIC-",
+          "20": "MIC+"
+        }
+      },
+      "C": {
+        "pins": 10,
+        "map": {
+          "1": "TX2",
+          "2": "BT ANT",
+          "3": "RX2",
+          "4": "GND",
+          "5": "IR for CMMB",
+          "6": "Reverse video signal +",
+          "7": "CAM12 OUT",
+          "8": "GND",
+          "9": "BRAKE",
+          "10": "Bluetooth & WiFi antenna"
+        }
+      },
+      "D": {
+        "pins": 6,
+        "map": {
+          "1": "USB2 5V",
+          "2": "USB2_DP",
+          "3": "GND USB2",
+          "4": "USB2_DN",
+          "5": "NC",
+          "6": "NC"
+        }
+      },
+      "E": {
+        "pins": 4,
+        "map": {
+          "1": "USB1 5V",
+          "2": "USB1_DP1",
+          "3": "GND USB1",
+          "4": "USB1_DN1"
+        }
+      },
+      "F": {
+        "pins": 8,
+        "map": {
+          "1": "GND",
+          "2": "NC",
+          "3": "AUX2 L",
+          "4": "AUX2 R",
+          "5": "UART1_RX",
+          "6": "UART1_TX",
+          "7": "CAN_RXD",
+          "8": "CAN_TXD"
+        },
+        "note": "connect a CAN decoder box's 8-pin jack here"
+      },
+      "G": {
+        "pins": 16,
+        "note": "power socket, see MAIN16 above"
+      }
+    },
+    "reverseCamera": "camera reverse-control red wire goes to G5 (or to the CAN decoder if fitted); camera +12 V from the reverse light +"
+  }
+}

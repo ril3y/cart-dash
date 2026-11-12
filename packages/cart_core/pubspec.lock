@@ -33,6 +33,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.13.1"
+  bm2_client:
+    dependency: "direct main"
+    description:
+      path: "../bm2_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   boolean_selector:
     dependency: transitive
     description:
@@ -41,6 +48,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  cart_log:
+    dependency: "direct dev"
+    description:
+      path: "../cart_log"
+      relative: true
+    source: path
+    version: "0.1.0"
   charger_health:
     dependency: "direct main"
     description:
@@ -339,6 +353,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.10.2"
+  sqlite3:
+    dependency: transitive
+    description:
+      name: sqlite3
+      sha256: "3145bd74dcdb4fd6f5c6dda4d4e4490a8087d7f286a14dee5d37087290f0f8a2"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.9.4"
   stack_trace:
     dependency: transitive
     description:

@@ -16,9 +16,8 @@ TripConfig tripConfigFor(CartProfile profile) => TripConfig(
     usableWh: profile.battery.usableWh,
     defaultWhPerMile: profile.battery.defaultWhPerMile);
 
-/// What the [TripMeter] sees of [bus] at [at]: fresh values only, pack
-/// current and power through [CartProfile.packSign] (so the trip agrees
-/// with the stage's power line).
+/// What the [TripMeter] sees of [bus] at [at]: fresh values only, the pack
+/// from the pack model (`battery.*`, current as draw positive).
 TripSample tripSampleFrom(BusModel bus, CartProfile profile, DateTime at) {
   double? n(String k) => bus.stale(k) ? null : bus.number(k);
   bool? f(String k) => bus.stale(k) ? null : bus.flag(k);
@@ -27,16 +26,21 @@ TripSample tripSampleFrom(BusModel bus, CartProfile profile, DateTime at) {
     at: at,
     speedMph: n(Keys.speedMph),
     odometerKm: n(Keys.ctrlOdometerKm),
-    packVolts: n(Keys.packVoltage),
-    packAmps: profile.packSign(n(Keys.packCurrent)),
+    packVolts: n(Keys.batteryVoltage),
+    packAmps: bus.stale(Keys.batteryCurrent) ? null : bus.drawAmps,
     socPct: soc.stale ? null : soc.value,
-    charging: f(Keys.chargerCharging),
-    pluggedIn: f(Keys.chargerAcPresent),
+    charging: bus.stale(Keys.batteryState)
+        ? null
+        : switch (bus.text(Keys.batteryState)) {
+            null => null,
+            final s => s == 'charging',
+          },
+    pluggedIn: f(Keys.batteryPlugged),
   );
 }
 
 /// Feeds the [TripMeter] from the dash's [BusModel] every [sampleEvery]
-/// and keeps it in shared_preferences (`trip.v1`): at most every
+/// and keeps it in shared_preferences (`trip.v2`): at most every
 /// [saveEvery], at once after a reset, and on dispose. Display/accounting
 /// only.
 ///
@@ -49,7 +53,10 @@ class TripTracker extends ChangeNotifier {
 
   static const Duration sampleEvery = Duration(milliseconds: 100);
 
-  static const key = 'trip.v1';
+  /// v2 (2026-10-18): only real cart data. v1 mixed simulator and real
+  /// samples (258 simulated miles), so it is dropped, not migrated.
+  static const key = 'trip.v2';
+  static const _droppedKeys = ['trip.v1'];
 
   final SharedPreferencesAsync? _prefs;
   final TripMeter meter;
@@ -73,6 +80,9 @@ class TripTracker extends ChangeNotifier {
       {DateTime Function()? clock,
       Duration saveEvery = const Duration(seconds: 30)}) async {
     var meter = TripMeter(config, startedAt: (clock ?? DateTime.now)());
+    for (final k in _droppedKeys) {
+      await prefs.remove(k);
+    }
     final raw = await prefs.getString(key);
     if (raw != null) {
       try {
@@ -92,6 +102,14 @@ class TripTracker extends ChangeNotifier {
     _bus = bus;
     _profile = profile;
     _timer ??= Timer.periodic(sampleEvery, (_) => _sample());
+  }
+
+  /// Stops sampling (the dash switched to the other trip) and saves.
+  void detach() {
+    _timer?.cancel();
+    _timer = null;
+    _bus = null;
+    unawaited(save());
   }
 
   void _sample() {

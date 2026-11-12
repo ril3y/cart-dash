@@ -1,0 +1,3 @@
+# Byte-exact wire captures — NEVER let git touch line endings (plan §10 S2:
+# a diff means firmware or parser changed; a normalized blob is corruption).
+*.bin binary

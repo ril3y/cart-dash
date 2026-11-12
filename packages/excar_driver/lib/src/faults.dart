@@ -47,21 +47,18 @@ List<ActiveFault> decodeActive(int maskLo, int maskHi, FaultTable table,
   return out;
 }
 
-/// How far a decoded history field can be trusted.
-enum FieldConfidence {
-  /// Matches independent evidence (code, time, state).
-  trusted,
-
-  /// Decodes, but values were impossible for a parked cart on 2026-10-17
-  /// (e.g. 0.87 V @ 157.5 A, 474 rpm while parked). Never show on the main
-  /// dash; label as unverified elsewhere.
-  unverified,
-}
-
-/// Analog snapshot stored with a history record. Every field is
-/// [FieldConfidence.unverified].
-class UnverifiedAnalog {
-  const UnverifiedAnalog({
+/// The controller's snapshot stored with a history record: what the motor
+/// and the pack were doing when the fault or alarm was set.
+///
+/// Same offsets and scales as the vendor tool's history table
+/// (ExCarLIVE `InfoProcess.cs` / `DataAccess.cs`). Checked against a known
+/// event on 2026-10-18: the UnderVoltageCutback on a bridge climb at
+/// 85:09:23 reads 38.97 V at 179.8 A pack current, 1674 rpm, 212.5 A motor
+/// current, which matches the climb. (The 0.87 V @ 157.5 A UnderVoltage at
+/// 74:52:39 that looked "impossible" on 10-17 was compared with the cart
+/// parked at READ time; the snapshot is from the moment of the fault.)
+class HistorySnapshot {
+  const HistorySnapshot({
     required this.motorRpm,
     required this.motorCurrentA,
     required this.motorUCurrentA,
@@ -72,19 +69,20 @@ class UnverifiedAnalog {
     required this.igbtTempC,
   });
 
-  static const confidence = FieldConfidence.unverified;
-
   final double motorRpm;
   final double motorCurrentA;
   final double motorUCurrentA;
   final double motorWCurrentA;
+
+  /// Pack (DC bus) current; positive = drawing from the pack.
   final double dcCurrentA;
   final int motorTempC;
+
+  /// Pack (DC bus) voltage at the controller.
   final double dcVoltageV;
   final int igbtTempC;
 
   Map<String, Object> toJson() => {
-        'confidence': 'unverified',
         'motor_rpm': motorRpm,
         'motor_current_a': motorCurrentA,
         'motor_u_current_a': motorUCurrentA,
@@ -120,7 +118,7 @@ class HistoryRecord {
 
   /// The untouched 28-byte record.
   final Uint8List raw;
-  final UnverifiedAnalog analog;
+  final HistorySnapshot analog;
 
   bool get isEmpty => rawCode == 0;
 
@@ -166,7 +164,7 @@ FaultHistory decodeHistory(Uint8List block,
       timeS: bd.getUint32(o + 4, le),
       mcState: bd.getUint16(o + 8, le),
       raw: Uint8List.fromList(block.sublist(o, o + kHistoryRecordSize)),
-      analog: UnverifiedAnalog(
+      analog: HistorySnapshot(
         motorRpm: bd.getInt16(o + 10, le) / rpmScale,
         motorCurrentA: bd.getUint16(o + 12, le) / currentScale,
         motorUCurrentA: bd.getInt16(o + 14, le) / currentScale,

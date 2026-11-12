@@ -1,0 +1,30 @@
+{
+  "id": "excar-vendor-default-tfw-p030x",
+  "name": "EXCAR vendor default (TFW-P030x)",
+  "source": "ExCarLIVE logic: brake on = BrakeState == 1, park brake = HandBrakeState == 1 (the *State variables apply BrakeSignalLogic / HandBrakeSignalLogic)",
+  "note": "Holds only where the cart is wired as the controller is configured. Not checked on a cart.",
+  "match": {
+    "table": ["TFW-P0300", "TFW-P0301", "TFW-P0302", "TFW-P0303", "TFW-P0304"]
+  },
+  "inputs": {
+    "park_brake": {
+      "var": "HandBrakeState",
+      "equals": 1,
+      "verified": false,
+      "note": "The tables show HandBrakeState only with MotorControllerNo = 1; on type-0 controllers ExCarLIVE's HAND BRK LED is unreliable (on the owner's cart it does not follow the lever)."
+    },
+    "brake_pedal": {
+      "var": "BrakeState",
+      "equals": 1,
+      "verified": false
+    },
+    "gear_forward": {
+      "var": "FwdDI",
+      "verified": false
+    },
+    "gear_reverse": {
+      "var": "RevDI",
+      "verified": false
+    }
+  }
+}

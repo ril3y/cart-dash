@@ -7,6 +7,7 @@ import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../shell/pane.dart';
+import '../time/wall_clock.dart';
 import '../widgets/glance.dart';
 import '../widgets/widget_spec.dart';
 
@@ -54,6 +55,7 @@ class BatteryPane extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const PaneHeader(title: 'Battery', back: true),
+      const HudAvoid(child: SocBasisLine()),
       Expanded(
         child: BatteryHealthLoader(
           builder: (context, snap) {
@@ -69,8 +71,10 @@ class BatteryPane extends StatelessWidget {
                           .copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
                   Text(
-                      'History sync is wired in M2; in M0 only the simulated '
-                      'charger has history.',
+                      'It comes from the charger’s own stored charge records, '
+                      'which Cart Dash doesn’t read from the live charger yet. '
+                      'Every charge and trip is being recorded meanwhile '
+                      '(Charging › History, Trips).',
                       textAlign: TextAlign.center,
                       style: context.type.small),
                 ]),
@@ -109,36 +113,39 @@ class _BatteryBody extends StatelessWidget {
         : v.cycles;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 6),
-      Row(children: [
-        Container(
-          key: const Key('battery.grade'),
-          width: 96,
-          height: 96,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: gradeColor, width: 4),
+      // The grade and its words keep beside the HUD.
+      HudAvoid(
+        child: Row(children: [
+          Container(
+            key: const Key('battery.grade'),
+            width: 96,
+            height: 96,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: gradeColor, width: 4),
+            ),
+            child: Text(v.grade ?? '—',
+                style: t.numberXL.copyWith(color: gradeColor, fontSize: 52)),
           ),
-          child: Text(v.grade ?? '—',
-              style: t.numberXL.copyWith(color: gradeColor, fontSize: 52)),
-        ),
-        const SizedBox(width: 22),
-        Expanded(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(v.gradeLabel,
-                style:
-                    t.body.copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 2),
-            Text('${v.totalCharges} charges logged', style: t.small),
-            Text(
-                v.source.contains('sim')
-                    ? 'Demo history (simulated charger)'
-                    : v.source,
-                style: t.caption.copyWith(color: p.textFaint)),
-          ]),
-        ),
-      ]),
+          const SizedBox(width: 22),
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(v.gradeLabel,
+                  style: t.body
+                      .copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text('${v.totalCharges} charges logged', style: t.small),
+              Text(
+                  v.source.contains('sim')
+                      ? 'Demo history (simulated charger)'
+                      : v.source,
+                  style: t.caption.copyWith(color: p.textFaint)),
+            ]),
+          ),
+        ]),
+      ),
       const SizedBox(height: 18),
       const _PackFacts(),
       const SizedBox(height: 20),
@@ -225,24 +232,24 @@ class _PackFacts extends StatelessWidget {
     return Row(children: [
       Expanded(
         child: SmoothNumber(
-          value: bus.number(Keys.packVoltage),
-          snap: bus.stale(Keys.packVoltage),
+          value: bus.number(Keys.batteryVoltage),
+          snap: bus.stale(Keys.batteryVoltage),
           snapDelta: kSnapVolts,
           builder: (context, v) => Fact(
               label: 'Pack',
               value: v == null ? null : '${fixed(v, 1)} V',
               valueKey: const Key('battery.packV'),
-              stale: bus.stale(Keys.packVoltage)),
+              stale: bus.stale(Keys.batteryVoltage)),
         ),
       ),
       Expanded(
         child: SmoothNumber(
-          value: context.dash.profile.packSign(bus.number(Keys.packCurrent)),
-          snap: bus.stale(Keys.packCurrent),
+          value: bus.drawAmps,
+          snap: bus.stale(Keys.batteryCurrent),
           builder: (context, a) => Fact(
               label: 'Current',
               value: a == null ? null : '${fixed(a)} A',
-              stale: bus.stale(Keys.packCurrent)),
+              stale: bus.stale(Keys.batteryCurrent)),
         ),
       ),
     ]);
@@ -286,7 +293,7 @@ class _LogWateringRowState extends State<_LogWateringRow> {
   @override
   Widget build(BuildContext context) {
     final dash = context.dash;
-    final today = dash.now();
+    final today = displayClock.wall(dash.now());
     final d = _date ?? DateTime(today.year, today.month, today.day);
     final label =
         _sameDay(d, today) ? 'Today' : '${d.month}/${d.day}/${d.year}';
@@ -332,7 +339,7 @@ class _LogWateringRowState extends State<_LogWateringRow> {
               ],
             ),
           );
-          if (ok == true) {
+          if (ok ?? false) {
             dash.settings
                 .logWatering(WateringLog(d, chargeCount: widget.chargeCount));
             setState(() => _date = null);
@@ -347,20 +354,20 @@ class _LogWateringRowState extends State<_LogWateringRow> {
       a.year == b.year && a.month == b.month && a.day == b.day;
 }
 
-/// Home widget: health grade and charges logged; wide adds the pack's
-/// volts and amps and the watering line. Not the SOC (it is on the arch).
+/// Home widget: health grade and charges logged; wide (2x1) or tall (1x2)
+/// adds the pack's volts and amps and the watering line. Not the SOC (it is
+/// on the arch).
 class BatteryWidget extends StatelessWidget {
-  const BatteryWidget({super.key, required this.size});
-  final WidgetSize size;
+  const BatteryWidget({super.key, required this.span});
+  final GridSpan span;
 
   @override
   Widget build(BuildContext context) {
     final bus = context.bus;
-    final profile = context.dash.profile;
     return BatteryHealthLoader(builder: (context, snap) {
       final v = snap.hasError ? null : snap.data;
-      final volts = fixed(bus.number(Keys.packVoltage), 1);
-      final amps = fixed(profile.packSign(bus.number(Keys.packCurrent)), 1);
+      final volts = fixed(bus.number(Keys.batteryVoltage), 1);
+      final amps = fixed(bus.drawAmps, 1);
       return Glance(
         label: 'Battery',
         figure: v?.grade ?? '—',
@@ -372,12 +379,13 @@ class BatteryWidget extends StatelessWidget {
             glanceLine(context, '${v.totalCharges} charges',
                 key: const Key('widget.battery.charges')),
         ],
-        side: size == WidgetSize.wide
+        stacked: span.cols == 1,
+        side: span.detailed
             ? Glance.column([
                 glanceLine(context, '${volts ?? '—'} V · ${amps ?? '—'} A',
                     key: const Key('widget.battery.pack'),
-                    color: bus.stale(Keys.packVoltage) ||
-                            bus.stale(Keys.packCurrent)
+                    color: bus.stale(Keys.batteryVoltage) ||
+                            bus.stale(Keys.batteryCurrent)
                         ? context.palette.textFaint
                         : null),
                 if (v != null)
@@ -388,5 +396,65 @@ class BatteryWidget extends StatelessWidget {
             : null,
       );
     });
+  }
+}
+
+/// Where the dash's state of charge comes from (`battery.*`): "88 % ·
+/// Estimate · 18.0 Ah out since the last full charge". Nothing without a
+/// battery source.
+class SocBasisLine extends StatelessWidget {
+  const SocBasisLine({super.key});
+
+  /// The line for a source, an anchor and the Ah out since full.
+  static String text(
+      {required double soc,
+      required String? source,
+      String? anchor,
+      double? ahOut}) {
+    final who = switch (source) {
+      'bms' => "The battery's BMS",
+      'shunt' => 'Battery monitor',
+      _ => 'Estimate',
+    };
+    final basis = source != 'estimate'
+        ? null
+        : switch (anchor) {
+            'full' => '${fixed(ahOut ?? 0, 1)} Ah out since the last full '
+                'charge',
+            'rest_voltage' => 'checked against the resting voltage',
+            'controller' => "started from the controller's reading; exact "
+                'after the next full charge',
+            'charger' => "started from the charger's reading; exact after "
+                'the next full charge',
+            _ => null,
+          };
+    return [
+      '${soc.round()} %',
+      who,
+      if (basis != null) basis,
+    ].join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bus = context.bus;
+    final soc = bus.number(Keys.batterySocPct);
+    if (soc == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: Text(
+        text(
+            soc: soc,
+            source: bus.text(Keys.batterySocSource),
+            anchor: bus.text(Keys.batterySocAnchor),
+            ahOut: bus.number(Keys.batteryAhSinceFull)),
+        key: const Key('battery.socBasis'),
+        // Faint while nothing feeds the estimate (cart off, no charger).
+        style: context.type.small.copyWith(
+            color: bus.stale(Keys.batterySocPct) || !bus.socBacked
+                ? context.palette.textFaint
+                : context.palette.textDim),
+      ),
+    );
   }
 }

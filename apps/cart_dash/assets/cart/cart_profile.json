@@ -1,8 +1,12 @@
 {
   "_doc": "Per-cart config. Fractions are of the art image (0..1, origin top-left); beams = one end point per headlight, so the beams run parallel. stage = the cart on the car stage: a transparent cut-out, swap it by editing this one entry (image, optional body-paint mask of the same size, width/height in px, headlight points). Stand-in: the cart-gfx front34 s302 render with the docs/mockups/standin_cart.png matte; the accurate head-on render replaces it later. side = the see-through side view (s404) with the generic pack slab, kept for a later charging view (not on screen in this build).",
   "name": "White 6-seater (2023)",
-  "wordmark": "CART DASH",
+  "wordmark": "BINTELLI",
   "defaultColor": "#FFFFFF",
+  "layout": {
+    "_doc": "infoSide = where the driver info (car stage on Home, the compact cluster beside a full-width app, gear and telltales in the top bar) sits: left or right. The owner's choice in Settings > Display wins; unknown or missing = left.",
+    "infoSide": "right"
+  },
   "stage": {
     "image": "assets/art/stage_standin.webp",
     "mask": "assets/art/hero_front34_body.webp",
@@ -36,16 +40,52 @@
     "invertPackCurrent": false
   },
   "battery": {
-    "_doc": "Trip app range estimate. 8 x 6 V flooded lead-acid, 48 V nominal; ratedAh is an assumption (T-105-class 6 V, 20 h rate) until the owner confirms the battery label; usableFraction 0.5 = the depth of discharge counted as usable from 100 % to 0 % on the dash SOC. defaultWhPerMile is the range basis until the dash has learned 1 mile.",
+    "_doc": "Trip app range estimate. 8 x 6 V flooded lead-acid, 48 V nominal; ratedAh 220 confirmed by the owner 2026-10-26 (flooded lead-acid, 20 h rate); usableFraction 0.5 = the depth of discharge counted as usable from 100 % to 0 % on the dash SOC. defaultWhPerMile is the range basis until the dash has learned 1 mile. chemistry: flooded | agm | gel | lithium. monitor.kind: none (the dash's estimate: coulomb counting pinned to full charges and rest voltage) | bms | shunt (docs/specs/2026-10-27-battery-sources.md).",
+    "chemistry": "flooded",
     "nominalV": 48,
     "ratedAh": 220,
     "usableFraction": 0.5,
-    "defaultWhPerMile": 150
+    "defaultWhPerMile": 150,
+    "monitor": { "kind": "none" }
   },
   "map": {
     "_doc": "Map app raster tiles. tileUrl is any XYZ template ({z}/{x}/{y}; {s} subdomains unsupported): swap in a local tile server (e.g. an MBTiles server on the head unit) or another provider here. tile.openstreetmap.org is fine for this one cart's low-volume use under the OSM tile usage policy; anything heavier needs another provider. attribution is shown on the map and is required by the provider.",
     "tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     "attribution": "© OpenStreetMap contributors",
     "maxNativeZoom": 19
+  },
+  "controller": {
+    "_doc": "The motor controller fitted to this cart, as Controller > Info shows it (table, firmware FWVarsID.FWVarsVer, ConfigurationID, SWID). The inputs below are used only while the connected controller matches; otherwise the dash falls back to the EXCAR vendor default (unverified) and says so in Controller > Info.",
+    "table": "TFW-P0301",
+    "firmware": "3.1",
+    "configId": 149,
+    "swId": 4
+  },
+  "inputs": {
+    "_doc": "Which controller variable carries each input on THIS cart (docs/controller/input-maps.md). A source decodes the raw value: bit = that bit is 1, equals = raw equals it, neither = non-zero; activeLow inverts. null = not sensed on this cart (never shown). verified = date checked on the cart (or false); source = where the finding came from. The input-mapping wizard will update this block.",
+    "park_brake": {
+      "var": "DISignal",
+      "bit": 14,
+      "activeLow": true,
+      "verified": "2026-10-26",
+      "source": "docs/controller/input-mapping-2026-10-26.md",
+      "note": "Rest 0x4025 (released); lever on 0x002D, off 0x402D. HandBrakeSwitchDI / HandBrakeState / SignalRawPin23 do not follow the lever (HandBrakeDIPortSet = 23 is not the pin it is on). Bench-observed, not vendor-documented."
+    },
+    "brake_pedal": null,
+    "gear_forward": {
+      "var": "FwdDI",
+      "verified": "2026-10-26",
+      "source": "docs/controller/input-mapping-2026-10-26.md"
+    },
+    "gear_reverse": {
+      "var": "RevDI",
+      "verified": "2026-10-26",
+      "source": "docs/controller/input-mapping-2026-10-26.md"
+    },
+    "throttle_switch": {
+      "var": "ThrottleDI",
+      "verified": "2026-10-26",
+      "source": "docs/controller/input-mapping-2026-10-26.md"
+    }
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:location_source/location_source.dart';
 import 'package:test/test.dart';
@@ -100,7 +102,7 @@ void main() {
         expect(n, 1);
         async.elapse(const Duration(seconds: 3));
         expect(n, 4);
-        s.stop();
+        unawaited(s.stop());
         async.flushMicrotasks();
         async.elapse(const Duration(seconds: 3));
         expect(n, 4);

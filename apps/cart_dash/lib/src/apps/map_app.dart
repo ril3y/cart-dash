@@ -9,6 +9,8 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../map/map_tiles.dart';
+import '../map/offline/offline_layer.dart';
+import '../map/offline/offline_view.dart';
 import '../shell/pane.dart';
 
 /// No fix for this long puts a GPS-off icon in the status bar (like the
@@ -44,7 +46,7 @@ class GpsView {
       pos: lat == null || lon == null ? null : LatLng(lat, lon),
       headingDeg: bus.number(Keys.gpsHeadingDeg),
       accuracyM: bus.number(Keys.gpsAccuracyM),
-      fix: f?.asBool == true && !bus.stale(Keys.gpsLat),
+      fix: (f?.asBool ?? false) && !bus.stale(Keys.gpsLat),
       since: f?.timestamp,
     );
   }
@@ -62,15 +64,13 @@ Widget? mapStatus(BuildContext context) {
   if (!gps.downAt(dash.now())) return null;
   return Padding(
     padding: const EdgeInsets.only(left: 14),
-    child: Tooltip(
-      message: 'No GPS',
-      child: Semantics(
-        label: 'No GPS',
-        child: Icon(Icons.location_disabled_rounded,
-            key: const Key('status.gps'),
-            size: 26,
-            color: context.palette.textFaint),
-      ),
+    // No visible label (owner): the icon says it, Semantics names it.
+    child: Semantics(
+      label: 'No GPS',
+      child: Icon(Icons.location_disabled_rounded,
+          key: const Key('status.gps'),
+          size: 26,
+          color: context.palette.textFaint),
     ),
   );
 }
@@ -95,6 +95,7 @@ class _MapPaneState extends State<MapPane> {
   bool _follow = true;
   bool _headingUp = false;
   bool _coords = false;
+  bool _offline = false;
   double _rotation = 0;
   (LatLng, double)? _placed;
 
@@ -135,39 +136,73 @@ class _MapPaneState extends State<MapPane> {
 
   @override
   Widget build(BuildContext context) {
+    final dash = context.dash;
+    if (_offline) {
+      // A list and its own header: it keeps beside the HUD.
+      return HudAvoid(
+          child:
+              OfflineMapsView(onBack: () => setState(() => _offline = false)));
+    }
+    return ListenableBuilder(
+        listenable: dash.offlineMaps, builder: (context, _) => _pane(context));
+  }
+
+  Widget _pane(BuildContext context) {
     final p = context.palette;
     final t = context.type;
     final dash = context.dash;
     final gps = GpsView.of(context.bus);
     _track(gps);
     final pos = gps.pos;
+    final areas = dash.offlineMaps.areas;
+    // No position yet: open on the newest downloaded area.
+    final centre = pos ?? (areas.isEmpty ? null : areas.last.center);
+    final offlineButton = _MapButton(
+      key: const Key('map.offline'),
+      icon: Icons.download_for_offline_outlined,
+      label: 'Offline maps',
+      onTap: () => setState(() => _offline = true),
+    );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const PaneHeader(title: 'Map'),
       const SizedBox(height: 8),
       Expanded(
         child: ClipRRect(
           borderRadius: BorderRadius.circular(CartMetrics.tileRadius),
-          child: pos == null
+          child: centre == null
               ? ColoredBox(
                   color: p.surface,
-                  child: Center(
-                    child: Text('No GPS',
-                        key: const Key('map.noGps'),
-                        style: t.body.copyWith(color: p.textDim)),
-                  ),
+                  child: Stack(children: [
+                    Center(
+                      child: Text('No GPS',
+                          key: const Key('map.noGps'),
+                          style: t.body.copyWith(color: p.textDim)),
+                    ),
+                    Positioned(
+                        top: 12,
+                        left: 12,
+                        child: HudAvoid(
+                            mode: HudAvoidMode.below, child: offlineButton)),
+                  ]),
                 )
               : Stack(children: [
                   CartMap(
                     key: const Key('map.view'),
                     controller: _map,
                     gps: gps,
-                    zoom: MapPane.initialZoom,
+                    center: centre,
+                    zoom: pos == null ? 14 : MapPane.initialZoom,
                     interactive: true,
                     onReady: () => setState(() => _ready = true),
                     onUserMoved: () {
                       if (_follow) setState(() => _follow = false);
                     },
                   ),
+                  Positioned(
+                      top: 12,
+                      left: 12,
+                      child: HudAvoid(
+                          mode: HudAvoidMode.below, child: offlineButton)),
                   if (!gps.fix)
                     Positioned(
                       top: 16,
@@ -184,35 +219,38 @@ class _MapPaneState extends State<MapPane> {
                   Positioned(
                     top: 12,
                     right: 12,
-                    child: Column(children: [
-                      _MapButton(
-                          key: const Key('map.zoomIn'),
-                          icon: Icons.add_rounded,
-                          label: 'Zoom in',
-                          onTap: () => _zoom(1)),
-                      const SizedBox(height: 10),
-                      _MapButton(
-                          key: const Key('map.zoomOut'),
-                          icon: Icons.remove_rounded,
-                          label: 'Zoom out',
-                          onTap: () => _zoom(-1)),
-                      const SizedBox(height: 10),
-                      _MapButton(
-                        key: const Key('map.orientation'),
-                        icon: _headingUp
-                            ? Icons.navigation_rounded
-                            : Icons.explore_outlined,
-                        label: _headingUp ? 'Heading up' : 'North up',
-                        onTap: () => setState(() {
-                          _headingUp = !_headingUp;
-                          _placed = null;
-                          if (!_headingUp) {
-                            _rotation = 0;
-                            if (!_follow) _map.rotate(0);
-                          }
-                        }),
-                      ),
-                    ]),
+                    child: HudAvoid(
+                      mode: HudAvoidMode.below,
+                      child: Column(children: [
+                        _MapButton(
+                            key: const Key('map.zoomIn'),
+                            icon: Icons.add_rounded,
+                            label: 'Zoom in',
+                            onTap: () => _zoom(1)),
+                        const SizedBox(height: 10),
+                        _MapButton(
+                            key: const Key('map.zoomOut'),
+                            icon: Icons.remove_rounded,
+                            label: 'Zoom out',
+                            onTap: () => _zoom(-1)),
+                        const SizedBox(height: 10),
+                        _MapButton(
+                          key: const Key('map.orientation'),
+                          icon: _headingUp
+                              ? Icons.navigation_rounded
+                              : Icons.explore_outlined,
+                          label: _headingUp ? 'Heading up' : 'North up',
+                          onTap: () => setState(() {
+                            _headingUp = !_headingUp;
+                            _placed = null;
+                            if (!_headingUp) {
+                              _rotation = 0;
+                              if (!_follow) _map.rotate(0);
+                            }
+                          }),
+                        ),
+                      ]),
+                    ),
                   ),
                   if (!_follow)
                     Positioned(
@@ -366,6 +404,7 @@ class CartMap extends StatelessWidget {
     required this.gps,
     required this.zoom,
     required this.interactive,
+    this.center,
     this.markerSize = 40,
     this.onReady,
     this.onUserMoved,
@@ -373,6 +412,9 @@ class CartMap extends StatelessWidget {
 
   final MapController controller;
   final GpsView gps;
+
+  /// Where to open when there is no position ([gps] wins when it has one).
+  final LatLng? center;
   final double zoom;
   final bool interactive;
   final double markerSize;
@@ -383,11 +425,11 @@ class CartMap extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final dash = context.dash;
-    final pos = gps.pos!;
+    final pos = gps.pos;
     return FlutterMap(
       mapController: controller,
       options: MapOptions(
-        initialCenter: pos,
+        initialCenter: pos ?? center!,
         initialZoom: zoom,
         minZoom: 3,
         maxZoom: 19,
@@ -403,7 +445,9 @@ class CartMap extends StatelessWidget {
         },
       ),
       children: [
-        _Tiles(tiles: dash.mapTiles, filter: mapTileFilter(p)),
+        DashTileLayer(tiles: dash.mapTiles, filter: mapTileFilter(p)),
+        if (dash.offlineMaps.areas.isNotEmpty)
+          OfflineMapLayer(maps: dash.offlineMaps, night: p.isNight),
         ListenableBuilder(
           listenable: dash.trail,
           builder: (context, _) => PolylineLayer(polylines: [
@@ -419,16 +463,17 @@ class CartMap extends StatelessWidget {
           ]),
         ),
         MarkerLayer(markers: [
-          Marker(
-            point: pos,
-            width: markerSize,
-            height: markerSize,
-            child: CartArrow(
-                key: const Key('map.cart'),
-                headingDeg: gps.headingDeg ?? 0,
-                color: gps.fix ? p.accent : p.textFaint,
-                outline: p.isNight ? p.background : Colors.white),
-          ),
+          if (pos != null)
+            Marker(
+              point: pos,
+              width: markerSize,
+              height: markerSize,
+              child: CartArrow(
+                  key: const Key('map.cart'),
+                  headingDeg: gps.headingDeg ?? 0,
+                  color: gps.fix ? p.accent : p.textFaint,
+                  outline: p.isNight ? p.background : Colors.white),
+            ),
         ]),
       ],
     );
@@ -436,16 +481,18 @@ class CartMap extends StatelessWidget {
 }
 
 /// The tile layer, owning its provider (a [TileLayer] disposes it).
-class _Tiles extends StatefulWidget {
-  const _Tiles({required this.tiles, required this.filter});
+/// The dash's raster tiles under [filter] (the Atlas look); also the
+/// Trips app's route map.
+class DashTileLayer extends StatefulWidget {
+  const DashTileLayer({super.key, required this.tiles, required this.filter});
   final MapTiles tiles;
   final ColorFilter filter;
 
   @override
-  State<_Tiles> createState() => _TilesState();
+  State<DashTileLayer> createState() => _DashTileLayerState();
 }
 
-class _TilesState extends State<_Tiles> {
+class _DashTileLayerState extends State<DashTileLayer> {
   late final TileProvider _provider = widget.tiles.provider();
 
   @override

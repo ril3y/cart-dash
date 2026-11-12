@@ -3,11 +3,15 @@
 import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
-import 'package:cart_dash/main.dart' show kHeadUnitWindow, makeBackend;
+import 'package:cart_dash/main.dart' show makeBackend;
 import 'package:cart_dash/src/app.dart';
 import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/controller/usb_serial_link.dart'
+    show usbSerialConnector;
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/head_unit/units/mac_dev.dart'
+    show kHeadUnitWindow;
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -38,9 +42,12 @@ void main() {
     final assets = (await tester.runAsync(bundled))!;
     late DashBackend backend;
     await tester.runAsync(() async {
-      backend = makeBackend(const SourceConfig(), assets)..start();
+      backend = makeBackend(const SourceConfig(), assets,
+          cartInputs: loadProfile().inputs)
+        ..start();
       final end = DateTime.now().add(const Duration(seconds: 10));
       while (backend.bus.latest(Keys.speedMph) == null ||
+          backend.bus.latest(Keys.parkBrake) == null ||
           backend.bus.latest(Keys.ctrlLink)?.value != 'connected') {
         if (DateTime.now().isAfter(end)) fail('controller sim did not start');
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -64,6 +71,16 @@ void main() {
     expect(find.text('SIM'), findsOneWidget);
     expect(find.byKey(const Key('status.bluetooth')), findsOneWidget);
 
+    // The sim is the owner's controller (TFW-P0301, firmware 3.1,
+    // configuration 149, software 4): the cart profile's inputs apply.
+    expect(backend.bus.latest(Keys.ctrlInputMap)?.value, 'cart-profile');
+    final map = backend.inputMap!;
+    expect(map.fromCartProfile, isTrue);
+    expect(map.verified, isTrue);
+    expect(map.mismatch, isNull);
+    expect(backend.bus.latest(Keys.parkBrake)?.asBool, isTrue,
+        reason: 'the sim starts parked');
+
     // The controller holds the one charger command port; nothing else that
     // reaches the backend can claim it.
     expect(backend.claimChargerCommands, throwsStateError);
@@ -84,14 +101,22 @@ void main() {
         await CartAssets.fromReader((p) => File(src[p]!).readAsString());
     expect(
         () => makeBackend(const SourceConfig(charger: SourceMode.live), assets),
-        throwsA(isA<UnsupportedError>()
-            .having((e) => e.message, 'message', contains('BLE'))));
+        throwsA(isA<ArgumentError>()
+            .having((e) => e.message, 'message', contains('cart_ble'))));
     expect(
         () => makeBackend(const SourceConfig(excar: SourceMode.replay), assets),
         throwsUnsupportedError);
+    // Controller `live` is wired now: makeBackend builds the backend with the
+    // head unit's USB-serial connector (the FTDI link is opened lazily on
+    // start, so this succeeds off-device); without one it is a readable
+    // error.
+    expect(
+        makeBackend(const SourceConfig(excar: SourceMode.live), assets,
+            serial: usbSerialConnector),
+        isA<DashBackend>());
     expect(
         () => makeBackend(const SourceConfig(excar: SourceMode.live), assets),
-        throwsUnsupportedError);
+        throwsArgumentError);
   });
 
   testWidgets('sim charging scenario: battery health and fault history',

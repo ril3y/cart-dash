@@ -10,9 +10,16 @@ enum LimitReason {
   /// A thermal cutback alarm, or a temperature at the warning threshold.
   thermal,
 
-  /// The pack sags into the under-voltage derate (43.33 V -> 40 V), or the
-  /// controller reports UnderVoltageCutback / a derate below 100 %.
+  /// A deep sag: the under-voltage derate takes 30 % or more of the power
+  /// ([kDeepSagDeratePct]; below 42.33 V with the default table), or the
+  /// controller reports UnderVoltageCutback.
   batterySag,
+
+  /// A light sag: the pack dips into the top of the derate (43.33 V ->
+  /// 42.33 V, up to 30 % less power). On the owner's flooded pack any pull
+  /// over about 200 A does this at 90 % charge (2026-11-06), so it is not a
+  /// low battery.
+  voltageSag,
 
   /// At the forward speed cap with the pedal down.
   speedCap,
@@ -25,6 +32,7 @@ enum LimitReason {
       switch (this) {
         thermal => 'Thermal',
         batterySag => 'Battery sag',
+        voltageSag => 'Voltage sag',
         speedCap => speedCapLabel(settings),
         powerLimited => 'Power limited',
       };
@@ -43,6 +51,10 @@ const List<Breakpoint> kMotorCurrentLimit = [
   (4800, 186.7),
   (6000, 132.2),
 ];
+
+/// The under-voltage derate at or under this share of full power is a deep
+/// sag ([LimitReason.batterySag]); above it, up to 100 %, a light one.
+const double kDeepSagDeratePct = 70;
 
 /// `BatUNVDegradeVoltN` -> `BatUNVDegradeCoeffN` (V -> % power allowed),
 /// ascending by voltage. Full power at or above 43.33 V, none at 40.00 V.
@@ -243,10 +255,14 @@ LimitAnalysis analyzeLimit(LimitInputs i,
       (i.motorTempC != null && i.motorTempC! >= s.motorWarnC);
   if (thermal) out.add(LimitReason.thermal);
 
-  final sag = i.activeAlarmCodes.any(s.underVoltageAlarmCodes.contains) ||
-      (i.uvDegradeCoeffPct != null && i.uvDegradeCoeffPct! < 100) ||
-      (uv != null && uv < 100 && drawing);
-  if (sag) out.add(LimitReason.batterySag);
+  final coeff = i.uvDegradeCoeffPct;
+  final deep = i.activeAlarmCodes.any(s.underVoltageAlarmCodes.contains) ||
+      (coeff != null && coeff <= kDeepSagDeratePct) ||
+      (uv != null && uv <= kDeepSagDeratePct && drawing);
+  final light = !deep &&
+      ((coeff != null && coeff < 100) || (uv != null && uv < 100 && drawing));
+  if (deep) out.add(LimitReason.batterySag);
+  if (light) out.add(LimitReason.voltageSag);
 
   if (pedalDown && capFrac != null && capFrac >= s.speedCapFraction) {
     out.add(LimitReason.speedCap);

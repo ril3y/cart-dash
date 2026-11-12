@@ -4,6 +4,31 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Wi-Fi pane (WifiChannel.kt): scan, join, forget, on/off. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- Controller `live`: read the FTDI FT232 (VID 0403 / PID 6001) cable
+         through the USB host API (UsbManager) in userspace; relay box
+         `live`: the BM2 console on 303A:1001 the same way. Runtime USB
+         permission is requested by the plugin; no manifest permission is
+         needed. required=false so the dash still installs on units without
+         a USB host port. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
+    <!-- Developer: keep adb on (AdbKeeper.kt). Only effective once granted
+         over adb (`pm grant … WRITE_SECURE_SETTINGS`); a normal install
+         never gets it. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Settings › Bluetooth on a QF unit (QfPhoneChannel.kt): the pairing
+         code the vendor Bluetooth app logs. Only once granted over adb
+         (`pm grant … READ_LOGS`); without it the page shows the PIN. -->
+    <uses-permission android:name="android.permission.READ_LOGS"/>
+    <!-- AndroidBtChannel.kt (Settings › Bluetooth on other units) needs
+         BLUETOOTH, which reactive_ble_mobile already declares. -->
+    <!-- Control Center (ShadeChannel.kt): collapse Android's notification
+         shade when an edge swipe opens it over Cart Dash. Normal-level. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR"/>
     <application
         android:label="Cart Dash"
         android:name="${applicationName}"
@@ -30,7 +55,30 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- A home app: picked as the default, the firmware's home
+                 button opens Cart Dash instead of its own launcher. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <!-- Controller and relay box `live`: let Android offer to open
+                 the dash (and pre-grant USB permission) when the FTDI cable
+                 or the relay box (res/xml/device_filter.xml) is attached. -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/device_filter"/>
         </activity>
+        <receiver
+            android:name=".AdbBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -46,6 +94,10 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Messages' Hear: the text-to-speech engine (SpeechChannel). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
     </queries>
 </manifest>

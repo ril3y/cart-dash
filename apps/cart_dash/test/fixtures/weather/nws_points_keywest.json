@@ -1,0 +1,49 @@
+{
+ "id": "https://api.weather.gov/points/24.555,-81.78",
+ "type": "Feature",
+ "geometry": {
+  "type": "Point",
+  "coordinates": [
+   -81.78,
+   24.555
+  ]
+ },
+ "properties": {
+  "@id": "https://api.weather.gov/points/24.555,-81.78",
+  "cwa": "KEY",
+  "gridId": "KEY",
+  "gridX": 62,
+  "gridY": 48,
+  "forecast": "https://api.weather.gov/gridpoints/KEY/62,48/forecast",
+  "forecastHourly": "https://api.weather.gov/gridpoints/KEY/62,48/forecast/hourly",
+  "forecastGridData": "https://api.weather.gov/gridpoints/KEY/62,48",
+  "observationStations": "https://api.weather.gov/gridpoints/KEY/62,48/stations",
+  "relativeLocation": {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -81.7755389,
+     24.5650628
+    ]
+   },
+   "properties": {
+    "city": "Key West",
+    "state": "FL",
+    "distance": {
+     "unitCode": "wmoUnit:m",
+     "value": 0
+    },
+    "bearing": {
+     "unitCode": "wmoUnit:degree_(angle)",
+     "value": 0
+    }
+   }
+  },
+  "forecastZone": "https://api.weather.gov/zones/forecast/FLZ078",
+  "county": "https://api.weather.gov/zones/county/FLC087",
+  "fireWeatherZone": "https://api.weather.gov/zones/fire/FLZ078",
+  "timeZone": "America/New_York",
+  "radarStation": "KBYX"
+ }
+}

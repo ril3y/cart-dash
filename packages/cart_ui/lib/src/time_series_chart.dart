@@ -1,0 +1,624 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import 'tokens.dart';
+
+/// One value at a time (epoch seconds).
+class ChartPoint {
+  const ChartPoint(this.t, this.v);
+  final double t;
+  final double v;
+}
+
+enum ChartSide { left, right }
+
+/// One plotted line.
+class ChartLine {
+  const ChartLine({
+    required this.label,
+    required this.points,
+    required this.color,
+    this.unit = '',
+    this.side = ChartSide.left,
+    this.zeroBased = false,
+    this.decimals = 0,
+    this.minSpan = 1,
+  });
+
+  final String label;
+  final String unit;
+
+  /// Oldest first.
+  final List<ChartPoint> points;
+  final Color color;
+  final ChartSide side;
+
+  /// The scale starts at 0 (amps); otherwise it hugs the data (volts).
+  final bool zeroBased;
+
+  /// Decimals on the axis labels.
+  final int decimals;
+
+  /// Smallest span of the scale (so a flat line isn't blown up).
+  final double minSpan;
+}
+
+/// A tinted stretch of time with a label at its top (a charge stage).
+class ChartBand {
+  const ChartBand(this.label, this.from, this.to, this.color);
+  final String label;
+  final double from;
+  final double to;
+  final Color color;
+}
+
+/// A time-series chart drawn for the dash: up to one scale per side, soft
+/// glowing lines with a fill under them, tinted bands, and (when [live]) a
+/// dot pulsing at each line's newest point. Takes plain values; the app
+/// binds it to sessions and signals.
+///
+/// Cheap to animate: the chart is painted once per data change behind a
+/// [RepaintBoundary]; only the leading-edge pulse repaints per frame, and
+/// not at all with reduced motion (MediaQuery.disableAnimations).
+class TimeSeriesChart extends StatefulWidget {
+  const TimeSeriesChart({
+    super.key,
+    required this.lines,
+    required this.minX,
+    required this.maxX,
+    this.bands = const [],
+    this.live = false,
+    this.xLabel,
+    this.gapSeconds = 120,
+    this.maxPoints = 360,
+    this.emptyText,
+  });
+
+  /// The scale one side's [lines] get: its lowest and highest tick and the
+  /// step between ticks (for tests).
+  @visibleForTesting
+  static ({double lo, double hi, double step}) scaleOf(
+      Iterable<ChartLine> lines) {
+    final s = _Scale.of(lines);
+    return (lo: s.lo, hi: s.hi, step: s.step);
+  }
+
+  final List<ChartLine> lines;
+  final List<ChartBand> bands;
+
+  /// Time window, epoch seconds.
+  final double minX;
+  final double maxX;
+  final bool live;
+
+  /// Label for an x tick (default: elapsed "1h", "30m" from [minX]).
+  final String Function(double t)? xLabel;
+
+  /// A longer silence breaks the line (no data, not a flat value).
+  final double gapSeconds;
+
+  /// Points drawn per line (bucket-averaged down to this).
+  final int maxPoints;
+
+  /// Shown in the middle while no line has two points.
+  final String? emptyText;
+
+  @override
+  State<TimeSeriesChart> createState() => _TimeSeriesChartState();
+}
+
+class _TimeSeriesChartState extends State<TimeSeriesChart>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(TimeSeriesChart old) {
+    super.didUpdateWidget(old);
+    _syncPulse();
+  }
+
+  void _syncPulse() {
+    final animate = widget.live && !MediaQuery.disableAnimationsOf(context);
+    if (animate && !_pulse.isAnimating) {
+      _pulse.repeat();
+    } else if (!animate && _pulse.isAnimating) {
+      _pulse.stop();
+      _pulse.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final style = _ChartStyle(
+      axis: t.caption.copyWith(fontSize: 15, color: p.textDim),
+      band: t.caption.copyWith(
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.2,
+        color: p.textDim,
+      ),
+      grid: p.line,
+      night: p.isNight,
+    );
+    final model = _ChartModel.build(widget);
+    final hasData = model.lines.any((l) => l.segments.any((s) => s.length > 1));
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          child: CustomPaint(painter: _ChartPainter(model, style, widget)),
+        ),
+        if (widget.live && hasData)
+          RepaintBoundary(
+            child: CustomPaint(
+              painter: _PulsePainter(
+                model,
+                _pulse,
+                animate: !MediaQuery.disableAnimationsOf(context),
+              ),
+            ),
+          ),
+        if (!hasData && widget.emptyText != null)
+          Center(
+            child: Text(
+              widget.emptyText!,
+              textAlign: TextAlign.center,
+              style: t.small.copyWith(color: p.textFaint),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ChartStyle {
+  const _ChartStyle({
+    required this.axis,
+    required this.band,
+    required this.grid,
+    required this.night,
+  });
+  final TextStyle axis;
+  final TextStyle band;
+  final Color grid;
+  final bool night;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ChartStyle &&
+      other.axis == axis &&
+      other.band == band &&
+      other.grid == grid &&
+      other.night == night;
+
+  @override
+  int get hashCode => Object.hash(axis, band, grid, night);
+}
+
+/// A side's scale: [lo]..[hi] in ticks of [step].
+class _Scale {
+  const _Scale(this.lo, this.hi, this.step, this.decimals);
+  final double lo;
+  final double hi;
+  final double step;
+  final int decimals;
+
+  static double _nice(double raw) {
+    if (raw <= 0) return 1;
+    final mag = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+    final f = raw / mag;
+    final n = f <= 1 ? 1 : (f <= 2 ? 2 : (f <= 2.5 ? 2.5 : (f <= 5 ? 5 : 10)));
+    return n * mag;
+  }
+
+  static _Scale of(Iterable<ChartLine> lines) {
+    var lo = double.infinity, hi = -double.infinity;
+    var zero = false, span = 1.0, decimals = 0;
+    for (final l in lines) {
+      zero |= l.zeroBased;
+      span = math.max(span, l.minSpan);
+      decimals = math.max(decimals, l.decimals);
+      for (final p in l.points) {
+        lo = math.min(lo, p.v);
+        hi = math.max(hi, p.v);
+      }
+    }
+    if (!lo.isFinite) {
+      lo = 0;
+      hi = span;
+    }
+    // No data below zero: the scale never shows negatives (a speed of 0
+    // is the bottom line, not the middle of -2..2).
+    final nonNegative = lo >= 0;
+    if (zero) lo = math.min(0, lo);
+    if (hi - lo < span) {
+      final mid = zero ? lo + span / 2 : (hi + lo) / 2;
+      lo = zero ? lo : mid - span / 2;
+      hi = mid + span / 2;
+    }
+    if (nonNegative && lo < 0) {
+      hi -= lo;
+      lo = 0;
+    }
+    final step = _nice((hi - lo) / 4);
+    final nlo = (lo / step).floor() * step;
+    var nhi = (hi / step).ceil() * step;
+    if (nhi <= nlo) nhi = nlo + step;
+    return _Scale(nlo, nhi, step, step < 1 ? 1 : decimals);
+  }
+}
+
+class _ModelLine {
+  _ModelLine(this.line, this.segments);
+  final ChartLine line;
+
+  /// Runs of points without a gap.
+  final List<List<ChartPoint>> segments;
+}
+
+/// Everything both painters need, computed once per build.
+class _ChartModel {
+  _ChartModel(this.lines, this.left, this.right, this.minX, this.maxX);
+
+  final List<_ModelLine> lines;
+  final _Scale? left;
+  final _Scale? right;
+  final double minX;
+  final double maxX;
+
+  static const padLeft = 52.0, padRight = 48.0, padTop = 24.0, padBottom = 26.0;
+
+  Rect plot(Size s) => Rect.fromLTRB(
+        padLeft,
+        padTop,
+        math.max(padLeft + 1, s.width - padRight),
+        math.max(padTop + 1, s.height - padBottom),
+      );
+
+  _Scale? scaleOf(ChartSide side) => side == ChartSide.left ? left : right;
+
+  Offset at(Rect r, ChartSide side, ChartPoint p) {
+    final sc = scaleOf(side)!;
+    final x = r.left + (p.t - minX) / (maxX - minX) * r.width;
+    final y = r.bottom - (p.v - sc.lo) / (sc.hi - sc.lo) * r.height;
+    return Offset(x, y.clamp(r.top - 2, r.bottom + 2));
+  }
+
+  static _ChartModel build(TimeSeriesChart w) {
+    final minX = w.minX, maxX = math.max(w.maxX, w.minX + 1);
+    final lines = <_ModelLine>[];
+    for (final l in w.lines) {
+      final inside = [
+        for (final p in l.points)
+          if (p.t >= minX && p.t <= maxX && p.v.isFinite) p,
+      ];
+      final pts = _downsample(inside, minX, maxX, w.maxPoints);
+      final segs = <List<ChartPoint>>[];
+      var cur = <ChartPoint>[];
+      for (final p in pts) {
+        if (cur.isNotEmpty && p.t - cur.last.t > w.gapSeconds) {
+          segs.add(cur);
+          cur = [];
+        }
+        cur.add(p);
+      }
+      if (cur.isNotEmpty) segs.add(cur);
+      lines.add(_ModelLine(l, segs));
+    }
+    final l = w.lines.where((l) => l.side == ChartSide.left);
+    final r = w.lines.where((l) => l.side == ChartSide.right);
+    return _ChartModel(
+      lines,
+      l.isEmpty ? null : _Scale.of(l),
+      r.isEmpty ? null : _Scale.of(r),
+      minX,
+      maxX,
+    );
+  }
+
+  /// Bucket averages over equal time slices, keeping the newest point
+  /// exact (the live edge). Empty buckets stay empty, so gaps survive.
+  static List<ChartPoint> _downsample(
+    List<ChartPoint> pts,
+    double minX,
+    double maxX,
+    int n,
+  ) {
+    if (pts.length <= n) return pts;
+    final width = (maxX - minX) / n;
+    final out = <ChartPoint>[];
+    var b = -1;
+    var st = 0.0, sv = 0.0, c = 0;
+    void emit() {
+      if (c > 0) out.add(ChartPoint(st / c, sv / c));
+    }
+
+    for (final p in pts) {
+      final nb = ((p.t - minX) / width).floor();
+      if (nb != b) {
+        emit();
+        b = nb;
+        st = sv = 0;
+        c = 0;
+      }
+      st += p.t;
+      sv += p.v;
+      c++;
+    }
+    emit();
+    if (out.isNotEmpty) out[out.length - 1] = pts.last;
+    return out;
+  }
+}
+
+class _ChartPainter extends CustomPainter {
+  _ChartPainter(this.m, this.style, this.w);
+  final _ChartModel m;
+  final _ChartStyle style;
+  final TimeSeriesChart w;
+
+  void _text(
+    Canvas c,
+    String s,
+    TextStyle st,
+    Offset o, {
+    TextAlign align = TextAlign.left,
+    double? maxWidth,
+    bool wholeOnly = false,
+  }) {
+    final tp = TextPainter(
+      text: TextSpan(text: s, style: st),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: wholeOnly ? null : '…',
+    )..layout(
+        maxWidth: wholeOnly ? double.infinity : maxWidth ?? double.infinity);
+    // A clipped band name ("A…") says nothing; leave it out.
+    if (wholeOnly && maxWidth != null && tp.width > maxWidth) return;
+    final dx = switch (align) {
+      TextAlign.right => o.dx - tp.width,
+      TextAlign.center => o.dx - tp.width / 2,
+      _ => o.dx,
+    };
+    tp.paint(c, Offset(dx, o.dy - tp.height / 2));
+  }
+
+  static String _fmt(double v, int d) => v.toStringAsFixed(d);
+
+  String _xLabel(double t) {
+    final f = w.xLabel;
+    if (f != null) return f(t);
+    final s = (t - m.minX).round();
+    if (s >= 3600) {
+      final h = s ~/ 3600, mm = (s % 3600) ~/ 60;
+      return mm == 0 ? '${h}h' : '${h}h${mm.toString().padLeft(2, '0')}';
+    }
+    return '${s ~/ 60}m';
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = m.plot(size);
+    // Bands: a soft tint over the full height, label at the top.
+    for (final b in w.bands) {
+      final x0 = r.left + (b.from - m.minX) / (m.maxX - m.minX) * r.width;
+      final x1 = r.left + (b.to - m.minX) / (m.maxX - m.minX) * r.width;
+      final a = x0.clamp(r.left, r.right), z = x1.clamp(r.left, r.right);
+      if (z - a < 1) continue;
+      final rect = Rect.fromLTRB(a, r.top - 20, z, r.bottom);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(6)),
+        Paint()..color = b.color,
+      );
+      _text(
+        canvas,
+        b.label.toUpperCase(),
+        style.band,
+        Offset(a + 6, r.top - 10),
+        maxWidth: z - a - 8,
+        wholeOnly: true,
+      );
+    }
+    // Grid: the left scale's ticks (or the right's).
+    final grid = Paint()
+      ..color = style.grid
+      ..strokeWidth = 1;
+    final main = m.left ?? m.right;
+    if (main != null) {
+      final n = ((main.hi - main.lo) / main.step).round();
+      for (var i = 0; i <= n; i++) {
+        final y = r.bottom - i / n * r.height;
+        canvas.drawLine(Offset(r.left, y), Offset(r.right, y), grid);
+        if (m.left != null) {
+          _text(
+            canvas,
+            _fmt(m.left!.lo + i * m.left!.step, m.left!.decimals),
+            style.axis,
+            Offset(r.left - 8, y),
+            align: TextAlign.right,
+          );
+        }
+      }
+      final rs = m.right;
+      if (rs != null) {
+        final rn = ((rs.hi - rs.lo) / rs.step).round();
+        for (var i = 0; i <= rn; i++) {
+          final y = r.bottom - i / rn * r.height;
+          _text(
+            canvas,
+            _fmt(rs.lo + i * rs.step, rs.decimals),
+            style.axis,
+            Offset(r.right + 8, y),
+          );
+        }
+      }
+    }
+    // Units above each scale.
+    for (final side in ChartSide.values) {
+      final l = m.lines.where((l) => l.line.side == side).firstOrNull;
+      if (l == null || l.line.unit.isEmpty) continue;
+      _text(
+        canvas,
+        l.line.unit,
+        style.axis.copyWith(color: l.line.color, fontWeight: FontWeight.w700),
+        Offset(side == ChartSide.left ? r.left - 8 : r.right + 8, r.top - 12),
+        align: side == ChartSide.left ? TextAlign.right : TextAlign.left,
+      );
+    }
+    // Time ticks.
+    final span = m.maxX - m.minX;
+    final step = _timeStep(span);
+    final first = (m.minX / step).ceil() * step;
+    for (var t = first; t <= m.maxX + 1e-6; t += step) {
+      final x = r.left + (t - m.minX) / span * r.width;
+      canvas.drawLine(Offset(x, r.bottom), Offset(x, r.bottom + 5), grid);
+      if (x - r.left < 14 && t != m.minX) continue;
+      _text(
+        canvas,
+        _xLabel(t),
+        style.axis,
+        Offset(x, r.bottom + 15),
+        align: TextAlign.center,
+      );
+    }
+
+    // Lines: fill, glow, then the stroke.
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTRB(r.left - 4, r.top - 6, r.right + 4, r.bottom),
+    );
+    for (final l in m.lines) {
+      final c = l.line.color;
+      for (final seg in l.segments) {
+        if (seg.length < 2) continue;
+        final pts = [for (final p in seg) m.at(r, l.line.side, p)];
+        final path = _smooth(pts);
+        final fill = Path.from(path)
+          ..lineTo(pts.last.dx, r.bottom)
+          ..lineTo(pts.first.dx, r.bottom)
+          ..close();
+        canvas.drawPath(
+          fill,
+          Paint()
+            ..shader = ui.Gradient.linear(
+              Offset(0, r.top),
+              Offset(0, r.bottom),
+              [
+                c.withValues(alpha: style.night ? .30 : .22),
+                c.withValues(alpha: 0),
+              ],
+            ),
+        );
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 9
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..color = c.withValues(alpha: style.night ? .45 : .28)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        );
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.2
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..color = c,
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  static double _timeStep(double span) {
+    const steps = [
+      60.0,
+      300.0,
+      600.0,
+      900.0,
+      1800.0,
+      3600.0,
+      7200.0,
+      10800.0,
+      21600.0,
+      43200.0,
+      86400.0,
+    ];
+    for (final s in steps) {
+      if (span / s <= 5) return s;
+    }
+    return steps.last;
+  }
+
+  /// Monotone-ish smoothing: quadratic curves through midpoints, so the
+  /// line stays inside its points (no overshoot on a step).
+  static Path _smooth(List<Offset> p) {
+    final path = Path()..moveTo(p.first.dx, p.first.dy);
+    if (p.length == 2) return path..lineTo(p[1].dx, p[1].dy);
+    for (var i = 1; i < p.length - 1; i++) {
+      final mid = Offset(
+        (p[i].dx + p[i + 1].dx) / 2,
+        (p[i].dy + p[i + 1].dy) / 2,
+      );
+      path.quadraticBezierTo(p[i].dx, p[i].dy, mid.dx, mid.dy);
+    }
+    return path..lineTo(p.last.dx, p.last.dy);
+  }
+
+  @override
+  bool shouldRepaint(_ChartPainter old) =>
+      !identical(old.w, w) || old.style != style;
+}
+
+class _PulsePainter extends CustomPainter {
+  _PulsePainter(this.m, this.pulse, {required this.animate})
+      : super(repaint: animate ? pulse : null);
+  final _ChartModel m;
+  final Animation<double> pulse;
+  final bool animate;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = m.plot(size);
+    final v = animate ? pulse.value : 0.35;
+    for (final l in m.lines) {
+      final seg = l.segments.lastOrNull;
+      if (seg == null || seg.isEmpty) continue;
+      final o = m.at(r, l.line.side, seg.last);
+      final c = l.line.color;
+      canvas.drawCircle(
+        o,
+        7 + 14 * v,
+        Paint()..color = c.withValues(alpha: .35 * (1 - v)),
+      );
+      canvas.drawCircle(o, 7, Paint()..color = c.withValues(alpha: .25));
+      canvas.drawCircle(o, 4.5, Paint()..color = c);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PulsePainter old) =>
+      !identical(old.m, m) || old.animate != animate;
+}

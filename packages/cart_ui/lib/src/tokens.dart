@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'theme_pack.dart';
+
 /// Colour tokens. Light first (the Atlas look: light grey, near-black ink,
 /// one blue accent); night is the same layout on charcoal. Green only for
 /// charging and regen, amber/red only for real warnings and faults.
@@ -21,6 +23,8 @@ class CartPalette {
     required this.fault,
     required this.archFill,
     required this.shadow,
+    this.sun = const Color(0xFFF6B73C),
+    this.moon = const Color(0xFFECE8DC),
   });
 
   final Brightness brightness;
@@ -63,6 +67,13 @@ class CartPalette {
 
   /// Tile and car contact shadows.
   final Color shadow;
+
+  /// The sun dot and its path (sun arc, scenes): a soft gold, kept clear of
+  /// [warn] so the sun never reads as a warning.
+  final Color sun;
+
+  /// The lit part of the moon.
+  final Color moon;
 
   bool get isNight => brightness == Brightness.dark;
 
@@ -168,13 +179,21 @@ abstract final class CartMetrics {
   static const double touch = 64;
 }
 
-/// Palette + type for a subtree.
+/// Palette + type (and the theme pack they came from) for a subtree.
 class CartTheme extends InheritedWidget {
-  CartTheme({super.key, required this.palette, required super.child})
+  CartTheme(
+      {super.key,
+      required this.palette,
+      this.pack = ThemePack.classic,
+      required super.child})
       : type = CartType(palette);
 
   final CartPalette palette;
   final CartType type;
+
+  /// The owner's theme: its stage scene ([palette] is already its day or
+  /// night palette).
+  final ThemePack pack;
 
   static CartTheme of(BuildContext context) {
     final t = context.dependOnInheritedWidgetOfExactType<CartTheme>();
@@ -183,12 +202,14 @@ class CartTheme extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(CartTheme old) => old.palette != palette;
+  bool updateShouldNotify(CartTheme old) =>
+      old.palette != palette || old.pack != pack;
 }
 
 extension CartThemeX on BuildContext {
   CartPalette get palette => CartTheme.of(this).palette;
   CartType get type => CartTheme.of(this).type;
+  ThemePack get themePack => CartTheme.of(this).pack;
 }
 
 /// Material theme matching [p] (for switches, dialogs, pickers).
@@ -208,7 +229,7 @@ ThemeData cartMaterialTheme(CartPalette p) {
     outlineVariant: p.line,
     error: p.fault,
   );
-  final font = TextStyle(
+  const font = TextStyle(
       fontFamily: CartType.family,
       package: CartType.package,
       fontSize: 17,
@@ -233,10 +254,10 @@ ThemeData cartMaterialTheme(CartPalette p) {
           minimumSize: const Size(CartMetrics.touch, CartMetrics.touch)),
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith((s) =>
-          s.contains(WidgetState.selected) ? Colors.white : p.textFaint),
-      trackColor: WidgetStateProperty.resolveWith((s) =>
-          s.contains(WidgetState.selected) ? p.accent : p.surfaceHigh),
+      thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? Colors.white : p.textFaint),
+      trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? p.accent : p.surfaceHigh),
       trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
     ),
     sliderTheme: SliderThemeData(

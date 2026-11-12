@@ -4,4 +4,5 @@
 library;
 
 export 'src/media_source.dart';
+export 'src/no_media_source.dart';
 export 'src/sim_media_source.dart';

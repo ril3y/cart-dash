@@ -28,6 +28,54 @@ Widget host(Widget child,
     );
 
 void main() {
+  group('chart scales', () {
+    ChartLine line(List<double> vs, {bool zero = false, double span = 4}) =>
+        ChartLine(
+            label: 'x',
+            color: const Color(0xFF000000),
+            zeroBased: zero,
+            minSpan: span,
+            points: [for (final (i, v) in vs.indexed) ChartPoint(i * 1.0, v)]);
+
+    test('a standstill (all 0) is the bottom line, never -2..2', () {
+      for (final zero in [false, true]) {
+        final s = TimeSeriesChart.scaleOf([
+          line([0, 0, 0], zero: zero)
+        ]);
+        expect(s.lo, 0, reason: 'zeroBased: $zero');
+        expect(s.hi, greaterThan(0));
+      }
+    });
+
+    test('zero-based: cruising at 18..25 still starts at 0', () {
+      final s = TimeSeriesChart.scaleOf([
+        line([18, 22, 25], zero: true)
+      ]);
+      expect(s.lo, 0);
+      expect(s.hi, greaterThanOrEqualTo(25));
+    });
+
+    test('no data below zero: no negative ticks, even hugging the data', () {
+      final s = TimeSeriesChart.scaleOf([
+        line([1, 1], span: 40)
+      ]);
+      expect(s.lo, 0);
+      // Volts still hug their data.
+      final v = TimeSeriesChart.scaleOf([
+        line([50.2, 51.0])
+      ]);
+      expect(v.lo, greaterThan(40));
+    });
+
+    test('a series that does go below zero (regen amps) keeps it', () {
+      final s = TimeSeriesChart.scaleOf([
+        line([-20, 0, 60], zero: true, span: 10)
+      ]);
+      expect(s.lo, lessThanOrEqualTo(-20));
+      expect(s.hi, greaterThanOrEqualTo(60));
+    });
+  });
+
   group('HoldToConfirmButton', () {
     Future<List<Duration>> hold(WidgetTester tester, Duration d,
         {String? disabled}) async {
@@ -174,12 +222,22 @@ void main() {
         color: const Color(0xFF4BB3E6),
         glow: const Color(0x99FFFFFF),
         gap: 120,
-        fill: .5,
-        fillColor: const Color(0xFF23A061),
-        pulse: .5,
         radius: 64,
         stroke: 4,
       ).paint(canvas, const Size(300, 440));
+      final phase = AnimationController(
+          vsync: const TestVSync(), value: .3, duration: Durations.long1);
+      for (final surge in [false, true]) {
+        StageFillPainter(
+          level: .5,
+          color: const Color(0xFF23A061),
+          pulse: .5,
+          phase: surge ? phase : null,
+          surge: surge,
+          breathe: surge,
+        ).paint(canvas, const Size(300, 440));
+      }
+      phase.dispose();
       rec.endRecording().dispose();
     });
   });
@@ -297,11 +355,10 @@ Future<void> _sheet(WidgetTester tester, CartPalette p) async {
               const PhaseTrack(
                   steps: ['Bulk', 'Absorb', 'Finish', 'Equalize'], active: 1),
               const SizedBox(height: 20),
-              Row(children: [
-                const SizedBox(
-                    width: 240, height: 56, child: PackSlab(soc: 72)),
-                const SizedBox(width: 24),
-                const Expanded(
+              const Row(children: [
+                SizedBox(width: 240, height: 56, child: PackSlab(soc: 72)),
+                SizedBox(width: 24),
+                Expanded(
                   child: Sparkline(
                     values: [420, 424, 431, 428, 440, 452, 470, 488, 510],
                     marked: {2, 6},

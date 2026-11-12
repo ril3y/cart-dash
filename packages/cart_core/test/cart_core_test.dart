@@ -80,7 +80,7 @@ void main() {
       now = now.add(IntentIssuer.minHold);
       await core.chargerCommands.execute(core.intentIssuer.release(hold));
     }
-    expect(core.chargerCommands.log, hasLength(3));
+    expect(core.chargerCommands.log, hasLength(2));
     expect(sim.totalChargeCycles, cyclesBefore, reason: 'stop never sent');
     expect(sim.clock, isNull, reason: 'clock never set');
     expect(sim.chargePhase, 1, reason: 'still in absorb');
@@ -117,11 +117,16 @@ void main() {
     await core.stop();
   });
 
-  test('modes that are not wired yet fail at create time', () {
+  // EXCAR `live` used to be unwired (UnsupportedError); since the app's
+  // USB-serial link (1c287d4) it is wired and, like bridge, needs the
+  // app's connector. Charger replay is still not wired.
+  test('unwired modes, and modes missing their connector, fail at create', () {
     expect(
         () => CartCore.create(
             config: const SourceConfig(excar: SourceMode.live), assets: assets),
-        throwsUnsupportedError);
+        throwsA(isA<ArgumentError>()
+            .having((e) => e.message, 'message', contains('serialConnector'))),
+        reason: "live controller needs the app's serial connector");
     expect(
         () => CartCore.create(
             config: const SourceConfig(charger: SourceMode.replay),
@@ -166,6 +171,58 @@ void main() {
         expect(core.bus.latest(Keys.speedMph)?.timestamp, at);
       });
     }
+
+    test('real controller: no simulated GPS or lights reach the bus', () async {
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.bridge),
+          assets: assets,
+          bridgeConnector: BridgeConnector((h, p) async => _ClosableLink()));
+      core.start();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(core.bus.latest(Keys.gpsFix)?.value, isFalse);
+      expect(core.bus.latest(Keys.gpsFix)?.source, 'gps.none');
+      expect(core.bus.latest(Keys.gpsLat), isNull);
+      expect(core.bus.latest(Keys.bodyLights), isNull);
+      expect(core.simLights, isNull);
+      await core.stop();
+    });
+
+    test("the owner's headlight input: selected, switched off, back", () async {
+      final ill = _FakeLights();
+      final lights = SelectableLightsInput();
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.bridge),
+          assets: assets,
+          lights: lights,
+          bridgeConnector: BridgeConnector((h, p) async => _ClosableLink()));
+      core.start();
+      expect(core.bus.latest(Keys.bodyLights), isNull, reason: 'not sensed');
+      lights.select(ill);
+      expect(core.bus.latest(Keys.bodyLights), isNull, reason: 'no reading');
+      ill.emit(true);
+      expect(core.bus.value(Keys.bodyLights), isTrue);
+      expect(core.bus.latest(Keys.bodyLights)!.source, 'hu.ill');
+      lights.select(null);
+      expect(core.bus.latest(Keys.bodyLights)!.value, isNull,
+          reason: 'Not sensed: unknown, so no telltale');
+      ill.emit(false);
+      expect(core.bus.latest(Keys.bodyLights)!.value, isNull);
+      lights.select(ill);
+      expect(core.bus.value(Keys.bodyLights), isFalse);
+      expect(core.simLights, isNull);
+      await core.stop();
+    });
+
+    test('simulated controller keeps the simulated GPS and lights', () async {
+      final core =
+          CartCore.create(config: const SourceConfig(), assets: assets);
+      core.start();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(core.bus.latest(Keys.gpsFix)?.source, 'gps.sim');
+      expect(core.bus.latest(Keys.bodyLights)?.value, isFalse);
+      expect(core.simLights, isNotNull);
+      await core.stop();
+    });
 
     test('bridge: stop() while the connect is still pending', () async {
       final pending = Completer<SerialLink>();
@@ -234,4 +291,18 @@ class _ClosableLink implements SerialLink {
 
   @override
   Future<void> close() async => closed = true;
+}
+
+class _FakeLights implements LightsInput {
+  final _c = StreamController<bool?>.broadcast(sync: true);
+  bool? _on;
+  void emit(bool on) => _c.add(_on = on);
+  @override
+  Stream<bool?> get changes => _c.stream;
+  @override
+  bool? get current => _on;
+  @override
+  String get source => 'hu.ill';
+  @override
+  SignalQuality get quality => SignalQuality.live;
 }

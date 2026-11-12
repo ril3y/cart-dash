@@ -1,0 +1,16 @@
+name: sky
+description: >-
+  The sun and the moon from a position and a time, offline: the NOAA solar
+  position algorithm (elevation, azimuth, sunrise, sunset, civil dawn and
+  dusk, golden hour) and the moon's phase and illumination (Meeus). Pure
+  Dart, no data, no network: Cart Dash's sun arc and day/night, and later
+  the Tides app.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0

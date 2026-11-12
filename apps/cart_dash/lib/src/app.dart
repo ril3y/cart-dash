@@ -7,9 +7,18 @@ import 'bus_model.dart';
 import 'dash_controller.dart';
 import 'head_unit_frame.dart';
 import 'settings.dart';
+import 'shell/dim_layer.dart';
 import 'shell/shell_scaffold.dart';
+import 'time/wall_clock.dart';
 
-/// Root widget: scopes, day/night theme, the head-unit frame and the shell.
+/// Root widget: scopes, the theme (the owner's [ThemePack], its day or
+/// night palette), the head-unit frame and the shell.
+///
+/// Day or night: forced by the owner, or [ThemeChoice.auto] ([autoNight]):
+/// night with the headlights on, else at the real civil dusk and dawn when
+/// the sun is known (`SkyContext.civilNight`, which changes only then),
+/// else the fixed schedule. The sun context is refreshed on the same
+/// minute tick that re-checks the schedule.
 class DashApp extends StatelessWidget {
   const DashApp({super.key, required this.controller, this.frame = true});
 
@@ -23,33 +32,44 @@ class DashApp extends StatelessWidget {
     return DashScope(
       controller: controller,
       child: ListenableBuilder(
-        listenable: Listenable.merge([controller, controller.settings]),
+        // The controller forwards every settings change already.
+        listenable: controller,
         builder: (context, _) => _Schedule(
           now: controller.now,
+          onMinute: controller.sky.update,
           builder: (context, scheduleNight) => ValueListenableBuilder<bool?>(
-            valueListenable: controller.bus.lights,
-            builder: (context, lights, _) {
-              final night = switch (controller.settings.theme) {
-                ThemeChoice.night => true,
-                ThemeChoice.day => false,
-                ThemeChoice.auto => (lights ?? false) || scheduleNight,
-              };
-              final palette = night ? CartPalette.night : CartPalette.day;
-              final shell = BusScope(
-                model: controller.bus,
-                child:
-                    CartTheme(palette: palette, child: const ShellScaffold()),
-              );
-              return MaterialApp(
-                title: 'Cart Dash',
-                debugShowCheckedModeBanner: false,
-                theme: cartMaterialTheme(palette),
-                home: Material(
-                  type: MaterialType.transparency,
-                  child: frame ? HeadUnitFrame(child: shell) : shell,
-                ),
-              );
-            },
+            valueListenable: controller.sky.civilNight,
+            builder: (context, sunNight, _) => ValueListenableBuilder<bool?>(
+              valueListenable: controller.bus.lights,
+              builder: (context, lights, _) {
+                final night = switch (controller.settings.theme) {
+                  ThemeChoice.night => true,
+                  ThemeChoice.day => false,
+                  ThemeChoice.auto => autoNight(
+                      lights: lights ?? false,
+                      sunNight: sunNight,
+                      scheduleNight: scheduleNight),
+                };
+                final pack = controller.settings.themePack;
+                final palette = pack.palette(night: night);
+                final shell = BusScope(
+                  model: controller.bus,
+                  child: CartTheme(
+                      palette: palette,
+                      pack: pack,
+                      child: const DimLayer(child: ShellScaffold())),
+                );
+                return MaterialApp(
+                  title: 'Cart Dash',
+                  debugShowCheckedModeBanner: false,
+                  theme: cartMaterialTheme(palette),
+                  home: Material(
+                    type: MaterialType.transparency,
+                    child: frame ? HeadUnitFrame(child: shell) : shell,
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -57,10 +77,13 @@ class DashApp extends StatelessWidget {
   }
 }
 
-/// Re-checks the fixed day/night schedule once a minute.
+/// Re-checks the fixed day/night schedule once a minute, and calls
+/// [onMinute] (the sun context's update) on the same tick.
 class _Schedule extends StatefulWidget {
-  const _Schedule({required this.now, required this.builder});
+  const _Schedule(
+      {required this.now, required this.builder, required this.onMinute});
   final DateTime Function() now;
+  final VoidCallback onMinute;
   final Widget Function(BuildContext context, bool night) builder;
 
   @override
@@ -69,13 +92,14 @@ class _Schedule extends StatefulWidget {
 
 class _ScheduleState extends State<_Schedule> {
   Timer? _t;
-  late bool _night = nightBySchedule(widget.now());
+  late bool _night = nightBySchedule(displayClock.wall(widget.now()));
 
   @override
   void initState() {
     super.initState();
     _t = Timer.periodic(const Duration(minutes: 1), (_) {
-      final n = nightBySchedule(widget.now());
+      widget.onMinute();
+      final n = nightBySchedule(displayClock.wall(widget.now()));
       if (n != _night) setState(() => _night = n);
     });
   }

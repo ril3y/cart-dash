@@ -1,5 +1,6 @@
 // Read-only views for the Flutter app: bundled assets, fault catalog and
-// history (no analog fields), battery health from charger_health.
+// history (with the controller's snapshots), battery health from charger_health.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
@@ -71,7 +72,22 @@ void main() {
         expect(list[i].approxRuntime, startsWith('approx. '));
       }
     }
-    expect(FaultHistoryView.analogFieldsHidden, isTrue);
+    // Snapshots come through, and the cache round-trips everything.
+    final uv = h.faults.first;
+    expect(uv.snapshot!.packVolts, 0.87);
+    expect(uv.snapshot!.packAmps, 157.5);
+    expect(h.table, isNotNull);
+    final again = FaultHistoryView.fromJson(
+        jsonDecode(jsonEncode(h.toJson())) as Map<String, Object?>,
+        await core.faultCatalog());
+    expect(again.readAt, h.readAt);
+    expect(
+        again.faults.map((e) => e.toJson()), h.faults.map((e) => e.toJson()));
+    expect(
+        again.alarms.map((e) => e.toJson()), h.alarms.map((e) => e.toJson()));
+    expect(again.faultCounts, h.faultCounts);
+    expect(again.alarmCounts, h.alarmCounts);
+    expect(again.faults.first.info?.name, uv.info?.name);
     await core.stop();
   }, timeout: const Timeout(Duration(seconds: 30)));
 

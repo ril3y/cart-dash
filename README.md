@@ -31,6 +31,15 @@ git clone git@github.com:ril3y/cart-dash.git
 git clone git@github.com:ril3y/charger-kit.git
 ```
 
+## Check
+
+```
+tools/check.sh
+```
+
+Format check, `analyze` and tests for the app and every package. Lint
+rules and suppression conventions: `docs/quality/README.md`.
+
 ## Run on the Mac (simulated data)
 
 ```
@@ -38,9 +47,23 @@ cd apps/cart_dash
 flutter run -d macos
 ```
 
+## Run on the Mac (real cart data)
+
+Start `tools/excar_tcp_bridge.py` (key fully on), then:
+
+```
+tools/run_mac_live.sh
+```
+
+It opens the app as an app rather than through `flutter run`, so macOS asks
+for Bluetooth in Cart Dash's name (from a terminal the app is killed on its
+first scan). Pick the charger under Charging › Connection.
+
 ## Safety
 
 The controller is read-only: the protocol encoder, the driver and the TCP
 bridge all refuse anything but the READ opcodes C0, 01 and 04. Charger
-commands (start, stop, equalize) need a 1.5 s hold and are refused while
-the cart is moving; in sim mode they are only logged.
+commands (Start and Stop only; the charger decides Equalize itself) need a
+1.5 s hold and are refused while the cart is moving; in sim mode they are
+only logged, with the live charger they are sent (after a one-time notice)
+and checked on the bus.

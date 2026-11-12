@@ -11,7 +11,8 @@ import 'tokens.dart';
 /// display only: a command gate must time the hold itself, from
 /// [onHoldStart]), and [onHoldCancel] when it lifts early or the gesture is
 /// cancelled. When [disabledReason] is set the button is greyed and shows
-/// the reason.
+/// the reason; a tap on it then calls [onDisabledTap] (e.g. to open what
+/// would unblock it), never [onHoldStart].
 class HoldToConfirmButton extends StatefulWidget {
   const HoldToConfirmButton({
     super.key,
@@ -22,6 +23,7 @@ class HoldToConfirmButton extends StatefulWidget {
     this.onHoldCancel,
     this.hold = const Duration(milliseconds: 1500),
     this.disabledReason,
+    this.onDisabledTap,
     this.tone = ChipTone.accent,
   });
 
@@ -32,6 +34,7 @@ class HoldToConfirmButton extends StatefulWidget {
   final VoidCallback? onHoldCancel;
   final Duration hold;
   final String? disabledReason;
+  final VoidCallback? onDisabledTap;
   final ChipTone tone;
 
   @override
@@ -108,6 +111,7 @@ class _HoldToConfirmButtonState extends State<HoldToConfirmButton>
         onTapDown: (_) => _start(),
         onTapUp: (_) => _end(cancelled: false),
         onTapCancel: () => _end(cancelled: true),
+        onTap: disabled ? widget.onDisabledTap : null,
         child: Container(
           height: 64,
           clipBehavior: Clip.antiAlias,

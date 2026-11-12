@@ -8,7 +8,7 @@ what changed.
 
 ## The shell now
 
-    StatusBar 56   battery glyph · CART DASH · [alert] [links down] [status] BT clock
+    StatusBar 56   battery glyph [pinned figures] · CART DASH · [alert] [links down] [status] BT clock
     CarStage 640 | ContentPane 544 | Rail 96 (Home, Media, Apps, Settings | volume)
 
 Light first (#ECECEC, near-black ink, Atlas blue #4BB3E6). Night uses the
@@ -22,13 +22,16 @@ lining figures, speed at 132 px.
 | Speed | Inside the arch (hidden while charging, when it is 0 anyway) |
 | SOC | On top of the arch; big inside the arch while charging. The status bar has a battery *glyph* only, with no number |
 | Gear | The circled letter, top right of the stage |
-| Pack volts and current | Battery pane |
+| Pack volts and current | Battery pane, or the status bar when pinned there (Settings › Display › Top bar; pack volts by default). A pinned figure steps aside while a pane or Home widget showing it is open |
+| Pinned figures | Up to 3 beside the battery glyph: pack V, pack A, MCU and motor °C, 12 V supply, key voltage, this drive's miles. Not speed, SOC, range or kW (the stage's). 24 px; faint while stale or unknown; figures that do not fit beside a long cart name drop whole, from the end |
+| Brake inputs | Parking-brake telltale (P in a circle with arcs, "Parking brake") in the column under the gear while `drive.park_brake` is on and fresh; a pedal-brake telltale only while `drive.brake_pedal` is on and fresh. Each only when the active input map has verified that input (`ctrl.inputs_verified`); see docs/controller/input-maps.md |
 | Limit reason | One line under MPH, only while limiting ("Limited to 25 mph", "Low battery: less power", "Running hot: less power", "At full power") |
 | Fault state | The status-bar alert slot. It steps aside while Settings is open, because the Faults row and page show the faults there |
-| Headlights | Headlamp glyph on the stage. It steps aside while the Lighting pane is open, because that pane's switch shows the state |
+| Headlights | Headlamp glyph in the column under the gear. It steps aside while the Lighting pane is open, because that pane's switch shows the state |
 | Time to full | Under the SOC in the arch while charging |
 | Charger stage / plug state | Charging pane headline. The Home tile subtitle shows it only while that pane is closed |
-| kW / ODO | Stage side columns. ODO is shown only while parked |
+| kW | Stage side column, left of the arch |
+| ODO | One small line under the cart, only while parked |
 | Now playing | Home tile or Media pane. While neither is open, a dim status-bar glyph (the app status-widget API) |
 
 Removed: the "Driving"/"Parked"/"Charging"/"Fault" pills, both "Speed cap
@@ -124,3 +127,19 @@ whole screen. Day and night are the same layout.
   supplies artwork.
 - **The grid is static.** A slow scroll while moving would sell speed, at
   the cost of a repaint per frame on the head unit.
+
+## Stage, 2026-10-26 (owner requests)
+
+- **ODO moved** from the right of the arch to one small, dim line under
+  the cart ("taking up space in the middle").
+- **Bigger stage** with the freed width: arch 330x470 -> 390x560, cart
+  280 -> 304 px wide, charging SOC 132 -> 150 px, the SOC/range label on
+  the arch 28 -> 32 px. Speed stays 132 px. The telltales (parking brake,
+  brake, headlamp) stack under the gear circle so the wider arch's
+  corner stays clear of them. The stage/pane split is unchanged.
+- **Charge animation:** while the charger reports (fresh) that it is
+  charging, two soft bands rise from the bottom of the arch to the level
+  behind the cart, one every 1.3 s. One controller; only the level's own
+  layer repaints. Static under reduced motion, when not charging, when
+  stale, and while the app is hidden.
+

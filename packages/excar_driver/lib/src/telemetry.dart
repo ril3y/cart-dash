@@ -19,7 +19,8 @@ const List<String> kFastVars = [
 ];
 
 /// ~1 Hz lane: temperatures, supplies, SOC, direction inputs, fault code,
-/// runtime and odometer.
+/// runtime and odometer. Inputs from the active input map (park brake,
+/// ...) are added per connection with [PollerConfig.withSlowVars].
 const List<String> kSlowVars = [
   'IGBTTemperature',
   'MotorTemperature',
@@ -146,6 +147,24 @@ class PollerConfig {
   final List<String> fastVars;
   final List<String> slowVars;
   final Map<String, PlausibilityRule> rules;
+
+  /// This config with [extra] appended to the slow lane (names already in
+  /// either lane are not added twice).
+  PollerConfig withSlowVars(Iterable<String> extra) => PollerConfig(
+        fastPeriod: fastPeriod,
+        fastStaleAfter: fastStaleAfter,
+        slowStaleAfter: slowStaleAfter,
+        slowBlocksPerCycle: slowBlocksPerCycle,
+        gearRatio: gearRatio,
+        tyreDiameterM: tyreDiameterM,
+        fastVars: fastVars,
+        slowVars: [
+          ...slowVars,
+          for (final n in extra.toSet())
+            if (!slowVars.contains(n) && !fastVars.contains(n)) n,
+        ],
+        rules: rules,
+      );
 }
 
 /// Polls the fast lane every [PollerConfig.fastPeriod] plus slow blocks

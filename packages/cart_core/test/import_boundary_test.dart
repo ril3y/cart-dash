@@ -1,25 +1,27 @@
-// Spec 5.4 rule 4: only cart_core may import driver packages (lester_*,
-// excar_*, serial_link*). Driver packages may import each other. Scans every
+// Spec 5.4 rule 4: only cart_core (and its Flutter halves, cart_ble and
+// cart_mesh) may import driver packages (lester_*, excar_*, serial_link*,
+// bm2_*; relay-box-and-mesh-integration.md §4.3). Driver packages may import each other. Scans every
 // Dart file and pubspec in the cart-dash repo, so a new package or app is
 // covered without editing this test.
 import 'dart:io';
 
 import 'package:test/test.dart';
 
-final _driverName = RegExp(r'^(lester_\w*|excar_\w*|serial_link\w*)$');
+final _driverName = RegExp(r'^(lester_\w*|excar_\w*|serial_link\w*|bm2_\w*)$');
 
 /// Every import / export / part directive and its URI (multi-line safe).
 final _directive =
     RegExp(r'''^\s*(import|export|part)\s+['"]([^'"]+)['"]''', multiLine: true);
 final _driverPackageUri =
-    RegExp(r'^package:(lester_\w*|excar_\w*|serial_link\w*)/');
+    RegExp(r'^package:(lester_\w*|excar_\w*|serial_link\w*|bm2_\w*)/');
 
 /// A relative or file path that reaches into a driver package directory
 /// (`.../excar_driver/lib/...`) or into the charger-kit checkout.
-final _driverPath = RegExp(
-    r'(?:^|[/\\])(lester_\w*|excar_\w*|serial_link\w*|charger-kit)[/\\]');
-final _driverDep =
-    RegExp(r'^\s+(lester_\w*|excar_\w*|serial_link\w*)\s*:', multiLine: true);
+final _driverPath = RegExp(r'(?:^|[/\\])'
+    r'(lester_\w*|excar_\w*|serial_link\w*|bm2_\w*|charger-kit)[/\\]');
+final _driverDep = RegExp(
+    r'^\s+(lester_\w*|excar_\w*|serial_link\w*|bm2_\w*)\s*:',
+    multiLine: true);
 
 /// `path:` dependency values pointing at a driver package or charger-kit.
 final _pathDep = RegExp(r'''^\s+path:\s*['"]?([^\s'"#]+)''', multiLine: true);
@@ -34,10 +36,23 @@ String? driverReference(String uri) {
   return m == null ? null : 'path into ${m.group(1)}';
 }
 
-const _skipDirs = {'.dart_tool', 'build', '.git', 'node_modules', '.pub-cache'};
+// `.claude` holds agent worktrees: other checkouts of this repo, not its code.
+const _skipDirs = {
+  '.dart_tool',
+  'build',
+  '.git',
+  'node_modules',
+  '.pub-cache',
+  '.claude',
+};
 
+/// cart_ble and cart_mesh are the Flutter halves of cart_core (the BLE and
+/// USB plugins cannot live in pure Dart); they hand the app only plain
+/// values and opaque connectors.
 bool _allowed(String? package) =>
     package == 'cart_core' ||
+    package == 'cart_ble' ||
+    package == 'cart_mesh' ||
     (package != null && _driverName.hasMatch(package));
 
 /// Violations under [root] as `path: what`.
@@ -134,6 +149,13 @@ void main() {
           });
       pkg('apps/cart_dash', 'cart_dash',
           files: {'lib/main.dart': "import 'package:serial_link/x.dart';"});
+      pkg('packages/cart_mesh', 'cart_mesh',
+          deps: '  bm2_client:\n    path: ../bm2_client\n',
+          files: {
+            'lib/a.dart': "import 'package:bm2_client/bm2_client.dart';"
+          });
+      pkg('packages/cart_ui', 'cart_ui',
+          files: {'lib/a.dart': "import 'package:bm2_client/testing.dart';"});
       File('${tmp.path}/tool.dart')
           .writeAsStringSync("import 'package:lester_protocol/x.dart';");
       final v = findViolations(tmp);
@@ -143,7 +165,10 @@ void main() {
       expect(v.where((s) => s.contains('tool.dart')), hasLength(1));
       expect(v.where((s) => s.contains('cart_core')), isEmpty);
       expect(v.where((s) => s.contains('excar_driver/lib')), isEmpty);
-      expect(v, hasLength(6));
+      expect(v.where((s) => s.contains('cart_mesh')), isEmpty);
+      expect(v.where((s) => s.contains('cart_ui')).single,
+          contains('package:bm2_client'));
+      expect(v, hasLength(7));
     });
 
     test('flags relative-path imports, parts and path deps into drivers', () {
@@ -156,6 +181,7 @@ void main() {
           files: {
             'lib/a.dart':
                 "import '../../../packages/excar_driver/lib/excar_driver.dart';",
+            // ignore: missing_whitespace_between_adjacent_strings -- a path.
             'lib/b.dart': "export '../../../../charger-kit/packages/"
                 "lester_protocol/lib/lester_protocol.dart' show X;",
             'lib/c.dart': "part '../../../packages/serial_link_x/lib/p.dart';",
@@ -184,6 +210,10 @@ void main() {
       expect(driverReference('../excar_tables/lib/t.dart'),
           'path into excar_tables');
       expect(driverReference('src/excar_source.dart'), isNull);
+      expect(driverReference('package:bm2_client/testing.dart'),
+          'package:bm2_client');
+      expect(driverReference('../../packages/bm2_client/lib/x.dart'),
+          'path into bm2_client');
     });
   });
 }

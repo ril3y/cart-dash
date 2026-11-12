@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'fault_table.dart';
+import 'input_map.dart';
 import 'var_table.dart';
 
 /// Reads a text asset by its path relative to this package's `assets/`
@@ -27,6 +28,16 @@ class ExcarTableStore {
 
   Future<FaultTable> faultTable(String table) async =>
       _faults[table] ??= FaultTable.parse(await _read(faultTablePath(table)));
+
+  static String inputMapPath(String file) => 'input_maps/$file';
+
+  List<InputMap>? _inputMaps;
+
+  /// Every shipped input map ([kInputMapFiles]), strictly parsed.
+  Future<List<InputMap>> inputMaps() async => _inputMaps ??= List.unmodifiable([
+        for (final f in kInputMapFiles)
+          InputMap.parse(await _read(inputMapPath(f))),
+      ]);
 
   /// Semantic key -> variable name (e.g. `pack_v` -> `DCVoltage`).
   Future<Map<String, String>> dashMap() async {

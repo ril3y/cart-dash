@@ -22,8 +22,8 @@ void main() {
   test('the end of a track plays the next one; next/prev wrap', () {
     fakeAsync((async) {
       final first = kSimTracks.first;
-      final m = SimMediaSource(
-          position: first.duration - const Duration(seconds: 1));
+      final m =
+          SimMediaSource(position: first.duration - const Duration(seconds: 1));
       async.elapse(const Duration(seconds: 1));
       expect(m.state.value.track, kSimTracks[1]);
       expect(m.state.value.position, Duration.zero);
