@@ -1,0 +1,79 @@
+// Pack Peek — sample drop-in mini-app for Cart Dash.
+//
+// Shows the traction pack live: SOC on an arc gauge, pack voltage and current
+// as stats, and a tile that navigates to the built-in Battery app. It reads
+// ONLY the pack.* bus keys its manifest declares ("bus.read.pack"); any other
+// value is not even present in its data. It can emit the host-safe "navigate"
+// event but has no path to any vehicle write.
+//
+// Compile to ui.rfw with:
+//   dart run tool/compile_miniapp.dart sample_miniapps/pack_peek/ui.rfwtxt
+// (see docs/mini-apps.md).
+
+import core.widgets;
+import cartdash;
+
+widget root = Padding(
+  padding: [16.0],
+  child: VStack(
+    spacing: 16.0,
+    cross: "stretch",
+    children: [
+      Tile(
+        child: VStack(
+          spacing: 6.0,
+          cross: "start",
+          children: [
+            Label(text: "Pack Peek", style: "title"),
+            Label(text: "Live traction pack · mini-app", style: "caption", tone: "dim"),
+          ],
+        ),
+      ),
+      Tile(
+        child: VStack(
+          spacing: 10.0,
+          cross: "center",
+          children: [
+            Gauge(
+              value: data.bus.pack.soc_pct.value,
+              min: 0.0,
+              max: 100.0,
+              unit: "%",
+              label: "State of charge",
+              stale: data.bus.pack.soc_pct.stale,
+            ),
+          ],
+        ),
+      ),
+      Tile(
+        child: VStack(
+          spacing: 16.0,
+          cross: "start",
+          children: [
+            Stat(
+              label: "Pack voltage",
+              value: data.bus.pack.voltage.text,
+              stale: data.bus.pack.voltage.stale,
+            ),
+            Stat(
+              label: "Pack current",
+              value: data.bus.pack.current.text,
+              stale: data.bus.pack.current.stale,
+            ),
+          ],
+        ),
+      ),
+      Tile(
+        onTap: event "navigate" { app: "builtin.battery" },
+        child: HStack(
+          main: "spaceBetween",
+          cross: "center",
+          children: [
+            Label(text: "Open Battery app", style: "body"),
+            Label(text: "›", style: "title", tone: "accent"),
+          ],
+        ),
+      ),
+    ],
+  ),
+);

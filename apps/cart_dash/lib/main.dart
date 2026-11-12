@@ -6,6 +6,7 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart' show tcpBridgeConnector;
 import 'package:cart_log/sqlite.dart';
 import 'package:cart_mesh/cart_mesh.dart' show usbMeshConnector;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -33,6 +34,7 @@ import 'src/media/album_art.dart';
 import 'src/messages/message_settings.dart';
 import 'src/messages/message_speech.dart';
 import 'src/messages/sqlite_message_store.dart';
+import 'src/miniapps/loader.dart';
 import 'src/registry.dart';
 import 'src/relay/relay_store.dart';
 import 'src/settings.dart';
@@ -72,7 +74,12 @@ Future<void> main() async {
   final prefs = SharedPreferencesAsync();
   final settings = await DashSettings.load(prefs,
       defaultColor: profile.defaultColor, defaultInfoSide: profile.infoSide);
-  final registry = await AppRegistry.load(prefs, builtInApps());
+  // Discovered drop-in mini-apps register as AppEntrys alongside the
+  // built-ins, so they appear in the Apps grid and can be enabled/ordered
+  // like any other app (built-ins stay locked; mini-apps are user-toggleable).
+  final miniApps = await _discoverMiniApps();
+  final registry =
+      await AppRegistry.load(prefs, [...builtInApps(), ...miniApps]);
   final homeLayout =
       await HomeLayout.load(prefs, registry, defaultHomeLayout());
   final trip = await TripTracker.load(prefs, tripConfigFor(profile));
@@ -288,4 +295,36 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
       relayStore: relayStore,
       lights: lights,
       messageStore: messages);
+}
+
+/// Discovers drop-in mini-apps (slice 1: at startup only; hot re-scan on a
+/// folder change is a later slice). Bundled samples are copied into the
+/// app-support scan dir on first run; on Android `/sdcard/CartDash/apps/` is
+/// also scanned so files can be dropped in. Never throws: on any failure the
+/// app launches with built-ins only.
+Future<List<AppEntry>> _discoverMiniApps() async {
+  if (kIsWeb) return const [];
+  try {
+    final support = await getApplicationSupportDirectory();
+    final scanDir = Directory('${support.path}/mini_apps');
+    scanDir.createSync(recursive: true);
+    await installBundledMiniApps(
+      scanDir,
+      rootBundle.loadString,
+      rootBundle.load,
+    );
+    final dirs = <Directory>[
+      scanDir,
+      // Later scan dirs override earlier ones on an id clash, so a dropped-in
+      // copy on the SD card wins over the bundled sample.
+      if (Platform.isAndroid) Directory('/sdcard/CartDash/apps'),
+    ];
+    final result = await const MiniAppLoader().scan(dirs);
+    debugPrint('miniapp: loaded ${result.loaded.length}, '
+        'skipped ${result.skipped.length}');
+    return result.entries;
+  } on Object catch (e) {
+    debugPrint('miniapp: discovery failed ($e)');
+    return const [];
+  }
 }

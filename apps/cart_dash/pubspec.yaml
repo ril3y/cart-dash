@@ -46,6 +46,10 @@ dependencies:
   media_source:
     path: ../../packages/media_source
   path_provider: ^2.1.5
+  # Remote Flutter Widgets: renders drop-in mini-app .rfw UI blobs against a
+  # host-registered widget catalog. Pure Dart, publisher flutter.dev. Pinned
+  # exact (no runtime code execution; UI data only). See docs/mini-apps.md.
+  rfw: 1.1.4
   shared_preferences: ^2.5.3
   # Sun and moon (sun arc, real day/night, the Island sky): pure Dart.
   sky:
@@ -84,6 +88,9 @@ flutter:
     - assets/cart/
     # US ZIP centres for Map > Offline maps (Census Gazetteer, public domain).
     - assets/map/
+    # Bundled sample mini-app(s); copied to the app-support scan dir on first
+    # run by installBundledMiniApps (see lib/src/miniapps/loader.dart).
+    - sample_miniapps/pack_peek/
     # Copied from excar_tables / excar_driver by tool/sync_assets.dart;
     # test/bundled_assets_test.dart fails if they drift.
     - assets/excar/excar_tables/

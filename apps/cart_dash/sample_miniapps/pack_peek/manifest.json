@@ -1,0 +1,9 @@
+{
+  "id": "mini.pack_peek",
+  "name": "Pack Peek",
+  "icon": "battery_5_bar",
+  "version": "1.0.1",
+  "minHostVersion": 1,
+  "capabilities": ["bus.read.pack"],
+  "entry": "ui.rfw"
+}
