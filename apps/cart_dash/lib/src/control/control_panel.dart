@@ -560,6 +560,7 @@ class _NoticeRow extends StatelessWidget {
         'trip' => Icons.route_rounded,
         'phone' => Icons.smartphone_rounded,
         'wifi' => Icons.wifi_rounded,
+        'time' => Icons.schedule_rounded,
         'relay' => kRelayBoxIcon,
         _ => Icons.notifications_rounded,
       };

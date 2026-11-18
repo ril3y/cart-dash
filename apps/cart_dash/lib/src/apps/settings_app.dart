@@ -9,6 +9,7 @@ import '../bluetooth/bluetooth_page.dart';
 import '../bluetooth/phone_bluetooth.dart';
 import '../bus_model.dart';
 import '../cart_profile.dart';
+import '../control/control_center.dart' show ControlCenterScope;
 import '../control/system_bars.dart';
 import '../dash_controller.dart';
 import '../faults/expected_alarms.dart';
@@ -152,7 +153,10 @@ class _Root extends StatelessWidget {
             value: displayEntryValue(dash.settings)),
         _Entry('time', Icons.schedule_rounded, 'Time & date',
             value: '${displayClock.time(dash.now())} · '
-                '${dash.settings.timeZone == null ? 'System zone' : zoneLabel(dash.settings.timeZone!)}'),
+                '${switch (dash.settings.effectiveTimeZone) {
+              null => 'System zone',
+              final z => zoneLabel(z),
+            }}'),
         _Entry('home', Icons.dashboard_customize_outlined, 'Home',
             value: switch (dash.homeLayout.visible.length) {
               1 => '1 widget',

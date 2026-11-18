@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../dash_controller.dart';
+import '../settings.dart' show nightBySchedule;
 import '../shell/status_bar.dart' show StatusBar;
 import '../system/home_key.dart';
+import '../time/wall_clock.dart' show displayClock;
 import 'control_panel.dart';
 import 'panel_brightness.dart';
 import 'shade_guard.dart';
@@ -228,6 +230,7 @@ class _ControlCenterHostState extends State<ControlCenterHost>
   late final ShadeGuard? _shade;
   late final BrightnessDimmer? _brightness;
   late final StatusBarHider? _statusBar;
+  late final DashController _dashAtStart;
   DashController? _dash;
   (String, String?)? _page;
 
@@ -241,7 +244,19 @@ class _ControlCenterHostState extends State<ControlCenterHost>
     final brightness = panelBrightnessFactory != null
         ? panelBrightnessFactory!()
         : unit?.panelBrightness();
-    _brightness = brightness == null ? null : BrightnessDimmer(brightness);
+    final dash = DashScope.read(context);
+    _dashAtStart = dash;
+    _brightness = brightness == null
+        ? null
+        : BrightnessDimmer(brightness,
+            settings: dash.settings,
+            // The sun only (not the headlights): civil dusk to dawn where
+            // the dash knows the sun, else the fixed schedule.
+            isNight: () =>
+                dash.sky.civilNight.value ??
+                nightBySchedule(displayClock.wall(dash.now())));
+    // The sun context updates on the app's minute tick.
+    dash.sky.addListener(_skyTick);
     final bars =
         systemBarsFactory != null ? systemBarsFactory!() : unit?.systemBars();
     _statusBar = bars == null ? null : StatusBarHider(bars);
@@ -251,6 +266,8 @@ class _ControlCenterHostState extends State<ControlCenterHost>
     _center.onOpened = () => _dash?.notices.markAllSeen();
     HomeKey.instance.presses.addListener(_homeKey);
   }
+
+  void _skyTick() => _brightness?.follow();
 
   /// The head unit's Home key closes the panel, like the rail's Home.
   void _homeKey() {
@@ -292,6 +309,7 @@ class _ControlCenterHostState extends State<ControlCenterHost>
     _dash?.removeListener(_dashChanged);
     _dash?.notices.removeListener(_noticesChanged);
     HomeKey.instance.presses.removeListener(_homeKey);
+    _dashAtStart.sky.removeListener(_skyTick);
     _shade?.stop();
     _statusBar?.dispose();
     _brightness?.dispose();

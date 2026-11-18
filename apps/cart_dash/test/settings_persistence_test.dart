@@ -30,6 +30,33 @@ void main() {
     return load();
   }
 
+  test('the zone choice and brightness by the sun survive a restart', () async {
+    final s = await load();
+    expect(s.autoTimeZone, isTrue);
+    expect(s.brightnessBySun, isTrue);
+    expect(s.nightBrightness, kNightBrightnessDefault);
+    s.gpsTimeZone = 'America/New_York';
+    s.pickTimeZone('America/Denver');
+    s.brightnessBySun = false;
+    s.nightBrightness = .6;
+    await pumpEventQueue();
+
+    final again = await load();
+    expect(again.autoTimeZone, isFalse);
+    expect(again.gpsTimeZone, 'America/New_York');
+    expect(again.timeZone, 'America/Denver');
+    expect(again.effectiveTimeZone, 'America/Denver');
+    expect(again.brightnessBySun, isFalse);
+    expect(again.nightBrightness, .6);
+  });
+
+  test('a saved night brightness out of range is capped', () async {
+    final s = await loadRaw({
+      'brightness': {'bySun': true, 'night': 0.0}
+    });
+    expect(s.nightBrightness, kNightBrightnessMin);
+  });
+
   test('the paired charger and the notice acceptance survive a restart',
       () async {
     final s = await load();

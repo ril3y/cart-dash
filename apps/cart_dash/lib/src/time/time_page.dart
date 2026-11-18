@@ -119,13 +119,23 @@ class _TimePageState extends State<TimePage> {
         ),
       ),
       const SizedBox(height: 12),
-      if (q.isEmpty)
+      if (q.isEmpty) ...[
+        _ZoneRow(
+            id: s.gpsTimeZone,
+            auto: true,
+            selected: s.autoTimeZone,
+            now: now,
+            onTap: () => s.autoTimeZone = true),
         _ZoneRow(
             id: null,
-            selected: s.timeZone == null,
+            selected: !s.autoTimeZone && s.timeZone == null,
             now: now,
-            onTap: () => s.timeZone = null),
-      if (q.isEmpty && s.timeZone != null && !common.contains(s.timeZone))
+            onTap: () => s.pickTimeZone(null)),
+      ],
+      if (q.isEmpty &&
+          !s.autoTimeZone &&
+          s.timeZone != null &&
+          !common.contains(s.timeZone))
         _ZoneRow(id: s.timeZone, selected: true, now: now, onTap: () {}),
       if (matches.isEmpty)
         Padding(
@@ -146,9 +156,9 @@ class _TimePageState extends State<TimePage> {
             final id = matches[i - header.length];
             return _ZoneRow(
                 id: id,
-                selected: s.timeZone == id,
+                selected: !s.autoTimeZone && s.timeZone == id,
                 now: now,
-                onTap: () => s.timeZone = id);
+                onTap: () => s.pickTimeZone(id));
           },
         ),
       ),
@@ -171,7 +181,7 @@ class _TimePageState extends State<TimePage> {
       sysLine = '$sysZone (${c.abbreviation(utc)}, '
           '${utcOffsetText(c.offset(utc))}) · $utcText';
     }
-    final want = s.timeZone;
+    final want = s.effectiveTimeZone;
     final mismatch = want != null && sysZone != null && want != sysZone;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SectionLabel('Head unit'),
@@ -238,7 +248,7 @@ class _Now extends StatelessWidget {
     final t = context.type;
     final c = displayClock;
     final w = c.wall(now);
-    final zone = settings.timeZone;
+    final zone = settings.effectiveTimeZone;
     final zoneText = zone == null
         ? 'System zone · ${c.abbreviation(now)}'
         : '${zoneLabel(zone)} · ${c.abbreviation(now)} '
@@ -277,10 +287,14 @@ class _Now extends StatelessWidget {
 class _ZoneRow extends StatelessWidget {
   const _ZoneRow(
       {required this.id,
+      this.auto = false,
       required this.selected,
       required this.now,
       required this.onTap});
   final String? id;
+
+  /// The "Automatic (GPS)" row: [id] is the zone GPS last gave, if any.
+  final bool auto;
   final bool selected;
   final DateTime now;
   final VoidCallback onTap;
@@ -291,14 +305,22 @@ class _ZoneRow extends StatelessWidget {
     final t = context.type;
     final id = this.id;
     final c = WallClock(zoneId: id);
-    final title = id == null ? 'Head unit zone' : zoneLabel(id);
-    final sub = id == null
-        ? 'Follow the system setting'
-        : '$id · ${utcOffsetText(c.offset(now))}';
+    final title = auto
+        ? 'Automatic (GPS)'
+        : (id == null ? 'Head unit zone' : zoneLabel(id));
+    final sub = auto
+        ? (id == null
+            ? "From the cart's position, once GPS and the internet have "
+                'found it'
+            : '${zoneLabel(id)} · ${utcOffsetText(c.offset(now))} · '
+                'also sets the head unit')
+        : id == null
+            ? 'Follow the system setting'
+            : '$id · ${utcOffsetText(c.offset(now))}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: CartTile(
-        key: Key('time.zone.${id ?? 'system'}'),
+        key: Key(auto ? 'time.zone.auto' : 'time.zone.${id ?? 'system'}'),
         semanticLabel: title,
         selected: selected,
         padding: const EdgeInsets.symmetric(horizontal: 16),

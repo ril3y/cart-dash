@@ -34,6 +34,7 @@ import 'relay/relay_store.dart';
 import 'settings.dart';
 import 'sky/sky_context.dart';
 import 'time/wall_clock.dart';
+import 'time/zone_sync.dart';
 import 'trip/trip_tracker.dart';
 import 'weather/weather_service.dart';
 import 'widgets/home_layout.dart';
@@ -156,7 +157,18 @@ class DashController extends ChangeNotifier {
     settings.addListener(_syncClock);
     settings.addListener(notifyListeners);
     homeKey?.addListener(goHome);
+    zoneSync = ZoneSync(
+      settings: settings,
+      weather: this.weather,
+      // A real fix only: a simulated position never moves the clock.
+      liveFix: () => _bus[Keys.gpsLat]?.quality == SignalQuality.live,
+      system: headUnit?.systemTime(),
+      notices: notices,
+    );
   }
+
+  /// The time zone from GPS (the dash's clock and the head unit's zone).
+  late final ZoneSync zoneSync;
 
   /// The head unit's Home key (`HomeKey.instance.presses` on the unit):
   /// each press does what the rail's Home icon does.
@@ -243,7 +255,7 @@ class DashController extends ChangeNotifier {
 
   /// Points every wall-clock label at the owner's zone and 12/24 h choice.
   void _syncClock() => displayClock = WallClock(
-        zoneId: settings.timeZone,
+        zoneId: settings.effectiveTimeZone,
         use24h: settings.use24h,
       );
 
@@ -607,6 +619,7 @@ class DashController extends ChangeNotifier {
     homeKey?.removeListener(goHome);
     unawaited(_relaySub?.cancel());
     registry.removeListener(_registryChanged);
+    zoneSync.dispose();
     settings.removeListener(_syncClock);
     settings.removeListener(_syncTripKeep);
     settings.removeListener(notifyListeners);

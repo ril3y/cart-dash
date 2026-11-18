@@ -21,9 +21,11 @@ class _Brightness implements PanelBrightness {
   @override
   ValueListenable<double?> get level => _l;
   @override
-  Future<void> load() async {}
+  Future<void> load({bool restoreSaved = true}) async {}
   @override
   void set(double level) => _l.value = level;
+  @override
+  void apply(double level) => _l.value = level;
   @override
   void dispose() {}
 }
@@ -39,7 +41,9 @@ Future<DashController> _pump(WidgetTester tester,
   final settings = DashSettings.memory(
       theme: night ? ThemeChoice.auto : ThemeChoice.day,
       themePack: pack,
-      timeZone: 'America/New_York');
+      timeZone: 'America/New_York',
+      // The slider as the owner left it (70 %), not the sun's level.
+      brightnessBySun: false);
   final c = controllerFor(
       FakeBackend(
           values: moving ? cruising(lights: night) : parked(lights: night)),

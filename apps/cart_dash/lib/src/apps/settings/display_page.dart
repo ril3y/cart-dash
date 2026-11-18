@@ -1,4 +1,4 @@
-// Settings › Theme & display: colour, theme, info side, idle dim.
+// Settings › Theme & display: colour, theme, info side, brightness, idle dim.
 part of '../settings_app.dart';
 
 /// Body colours offered by the picker (white = the render as-is).
@@ -169,6 +169,7 @@ class _DisplaySection extends StatelessWidget {
           ]),
         ]),
       ),
+      const _SunBrightnessSwitch(),
       const _DimSection(),
       const SystemStatusBarSwitch(), // Control Center: hide the system bar.
     ]);
@@ -397,6 +398,39 @@ class InfoSidePreview extends StatelessWidget {
               InfoSide.left => [info, pane, rail],
               InfoSide.right => [pane, info, rail],
             }),
+      ),
+    );
+  }
+}
+
+/// Display › Full brightness by day (BrightnessDimmer); only where the head
+/// unit's backlight can be set.
+class _SunBrightnessSwitch extends StatelessWidget {
+  const _SunBrightnessSwitch();
+
+  @override
+  Widget build(BuildContext context) {
+    if (ControlCenterScope.maybeOf(context)?.brightness == null) {
+      return const SizedBox.shrink();
+    }
+    final s = context.dash.settings;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: CartTile(
+        padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+        onTap: () => s.brightnessBySun = !s.brightnessBySun,
+        child: _SwitchRow(
+          label: 'Full brightness by day',
+          sub: 'Full brightness from dawn to dusk (the sun at your GPS '
+              'position); after dark, the level you set with the slider. '
+              'Dim in the Control Center overrides it until you turn Dim off '
+              'or the light changes',
+          toggle: Switch(
+            key: const Key('settings.brightnessBySun'),
+            value: s.brightnessBySun,
+            onChanged: (v) => s.brightnessBySun = v,
+          ),
+        ),
       ),
     );
   }
