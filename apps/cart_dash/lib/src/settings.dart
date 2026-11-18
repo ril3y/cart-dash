@@ -52,6 +52,14 @@ const int kDimDelayDefault = 5;
 const List<double> kDimLevels = [0.10, 0.20, 0.35];
 const double kDimLevelDefault = 0.20;
 
+/// Settings › Display › Full brightness by day: the backlight at night
+/// (share of full) until the owner moves the slider after dark.
+const double kNightBrightnessDefault = 0.40;
+
+/// ... never below this (the slider's own floor is 2 %; a night level
+/// this low is still readable on the K706).
+const double kNightBrightnessMin = 0.05;
+
 /// Settings › Trips › "Keep trips longer than": the lengths offered, in
 /// metres (100 yd, 250 yd, 500 yd, ½ mi, 1 mi), the default being
 /// [kTripKeepMeters] (500 yd) ...
@@ -86,6 +94,8 @@ class DashSettings extends ChangeNotifier {
   String? _cartName;
   List<String> _topBar = kTopBarDefault;
   String? _timeZone;
+  bool _autoTimeZone = true;
+  String? _gpsTimeZone;
   bool _use24h = false;
   bool _albumArtOnline = false;
   DateTime? _chargerNoticeAcceptedAt;
@@ -93,6 +103,8 @@ class DashSettings extends ChangeNotifier {
   bool _dimWhenIdle = true;
   int _dimDelayMin = kDimDelayDefault;
   double _dimLevel = kDimLevelDefault;
+  bool _brightnessBySun = true;
+  double _nightBrightness = kNightBrightnessDefault;
   double _tripKeepM = kTripKeepMeters;
   SoundProfile _sound = SoundProfile.flat;
   InfoSide? _infoSide;
@@ -107,12 +119,16 @@ class DashSettings extends ChangeNotifier {
       List<WateringLog> watering = const [],
       List<String> topBar = kTopBarDefault,
       String? timeZone,
+      bool autoTimeZone = true,
+      String? gpsTimeZone,
       bool use24h = false,
       bool albumArtOnline = false,
       DateTime? chargerNoticeAcceptedAt,
       bool dimWhenIdle = true,
       int dimDelayMinutes = kDimDelayDefault,
       double dimLevel = kDimLevelDefault,
+      bool brightnessBySun = true,
+      double nightBrightness = kNightBrightnessDefault,
       double tripKeepMeters = kTripKeepMeters,
       SoundProfile? sound,
       InfoSide defaultInfoSide = InfoSide.left,
@@ -126,12 +142,16 @@ class DashSettings extends ChangeNotifier {
       .._watering = watering
       .._topBar = _capTopBar(topBar)
       .._timeZone = timeZone
+      .._autoTimeZone = autoTimeZone
+      .._gpsTimeZone = gpsTimeZone
       .._use24h = use24h
       .._albumArtOnline = albumArtOnline
       .._chargerNoticeAcceptedAt = chargerNoticeAcceptedAt
       .._dimWhenIdle = dimWhenIdle
       .._dimDelayMin = _capDelay(dimDelayMinutes)
       .._dimLevel = _capLevel(dimLevel)
+      .._brightnessBySun = brightnessBySun
+      .._nightBrightness = _capNight(nightBrightness)
       .._tripKeepM = _capTripKeep(tripKeepMeters)
       .._sound = sound ?? SoundProfile.flat;
   }
@@ -209,6 +229,37 @@ class DashSettings extends ChangeNotifier {
     _changed();
   }
 
+  /// The zone follows GPS (ZoneSync: the weather lookup for the cart's
+  /// position names it). Default on; picking a zone by hand turns it off.
+  bool get autoTimeZone => _autoTimeZone;
+  set autoTimeZone(bool on) {
+    if (on == _autoTimeZone) return;
+    _autoTimeZone = on;
+    _changed();
+  }
+
+  /// The last zone GPS gave (saved, so the clock is right before the next
+  /// fix); null until the first.
+  String? get gpsTimeZone => _gpsTimeZone;
+  set gpsTimeZone(String? id) {
+    final v = (id == null || id.isEmpty) ? null : id;
+    if (v == _gpsTimeZone) return;
+    _gpsTimeZone = v;
+    _changed();
+  }
+
+  /// The zone the dash shows: GPS's while [autoTimeZone] (once known), else
+  /// the one picked ([timeZone]); null = the head unit's system zone.
+  String? get effectiveTimeZone =>
+      _autoTimeZone && _gpsTimeZone != null ? _gpsTimeZone : _timeZone;
+
+  /// Settings › Time & date: a zone picked by hand (null = the system's);
+  /// turns [autoTimeZone] off.
+  void pickTimeZone(String? id) {
+    _autoTimeZone = false;
+    timeZone = id;
+  }
+
   /// 24-hour clock (default 12-hour, no AM/PM).
   bool get use24h => _use24h;
   set use24h(bool on) {
@@ -270,6 +321,31 @@ class DashSettings extends ChangeNotifier {
     _dimLevel = _capLevel(l);
     _changed();
   }
+
+  /// The backlight follows the sun (BrightnessDimmer): full from civil
+  /// dawn to civil dusk where the dash knows the sun (else the fixed
+  /// schedule), [nightBrightness] at night. The Control Center's Dim tile
+  /// overrides it until tapped off or the light changes. Default on: the
+  /// K706 in the sun needs every bit of its backlight.
+  bool get brightnessBySun => _brightnessBySun;
+  set brightnessBySun(bool on) {
+    if (on == _brightnessBySun) return;
+    _brightnessBySun = on;
+    _changed();
+  }
+
+  /// The backlight at night with [brightnessBySun] (0.05 to 1); the
+  /// brightness slider sets it after dark.
+  double get nightBrightness => _nightBrightness;
+  set nightBrightness(double l) {
+    final v = _capNight(l);
+    if (v == _nightBrightness) return;
+    _nightBrightness = v;
+    _changed();
+  }
+
+  static double _capNight(double l) =>
+      l.isFinite ? l.clamp(kNightBrightnessMin, 1.0) : kNightBrightnessDefault;
 
   /// A trip is kept once the cart has gone this far (metres; 0.05 to
   /// 1 mi); shorter key-ons are not logged.
@@ -351,11 +427,17 @@ class DashSettings extends ChangeNotifier {
         if (_cartName != null) 'cartName': _cartName,
         'topBar': _topBar,
         if (_timeZone != null) 'timeZone': _timeZone,
+        if (!_autoTimeZone) 'autoTimeZone': false,
+        if (_gpsTimeZone != null) 'gpsTimeZone': _gpsTimeZone,
         if (_use24h) 'use24h': true,
         'dim': {
           'on': _dimWhenIdle,
           'delayMin': _dimDelayMin,
           'level': _dimLevel,
+        },
+        'brightness': {
+          'bySun': _brightnessBySun,
+          'night': _nightBrightness,
         },
         if (_albumArtOnline) 'albumArtOnline': true,
         if (_tripKeepM != kTripKeepMeters) 'tripKeepM': _tripKeepM,
@@ -398,12 +480,21 @@ class DashSettings extends ChangeNotifier {
     final top = j['topBar'] as List?;
     if (top != null) _topBar = _capTopBar(top.cast<String>());
     _timeZone = j['timeZone'] as String?;
+    _autoTimeZone = j['autoTimeZone'] != false;
+    _gpsTimeZone = j['gpsTimeZone'] as String?;
     _use24h = j['use24h'] == true;
     final dim = j['dim'] as Map<String, dynamic>?;
     if (dim != null) {
       _dimWhenIdle = dim['on'] != false;
       if (dim['delayMin'] case final num m) _dimDelayMin = _capDelay(m.round());
       if (dim['level'] case final num l) _dimLevel = _capLevel(l.toDouble());
+    }
+    final bright = j['brightness'] as Map<String, dynamic>?;
+    if (bright != null) {
+      _brightnessBySun = bright['bySun'] != false;
+      if (bright['night'] case final num l) {
+        _nightBrightness = _capNight(l.toDouble());
+      }
     }
     _albumArtOnline = j['albumArtOnline'] == true;
     if (j['tripKeepM'] case final num m) {

@@ -97,13 +97,26 @@ class FakeBars implements SystemBars {
 
 class FakeBrightness implements PanelBrightness {
   final _l = ValueNotifier<double?>(.5);
+
+  /// Every level put on the backlight, saved or not.
   final sets = <double>[];
+
+  /// Only the levels saved as the owner's choice ([set]).
+  final saved = <double>[];
+  final loads = <bool>[];
   @override
   ValueListenable<double?> get level => _l;
   @override
-  Future<void> load() async {}
+  Future<void> load({bool restoreSaved = true}) async =>
+      loads.add(restoreSaved);
   @override
   void set(double level) {
+    saved.add(level);
+    apply(level);
+  }
+
+  @override
+  void apply(double level) {
     sets.add(level);
     _l.value = level;
   }
@@ -805,8 +818,12 @@ void main() {
 
     testWidgets('Dim: the lowest backlight and back; the slider overrides',
         (tester) async {
-      final c = await pumpDash(tester,
-          controllerFor(FakeBackend(values: parked()), media: FakeMedia()));
+      // The owner's own level (brightness by the sun off).
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              media: FakeMedia(),
+              settings: DashSettings.memory(brightnessBySun: false)));
       await pullOpen(tester);
       brightness.set(.7);
       String state() =>
@@ -839,6 +856,8 @@ void main() {
       await tester.tap(byKey('control.tile.dim'));
       await tick(tester);
       expect(brightness.sets.last, slid);
+      expect(brightness.saved, isNot(contains(BrightnessDimmer.dimLevel)),
+          reason: 'a restart never comes back dim');
       c.dispose();
     });
 
@@ -850,6 +869,92 @@ void main() {
       await tester.tap(byKey('control.tile.dim'));
       await tick(tester);
       expect(brightness.sets.last, BrightnessDimmer.dimLevel);
+      c.dispose();
+    });
+  });
+
+  group('brightness by the sun', () {
+    // America/New_York: noon and 11 pm on 2026-10-26 (EDT). No GPS fix in
+    // these tests, so day and night come from the fixed schedule.
+    final noon = DateTime.utc(2026, 10, 26, 16);
+    final late = DateTime.utc(2026, 10, 27, 3);
+
+    Future<(DashController, DashSettings)> pump(
+        WidgetTester tester, DateTime Function() clock,
+        {bool moving = false}) async {
+      final s = DashSettings.memory(timeZone: 'America/New_York');
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: moving ? cruising() : parked()),
+              media: FakeMedia(), settings: s, clock: clock));
+      await tick(tester);
+      return (c, s);
+    }
+
+    testWidgets('by day: full brightness at start, the saved level unused',
+        (tester) async {
+      final (c, _) = await pump(tester, () => noon);
+      expect(brightness.loads, [false], reason: 'saved level not restored');
+      expect(brightness.sets.last, 1.0);
+      expect(brightness.saved, isEmpty, reason: 'the sun is never saved');
+      c.dispose();
+    });
+
+    testWidgets('at night: the night level; the slider after dark sets it',
+        (tester) async {
+      final (c, s) = await pump(tester, () => late);
+      expect(brightness.sets.last, kNightBrightnessDefault);
+      await pullOpen(tester);
+      final r = tester.getRect(find.descendant(
+          of: byKey('control.slider.brightness'),
+          matching: find.byType(Slider)));
+      await tester.tapAt(Offset(r.left + r.width * .75, r.center.dy));
+      await tick(tester);
+      expect(s.nightBrightness, closeTo(brightness.sets.last, 1e-9));
+      expect(s.nightBrightness, greaterThan(kNightBrightnessDefault));
+      expect(brightness.saved, isEmpty);
+      c.dispose();
+    });
+
+    testWidgets('Dim by day (a tunnel): 5 % until tapped off, then full',
+        (tester) async {
+      final (c, _) = await pump(tester, () => noon, moving: true);
+      await pullOpen(tester);
+      await tester.tap(byKey('control.tile.dim'));
+      await tick(tester);
+      expect(brightness.sets.last, BrightnessDimmer.dimLevel);
+      await tester.tap(byKey('control.tile.dim'));
+      await tick(tester);
+      expect(brightness.sets.last, 1.0);
+      expect(brightness.saved, isEmpty);
+      c.dispose();
+    });
+
+    testWidgets('dusk and dawn: the level follows and a Dim ends',
+        (tester) async {
+      var t = noon;
+      final (c, _) = await pump(tester, () => t);
+      await pullOpen(tester);
+      await tester.tap(byKey('control.tile.dim'));
+      await tick(tester);
+      expect(brightness.sets.last, BrightnessDimmer.dimLevel);
+      t = late;
+      c.sky.update();
+      await tick(tester);
+      expect(brightness.sets.last, kNightBrightnessDefault);
+      expect(tester.widget<Text>(byKey('control.tile.dim.state')).data, 'Off');
+      t = noon.add(const Duration(days: 1));
+      c.sky.update();
+      await tick(tester);
+      expect(brightness.sets.last, 1.0);
+      c.dispose();
+    });
+
+    testWidgets("turned off: back to the owner's saved level", (tester) async {
+      final (c, s) = await pump(tester, () => noon);
+      s.brightnessBySun = false;
+      await tick(tester);
+      expect(brightness.loads, [false, true]);
       c.dispose();
     });
   });

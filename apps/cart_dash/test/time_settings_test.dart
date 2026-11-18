@@ -202,10 +202,19 @@ void main() {
       expect(find.textContaining('21:01 UTC'), findsOneWidget);
       expect(find.byKey(const Key('time.zone.system')), findsOneWidget);
       expect(find.byKey(const Key('time.setSystem')), findsNothing);
+      // Automatic (GPS) leads, chosen until a zone is picked by hand.
+      expect(find.byKey(const Key('time.zone.auto')), findsOneWidget);
+      expect(s.autoTimeZone, isTrue);
 
-      await tester.tap(find.byKey(const Key('time.zone.America/New_York')));
+      final ny = find.byKey(const Key('time.zone.America/New_York'));
+      await tester.scrollUntilVisible(ny, 100,
+          scrollable: find.byType(Scrollable).first);
+      await tester.tap(ny);
       await tester.pump();
       expect(s.timeZone, 'America/New_York');
+      expect(s.autoTimeZone, isFalse, reason: 'picked by hand');
+      await tester.scrollUntilVisible(find.byKey(const Key('time.now')), -100,
+          scrollable: find.byType(Scrollable).first);
       expect(
           tester.widget<Text>(find.byKey(const Key('time.now'))).data, '5:01');
       expect(find.textContaining('EDT'), findsWidgets);
