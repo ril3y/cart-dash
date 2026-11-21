@@ -3,6 +3,7 @@
 // DashController.
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/charging_app.dart';
+import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
@@ -147,6 +148,101 @@ void main() {
         expect(chart().minX, kNow.millisecondsSinceEpoch / 1000, reason: key);
         expect(chart().maxX - chart().minX, 6 * 60, reason: key);
       }
+      c.dispose();
+    });
+
+    Future<(DashController, Finder)> youngCharge(
+        WidgetTester tester, Duration age) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.chargerCharging: true,
+        Keys.chargerAcPresent: true,
+        Keys.chargerStage: 'bulk',
+        Keys.chargerVolts: 50.0,
+        Keys.chargerAmps: 18.0,
+      });
+      var now = kNow;
+      final log = SessionLog.memory(clock: () => now);
+      final c = controllerFor(b,
+          app: 'builtin.charging', sessionLog: log, clock: () => now);
+      await pumpDash(tester, c);
+      for (var s = 0; s <= age.inSeconds; s += 5) {
+        now = kNow.add(Duration(seconds: s));
+        b.put({Keys.chargerVolts: 50.0 + s / 1000, Keys.chargerAmps: 18.0},
+            at: now);
+        log.recorder.tick(now);
+      }
+      await tester.pump();
+      return (c, find.byKey(const Key('charging.chart')));
+    }
+
+    Future<void> pinchOut(WidgetTester tester, Finder chart) async {
+      final centre = tester.getCenter(chart);
+      final g1 =
+          await tester.startGesture(centre - const Offset(50, 0), pointer: 21);
+      final g2 =
+          await tester.startGesture(centre + const Offset(50, 0), pointer: 22);
+      for (var i = 1; i <= 10; i++) {
+        await g1.moveTo(centre - Offset(50.0 + 10 * i, 0));
+        await g2.moveTo(centre + Offset(50.0 + 10 * i, 0));
+        await tester.pump();
+      }
+      await g1.up();
+      await g2.up();
+      // Let the double-tap timer run out.
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    testWidgets(
+        'a charge too young to zoom keeps its whole view (no zoom into the '
+        'empty pad past the newest reading)', (tester) async {
+      final (c, chart) = await youngCharge(tester, const Duration(minutes: 1));
+      final w = tester.widget<TimeSeriesChart>(chart);
+      expect(w.maxX, greaterThan(w.lines.first.points.last.t),
+          reason: 'axis padded to 2 min');
+      await pinchOut(tester, chart);
+      expect(
+          TimeSeriesChart.visibleRangeOf(
+              tester.state<State<TimeSeriesChart>>(chart)),
+          (w.minX, w.maxX));
+      c.dispose();
+    });
+
+    testWidgets('zoom and pan stay on the readings', (tester) async {
+      final (c, chart) = await youngCharge(tester, const Duration(minutes: 8));
+      final w = tester.widget<TimeSeriesChart>(chart);
+      final first = w.lines.first.points.first.t;
+      final last = w.lines.first.points.last.t;
+      await pinchOut(tester, chart);
+      // Drag far past the newest reading.
+      final r = tester.getRect(chart);
+      await tester.dragFrom(
+          Offset(r.right - 60, r.center.dy), Offset(-(r.width - 120), 0));
+      await tester.dragFrom(
+          Offset(r.right - 60, r.center.dy), Offset(-(r.width - 120), 0));
+      await tester.pump(const Duration(milliseconds: 500));
+      final (a, b) = TimeSeriesChart.visibleRangeOf(
+          tester.state<State<TimeSeriesChart>>(chart));
+      expect(a, greaterThanOrEqualTo(first));
+      expect(b, lessThanOrEqualTo(last));
+      expect(b, closeTo(last, 1), reason: 'stopped at the newest reading');
+      c.dispose();
+    });
+
+    testWidgets('tapping the chosen window again drops the zoom',
+        (tester) async {
+      final (c, chart) = await youngCharge(tester, const Duration(minutes: 8));
+      await tester.tap(find.byKey(const Key('charging.window.30')));
+      await tester.pump();
+      (double, double) view() => TimeSeriesChart.visibleRangeOf(
+          tester.state<State<TimeSeriesChart>>(chart));
+      final whole = view();
+      await pinchOut(tester, chart);
+      expect(view(), isNot(whole), reason: 'zoomed');
+      await tester.tap(find.byKey(const Key('charging.window.30')));
+      await tester.pump();
+      final w = tester.widget<TimeSeriesChart>(chart);
+      expect(view(), (w.minX, w.maxX), reason: 'the whole 30 m again');
       c.dispose();
     });
 

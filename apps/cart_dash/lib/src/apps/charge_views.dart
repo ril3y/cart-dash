@@ -56,6 +56,7 @@ class SessionChart extends StatelessWidget {
     this.minWindow = defaultMinWindow,
     this.chartKey = const Key('charging.chart'),
     this.zoomable = false,
+    this.viewEpoch = 0,
   });
 
   final SessionRecord session;
@@ -75,6 +76,9 @@ class SessionChart extends StatelessWidget {
   /// Pinch to zoom and drag to pan (see [TimeSeriesChart.zoomable]); the
   /// view can range over the whole session and the chosen window.
   final bool zoomable;
+
+  /// A new value drops the zoom (a window button was tapped).
+  final int viewEpoch;
 
   /// Line colour per signal (default: left blue, right green).
   final Color Function(PlotSignal s, CartPalette p)? colors;
@@ -133,7 +137,7 @@ class SessionChart extends StatelessWidget {
       zoomable: zoomable,
       boundsMinX: _sec(boundsStart),
       boundsMaxX: _sec(right),
-      viewId: (session.startedAt, window),
+      viewId: (session.startedAt, window, viewEpoch),
     );
   }
 }
@@ -154,10 +158,14 @@ class LiveChargeChart extends StatefulWidget {
 
 class _LiveChargeChartState extends State<LiveChargeChart> {
   Widget? _built;
-  (int, bool, CartPalette, Duration?)? _builtFor;
+  (int, bool, CartPalette, Duration?, int)? _builtFor;
 
   /// The owner's time window; kept while the app runs (null = whole charge).
   static Duration? _window;
+
+  /// Bumped by every window tap, the current one too, so a tap always
+  /// drops a zoom.
+  static int _viewEpoch = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -167,18 +175,22 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
     return Column(children: [
       ChartWindowPicker(
         window: _window,
-        onChanged: (w) => setState(() => _window = w),
+        onChanged: (w) => setState(() {
+          _window = w;
+          _viewEpoch++;
+        }),
       ),
       const SizedBox(height: 4),
       Expanded(
         child: ListenableBuilder(
           listenable: log,
           builder: (context, _) {
-            final key = (log.revision, widget.charging, palette, _window);
+            final key =
+                (log.revision, widget.charging, palette, _window, _viewEpoch);
             if (_builtFor == key && _built != null) return _built!;
             _builtFor = key;
-            return _built =
-                _chart(context, dash, log, widget.charging, _window);
+            return _built = _chart(
+                context, dash, log, widget.charging, _window, _viewEpoch);
           },
         ),
       ),
@@ -186,7 +198,7 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
   }
 
   static Widget _chart(BuildContext context, DashController dash,
-      SessionLog log, bool charging, Duration? window) {
+      SessionLog log, bool charging, Duration? window, int viewEpoch) {
     final now = dash.now();
     final open = log.currentCharge;
     if (open != null) {
@@ -197,6 +209,7 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
         live: true,
         window: window,
         zoomable: true,
+        viewEpoch: viewEpoch,
         emptyText: 'Recording the charge curve…',
       );
     }
@@ -212,7 +225,8 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
               samples: log.samplesFor(s),
               end: s.endedAt ?? s.lastSeenAt,
               window: window,
-              zoomable: true),
+              zoomable: true,
+              viewEpoch: viewEpoch),
         ),
         Positioned(
           right: 52,

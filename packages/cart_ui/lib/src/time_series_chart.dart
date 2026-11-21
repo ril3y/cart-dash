@@ -169,10 +169,32 @@ class _TimeSeriesChartState extends State<TimeSeriesChart>
   double _gestureStartFocal = 0;
   double _plotWidth = 1;
 
-  double get _loBound =>
-      math.min(widget.boundsMinX ?? widget.minX, widget.minX);
-  double get _hiBound =>
-      math.max(widget.boundsMaxX ?? widget.maxX, widget.maxX);
+  /// The zoom never leaves the readings: the bounds, narrowed to the
+  /// first and last point (an axis padded past the newest reading would
+  /// otherwise zoom into nothing).
+  double get _loBound {
+    final lo = math.min(widget.boundsMinX ?? widget.minX, widget.minX);
+    final d = _dataRange;
+    return d == null ? lo : math.max(lo, d.$1);
+  }
+
+  double get _hiBound {
+    final hi = math.max(widget.boundsMaxX ?? widget.maxX, widget.maxX);
+    final d = _dataRange;
+    return d == null ? hi : math.min(hi, d.$2);
+  }
+
+  /// First and last reading over all lines; null without two.
+  (double, double)? get _dataRange {
+    double? a, b;
+    for (final l in widget.lines) {
+      if (l.points.isEmpty) continue;
+      final f = l.points.first.t, z = l.points.last.t;
+      a = a == null ? f : math.min(a, f);
+      b = b == null ? z : math.max(b, z);
+    }
+    return a == null || b == null || b <= a ? null : (a, b);
+  }
 
   (double, double) get _current => _view ?? (widget.minX, widget.maxX);
 
@@ -187,7 +209,13 @@ class _TimeSeriesChartState extends State<TimeSeriesChart>
   }
 
   void _scaleStart(ScaleStartDetails d) {
-    _gestureStartView = _current;
+    // Too little data to zoom into: leave the chart as it is.
+    if (_hiBound - _loBound < widget.minSpanSeconds) {
+      _gestureStartView = null;
+      return;
+    }
+    final (a, b) = _current;
+    _gestureStartView = _clamp(a, b);
     _gestureStartFocal = d.localFocalPoint.dx;
   }
 
