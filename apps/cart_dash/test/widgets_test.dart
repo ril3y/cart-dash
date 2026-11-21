@@ -671,6 +671,20 @@ void main() {
     });
 
     testWidgets(
+        'charging: the bolt and the charge readout open the Charging app',
+        (tester) async {
+      for (final key in ['stage.openCharging', 'stage.openCharging.glyph']) {
+        final b = FakeBackend(values: equalizing());
+        final c = await pumpDash(tester, controllerFor(b));
+        expect(c.currentApp, isNot('builtin.charging'));
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pump();
+        expect(c.currentApp, 'builtin.charging', reason: key);
+        c.dispose();
+      }
+    });
+
+    testWidgets(
         'charging: the arch carries SOC and time to full; ODO stays, kW '
         'and speed step aside', (tester) async {
       final b = FakeBackend(values: equalizing());

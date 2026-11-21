@@ -193,7 +193,9 @@ class CarStage extends StatelessWidget {
           height: 50,
           child: Center(
               child: chargeMode
-                  ? _ChargeGlyph(color: chargeColor)
+                  ? _OpenCharging(
+                      key: const Key('stage.openCharging.glyph'),
+                      child: _ChargeGlyph(color: chargeColor))
                   : _ArchSoc(soc: soc, rangeMiles: range)),
         ),
         Positioned(
@@ -201,7 +203,9 @@ class CarStage extends StatelessWidget {
           width: archWidth,
           top: readoutTop,
           child: chargeMode
-              ? _ChargeReadout(soc: soc, charging: charging)
+              ? _OpenCharging(
+                  key: const Key('stage.openCharging'),
+                  child: _ChargeReadout(soc: soc, charging: charging))
               : const _SpeedReadout(),
         ),
         if (!chargeMode)
@@ -460,6 +464,26 @@ class _ArchSoc extends StatelessWidget {
       ],
     ]);
   }
+}
+
+/// While charging, the bolt on the arch and the charge readout in the
+/// speed's place open the Charging app.
+class _OpenCharging extends StatelessWidget {
+  const _OpenCharging({super.key, required this.child});
+  final Widget child;
+
+  static const appId = 'builtin.charging';
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: 'Open Charging',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => context.dashRead.open(appId),
+          child: child,
+        ),
+      );
 }
 
 class _ChargeGlyph extends StatelessWidget {
