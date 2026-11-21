@@ -74,6 +74,11 @@ class TimeSeriesChart extends StatefulWidget {
     this.gapSeconds = 120,
     this.maxPoints = 360,
     this.emptyText,
+    this.zoomable = false,
+    this.boundsMinX,
+    this.boundsMaxX,
+    this.minSpanSeconds = 120,
+    this.viewId,
   });
 
   /// The scale one side's [lines] get: its lowest and highest tick and the
@@ -105,6 +110,27 @@ class TimeSeriesChart extends StatefulWidget {
   /// Shown in the middle while no line has two points.
   final String? emptyText;
 
+  /// Pinch to zoom the time axis, drag to pan while zoomed in, double-tap
+  /// to go back to [minX]..[maxX]. Off by default: a one-finger drag would
+  /// otherwise compete with a scrolling page around the chart.
+  final bool zoomable;
+
+  /// How far a zoomed view may pan or zoom out (default [minX]..[maxX]).
+  final double? boundsMinX;
+  final double? boundsMaxX;
+
+  /// The narrowest view a pinch reaches.
+  final double minSpanSeconds;
+
+  /// A new value drops the zoom (the owner picked another window). While
+  /// [live], a view that ends at the newest reading keeps following it.
+  final Object? viewId;
+
+  /// The time range on screen now (epoch seconds), after any zoom.
+  @visibleForTesting
+  static (double, double) visibleRangeOf(State<TimeSeriesChart> state) =>
+      (state as _TimeSeriesChartState)._current;
+
   @override
   State<TimeSeriesChart> createState() => _TimeSeriesChartState();
 }
@@ -126,6 +152,65 @@ class _TimeSeriesChartState extends State<TimeSeriesChart>
   void didUpdateWidget(TimeSeriesChart old) {
     super.didUpdateWidget(old);
     _syncPulse();
+    if (old.viewId != widget.viewId || !widget.zoomable) {
+      _view = null;
+    } else if (_view case (final a, final b)) {
+      // A view that ended at the live edge follows it as the charge grows.
+      final grow = widget.maxX - old.maxX;
+      if (widget.live && grow > 0 && (old.maxX - b).abs() < 1) {
+        _view = (a + grow, b + grow);
+      }
+    }
+  }
+
+  /// The zoomed view (epoch seconds); null = [minX]..[maxX].
+  (double, double)? _view;
+  (double, double)? _gestureStartView;
+  double _gestureStartFocal = 0;
+  double _plotWidth = 1;
+
+  double get _loBound =>
+      math.min(widget.boundsMinX ?? widget.minX, widget.minX);
+  double get _hiBound =>
+      math.max(widget.boundsMaxX ?? widget.maxX, widget.maxX);
+
+  (double, double) get _current => _view ?? (widget.minX, widget.maxX);
+
+  /// Keeps [a]..[b] inside the bounds and at least [minSpanSeconds] wide.
+  (double, double) _clamp(double a, double b) {
+    final full = _hiBound - _loBound;
+    final span = (b - a).clamp(math.min(widget.minSpanSeconds, full), full);
+    var lo = a;
+    if (lo < _loBound) lo = _loBound;
+    if (lo + span > _hiBound) lo = _hiBound - span;
+    return (lo, lo + span);
+  }
+
+  void _scaleStart(ScaleStartDetails d) {
+    _gestureStartView = _current;
+    _gestureStartFocal = d.localFocalPoint.dx;
+  }
+
+  void _scaleUpdate(ScaleUpdateDetails d) {
+    final start = _gestureStartView;
+    if (start == null) return;
+    final (a, b) = start;
+    final span = b - a;
+    const plotLeft = _ChartModel.padLeft;
+    // The time under the fingers when the gesture began stays under them.
+    final f0 = ((_gestureStartFocal - plotLeft) / _plotWidth).clamp(0.0, 1.0);
+    final anchor = a + f0 * span;
+    final scale =
+        d.pointerCount > 1 && d.horizontalScale > 0 ? d.horizontalScale : 1.0;
+    final newSpan = span / scale;
+    final f1 = ((d.localFocalPoint.dx - plotLeft) / _plotWidth).clamp(0.0, 1.0);
+    final lo = anchor - f1 * newSpan;
+    final next = _clamp(lo, lo + newSpan);
+    final whole = next.$1 <= _loBound + 1e-6 &&
+        next.$2 >= _hiBound - 1e-6 &&
+        widget.minX <= _loBound + 1e-6 &&
+        widget.maxX >= _hiBound - 1e-6;
+    setState(() => _view = whole ? null : next);
   }
 
   void _syncPulse() {
@@ -159,9 +244,10 @@ class _TimeSeriesChartState extends State<TimeSeriesChart>
       grid: p.line,
       night: p.isNight,
     );
-    final model = _ChartModel.build(widget);
+    final (vMin, vMax) = _current;
+    final model = _ChartModel.build(widget, vMin, vMax);
     final hasData = model.lines.any((l) => l.segments.any((s) => s.length > 1));
-    return Stack(
+    final chart = Stack(
       fit: StackFit.expand,
       children: [
         RepaintBoundary(
@@ -187,6 +273,19 @@ class _TimeSeriesChartState extends State<TimeSeriesChart>
           ),
       ],
     );
+    if (!widget.zoomable) return chart;
+    return LayoutBuilder(builder: (context, box) {
+      _plotWidth = math.max(
+          1, box.maxWidth - _ChartModel.padLeft - _ChartModel.padRight);
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onScaleStart: _scaleStart,
+        onScaleUpdate: _scaleUpdate,
+        onScaleEnd: (_) => _gestureStartView = null,
+        onDoubleTap: () => setState(() => _view = null),
+        child: chart,
+      );
+    });
   }
 }
 
@@ -303,8 +402,8 @@ class _ChartModel {
     return Offset(x, y.clamp(r.top - 2, r.bottom + 2));
   }
 
-  static _ChartModel build(TimeSeriesChart w) {
-    final minX = w.minX, maxX = math.max(w.maxX, w.minX + 1);
+  static _ChartModel build(TimeSeriesChart w, double viewMin, double viewMax) {
+    final minX = viewMin, maxX = math.max(viewMax, viewMin + 1);
     final lines = <_ModelLine>[];
     for (final l in w.lines) {
       final inside = [
@@ -589,7 +688,10 @@ class _ChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ChartPainter old) =>
-      !identical(old.w, w) || old.style != style;
+      !identical(old.w, w) ||
+      old.style != style ||
+      old.m.minX != m.minX ||
+      old.m.maxX != m.maxX;
 }
 
 class _PulsePainter extends CustomPainter {
