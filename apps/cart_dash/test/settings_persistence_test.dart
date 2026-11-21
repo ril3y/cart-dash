@@ -50,6 +50,17 @@ void main() {
     expect(again.nightBrightness, .6);
   });
 
+  test('volume limits survive a restart, one per head unit model', () async {
+    final s = await load();
+    s.setVolumeLimit('qf:K706', 21);
+    s.setVolumeLimit('qf:Other', 28);
+    await pumpEventQueue();
+    final again = await load();
+    expect(again.volumeLimitFor('qf:K706'), 21);
+    expect(again.volumeLimitFor('qf:Other'), 28);
+    expect(again.volumeLimitFor('generic-android:X'), isNull);
+  });
+
   test('a saved night brightness out of range is capped', () async {
     final s = await loadRaw({
       'brightness': {'bySun': true, 'night': 0.0}

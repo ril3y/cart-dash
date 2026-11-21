@@ -31,6 +31,7 @@ import 'src/log/session_log.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
 import 'src/media/album_art.dart';
+import 'src/media/volume_limit.dart';
 import 'src/messages/message_settings.dart';
 import 'src/messages/message_speech.dart';
 import 'src/messages/sqlite_message_store.dart';
@@ -145,7 +146,11 @@ Future<void> main() async {
 
   // Album art for the phone's music: opt-in online lookup (Settings ›
   // Media), covers cached under app support. Only with the unit's own media.
-  final media = unit.mediaSource();
+  // The owner's maximum volume over the unit's own (Sound app).
+  LimitedVolume? volumeLimit;
+  final media = unit.mediaSource(
+      wrapVolume: (v) => volumeLimit =
+          LimitedVolume(v, settings: settings, key: unit.volumeKey));
   AlbumArtService? albumArt;
   if (media != null && support != null) {
     albumArt = AlbumArtService(
@@ -210,6 +215,7 @@ Future<void> main() async {
   }
 
   final controller = DashController(
+    volumeLimit: volumeLimit,
     backend: backend,
     settings: settings,
     registry: registry,

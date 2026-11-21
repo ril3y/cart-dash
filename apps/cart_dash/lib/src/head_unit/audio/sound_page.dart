@@ -5,6 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../dash_controller.dart';
+import '../../media/head_unit_volume.dart';
+import '../../media/volume_limit.dart';
 import '../../shell/pane.dart';
 import '../../time/wall_clock.dart';
 import 'head_unit_audio.dart';
@@ -174,6 +176,8 @@ class _SoundBody extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: t.caption),
+          if (context.dash.volumeLimit case final limiter?)
+            VolumeLimitRow(limiter: limiter),
           const SizedBox(height: 8),
           if (audio.eq != null)
             SizedBox(width: double.infinity, child: presets),
@@ -224,6 +228,71 @@ const double kHandleHitRadius = 32;
 ///   that handle (1 dB steps); nothing else moves a handle.
 /// - A tap anywhere selects the nearest band without changing it; − and +
 ///   then step it by 1 dB.
+/// Sound › Max volume: the owner's limit on the unit's own scale, set by
+/// ear (LimitedVolume enforces it on every slider and the hardware keys).
+class VolumeLimitRow extends StatelessWidget {
+  const VolumeLimitRow({super.key, required this.limiter});
+  final LimitedVolume limiter;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.dash.settings;
+    final t = context.type;
+    return ValueListenableBuilder<VolumeReading?>(
+      valueListenable: limiter.unlimited,
+      builder: (context, r, _) {
+        final max = r?.max ?? 32;
+        final lim = limiter.limit;
+        final now = r?.volume;
+        // At or over the unit's top is no limit at all.
+        void set(int? v) => s.setVolumeLimit(
+            limiter.key, v == null || v >= max ? null : v.clamp(1, max));
+        return SizedBox(
+          height: 48,
+          child: Row(children: [
+            Text('Max volume',
+                style: t.body.copyWith(fontWeight: FontWeight.w600)),
+            IconButton(
+              key: const Key('sound.limit.minus'),
+              tooltip: 'Lower the limit',
+              onPressed: r == null ? null : () => set((lim ?? max) - 1),
+              icon: const Icon(Icons.remove_rounded),
+            ),
+            SizedBox(
+              width: 92,
+              child: Text(lim == null ? 'No limit' : '$lim / $max',
+                  key: const Key('sound.limit'),
+                  textAlign: TextAlign.center,
+                  style: t.body.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()])),
+            ),
+            IconButton(
+              key: const Key('sound.limit.plus'),
+              tooltip: 'Raise the limit',
+              onPressed: lim == null ? null : () => set(lim + 1),
+              icon: const Icon(Icons.add_rounded),
+            ),
+            Flexible(
+              child: TextButton(
+                key: const Key('sound.limit.current'),
+                onPressed: now == null || now < 1 ? null : () => set(now),
+                child: Text(now == null ? 'Use current' : 'Use current ($now)',
+                    overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            if (lim != null)
+              TextButton(
+                key: const Key('sound.limit.none'),
+                onPressed: () => set(null),
+                child: const Text('No limit'),
+              ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
 class EqCurveEditor extends StatefulWidget {
   const EqCurveEditor(
       {super.key,

@@ -16,6 +16,7 @@ import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/media/album_art.dart';
+import 'package:cart_dash/src/media/volume_limit.dart';
 import 'package:cart_dash/src/messages/message_settings.dart';
 import 'package:cart_dash/src/messages/message_speech.dart';
 import 'package:cart_dash/src/registry.dart';
@@ -424,6 +425,7 @@ DashController controllerFor(
   DarknessSource? darkness,
   MessageSpeech? speech,
   MessageSettings? messageSettings,
+  LimitedVolume? volumeLimit,
 }) =>
     DashController(
       backend: backend,
@@ -454,6 +456,7 @@ DashController controllerFor(
       darkness: darkness,
       speech: speech,
       messageSettings: messageSettings,
+      volumeLimit: volumeLimit,
       // Never the network in tests: a drawn grid.
       mapTiles: const MapTiles.grid(),
     );
