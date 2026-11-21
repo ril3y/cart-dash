@@ -83,6 +83,103 @@ void main() {
     c.dispose();
   });
 
+  group('chart window and zoom', () {
+    testWidgets(
+        'the window buttons always change the view, even on a charge only '
+        'minutes old', (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.chargerCharging: true,
+        Keys.chargerAcPresent: true,
+        Keys.chargerStage: 'bulk',
+        Keys.chargerVolts: 50.0,
+        Keys.chargerAmps: 18.0,
+      });
+      var now = kNow;
+      final log = SessionLog.memory(clock: () => now);
+      final c = controllerFor(b,
+          app: 'builtin.charging', sessionLog: log, clock: () => now);
+      await pumpDash(tester, c);
+      log.recorder.tick(now);
+      now = kNow.add(const Duration(minutes: 6));
+      b.put({Keys.chargerVolts: 51.0}, at: now);
+      log.recorder.tick(now);
+      await tester.pump();
+      TimeSeriesChart chart() => tester
+          .widget<TimeSeriesChart>(find.byKey(const Key('charging.chart')));
+      double span() => chart().maxX - chart().minX;
+      final seen = <double>{};
+      for (final (key, minutes) in [
+        ('charging.window.120', 120),
+        ('charging.window.60', 60),
+        ('charging.window.30', 30),
+      ]) {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pump();
+        expect(span(), minutes * 60, reason: key);
+        seen.add(span());
+      }
+      expect(seen, hasLength(3), reason: 'each window looks different');
+      await tester.tap(find.byKey(const Key('charging.window.all')));
+      await tester.pump();
+      expect(chart().minX, kNow.millisecondsSinceEpoch / 1000,
+          reason: 'All starts at the charge');
+      c.dispose();
+    });
+
+    testWidgets('pinch zooms the time axis, drag pans, double-tap resets',
+        (tester) async {
+      final b = FakeBackend(values: equalizing());
+      final c = controllerFor(b,
+          app: 'builtin.charging', sessionLog: sampleChargeLog());
+      c.sessionLog.recorder.tick(kNow);
+      await pumpDash(tester, c);
+      final chart = find.byKey(const Key('charging.chart'));
+      await tester.tap(find.byKey(const Key('charging.window.all')));
+      await tester.pump();
+      (double, double) view() => TimeSeriesChart.visibleRangeOf(
+          tester.state<State<TimeSeriesChart>>(chart));
+      final (a0, b0) = view();
+      final full = b0 - a0;
+
+      // Two fingers spread apart (100 px to 300 px; the pinch counts from
+      // where the recognizer starts, a little after touch-down).
+      final centre = tester.getCenter(chart);
+      final g1 =
+          await tester.startGesture(centre - const Offset(50, 0), pointer: 11);
+      final g2 =
+          await tester.startGesture(centre + const Offset(50, 0), pointer: 12);
+      for (var i = 1; i <= 10; i++) {
+        await g1.moveTo(centre - Offset(50.0 + 10 * i, 0));
+        await g2.moveTo(centre + Offset(50.0 + 10 * i, 0));
+        await tester.pump();
+      }
+      await g1.up();
+      await g2.up();
+      await tester.pump();
+      final (a1, b1) = view();
+      expect(b1 - a1, lessThan(full / 2), reason: 'zoomed in');
+      expect(b1 - a1, greaterThan(full / 4));
+      expect(a1, greaterThan(a0));
+      expect(b1, lessThan(b0));
+
+      // One finger drags the zoomed view back in time.
+      await tester.dragFrom(centre, const Offset(200, 0));
+      await tester.pump();
+      final (a2, b2) = view();
+      expect(b2 - a2, closeTo(b1 - a1, 1), reason: 'a drag keeps the zoom');
+      expect(a2, lessThan(a1));
+
+      // Double-tap: back to the whole window.
+      await tester.tapAt(centre);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(centre);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(view(), (a0, b0));
+      c.dispose();
+    });
+  });
+
   testWidgets('history: list of charges, then a charge with its curve',
       (tester) async {
     final b = FakeBackend(values: equalizing());

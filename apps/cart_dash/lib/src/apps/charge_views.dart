@@ -55,6 +55,7 @@ class SessionChart extends StatelessWidget {
     this.colors,
     this.minWindow = defaultMinWindow,
     this.chartKey = const Key('charging.chart'),
+    this.zoomable = false,
   });
 
   final SessionRecord session;
@@ -66,8 +67,14 @@ class SessionChart extends StatelessWidget {
   final ChartSpec spec;
   final String? emptyText;
 
-  /// Show only the last [window] of the session (null = all of it).
+  /// Show exactly the last [window] of time, ending at [end] (null = the
+  /// whole session). A session shorter than the window shows the empty
+  /// part, so picking a window always visibly changes the chart.
   final Duration? window;
+
+  /// Pinch to zoom and drag to pan (see [TimeSeriesChart.zoomable]); the
+  /// view can range over the whole session and the chosen window.
+  final bool zoomable;
 
   /// Line colour per signal (default: left blue, right green).
   final Color Function(PlotSignal s, CartPalette p)? colors;
@@ -81,11 +88,12 @@ class SessionChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final w = window;
-    final start = w != null && end.difference(session.startedAt) > w
-        ? end.subtract(w)
-        : session.startedAt;
-    final right =
-        end.difference(start) < minWindow ? start.add(minWindow) : end;
+    final start = w != null ? end.subtract(w) : session.startedAt;
+    final right = w == null && end.difference(start) < minWindow
+        ? start.add(minWindow)
+        : end;
+    final boundsStart =
+        session.startedAt.isBefore(start) ? session.startedAt : start;
     final lines = [
       for (final s in spec.signals)
         ChartLine(
@@ -121,6 +129,10 @@ class SessionChart extends StatelessWidget {
       xLabel: (t) => displayClock
           .time(DateTime.fromMillisecondsSinceEpoch((t * 1000).round())),
       emptyText: emptyText,
+      zoomable: zoomable,
+      boundsMinX: _sec(boundsStart),
+      boundsMaxX: _sec(right),
+      viewId: (session.startedAt, window),
     );
   }
 }
@@ -183,6 +195,7 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
         end: now,
         live: true,
         window: window,
+        zoomable: true,
         emptyText: 'Recording the charge curve…',
       );
     }
@@ -197,7 +210,8 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
               session: s,
               samples: log.samplesFor(s),
               end: s.endedAt ?? s.lastSeenAt,
-              window: window),
+              window: window,
+              zoomable: true),
         ),
         Positioned(
           right: 52,
@@ -456,6 +470,7 @@ class ChargeDetailView extends StatelessWidget {
             samples: log.samplesFor(s),
             end: end,
             live: open,
+            zoomable: true,
             emptyText: 'No curve recorded for this charge'),
       ),
       const SizedBox(height: 12),
