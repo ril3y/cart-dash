@@ -29,6 +29,17 @@ abstract final class QfCommand {
 /// it stays optimistic, and a new track counts as playing. The phone's
 /// name never comes through, so it is "Phone".
 ///
+/// **Claiming the audio.** The firmware's Bluetooth service only asks for
+/// Android audio focus (which is what switches the head unit's amp to the
+/// Bluetooth input) when its own music screen is in front, or when it gets a
+/// play command. With Cart Dash as the home screen that screen never is, so
+/// a phone that starts playing on its own (on connect after key-on, or from
+/// the phone) streamed into a silent amp until someone pressed skip or play
+/// (seen on the K706 2026-11-18 and 2026-11-20). So whenever the firmware's
+/// play state turns to playing, the source sends one play command
+/// ([QfCommand.play]: the phone is already playing, so it only claims the
+/// audio), unless our own play went out within [claimAfterOwnPlay].
+///
 /// Volume and mute are the head unit's own ([HeadUnitVolume]; the K706 head
 /// unit passes in its `QfVolume`): the rail shows the real level and follows
 /// the hardware keys; without it (or before the first reading) the controls
@@ -42,6 +53,7 @@ class QfMediaSource extends MediaSource {
     HeadUnitVolume? volume,
     ValueListenable<PhoneBtState>? phoneName,
     this.hold = const Duration(milliseconds: 2500),
+    this.claimAfterOwnPlay = const Duration(seconds: 5),
   })  : _send = send ?? _sendBroadcast,
         _now = now ?? DateTime.now,
         _volume = volume,
@@ -66,6 +78,9 @@ class QfMediaSource extends MediaSource {
 
   /// How long our own play/pause wins over the firmware's property.
   final Duration hold;
+
+  /// A play command sent this recently already claimed the audio.
+  final Duration claimAfterOwnPlay;
   final Future<void> Function(int command) _send;
   final DateTime Function() _now;
   final _state = ValueNotifier(const MediaState());
@@ -80,6 +95,11 @@ class QfMediaSource extends MediaSource {
   Duration _position = Duration.zero;
   bool _playing = false;
   DateTime? _holdUntil;
+
+  /// The firmware's own play state (1 playing) while connected, unlike
+  /// [_playing], which our commands move at once.
+  int? _firmwarePlayState;
+  DateTime? _lastPlaySent;
 
   @override
   ValueListenable<MediaState> get state => _state;
@@ -118,6 +138,11 @@ class QfMediaSource extends MediaSource {
         if (_connected && playState != null && !_holding) {
           _playing = playState == 1;
         }
+        if (_connected && playState != null) {
+          final started = playState == 1 && _firmwarePlayState != 1;
+          _firmwarePlayState = playState;
+          if (started) _claimAudio();
+        }
         final pos = (m['positionMs'] as num?)?.toInt();
         final len = (m['durationMs'] as num?)?.toInt();
         if (_connected && len != null && len > 0) {
@@ -140,7 +165,19 @@ class QfMediaSource extends MediaSource {
     return h != null && _now().isBefore(h);
   }
 
+  /// Sends one play so the firmware's Bluetooth service takes the audio
+  /// focus (and the amp's input); see the class doc.
+  void _claimAudio() {
+    final last = _lastPlaySent;
+    if (last != null && _now().difference(last) < claimAfterOwnPlay) return;
+    _lastPlaySent = _now();
+    debugPrint('qfbt: phone playing; play sent to claim the audio');
+    unawaited(
+        _send(QfCommand.play).catchError((Object e) => debugPrint('qfbt: $e')));
+  }
+
   void _disconnect() {
+    _firmwarePlayState = null;
     _connected = false;
     _title = _artist = _album = null;
     _duration = _position = Duration.zero;
@@ -186,6 +223,7 @@ class QfMediaSource extends MediaSource {
   }
 
   void _command(int command, {bool? playing}) {
+    if (command == QfCommand.play) _lastPlaySent = _now();
     if (_connected && playing != null) {
       _playing = playing;
       _holdUntil = _now().add(hold);

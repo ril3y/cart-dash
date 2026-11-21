@@ -96,7 +96,7 @@ void main() {
     final f = _Fake();
     await f.props(playState: 1, positionMs: 1000, durationMs: 200000);
     f.source.togglePlay();
-    expect(f.sent, [QfCommand.toggle]);
+    expect(f.sent, [QfCommand.play, QfCommand.toggle]);
     expect(f.s.playing, isFalse);
 
     // The property lags: a stale "playing" inside the hold is ignored.
@@ -112,6 +112,7 @@ void main() {
     f.source.next();
     f.source.previous();
     expect(f.sent, [
+      QfCommand.play, // the phone was playing: claims the audio
       QfCommand.toggle,
       QfCommand.pause,
       QfCommand.play,
@@ -120,6 +121,49 @@ void main() {
     ]);
     expect(f.s.playing, isTrue);
     await f.dispose();
+  });
+
+  group('claiming the audio (the amp only switches to Bluetooth on focus)', () {
+    test('a phone already playing on connect gets one play', () async {
+      final f = _Fake();
+      await f.props(playState: 1, positionMs: 1000, durationMs: 200000);
+      expect(f.sent, [QfCommand.play]);
+      // Still playing: nothing more.
+      await f.props(playState: 1, positionMs: 2000, durationMs: 200000);
+      await f.props(playState: 1, positionMs: 3000, durationMs: 200000);
+      expect(f.sent, [QfCommand.play]);
+      await f.dispose();
+    });
+
+    test('playing started from the phone after a pause gets one play',
+        () async {
+      final f = _Fake();
+      await f.props(playState: 2, positionMs: 1000, durationMs: 200000);
+      expect(f.sent, isEmpty, reason: 'paused: nothing to claim');
+      f.now = f.now.add(const Duration(minutes: 1));
+      await f.props(playState: 1, positionMs: 1000, durationMs: 200000);
+      expect(f.sent, [QfCommand.play]);
+      await f.dispose();
+    });
+
+    test('our own play already claims it: no second play', () async {
+      final f = _Fake();
+      await f.props(playState: 2, positionMs: 1000, durationMs: 200000);
+      f.source.play();
+      await f.props(playState: 1, positionMs: 1500, durationMs: 200000);
+      expect(f.sent, [QfCommand.play]);
+      await f.dispose();
+    });
+
+    test('a reconnect playing again claims it again', () async {
+      final f = _Fake();
+      await f.props(playState: 1, positionMs: 1000, durationMs: 200000);
+      await f.props(connected: false);
+      f.now = f.now.add(const Duration(minutes: 5));
+      await f.props(playState: 1, positionMs: 1000, durationMs: 200000);
+      expect(f.sent, [QfCommand.play, QfCommand.play]);
+      await f.dispose();
+    });
   });
 
   test('no readable properties: a new track counts as playing', () async {
@@ -220,7 +264,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('media.play')));
     await tester.pump();
-    expect(f.sent, [QfCommand.toggle]);
+    // The play on connect claimed the audio; then the button's toggle.
+    expect(f.sent, [QfCommand.play, QfCommand.toggle]);
     expect(f.s.playing, isFalse);
     await tester.pumpWidget(const SizedBox());
     c.dispose();
