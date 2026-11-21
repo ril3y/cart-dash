@@ -85,8 +85,38 @@ void main() {
 
   group('chart window and zoom', () {
     testWidgets(
-        'the window buttons always change the view, even on a charge only '
-        'minutes old', (tester) async {
+        'a window fills the width with that much of the charge; a charge '
+        'shorter than the window fills it with all of itself', (tester) async {
+      final b = FakeBackend(values: equalizing());
+      final log = sampleChargeLog();
+      final c = controllerFor(b, app: 'builtin.charging', sessionLog: log);
+      c.sessionLog.recorder.tick(kNow);
+      await pumpDash(tester, c);
+      TimeSeriesChart chart() => tester
+          .widget<TimeSeriesChart>(find.byKey(const Key('charging.chart')));
+      double span() => chart().maxX - chart().minX;
+      final whole = log.currentCharge!;
+      final age = kNow.difference(whole.startedAt).inSeconds;
+      expect(age, greaterThan(2 * 3600), reason: 'a long charge to window');
+      for (final (key, minutes) in [
+        ('charging.window.120', 120),
+        ('charging.window.60', 60),
+        ('charging.window.30', 30),
+      ]) {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pump();
+        expect(span(), minutes * 60, reason: key);
+        expect(chart().maxX, kNow.millisecondsSinceEpoch / 1000,
+            reason: 'ends at the newest reading');
+      }
+      await tester.tap(find.byKey(const Key('charging.window.all')));
+      await tester.pump();
+      expect(span(), age, reason: 'All: the whole charge');
+      c.dispose();
+    });
+
+    testWidgets('a charge minutes old fills the chart, not a sliver',
+        (tester) async {
       final b = FakeBackend(values: {
         ...parked(),
         Keys.chargerCharging: true,
@@ -107,23 +137,16 @@ void main() {
       await tester.pump();
       TimeSeriesChart chart() => tester
           .widget<TimeSeriesChart>(find.byKey(const Key('charging.chart')));
-      double span() => chart().maxX - chart().minX;
-      final seen = <double>{};
-      for (final (key, minutes) in [
-        ('charging.window.120', 120),
-        ('charging.window.60', 60),
-        ('charging.window.30', 30),
+      for (final key in [
+        'charging.window.30',
+        'charging.window.120',
+        'charging.window.all'
       ]) {
         await tester.tap(find.byKey(Key(key)));
         await tester.pump();
-        expect(span(), minutes * 60, reason: key);
-        seen.add(span());
+        expect(chart().minX, kNow.millisecondsSinceEpoch / 1000, reason: key);
+        expect(chart().maxX - chart().minX, 6 * 60, reason: key);
       }
-      expect(seen, hasLength(3), reason: 'each window looks different');
-      await tester.tap(find.byKey(const Key('charging.window.all')));
-      await tester.pump();
-      expect(chart().minX, kNow.millisecondsSinceEpoch / 1000,
-          reason: 'All starts at the charge');
       c.dispose();
     });
 

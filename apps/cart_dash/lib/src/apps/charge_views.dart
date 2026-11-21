@@ -67,9 +67,9 @@ class SessionChart extends StatelessWidget {
   final ChartSpec spec;
   final String? emptyText;
 
-  /// Show exactly the last [window] of time, ending at [end] (null = the
-  /// whole session). A session shorter than the window shows the empty
-  /// part, so picking a window always visibly changes the chart.
+  /// Show the last [window] of the session, ending at [end], across the
+  /// whole width (null = the whole session). A session shorter than the
+  /// window fills the width too: there is nothing older to show.
   final Duration? window;
 
   /// Pinch to zoom and drag to pan (see [TimeSeriesChart.zoomable]); the
@@ -79,21 +79,22 @@ class SessionChart extends StatelessWidget {
   /// Line colour per signal (default: left blue, right green).
   final Color Function(PlotSignal s, CartPalette p)? colors;
 
-  /// A young session still gets a readable axis (the line grows into it).
+  /// A session only seconds old still gets a readable axis (the line grows
+  /// into it); anything longer fills the width.
   final Duration minWindow;
-  static const defaultMinWindow = Duration(minutes: 30);
+  static const defaultMinWindow = Duration(minutes: 2);
   final Key chartKey;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final w = window;
-    final start = w != null ? end.subtract(w) : session.startedAt;
-    final right = w == null && end.difference(start) < minWindow
-        ? start.add(minWindow)
-        : end;
-    final boundsStart =
-        session.startedAt.isBefore(start) ? session.startedAt : start;
+    final start = w != null && end.difference(session.startedAt) > w
+        ? end.subtract(w)
+        : session.startedAt;
+    final right =
+        end.difference(start) < minWindow ? start.add(minWindow) : end;
+    final boundsStart = session.startedAt;
     final lines = [
       for (final s in spec.signals)
         ChartLine(
