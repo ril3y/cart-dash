@@ -21,6 +21,7 @@ import 'package:cart_dash/src/head_unit/head_unit.dart';
 import 'package:cart_dash/src/head_unit/units/generic_android.dart';
 import 'package:cart_dash/src/head_unit/units/mac_dev.dart';
 import 'package:cart_dash/src/head_unit/units/qf.dart';
+import 'package:cart_dash/src/media/volume_limit.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +32,7 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'helpers.dart';
+import 'volume_limit_test.dart' show FakeVolume;
 
 /// Hex, as mcu_services logs it ("80 98 56 …").
 String hex(List<int> f) =>
@@ -345,9 +347,10 @@ void main() {
         {SoundSync? sound,
         DashSettings? settings,
         bool night = false,
+        LimitedVolume? volumeLimit,
         Size pane = const Size(512, 636)}) async {
       final c = controllerFor(FakeBackend(values: parked()),
-          settings: settings, sound: sound);
+          settings: settings, sound: sound, volumeLimit: volumeLimit);
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -400,7 +403,11 @@ void main() {
           (tester) async {
         final s = DashSettings.memory();
         final c = await mount(tester,
-            settings: s, sound: SoundSync(SimHeadUnitAudio(), s), pane: pane);
+            settings: s,
+            sound: SoundSync(SimHeadUnitAudio(), s),
+            pane: pane,
+            volumeLimit: LimitedVolume(FakeVolume(volume: 20),
+                settings: s, key: 'qf:K706'));
         expect(find.byType(Scrollable), findsNothing);
         final box = tester.getRect(find.byType(SoundPane));
         expect(box.size, pane);
@@ -412,6 +419,8 @@ void main() {
           'sound.loudness',
           'sound.reapply',
           'sound.info',
+          'sound.limit',
+          'sound.limit.current',
         ]) {
           final r = tester.getRect(find.byKey(Key(k)));
           expect(
@@ -532,6 +541,38 @@ void main() {
       await tester.tap(find.byKey(const Key('sound.centre')));
       await tester.pump();
       expect((s.soundProfile.balance, s.soundProfile.fader), (0.0, 0.0));
+      c.dispose();
+    });
+
+    testWidgets(
+        'Max volume: set by ear from the current level, stepped, cleared',
+        (tester) async {
+      final s = DashSettings.memory();
+      final vol = FakeVolume(volume: 21);
+      final limiter = LimitedVolume(vol, settings: s, key: 'qf:K706');
+      final c = await mount(tester,
+          settings: s,
+          sound: SoundSync(SimHeadUnitAudio(), s),
+          volumeLimit: limiter);
+      String shown() =>
+          tester.widget<Text>(find.byKey(const Key('sound.limit'))).data!;
+      expect(shown(), 'No limit');
+      expect(find.text('Use current (21)'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sound.limit.current')));
+      await tester.pump();
+      expect(s.volumeLimitFor('qf:K706'), 21);
+      expect(shown(), '21 / 32');
+      await tester.tap(find.byKey(const Key('sound.limit.minus')));
+      await tester.pump();
+      expect(s.volumeLimitFor('qf:K706'), 20);
+      expect(vol.volume, 20, reason: 'the level above the new limit drops');
+      await tester.tap(find.byKey(const Key('sound.limit.plus')));
+      await tester.pump();
+      expect(s.volumeLimitFor('qf:K706'), 21);
+      await tester.tap(find.byKey(const Key('sound.limit.none')));
+      await tester.pump();
+      expect(s.volumeLimitFor('qf:K706'), isNull);
+      expect(shown(), 'No limit');
       c.dispose();
     });
 

@@ -104,6 +104,7 @@ class DashSettings extends ChangeNotifier {
   int _dimDelayMin = kDimDelayDefault;
   double _dimLevel = kDimLevelDefault;
   bool _brightnessBySun = true;
+  Map<String, int> _volumeLimits = const {};
   double _nightBrightness = kNightBrightnessDefault;
   double _tripKeepM = kTripKeepMeters;
   SoundProfile _sound = SoundProfile.flat;
@@ -347,6 +348,23 @@ class DashSettings extends ChangeNotifier {
   static double _capNight(double l) =>
       l.isFinite ? l.clamp(kNightBrightnessMin, 1.0) : kNightBrightnessDefault;
 
+  /// The owner's maximum volume on a head unit (its own 0..max scale),
+  /// keyed by `HeadUnit.volumeKey`; null = no limit (LimitedVolume).
+  int? volumeLimitFor(String key) => _volumeLimits[key];
+
+  /// Sets or clears (null) the limit for [key].
+  void setVolumeLimit(String key, int? level) {
+    if (_volumeLimits[key] == level) return;
+    final next = {..._volumeLimits};
+    if (level == null || level <= 0) {
+      next.remove(key);
+    } else {
+      next[key] = level;
+    }
+    _volumeLimits = Map.unmodifiable(next);
+    _changed();
+  }
+
   /// A trip is kept once the cart has gone this far (metres; 0.05 to
   /// 1 mi); shorter key-ons are not logged.
   double get tripKeepMeters => _tripKeepM;
@@ -435,6 +453,7 @@ class DashSettings extends ChangeNotifier {
           'delayMin': _dimDelayMin,
           'level': _dimLevel,
         },
+        if (_volumeLimits.isNotEmpty) 'volumeLimits': _volumeLimits,
         'brightness': {
           'bySun': _brightnessBySun,
           'night': _nightBrightness,
@@ -488,6 +507,12 @@ class DashSettings extends ChangeNotifier {
       _dimWhenIdle = dim['on'] != false;
       if (dim['delayMin'] case final num m) _dimDelayMin = _capDelay(m.round());
       if (dim['level'] case final num l) _dimLevel = _capLevel(l.toDouble());
+    }
+    if (j['volumeLimits'] case final Map<String, dynamic> limits) {
+      _volumeLimits = Map.unmodifiable({
+        for (final e in limits.entries)
+          if (e.value case final num v when v > 0) e.key: v.round(),
+      });
     }
     final bright = j['brightness'] as Map<String, dynamic>?;
     if (bright != null) {

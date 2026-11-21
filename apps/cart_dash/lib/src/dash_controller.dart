@@ -26,6 +26,7 @@ import 'map/location_trail.dart';
 import 'map/map_tiles.dart';
 import 'map/offline/offline_maps.dart';
 import 'media/album_art.dart';
+import 'media/volume_limit.dart';
 import 'messages/message_alerts.dart';
 import 'messages/message_settings.dart';
 import 'messages/message_speech.dart';
@@ -73,6 +74,7 @@ class DashController extends ChangeNotifier {
     required this.registry,
     required this.profile,
     this.headUnit,
+    this.volumeLimit,
     this.sound,
     MediaSource? media,
     MediaSource? simMedia,
@@ -267,6 +269,10 @@ class DashController extends ChangeNotifier {
   /// The head unit Cart Dash detected at start-up (null in tests that don't
   /// set one). Read-only: shown in Settings › About.
   final HeadUnit? headUnit;
+
+  /// The owner's maximum volume over the head unit's (Sound app); null
+  /// where the unit has no volume Cart Dash can set.
+  final LimitedVolume? volumeLimit;
 
   /// The head unit's sound settings kept in line with the owner's profile
   /// (Settings › Sound); null = the unit has none.

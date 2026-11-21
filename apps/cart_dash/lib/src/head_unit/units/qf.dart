@@ -120,8 +120,13 @@ class QfHeadUnit extends HeadUnit with AndroidSystem {
 
   /// The phone is on the firmware's own Bluetooth app, not a MediaSession.
   @override
-  MediaSource? mediaSource() =>
-      QfMediaSource(volume: volume(), phoneName: _phoneBt.state);
+  MediaSource? mediaSource(
+      {HeadUnitVolume Function(HeadUnitVolume)? wrapVolume}) {
+    final v = volume();
+    return QfMediaSource(
+        volume: v == null ? null : (wrapVolume?.call(v) ?? v),
+        phoneName: _phoneBt.state);
+  }
 
   @override
   HeadUnitVolume? volume() => QfVolume();

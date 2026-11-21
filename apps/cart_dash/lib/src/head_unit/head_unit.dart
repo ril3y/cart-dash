@@ -42,6 +42,10 @@ abstract class HeadUnit {
   /// For Settings › About.
   String get displayName;
 
+  /// What the owner's volume limit is kept under: the platform and the
+  /// model, since another unit's amp clips at another level.
+  String get volumeKey => '$id:${identity.model ?? 'unknown'}';
+
   /// For Settings › About (the reversing notes): what the unit reports
   /// about itself — model, firmware build, [platformIdentity], SDK; null
   /// when it reports none of them.
@@ -89,7 +93,11 @@ abstract class HeadUnit {
   LightsInput? headlightInput() => null;
 
   /// The phone's music; null = none (NoMediaSource).
-  MediaSource? mediaSource() => null;
+  /// [wrapVolume] puts the owner's limit over the unit's volume
+  /// (LimitedVolume) before the source uses it.
+  MediaSource? mediaSource(
+          {HeadUnitVolume Function(HeadUnitVolume)? wrapVolume}) =>
+      null;
 
   /// The unit's own volume and mute; each call is a new one, owned by
   /// whoever takes it (the K706's media source takes it).
