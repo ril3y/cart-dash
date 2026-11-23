@@ -1,0 +1,126 @@
+// The relay box's USB console stuck after a USB bus suspend (BM2 on
+// TinyUSB; K706, 2026-11-22): the box stays enumerated, takes no data and
+// says nothing until a bus reset. The transport resets the USB port before
+// the next open, at most so often, and says to power-cycle the box when
+// resets go unanswered.
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:bm2_client/bm2_client.dart';
+import 'package:cart_core/cart_core.dart' show RelayDiag;
+import 'package:cart_mesh/cart_mesh.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'usb_hang_test.dart' show HangHost, HangPort;
+
+final _cmd = Uint8List.fromList('peers\r'.codeUnits);
+
+void main() {
+  final diag = <String>[];
+  setUp(() {
+    diag.clear();
+    RelayDiag.sink = diag.add;
+  });
+  tearDown(() => RelayDiag.sink = null);
+
+  /// A transport over [host] on fake time.
+  UsbNodeTransport transport(FakeAsync fa, HangHost host) => UsbNodeTransport(
+      host: host, clock: () => fa.getClock(DateTime(2026, 11, 22)).now());
+
+  void open(FakeAsync fa, UsbNodeTransport t) {
+    unawaited(t.open().catchError((Object _) {}));
+    fa.elapse(const Duration(seconds: 3));
+  }
+
+  void writeFails(FakeAsync fa, UsbNodeTransport t) {
+    unawaited(t.write(_cmd).catchError((Object _) {}));
+    fa.elapse(const Duration(seconds: 4));
+  }
+
+  test(
+      'a box that stops taking data: the next open resets its USB port, '
+      'then opens it afresh with the same line discipline', () {
+    fakeAsync((fa) {
+      final stuck = HangPort('stuck', hangWrite: true);
+      final again = HangPort('again'), fresh = HangPort('fresh');
+      final host = HangHost([stuck, again, fresh]);
+      final t = transport(fa, host);
+      open(fa, t);
+      writeFails(fa, t);
+      expect(t.pendingReset, 'Relay box stopped taking data on USB');
+      open(fa, t);
+      expect(again.calls, ['reset'], reason: 'reset, nothing else');
+      expect(fresh.calls, ['baud 115200', 'rts false', 'dtr true']);
+      expect(t.state, TransportLink.open);
+      expect(t.usbResets, 1);
+      expect(t.pendingReset, isNull);
+      expect(diag.any((l) => l.contains('USB reset #1 done')), isTrue);
+    });
+  });
+
+  test('a plain reopen (nothing wrong) never resets', () {
+    fakeAsync((fa) {
+      final host = HangHost([HangPort('a'), HangPort('b')]);
+      final t = transport(fa, host);
+      open(fa, t);
+      unawaited(t.close());
+      fa.flushMicrotasks();
+      open(fa, t);
+      expect(host.opened.expand((p) => p.calls), isNot(contains('reset')));
+      expect(t.usbResets, 0);
+    });
+  });
+
+  test('the session reports it unanswered: reset before the next open', () {
+    fakeAsync((fa) {
+      final host = HangHost([HangPort('a'), HangPort('b'), HangPort('c')]);
+      final t = transport(fa, host);
+      open(fa, t);
+      t.resetBeforeNextOpen('no answer to "peers" in 20 s');
+      unawaited(t.close());
+      fa.flushMicrotasks();
+      open(fa, t);
+      expect(host.opened[1].calls, ['reset']);
+      expect(t.usbResets, 1);
+      expect(diag.last, isNot(contains('FAILED')));
+    });
+  });
+
+  test(
+      'resets at least 30 s apart; unanswered twice: power-cycle it, '
+      'and a byte from the box clears that', () {
+    fakeAsync((fa) {
+      final host = HangHost([
+        for (var i = 0; i < 12; i++) HangPort('p$i', hangWrite: true),
+      ]);
+      final t = transport(fa, host);
+      open(fa, t);
+      writeFails(fa, t);
+      open(fa, t); // reset #1, then open
+      expect(t.usbResets, 1);
+      writeFails(fa, t);
+      open(fa, t); // within 30 s: no reset, still pending
+      expect(t.usbResets, 1);
+      expect(t.pendingReset, isNotNull);
+      writeFails(fa, t);
+      fa.elapse(const Duration(seconds: 30));
+      open(fa, t); // reset #2
+      expect(t.usbResets, 2);
+      writeFails(fa, t);
+      expect(t.lastOpenError, contains('turn the cart off and on'));
+      // Now only every 5 minutes.
+      fa.elapse(const Duration(minutes: 1));
+      open(fa, t);
+      expect(t.usbResets, 2);
+      writeFails(fa, t);
+      fa.elapse(const Duration(minutes: 5));
+      open(fa, t);
+      expect(t.usbResets, 3);
+      // The box speaks: it is answering again.
+      host.opened.last.input_.add(Uint8List.fromList('> '.codeUnits));
+      fa.flushMicrotasks();
+      expect(diag.last, contains('box answering again after 3 USB resets'));
+    });
+  });
+}

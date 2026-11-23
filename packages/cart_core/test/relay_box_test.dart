@@ -464,6 +464,103 @@ void main() {
     });
   });
 
+  group('a box that stops answering (port still open)', () {
+    test('right as it comes back: the link is re-opened, then reads resume',
+        () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        final watch = r.port.watch();
+        r.node.restart();
+        fa.elapse(const Duration(milliseconds: 100));
+        // Deaf the moment the link reads READY: the re-read never answers.
+        final sub = r.box.statusChanges.listen((st) {
+          if (st.link == 'ready') r.node.deaf = true;
+        });
+        r.settle(const Duration(seconds: 30));
+        expect(r.link(), isNot('ready'), reason: 'not READY with no answers');
+        expect(r.port.blockedReason('light.running', on: true),
+            'Relay box offline');
+        expect(r.box.session!.stalls, 1);
+        unawaited(sub.cancel());
+        r.node.deaf = false;
+        r.settle(const Duration(seconds: 60));
+        expect(r.link(), 'ready');
+        final s = r.bus.latest(Keys.accessory('light.running'));
+        expect(s!.isFresh, isTrue, reason: 'read again');
+        final from = r.node.commands.length;
+        r.settle(const Duration(seconds: 6));
+        expect(r.node.commands.skip(from).where((c) => c.contains('gpio read')),
+            isNotEmpty,
+            reason: 'polling again');
+        watch.cancel();
+        r.dispose();
+      });
+    });
+
+    test('a transport that can reset its USB port is asked to, once', () {
+      fakeAsync((fa) {
+        final node = _ResettableNode();
+        final r = Rig(fa, node: node);
+        r.node.deaf = true;
+        r.run(r.port.set('light.high_beam', on: true),
+            const Duration(seconds: 30));
+        expect(node.whys, hasLength(1));
+        expect(node.whys.single, startsWith('no answer to'));
+        expect(r.box.status.stalls, 1);
+        expect(r.box.status.usbResets, 1);
+        r.node.deaf = false;
+        r.settle(const Duration(seconds: 60));
+        expect(r.link(), 'ready');
+        r.dispose();
+      });
+    });
+
+    test(
+        'silent from the open (the line setup taken, no prompt): '
+        'reset requested, then READY once it answers', () {
+      fakeAsync((fa) {
+        final node = _ResettableNode();
+        final r = Rig(fa, node: node);
+        r.node.deaf = true;
+        r.node.restart(reenumerate: false);
+        r.settle(const Duration(seconds: 25));
+        expect(r.link(), isNot('ready'));
+        expect(node.whys, ['no prompt 20 s after opening']);
+        r.node.deaf = false;
+        r.settle(const Duration(seconds: 60));
+        expect(r.link(), 'ready');
+        r.dispose();
+      });
+    });
+
+    test('mid-session: no command waits forever', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.node.deaf = true;
+        final res = r.run(r.port.set('light.high_beam', on: true),
+            const Duration(seconds: 30));
+        expect(res.ok, isFalse);
+        expect(r.link(), isNot('ready'));
+        r.node.deaf = false;
+        r.settle(const Duration(seconds: 60));
+        expect(r.link(), 'ready');
+        expect(r.run(r.port.set('light.high_beam', on: true)).ok, isTrue);
+        r.dispose();
+      });
+    });
+  });
+
+  test('one box boot counts as one restart, not one per banner line', () {
+    fakeAsync((fa) {
+      final r = Rig(fa);
+      expect(r.box.status.reboots, 0);
+      r.node.restart(reenumerate: false);
+      r.settle(const Duration(seconds: 10));
+      expect(r.box.status.reboots, 1);
+      r.dispose();
+    });
+  });
+
   group('momentary (horn)', () {
     test('press pulses capped at maxOn; release writes 0 and cancels it', () {
       fakeAsync((fa) {
@@ -1043,4 +1140,13 @@ void main() {
       });
     });
   });
+}
+
+/// The simulated box behind a transport that can reset its USB port.
+class _ResettableNode extends FakeNode implements UsbResettable {
+  final whys = <String>[];
+  @override
+  void resetBeforeNextOpen(String why) => whys.add(why);
+  @override
+  int get usbResets => whys.length;
 }

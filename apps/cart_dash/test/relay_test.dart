@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/apps/lighting_app.dart' show LightingPane;
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/control/control_tiles.dart';
 import 'package:cart_dash/src/control/notice_center.dart';
@@ -253,8 +254,32 @@ void main() {
       for (final a in kSix.accessories) {
         expect(find.byKey(Key('lighting.stale.${a.id}')), findsOneWidget);
       }
-      expect(status(tester, 'light.high_beam'), startsWith('Off · '));
+      expect(
+          status(tester, 'light.high_beam'), startsWith('Offline\nwas off '));
       await tester.tap(tile('light.high_beam'));
+      await tester.pump();
+      expect(b.accessories.calls, isEmpty);
+      c.dispose();
+    });
+
+    testWidgets(
+        'READY but no fresh readback: says the box is not answering; '
+        'one light is a full-width row', (tester) async {
+      final b = relayBackend();
+      b.accessories.map = AccessoryMap([
+        AccessoryCatalog.config('light.running', const RelayChannel('RELAY_6'))
+      ]);
+      b.put({Keys.accessory('light.running'): true},
+          stale: {Keys.accessory('light.running')});
+      final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
+      await tester.pump();
+      expect(status(tester, 'light.running'),
+          startsWith('No answer from the relay box · was on '));
+      final pane = tester.getSize(find.byType(LightingPane));
+      expect(tester.getSize(tile('light.running')).width,
+          greaterThan(pane.width * .9),
+          reason: 'the name and the reason read in full');
+      await tester.tap(tile('light.running'));
       await tester.pump();
       expect(b.accessories.calls, isEmpty);
       c.dispose();

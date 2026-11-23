@@ -56,6 +56,13 @@ class HangPort implements UsbBoxPort {
     calls.add('close');
     return _maybeHang(hangClose);
   }
+
+  @override
+  Future<bool> reset() async {
+    closed = true;
+    calls.add('reset');
+    return true;
+  }
 }
 
 class HangHost implements UsbBoxHost {
@@ -162,17 +169,20 @@ void main() {
   test('the session reconnects after the hang: one claim, same discipline', () {
     fakeAsync((async) {
       final hung = HangPort('hung', hangWrite: true, hangClose: true);
-      final fresh = HangPort('fresh');
-      final host = HangHost([hung, fresh]);
+      final reset = HangPort('reset'), fresh = HangPort('fresh');
+      final host = HangHost([hung, reset, fresh]);
       final t = UsbNodeTransport(host: host);
       final s = NodeSession(transport: t, openPreamble: _identity);
       unawaited(s.connect());
       async.flushMicrotasks();
       expect(host.opened, [hung]);
       // The preamble write hangs; 3 s later the port is dropped and the
-      // session waits out its backoff, then opens again.
-      async.elapse(const Duration(seconds: 5));
-      expect(host.opened, [hung, fresh]);
+      // session waits out its backoff, then opens again: a box that
+      // stopped taking data has its USB port reset first, then is opened
+      // afresh.
+      async.elapse(const Duration(seconds: 7));
+      expect(host.opened, [hung, reset, fresh]);
+      expect(reset.calls, ['reset']);
       expect(hung.closed, isTrue);
       expect(host.claimed, 1, reason: 'never two claims');
       expect(t.state, TransportLink.open);

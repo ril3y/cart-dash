@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:bm2_client/bm2_client.dart';
 
 import 'console_guard.dart';
+import 'relay_diag.dart';
 
 /// The box's BLE console posture, from `ble` (spec §6.1).
 enum BlePosture {
@@ -180,7 +181,22 @@ class MeshNodeSession {
   static const int logLength = 200;
   final List<ConsoleLogLine> _log = [];
 
-  int _detaches = 0, _timeouts = 0, _reboots = 0;
+  int _detaches = 0, _timeouts = 0, _reboots = 0, _stalls = 0, _silents = 0;
+  Timer? _silentTimer;
+
+  /// An open port with no prompt from the box this long: the box is stuck
+  /// ([_silentAtOpen]). A box shows its prompt within seconds of an open,
+  /// a cold boot included.
+  static const Duration silentAfter = Duration(seconds: 20);
+  DateTime? _lastBanner;
+
+  /// Banner lines this close together are one boot.
+  static const Duration bannerSpan = Duration(seconds: 10);
+
+  /// A command (queued or in flight) unanswered this long means the box
+  /// stopped answering: the link is re-opened ([_stalled]). Far beyond a
+  /// command's own 3 s timeout plus a resync with a box that answers.
+  static const Duration stuckAfter = Duration(seconds: 20);
   SessionPhase _phase = SessionPhase.disconnected;
 
   Stream<MeshSessionEvent> get events => _events.stream;
@@ -197,6 +213,16 @@ class MeshNodeSession {
   int get timeouts => _timeouts;
   int get reboots => _reboots;
 
+  /// Times the box stopped answering and the link was re-opened: mid
+  /// session ([stuckAfter]) or at open ([silentAfter]).
+  int get stalls => _stalls + _silents;
+
+  /// USB port resets the transport did ([UsbResettable]); 0 without one.
+  int get usbResets => switch (_transport) {
+        final UsbResettable r => r.usbResets,
+        _ => 0,
+      };
+
   List<ConsoleLogLine> get log => List.unmodifiable(_log);
 
   void start() {
@@ -212,6 +238,8 @@ class MeshNodeSession {
   Future<void> stop() async {
     if (!_started) return;
     _started = false;
+    _silentTimer?.cancel();
+    _silentTimer = null;
     for (final s in _subs) {
       unawaited(s.cancel());
     }
@@ -239,17 +267,60 @@ class MeshNodeSession {
       throw const SessionNotReady('another device has the relay box');
     }
     _logLine(g.line, outbound: true);
+    final watch = Timer(stuckAfter, () => _stalled(g.line));
     try {
       return await _session.runner.run(g.line, lane: lane);
     } on CommandError catch (e) {
       if (e.abortReason == null) _timeouts++;
       rethrow;
+    } finally {
+      watch.cancel();
     }
+  }
+
+  /// The port is open but the box has shown no prompt for [silentAfter]
+  /// (the session keeps knocking forever): the same stuck console as
+  /// [_stalled], met at open (K706, 2026-11-22: after a USB suspend the
+  /// box took the line setup and the probes and never answered). Reset
+  /// the USB port, if the transport can, and open again.
+  void _silentAtOpen() {
+    _silentTimer = null;
+    if (!_started || _phase != SessionPhase.bootWait) return;
+    _silents++;
+    final why = 'no prompt ${silentAfter.inSeconds} s after opening';
+    final reset = _transport is UsbResettable;
+    _logLine('($why: ${reset ? 'resetting USB and ' : ''}re-opening the link)');
+    RelayDiag.log('silent #$_silents: $why');
+    if (_transport case final UsbResettable r) r.resetBeforeNextOpen(why);
+    unawaited(reprovision());
+  }
+
+  /// No answer to [line] for [stuckAfter], queue time included: the box
+  /// has stopped answering with its port still open (the K706 cart,
+  /// 2026-11-22: a resync that never saw a prompt left every command
+  /// queued for 13 h while the link read READY). Drop and re-open the
+  /// link: tiles say offline meanwhile, and READY again re-reads them.
+  void _stalled(String line) {
+    if (!_started || !_ready) return;
+    _stalls++;
+    final why = 'no answer to "$line" in ${stuckAfter.inSeconds} s';
+    final reset = _transport is UsbResettable;
+    _logLine('($why: ${reset ? 'resetting USB and ' : ''}re-opening the link)');
+    RelayDiag.log('stall #$_stalls: $why');
+    if (_transport case final UsbResettable r) r.resetBeforeNextOpen(why);
+    unawaited(reprovision());
   }
 
   void _onPhase(SessionPhase p) {
     final was = _phase;
     _phase = p;
+    if (p == SessionPhase.bootWait && was != SessionPhase.bootWait) {
+      _silentTimer?.cancel();
+      _silentTimer = Timer(silentAfter, _silentAtOpen);
+    } else if (p != SessionPhase.bootWait) {
+      _silentTimer?.cancel();
+      _silentTimer = null;
+    }
     switch (p) {
       case SessionPhase.reconnectWait:
         // Each failed re-open passes through here too; count the drop once.
@@ -270,6 +341,7 @@ class MeshNodeSession {
     if (_ready == ready) return;
     _ready = ready;
     if (!ready) {
+      RelayDiag.log('link lost: $why');
       if (_yielded) {
         _yielded = false;
         _emit(const YieldChanged(yielded: false));
@@ -289,6 +361,7 @@ class MeshNodeSession {
       ble: BlePosture.parse(p['ble']?.lines ?? const []),
     );
     _ready = true;
+    RelayDiag.log('ready: ${_facts!.nodeId}');
     _emit(SessionReady(_facts!));
   }
 
@@ -324,7 +397,11 @@ class MeshNodeSession {
       case PendingDmLine(:final action):
         _emit(PendingFlushed(action));
       case BootBanner():
-        _reboots++;
+        // One boot prints several banner lines: count the boot once.
+        final now = _now();
+        final last = _lastBanner;
+        _lastBanner = now;
+        if (last == null || now.difference(last) > bannerSpan) _reboots++;
       case DiagLine(tag: 'BLE'):
         _onBleLine(l.raw);
       default:

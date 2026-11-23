@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bm2_client/bm2_client.dart';
-import 'package:cart_core/cart_core.dart' show MeshConnector, OpenErrorReporter;
+import 'package:cart_core/cart_core.dart'
+    show MeshConnector, OpenErrorReporter, RelayDiag, UsbResettable;
 import 'package:cart_usb/cart_usb.dart';
 
 /// The relay box on USB: ESP32-S3 native USB (TinyUSB CDC), 0x303A:0x1001
@@ -23,16 +24,31 @@ const int kConsoleBaud = 115200;
 /// One USB device as the transport sees it.
 class UsbBoxDevice {
   const UsbBoxDevice(
-      {required this.id, required this.vid, required this.pid, this.product});
+      {required this.id,
+      required this.vid,
+      required this.pid,
+      this.product,
+      this.interfaceClasses = const []});
   final int id;
   final int vid;
   final int pid;
+
+  /// Null before the app has USB permission for it.
   final String? product;
 
+  /// Each interface's class (known without permission).
+  final List<int> interfaceClasses;
+
+  /// The ESP32-S3 ROM loader (its USB-Serial-JTAG): same VID:PID as the
+  /// box, plus a vendor-class (255) JTAG interface. Told by the interfaces
+  /// too, since the product name is hidden until permission is granted
+  /// (K706, 2026-11-23: the app opened a box in its loader and raised DTR,
+  /// which holds the boot pin low, so every reset booted the loader again).
+  bool get isRomLoader =>
+      product == kRomLoaderProduct || interfaceClasses.contains(255);
+
   bool get isRelayBox =>
-      vid == kRelayBoxVendorId &&
-      pid == kRelayBoxProductId &&
-      product != kRomLoaderProduct;
+      vid == kRelayBoxVendorId && pid == kRelayBoxProductId && !isRomLoader;
 }
 
 /// An open serial port: the few calls the transport makes.
@@ -43,6 +59,11 @@ abstract interface class UsbBoxPort {
   Future<void> setRts(bool on);
   Future<void> write(Uint8List data);
   Future<void> close();
+
+  /// A USB port reset of the device, then the port is closed: the device
+  /// re-enumerates in place and its firmware keeps running. True when the
+  /// reset was done.
+  Future<bool> reset();
 }
 
 /// The Android USB host API, behind a seam so the transport is testable
@@ -88,17 +109,81 @@ abstract interface class UsbBoxHost {
 /// whether or not the session listens, because the box's USB console
 /// blocks (and its watchdog then reboots it) when the host stops reading.
 ///
+/// **A stuck USB console is reset, not just reopened.** BM2 on TinyUSB
+/// takes a USB bus suspend (a gap in the host's frames of 3 ms or more,
+/// as when the head unit sleeps or wakes) for an unplug: the box stays
+/// enumerated with the same address and keeps its relays, but its console
+/// takes no data and says nothing until a bus reset or a power cycle.
+/// Closing and reopening the port does not bring it back (K706,
+/// 2026-11-22: reproduced with a 0.3 s suspend; a USB port reset brought
+/// it back with every relay held). So when the box stops taking data, its
+/// line setup fails, or the session reports it unanswered
+/// ([resetBeforeNextOpen]), the next open first resets the device's USB
+/// port ([UsbBoxPort.reset]). Resets are at least [minResetGap] apart;
+/// after [giveUpAfter] in a row with no answer, [lastError] says to power
+/// the box off and on, and resets slow to one per [retryResetEvery].
+/// Every step goes to [RelayDiag].
+///
 /// **No USB host.** The box shares the head unit's host port (through a
 /// hub) with the EXCAR cable. When the port lists no devices at all, the
 /// head unit has likely flipped it to device mode (the 2026-10-27 trap,
 /// `persist.sys.qf.usb.debug`); [lastOpenError] says so instead of a
 /// plain "not attached".
-class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
+class UsbNodeTransport
+    implements NodeTransport, OpenErrorReporter, UsbResettable {
   UsbNodeTransport(
       {UsbBoxHost? host,
       this.callTimeout = const Duration(seconds: 3),
-      this.writeTimeout = const Duration(seconds: 3)})
-      : _host = host ?? CartUsbBoxHost();
+      this.writeTimeout = const Duration(seconds: 3),
+      this.minResetGap = const Duration(seconds: 30),
+      this.retryResetEvery = const Duration(minutes: 5),
+      this.giveUpAfter = 2,
+      this.reenumerateWait = const Duration(milliseconds: 1500),
+      DateTime Function()? clock})
+      : _host = host ?? CartUsbBoxHost(),
+        _now = clock ?? DateTime.now;
+
+  final DateTime Function() _now;
+
+  /// USB resets at least this far apart.
+  final Duration minResetGap;
+
+  /// Once [giveUpAfter] resets in a row went unanswered: one more this
+  /// often (the box may come back; a power cycle is what the owner is told).
+  final Duration retryResetEvery;
+
+  /// Resets in a row with no byte from the box before [lastError] says to
+  /// power-cycle it.
+  final int giveUpAfter;
+
+  /// After a reset, before the device is listed and opened again.
+  final Duration reenumerateWait;
+
+  String? _resetWhy;
+  DateTime? _lastResetAt;
+  int _unanswered = 0;
+
+  @override
+  int usbResets = 0;
+
+  /// Why the next open resets the USB port first, or null.
+  String? get pendingReset => _resetWhy;
+
+  @override
+  void resetBeforeNextOpen(String why) => _resetWhy ??= why;
+
+  bool get _gaveUp => _unanswered >= giveUpAfter;
+
+  bool _mayReset() {
+    final last = _lastResetAt;
+    if (last == null) return true;
+    final since = _now().difference(last);
+    return since >= (_gaveUp ? retryResetEvery : minResetGap);
+  }
+
+  String get _powerCycle => 'Relay box not answering, even after '
+      '$usbResets USB reset${usbResets == 1 ? '' : 's'}: turn the cart off '
+      'and on to power-cycle it';
 
   final UsbBoxHost _host;
 
@@ -165,7 +250,7 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
     return _opening ??= _open().whenComplete(() => _opening = null);
   }
 
-  Future<void> _open() async {
+  Future<void> _open({bool mayReset = true}) async {
     final all = await _host.devices();
     final boxes = all.where((d) => d.isRelayBox).toList();
     if (boxes.isEmpty) {
@@ -183,11 +268,35 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
       throw OpenFailed(lastError = 'Another app has the relay box, or USB '
           'permission was denied');
     }
+    final why = _resetWhy;
+    if (mayReset && why != null && _mayReset()) {
+      _resetWhy = null;
+      usbResets++;
+      _unanswered++;
+      _lastResetAt = _now();
+      bool ok;
+      try {
+        ok = await port.reset().timeout(callTimeout * 7);
+      } on Object {
+        ok = false;
+      }
+      RelayDiag.log('USB reset #$usbResets ${ok ? 'done' : 'FAILED'} '
+          '(in a row: $_unanswered): $why');
+      _set(TransportLink.attached);
+      // The device re-enumerates in place: list and open it afresh.
+      await Future<void>.delayed(reenumerateWait);
+      return _open(mayReset: false);
+    }
     _device = device;
     _port = port;
     // Drain from the first byte: attached before any line changes.
     _reader = port.input.listen(
       (data) {
+        if (_unanswered > 0) {
+          RelayDiag.log('box answering again after $_unanswered USB '
+              'reset${_unanswered == 1 ? '' : 's'}');
+          _unanswered = 0;
+        }
         if (!_bytes.isClosed) _bytes.add(data);
       },
       onError: (Object _) => _gone('USB read failed'),
@@ -200,9 +309,13 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
     } on Object catch (e) {
       await _drop();
       _set(TransportLink.error);
-      throw OpenFailed(lastError = e is TimeoutException
+      final why = e is TimeoutException
           ? 'Relay box not answering on USB'
-          : 'USB line setup failed: $e');
+          : 'USB line setup failed: $e';
+      RelayDiag.log('open failed: $why');
+      // A box whose console is stuck refuses its line setup: reset next.
+      resetBeforeNextOpen(why);
+      throw OpenFailed(lastError = _gaveUp ? _powerCycle : why);
     }
     lastError = null;
     _set(TransportLink.open);
@@ -226,7 +339,9 @@ class UsbNodeTransport implements NodeTransport, OpenErrorReporter {
         final why = e is TimeoutException || e is UsbTimeout
             ? 'Relay box stopped taking data on USB'
             : 'USB write failed: $e';
-        lastError = why;
+        RelayDiag.log('write failed: $why');
+        resetBeforeNextOpen(why);
+        lastError = _gaveUp ? _powerCycle : why;
         _gone(why);
         throw PortGone(why);
       }
@@ -281,7 +396,12 @@ class CartUsbBoxHost implements UsbBoxHost {
   @override
   Future<List<UsbBoxDevice>> devices() async => [
         for (final d in await _usb.devices())
-          UsbBoxDevice(id: d.id, vid: d.vid, pid: d.pid, product: d.product),
+          UsbBoxDevice(
+              id: d.id,
+              vid: d.vid,
+              pid: d.pid,
+              product: d.product,
+              interfaceClasses: d.interfaceClasses),
       ];
 
   @override
@@ -311,6 +431,8 @@ class _CartPort implements UsbBoxPort {
   Future<void> write(Uint8List data) => _port.write(data);
   @override
   Future<void> close() => _port.close();
+  @override
+  Future<bool> reset() => _port.reset();
 }
 
 /// The app's relay `live` seam: hand this to `CartCore.create(meshConnector:

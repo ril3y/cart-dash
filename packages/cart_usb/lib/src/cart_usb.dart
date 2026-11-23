@@ -14,11 +14,22 @@ enum UsbPortKind {
 /// One attached USB device.
 class UsbDeviceInfo {
   const UsbDeviceInfo(
-      {required this.id, required this.vid, required this.pid, this.product});
+      {required this.id,
+      required this.vid,
+      required this.pid,
+      this.product,
+      this.interfaceClasses = const []});
   final int id;
   final int vid;
   final int pid;
+
+  /// Null until the app has USB permission for the device (Android hides
+  /// the strings before then); [interfaceClasses] are always known.
   final String? product;
+
+  /// Each interface's class, in order (2 CDC control, 10 CDC data, 255
+  /// vendor).
+  final List<int> interfaceClasses;
 
   @override
   String toString() => 'UsbDeviceInfo($id, '
@@ -140,7 +151,14 @@ class CartUsb {
               'pid': final int pid
             })
           UsbDeviceInfo(
-              id: id, vid: vid, pid: pid, product: d['product'] as String?),
+              id: id,
+              vid: vid,
+              pid: pid,
+              product: d['product'] as String?,
+              interfaceClasses: [
+                for (final c in (d['classes'] as List?) ?? const [])
+                  if (c is int) c,
+              ]),
     ];
   }
 
@@ -254,6 +272,26 @@ class CartUsbPort {
         t.write * transfers + t.slack,
         this);
   }
+
+  /// A USB port reset of the device (`USBDEVFS_RESET`), then the port is
+  /// closed: the device re-enumerates in place, its firmware keeps
+  /// running, and the owner opens it again. True when the reset was done.
+  /// Returns within [resetLimit] whatever the device does.
+  Future<bool> reset() async {
+    if (_usb._ports.remove(handle) == null || _endedWhy != null) return false;
+    _ended('usb reset');
+    try {
+      final rc = await _usb._ch
+          .invokeMethod<int>('reset', {'h': handle}).timeout(resetLimit);
+      return rc == 0;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// The native side first waits out the port's threads (each bounded by
+  /// its transfer timeout), then resets.
+  static const Duration resetLimit = Duration(seconds: 20);
 
   /// Closes the port; returns within [UsbTimeouts.close] whatever the
   /// device does.

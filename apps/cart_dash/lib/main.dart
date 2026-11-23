@@ -37,6 +37,7 @@ import 'src/messages/message_speech.dart';
 import 'src/messages/sqlite_message_store.dart';
 import 'src/miniapps/loader.dart';
 import 'src/registry.dart';
+import 'src/relay/relay_diag_file.dart';
 import 'src/relay/relay_store.dart';
 import 'src/settings.dart';
 import 'src/sky/sky_context.dart';
@@ -117,6 +118,8 @@ Future<void> main() async {
   } on Object catch (e) {
     debugPrint('no app support directory ($e); caches and logs in memory');
   }
+  // The relay box's link diagnostics, kept across restarts.
+  if (support != null) RelayDiagFile.attach(support);
 
   // Map tiles, and the offline map areas next to them.
   String? tileCache;

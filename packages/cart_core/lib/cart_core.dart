@@ -90,4 +90,5 @@ export 'src/relay/motion.dart';
 export 'src/relay/ports.dart';
 export 'src/relay/relay_box.dart'
     show MeshConnector, MemoryRelayBoxStore, RelayBoxStore;
+export 'src/relay/relay_diag.dart' show RelayDiag, UsbResettable;
 export 'src/source_mode.dart';

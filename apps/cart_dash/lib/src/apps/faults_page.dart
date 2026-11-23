@@ -9,6 +9,13 @@ import '../faults/fault_log.dart';
 import '../format.dart';
 import '../shell/pane.dart';
 
+/// A snapshot under this fraction of the resting voltage while current
+/// flows is the supply dropping out, not a sag (fault details).
+const double kDropoutFraction = .5;
+
+/// Records this soon after a dropout belong to the same event.
+const Duration kDropoutWindow = Duration(seconds: 10);
+
 /// Settings › Faults: active faults and alarms, then the controller's
 /// stored history (cached, read again automatically on connect and when a
 /// new fault appears). Tapping any of them opens [FaultDetail]: what it
@@ -465,17 +472,47 @@ class FaultDetail extends StatelessWidget {
     if (s.packAmps < 20) return null;
     final (rest, from) = _restVolts(e, context);
     if (rest == null) return null;
+    final amps = s.packAmps.toStringAsFixed(0);
+    if (s.packVolts < rest * kDropoutFraction) {
+      // Near zero while current flows is no sag: no pack does that while
+      // delivering 150 A (the K706 cart's 0.87 V @ 157.5 A, 74:52:39).
+      return 'From ${rest.toStringAsFixed(1)} V resting ($from) to '
+          '${s.packVolts.toStringAsFixed(2)} V at $amps A. That is not a '
+          'voltage sag: a pack cannot fall that far while it delivers '
+          'current. Its supply to the controller dropped out under load: '
+          "the battery's BMS cutting off, a main fuse or disconnect "
+          'opening, or a main cable losing contact.';
+    }
+    final after = _afterDropout(e, rest);
+    if (after != null) {
+      return '${after.$1} s after a dropout to '
+          '${after.$2.toStringAsFixed(2)} V: the same event, with the '
+          'supply still coming back, so no resistance can be read from it.';
+    }
     final r = s.resistanceOhms(rest);
     if (r == null) return null;
     final mohm = r * 1000;
     return 'From ${rest.toStringAsFixed(1)} V resting ($from) to '
-        '${s.packVolts.toStringAsFixed(2)} V at '
-        '${s.packAmps.toStringAsFixed(0)} A: a drop of '
+        '${s.packVolts.toStringAsFixed(2)} V at $amps A: a drop of '
         '${(rest - s.packVolts).toStringAsFixed(1)} V, about '
         '${mohm.toStringAsFixed(0)} mΩ across the pack and its cables. '
         'A healthy pack with good connections is roughly 30–40 mΩ; much '
         'higher points to a weak battery or a loose or corroded '
         'connection. A partly discharged pack also reads higher.';
+  }
+
+  /// A record at most [kDropoutWindow] before [e] that read a dropout:
+  /// (seconds before, its voltage).
+  (int, double)? _afterDropout(FaultHistoryEntry e, double rest) {
+    final h = log.history;
+    for (final o in [...?h?.faults, ...?h?.alarms]) {
+      final os = o.snapshot;
+      if (identical(o, e) || os == null || os.packAmps < 20) continue;
+      final dt = e.runtimeSeconds - o.runtimeSeconds;
+      if (dt < 0 || dt > kDropoutWindow.inSeconds) continue;
+      if (os.packVolts < rest * kDropoutFraction) return (dt, os.packVolts);
+    }
+    return null;
   }
 
   /// A resting pack voltage near [e]: the latest earlier record in the

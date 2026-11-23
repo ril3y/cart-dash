@@ -34,6 +34,13 @@ android {
         versionName = flutter.versionName
     }
 
+    // UsbReset (src/main/cpp): the USB port reset for the relay box.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

@@ -225,11 +225,17 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
       Expanded(
         child: LayoutBuilder(builder: (context, c) {
           const gap = 12.0;
-          final cols = c.maxWidth < 520 ? 2 : 3;
+          // One or two lights: full-width rows, so the name and why a
+          // tile can't be tapped read in full (a third-width tile cut
+          // "Running lights" and its status short).
+          final rowsOnly = tiles.length <= 2;
+          final cols = rowsOnly ? 1 : (c.maxWidth < 520 ? 2 : 3);
           final rows = (tiles.length / cols).ceil().clamp(1, 3);
           final w = (c.maxWidth - gap * (cols - 1)) / cols;
-          final h = math.max(
-              120.0, math.min(170.0, (c.maxHeight - gap * (rows - 1)) / rows));
+          final h = rowsOnly
+              ? 104.0
+              : math.max(120.0,
+                  math.min(170.0, (c.maxHeight - gap * (rows - 1)) / rows));
           return SingleChildScrollView(
             child: Wrap(spacing: gap, runSpacing: gap, children: [
               for (final a in tiles)
@@ -240,6 +246,7 @@ class _AccessoryGridState extends State<_AccessoryGrid> {
                     key: Key('lighting.tile.${a.id}'),
                     config: a,
                     port: port,
+                    row: rowsOnly,
                   ),
                 ),
             ]),
@@ -626,8 +633,21 @@ class _AccessoryTileState extends State<AccessoryTile>
     if (unavailable) {
       status = why;
     } else if (stale) {
+      // Why it can't be tapped first, then the last reading: a link that
+      // reads READY with no fresh readback is the box not answering.
       final age = context.dash.now().difference(sig.timestamp);
-      status = '${on ?? false ? 'On' : 'Off'} · ${_age(age)} ago';
+      final was = 'was ${on ?? false ? 'on' : 'off'} ${_age(age)} ago';
+      if (widget.row) {
+        // Full width: the whole reason on one line.
+        final reason = offline
+            ? (why ?? 'Relay box offline')
+            : 'No answer from the relay box';
+        status = '$reason · $was';
+      } else {
+        // A grid tile: two short lines (the header has the full reason).
+        status = '${offline ? 'Offline' : 'No answer'}\n$was';
+      }
+      statusColor = p.warn;
     } else if (offline) {
       status = 'Offline';
     } else if (_phase == _Phase.pending) {
@@ -668,13 +688,18 @@ class _AccessoryTileState extends State<AccessoryTile>
             ? Icon(Icons.touch_app_rounded,
                 size: 22, color: lit ? fg : p.textDim)
             : null;
-    final label = Text(a.label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: t.label.copyWith(
-            color: stale ? p.textDim : fg,
-            fontWeight: FontWeight.w700,
-            fontSize: small ? 18 : 22));
+    // A long name in a third-width tile shrinks to fit rather than being
+    // cut ("Running lig…").
+    final label = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(a.label,
+          maxLines: 1,
+          style: t.label.copyWith(
+              color: stale ? p.textDim : fg,
+              fontWeight: FontWeight.w700,
+              fontSize: small ? 18 : 22)),
+    );
     final statusLine = Text(status,
         key: Key('lighting.status.$_id'),
         // Two lines fit only without a chip under them.
