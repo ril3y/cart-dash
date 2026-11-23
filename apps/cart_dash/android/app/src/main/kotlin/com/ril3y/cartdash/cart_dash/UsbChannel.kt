@@ -58,7 +58,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Methods: `devices` -> [{id, vid, pid, product}]; `open {id, kind: cdc|ftdi,
  * controlMs}` -> handle (null: refused); `lineCoding {h, baud}`; `lines {h,
- * dtr?, rts?}`; `write {h, data, timeoutMs}`; `close {h}`.
+ * dtr?, rts?}`; `write {h, data, timeoutMs}`; `close {h}`; `reset {h}` -> 0 or
+ * -errno (a USB port reset, then the port is closed).
  * Events (`cartdash/usb/events`): {t: data, h, b}, {t: closed, h, why},
  * {t: attach|detach, id}.
  */
@@ -173,6 +174,7 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
                         closePort(p, "closed")
                         result.success(null)
                     }
+                    "reset" -> resetPort(p, result)
                     else -> result.notImplemented()
                 }
             }
@@ -185,7 +187,12 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
         } catch (_: SecurityException) {
             null
         }
-        mapOf("id" to d.deviceId, "vid" to d.vendorId, "pid" to d.productId, "product" to product)
+        // Interface classes need no permission (the product name does): they
+        // tell the relay box from the ESP32-S3 ROM loader (which adds a
+        // vendor-class JTAG interface) before the permission is granted.
+        val classes = (0 until d.interfaceCount).map { d.getInterface(it).interfaceClass }
+        mapOf("id" to d.deviceId, "vid" to d.vendorId, "pid" to d.productId,
+            "product" to product, "classes" to classes)
     }
 
     private fun open(id: Int, kind: String, controlMs: Int, result: MethodChannel.Result) {
@@ -274,6 +281,37 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
         p.stop()
         emit(mapOf("t" to "closed", "h" to p.handle, "why" to why))
         worker.execute { p.release() }
+    }
+
+    /**
+     * A USB port reset of [p]'s device (`USBDEVFS_RESET`, [UsbReset]), then
+     * the port is closed (`why: usb reset`): the reset drops every interface
+     * claim, so the owner reopens. Answers 0 or a negative errno. The
+     * device re-enumerates in place and its firmware keeps running (the
+     * relay box keeps its relays).
+     */
+    private fun resetPort(p: Port, result: MethodChannel.Result) {
+        if (ports.remove(p.handle) == null) {
+            result.success(-1)
+            return
+        }
+        p.stop()
+        worker.execute {
+            var rc = -1
+            p.release {
+                rc = try {
+                    UsbReset.reset(it)
+                } catch (e: Throwable) {
+                    Log.w(TAG, "USB reset of ${p.device.deviceName} failed", e)
+                    -1
+                }
+            }
+            Log.i(TAG, "port ${p.handle} (${p.device.deviceName}): USB reset rc=$rc")
+            main.post {
+                emit(mapOf("t" to "closed", "h" to p.handle, "why" to "usb reset"))
+                result.success(rc)
+            }
+        }
     }
 
     internal fun data(p: Port, bytes: ByteArray) =
@@ -410,14 +448,16 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
             ioThread.shutdown()
         }
 
-        /** Waits out the threads (each bounded by its transfer timeout), then
-         *  releases the device. Worker thread only. */
-        fun release() {
+        /** Waits out the threads (each bounded by its transfer timeout), runs
+         *  [beforeClose] with the connection's file descriptor (the USB
+         *  reset), then releases the device. Worker thread only. */
+        fun release(beforeClose: ((Int) -> Unit)? = null) {
             try {
                 reader?.join((READ_MS * 3).toLong())
                 ioThread.awaitTermination(15, TimeUnit.SECONDS)
             } catch (_: InterruptedException) {
             }
+            beforeClose?.invoke(conn.fileDescriptor)
             for (i in claimed) {
                 try {
                     conn.releaseInterface(i)

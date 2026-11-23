@@ -42,6 +42,13 @@ class _DeadPort implements UsbBoxPort {
     closed = true;
     return _never;
   }
+
+  /// Even a USB reset gets no answer (a box frozen whole).
+  @override
+  Future<bool> reset() {
+    closed = true;
+    return Completer<bool>().future;
+  }
 }
 
 class _DeadHost implements UsbBoxHost {

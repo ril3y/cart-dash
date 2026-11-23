@@ -317,6 +317,8 @@ class RelayStatus {
     this.detaches = 0,
     this.timeouts = 0,
     this.reboots = 0,
+    this.stalls = 0,
+    this.usbResets = 0,
     this.since,
   });
 
@@ -346,6 +348,10 @@ class RelayStatus {
   final Set<String> missingRoles;
   final List<BoxController> controllers;
   final int detaches, timeouts, reboots;
+
+  /// Times the box stopped answering with its port open, and the USB port
+  /// resets that followed (BM2's console stuck after a USB suspend).
+  final int stalls, usbResets;
 
   /// When [link] last changed.
   final DateTime? since;

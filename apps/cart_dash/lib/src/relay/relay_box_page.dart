@@ -598,11 +598,16 @@ class _StatusCard extends StatelessWidget {
               (s.missingRoles.toList()..sort()).join(', '),
               color: p.warn,
             ),
-          if (s.detaches + s.timeouts + s.reboots > 0)
+          if (s.detaches + s.timeouts + s.reboots + s.stalls + s.usbResets > 0)
             row(
               'Since key-on',
-              '${s.detaches} drops · ${s.timeouts} timeouts · '
-                  '${s.reboots} restarts',
+              [
+                _count(s.detaches, 'drop'),
+                _count(s.timeouts, 'timeout'),
+                _count(s.reboots, 'restart'),
+                if (s.stalls > 0) _count(s.stalls, 'stall'),
+                if (s.usbResets > 0) _count(s.usbResets, 'USB reset'),
+              ].join(' · '),
             ),
           if (s.bleOpen)
             Padding(
@@ -1172,3 +1177,6 @@ class _ConsoleLog extends StatelessWidget {
     );
   }
 }
+
+/// "1 drop", "2 drops".
+String _count(int n, String what) => '$n $what${n == 1 ? '' : 's'}';

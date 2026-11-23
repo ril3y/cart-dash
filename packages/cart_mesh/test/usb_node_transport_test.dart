@@ -28,6 +28,13 @@ class FakePort implements UsbBoxPort {
     closed = true;
     calls.add('close');
   }
+
+  @override
+  Future<bool> reset() async {
+    closed = true;
+    calls.add('reset');
+    return true;
+  }
 }
 
 class FakeHost implements UsbBoxHost {
@@ -53,6 +60,21 @@ const box = UsbBoxDevice(
     id: 7, vid: 0x303A, pid: 0x1001, product: 'Heltec WiFi LoRa 32 (V3)');
 
 void main() {
+  test('the ROM loader is never the relay box, even before permission', () {
+    const box = UsbBoxDevice(
+        id: 1, vid: 0x303A, pid: 0x1001, interfaceClasses: [2, 10]);
+    const loaderNamed = UsbBoxDevice(
+        id: 2, vid: 0x303A, pid: 0x1001, product: 'USB JTAG/serial debug unit');
+    // Before USB permission Android gives no product name: the loader's
+    // vendor-class JTAG interface still gives it away.
+    const loaderUnnamed = UsbBoxDevice(
+        id: 3, vid: 0x303A, pid: 0x1001, interfaceClasses: [2, 10, 255]);
+    expect(box.isRelayBox, isTrue);
+    expect(loaderNamed.isRelayBox, isFalse);
+    expect(loaderUnnamed.isRelayBox, isFalse);
+    expect(loaderUnnamed.isRomLoader, isTrue);
+  });
+
   test('line discipline: RTS low then DTR high, once; never 1200 baud',
       () async {
     final host = FakeHost([box]);

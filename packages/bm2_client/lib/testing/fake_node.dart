@@ -185,6 +185,10 @@ class FakeNode implements NodeTransport {
   /// Detach after this many more bytes have been written (mid-command).
   int? detachAfterBytes;
 
+  /// The box stops answering while its USB port stays open (a wedged
+  /// console): writes are taken and dropped, nothing comes back.
+  bool deaf = false;
+
   bool json = false;
   String logLevel = 'info';
 
@@ -268,7 +272,7 @@ class FakeNode implements NodeTransport {
         detachAfterBytes = left - 1;
       }
       written.add(b);
-      _consume(b);
+      if (!deaf) _consume(b);
     }
   }
 

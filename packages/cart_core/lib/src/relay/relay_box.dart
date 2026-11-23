@@ -458,6 +458,8 @@ class RelayBox implements RelayBoxGate, BoxAdminPort {
       detaches: s?.detaches ?? 0,
       timeouts: s?.timeouts ?? 0,
       reboots: s?.reboots ?? 0,
+      stalls: s?.stalls ?? 0,
+      usbResets: s?.usbResets ?? 0,
       since: _linkSince,
     );
   }
