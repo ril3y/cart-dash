@@ -210,4 +210,57 @@ void main() {
     await tester.pump(const Duration(seconds: 3)); // the on-connect read
     c.dispose();
   });
+
+  testWidgets('a reading near 0 V under load is a dropout, not a sag',
+      (tester) async {
+    FaultHistoryEntry uv(int order, int t, double v, double a, double rpm) =>
+        FaultHistoryEntry(
+            alarm: false,
+            order: order,
+            slot: order,
+            code: 17,
+            subcode: 1,
+            runtimeSeconds: t,
+            mcState: 6,
+            snapshot: FaultSnapshot(
+                packVolts: v,
+                packAmps: a,
+                motorRpm: rpm,
+                motorAmps: 83,
+                motorTempC: 30,
+                igbtTempC: 31),
+            info: kCatalog[17]);
+    // The K706 cart's pair at 74:52:39 and 3 s later.
+    final h = FaultHistoryView(
+        readAt: kNow,
+        faults: [
+          uv(0, 269559, 0.87, 157.5, 69),
+          uv(1, 269562, 30.2, 77.2, -216)
+        ],
+        alarms: const [],
+        table: 'TFW-P0301');
+    final b = FakeBackend(config: _live, values: parked(), history: h);
+    final c = await pumpDash(tester, controllerFor(b, app: 'builtin.settings'));
+    await c.faultLog.read();
+    await tester.tap(find.byKey(const Key('settings.page.faults')));
+    await settle(tester);
+    Future<String> sagOf(String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await settle(tester);
+      final s =
+          tester.widget<Text>(find.byKey(const Key('fault.detail.sag'))).data!;
+      await tester.tap(find.byKey(const Key('pane.back')));
+      await settle(tester);
+      return s;
+    }
+
+    final first = await sagOf('faults.history.f0');
+    expect(first, contains('not a voltage sag'));
+    expect(first, isNot(contains('mΩ')));
+    final second = await sagOf('faults.history.f1');
+    expect(second, startsWith('3 s after a dropout to 0.87 V'));
+    expect(second, isNot(contains('mΩ')));
+    await tester.pump(const Duration(seconds: 3));
+    c.dispose();
+  });
 }
