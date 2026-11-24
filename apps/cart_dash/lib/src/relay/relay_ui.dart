@@ -68,6 +68,9 @@ RelayGlyphTone? relayGlyphTone(RelayStatus s, Signal? link, DateTime now) {
 String? relayHeadline(String? link, {String? detail}) => switch (link) {
       'offline' when detail?.startsWith('No USB host') ?? false =>
         'No USB host',
+      'offline'
+          when detail?.startsWith(RelayStatus.headUnitUsbStuck) ?? false =>
+        'Head unit USB stuck · Restart the head unit',
       'offline' => 'Relay box not connected',
       'yielded' => 'Another device has the relay box',
       'unbound' => 'Relay box not in use',

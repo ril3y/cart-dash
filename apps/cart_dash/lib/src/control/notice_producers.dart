@@ -276,6 +276,23 @@ class NoticeProducers {
     } else {
       center.unstick('relay.nousbhost');
     }
+    // The box is attached but nothing comes back, even after USB resets:
+    // the head unit's USB host (UsbNodeTransport says why).
+    if (s.link == 'offline' && s.usbHostStuck) {
+      center.post(
+          kind: 'relay',
+          severity: NoticeSeverity.attention,
+          title: RelayStatus.headUnitUsbStuck,
+          body: 'The relay box is connected but nothing comes back through '
+              "the head unit's USB. Restart the head unit; the lights stay "
+              'as they are meanwhile. If that does not help, turn the cart '
+              'off and on.',
+          route: _relayRoute,
+          sticky: true,
+          dedupeKey: 'relay.usbhoststuck');
+    } else {
+      center.unstick('relay.usbhoststuck');
+    }
     if (s.bleOpen != _bleOpen) {
       _bleOpen = s.bleOpen;
       if (s.bleOpen) {

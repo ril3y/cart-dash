@@ -357,6 +357,14 @@ class RelayStatus {
   final DateTime? since;
 
   bool get bleOpen => ble == BlePosture.open;
+
+  /// How a transport's [detail] starts when the box is attached but nothing
+  /// comes back through the head unit's USB, even after USB resets.
+  static const String headUnitUsbStuck = 'Head unit USB stuck';
+
+  /// [detail] says the head unit's USB is stuck ([headUnitUsbStuck]).
+  bool get usbHostStuck => detail?.startsWith(headUnitUsbStuck) ?? false;
+
   Iterable<BoxController> get unknownControllers =>
       controllers.where((c) => !c.ours);
 }
