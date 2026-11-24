@@ -1,13 +1,14 @@
 // The relay box's USB console stuck after a USB bus suspend (BM2 on
 // TinyUSB; K706, 2026-11-22): the box stays enumerated, takes no data and
 // says nothing until a bus reset. The transport resets the USB port before
-// the next open, at most so often, and says to power-cycle the box when
-// resets go unanswered.
+// the next open, at most so often. When resets go unanswered it says the
+// head unit's USB is stuck (K706, 2026-11-23: a head-unit restart alone
+// brought a silent box back; the box never lost power).
 import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bm2_client/bm2_client.dart';
-import 'package:cart_core/cart_core.dart' show RelayDiag;
+import 'package:cart_core/cart_core.dart' show RelayDiag, RelayStatus;
 import 'package:cart_mesh/cart_mesh.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,7 +89,7 @@ void main() {
   });
 
   test(
-      'resets at least 30 s apart; unanswered twice: power-cycle it, '
+      'resets at least 30 s apart; unanswered twice: head unit USB stuck, '
       'and a byte from the box clears that', () {
     fakeAsync((fa) {
       final host = HangHost([
@@ -108,7 +109,8 @@ void main() {
       open(fa, t); // reset #2
       expect(t.usbResets, 2);
       writeFails(fa, t);
-      expect(t.lastOpenError, contains('turn the cart off and on'));
+      expect(t.lastOpenError, startsWith(RelayStatus.headUnitUsbStuck));
+      expect(t.lastOpenError, contains('Restart the head unit'));
       // Now only every 5 minutes.
       fa.elapse(const Duration(minutes: 1));
       open(fa, t);
@@ -121,6 +123,42 @@ void main() {
       host.opened.last.input_.add(Uint8List.fromList('> '.codeUnits));
       fa.flushMicrotasks();
       expect(diag.last, contains('box answering again after 3 USB resets'));
+      expect(t.lastOpenError, isNull);
+    });
+  });
+
+  test(
+      'a box that opens fine but never answers (the head unit\'s USB stuck): '
+      'after two unanswered resets every open says so, until a byte comes', () {
+    fakeAsync((fa) {
+      final host = HangHost([for (var i = 0; i < 8; i++) HangPort('p$i')]);
+      final t = transport(fa, host);
+      // What the session does when no prompt comes 20 s after opening.
+      void silent() {
+        t.resetBeforeNextOpen('no prompt 20 s after opening');
+        unawaited(t.close());
+        fa.flushMicrotasks();
+      }
+
+      open(fa, t);
+      silent();
+      open(fa, t); // reset #1
+      expect(t.state, TransportLink.open);
+      expect(t.lastOpenError, isNull, reason: 'one reset may still fix it');
+      fa.elapse(const Duration(seconds: 30));
+      silent();
+      open(fa, t); // reset #2: still nothing back
+      expect(t.usbResets, 2);
+      expect(t.state, TransportLink.open);
+      expect(t.lastOpenError, startsWith(RelayStatus.headUnitUsbStuck));
+      expect(t.lastOpenError, contains('2 USB resets'));
+      silent();
+      open(fa, t); // within 5 min: plain reopen, the message stays
+      expect(t.usbResets, 2);
+      expect(t.lastOpenError, startsWith(RelayStatus.headUnitUsbStuck));
+      host.opened.last.input_.add(Uint8List.fromList('> '.codeUnits));
+      fa.flushMicrotasks();
+      expect(t.lastOpenError, isNull);
     });
   });
 }

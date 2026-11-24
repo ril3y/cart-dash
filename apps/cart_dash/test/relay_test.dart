@@ -811,6 +811,31 @@ void main() {
       expect(c.notices.notices.first.title, 'No USB host');
       c.dispose();
     });
+
+    testWidgets(
+        'head unit USB stuck: the Lighting header and a sticky notice say to '
+        'restart the head unit', (tester) async {
+      final b = relayBackend(
+          values: {Keys.relayLink: 'offline'},
+          status: const RelayStatus(
+              mode: 'live',
+              link: 'offline',
+              transport: 'usb',
+              usbResets: 2,
+              detail: 'Head unit USB stuck: the relay box is connected but '
+                  'nothing comes back, even after 2 USB resets. Restart the '
+                  'head unit (the relays hold meanwhile); if that does not '
+                  'help, turn the cart off and on'));
+      final c = await pumpDash(tester, controllerFor(b, app: kLightingAppId));
+      expect(
+          tester.widget<Text>(find.byKey(const Key('lighting.headline'))).data,
+          'Head unit USB stuck · Restart the head unit');
+      final n = c.notices.notices
+          .firstWhere((n) => n.title == RelayStatus.headUnitUsbStuck);
+      expect(n.body, contains('Restart the head unit'));
+      expect(n.sticky, isTrue);
+      c.dispose();
+    });
   });
 
   group('status-bar glyph', () {

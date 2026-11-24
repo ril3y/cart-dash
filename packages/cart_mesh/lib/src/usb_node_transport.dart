@@ -3,7 +3,12 @@ import 'dart:typed_data';
 
 import 'package:bm2_client/bm2_client.dart';
 import 'package:cart_core/cart_core.dart'
-    show MeshConnector, OpenErrorReporter, RelayDiag, UsbResettable;
+    show
+        MeshConnector,
+        OpenErrorReporter,
+        RelayDiag,
+        RelayStatus,
+        UsbResettable;
 import 'package:cart_usb/cart_usb.dart';
 
 /// The relay box on USB: ESP32-S3 native USB (TinyUSB CDC), 0x303A:0x1001
@@ -120,9 +125,20 @@ abstract interface class UsbBoxHost {
 /// line setup fails, or the session reports it unanswered
 /// ([resetBeforeNextOpen]), the next open first resets the device's USB
 /// port ([UsbBoxPort.reset]). Resets are at least [minResetGap] apart;
-/// after [giveUpAfter] in a row with no answer, [lastError] says to power
-/// the box off and on, and resets slow to one per [retryResetEvery].
+/// after [giveUpAfter] in a row with no answer, resets slow to one per
+/// [retryResetEvery] and [lastError] says the head unit's USB is stuck
+/// ([RelayStatus.headUnitUsbStuck]), until the box's first byte back.
 /// Every step goes to [RelayDiag].
+///
+/// **Why "head unit" once USB resets fail.** The box stays enumerated,
+/// takes its line setup and its writes, and sends nothing back: on the
+/// K706 that has been the head unit's USB host every time it was tested,
+/// not the box. 2026-11-23: the box sat silent through 110 USB resets and
+/// two chip reboots; a head-unit restart alone brought it back in 4 s,
+/// and a mark left in the box's RTC memory showed it never lost power
+/// (it runs off the cart's 12 V). So the owner is told to restart the head
+/// unit, and to turn the cart off and on only if that does not help (a box
+/// that is itself hung needs its power cycled).
 ///
 /// **No USB host.** The box shares the head unit's host port (through a
 /// hub) with the EXCAR cable. When the port lists no devices at all, the
@@ -149,11 +165,11 @@ class UsbNodeTransport
   final Duration minResetGap;
 
   /// Once [giveUpAfter] resets in a row went unanswered: one more this
-  /// often (the box may come back; a power cycle is what the owner is told).
+  /// often (the box may come back on its own).
   final Duration retryResetEvery;
 
-  /// Resets in a row with no byte from the box before [lastError] says to
-  /// power-cycle it.
+  /// Resets in a row with no byte from the box before [lastError] says the
+  /// head unit's USB is stuck.
   final int giveUpAfter;
 
   /// After a reset, before the device is listed and opened again.
@@ -181,9 +197,11 @@ class UsbNodeTransport
     return since >= (_gaveUp ? retryResetEvery : minResetGap);
   }
 
-  String get _powerCycle => 'Relay box not answering, even after '
-      '$usbResets USB reset${usbResets == 1 ? '' : 's'}: turn the cart off '
-      'and on to power-cycle it';
+  String get _hostStuck => '${RelayStatus.headUnitUsbStuck}: the relay box '
+      'is connected '
+      'but nothing comes back, even after $usbResets USB '
+      'reset${usbResets == 1 ? '' : 's'}. Restart the head unit (the relays '
+      'hold meanwhile); if that does not help, turn the cart off and on';
 
   final UsbBoxHost _host;
 
@@ -296,6 +314,7 @@ class UsbNodeTransport
           RelayDiag.log('box answering again after $_unanswered USB '
               'reset${_unanswered == 1 ? '' : 's'}');
           _unanswered = 0;
+          lastError = null;
         }
         if (!_bytes.isClosed) _bytes.add(data);
       },
@@ -315,9 +334,11 @@ class UsbNodeTransport
       RelayDiag.log('open failed: $why');
       // A box whose console is stuck refuses its line setup: reset next.
       resetBeforeNextOpen(why);
-      throw OpenFailed(lastError = _gaveUp ? _powerCycle : why);
+      throw OpenFailed(lastError = _gaveUp ? _hostStuck : why);
     }
-    lastError = null;
+    // The port opens fine while the head unit's USB is stuck (only nothing
+    // comes back): keep saying so until the box's first byte.
+    lastError = _gaveUp ? _hostStuck : null;
     _set(TransportLink.open);
   }
 
@@ -341,7 +362,7 @@ class UsbNodeTransport
             : 'USB write failed: $e';
         RelayDiag.log('write failed: $why');
         resetBeforeNextOpen(why);
-        lastError = _gaveUp ? _powerCycle : why;
+        lastError = _gaveUp ? _hostStuck : why;
         _gone(why);
         throw PortGone(why);
       }
