@@ -184,6 +184,7 @@ void main() {
   // gear/battery, so they still showed the full stage beside the pane.)
   for (final tab in [
     ControllerTab.live,
+    ControllerTab.mode,
     ControllerTab.power,
     ControllerTab.settings
   ]) {
@@ -204,6 +205,11 @@ void main() {
             })
           ..settingsReadout = sampleSettings()
           ..liveReadout = sampleLive();
+        if (tab == ControllerTab.mode) {
+          // A writable controller in Standard (the drive-mode buttons on).
+          b.driveModes = DriveModeService(
+              GoldenTuningIo(), MemoryTuningBaselineStore(durable: true));
+        }
         final c = controllerFor(b,
             app: 'builtin.controller',
             theme: night ? ThemeChoice.auto : ThemeChoice.day);
@@ -221,8 +227,11 @@ void main() {
         if (tab != ControllerTab.live) {
           await tester.tap(find.descendant(
               of: find.byKey(const Key('controller.tabs')),
-              matching: find
-                  .text(tab == ControllerTab.power ? 'Power' : 'Settings')));
+              matching: find.text(switch (tab) {
+                ControllerTab.mode => 'Mode',
+                ControllerTab.power => 'Power',
+                _ => 'Settings',
+              })));
           await settle(tester);
         }
         await tester.pump(const Duration(milliseconds: 50));

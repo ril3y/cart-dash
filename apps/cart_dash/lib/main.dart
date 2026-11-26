@@ -21,7 +21,10 @@ import 'src/builtins.dart';
 import 'src/cart_profile.dart';
 import 'src/control/notice_center.dart';
 import 'src/controller/controller_store.dart';
+import 'src/controller/controller_writes.dart';
 import 'src/controller/launch_capture_file.dart';
+import 'src/controller/probe_command_file.dart';
+import 'src/controller/tuning_baseline_file.dart';
 import 'src/dash_controller.dart';
 import 'src/faults/fault_log.dart';
 import 'src/head_unit/audio/sound_sync.dart';
@@ -188,6 +191,7 @@ Future<void> main() async {
       chosenName: settings.chargerName,
       onChosen: settings.setCharger)
     ..watchAdapter();
+  final tuningStore = support == null ? null : TuningBaselineFile(support);
   DashBackend make(SourceConfig c) => makeBackend(c, assets,
       charger: chargerBle.connector,
       serial: unit.controllerTransport(),
@@ -203,7 +207,8 @@ Future<void> main() async {
       // keeps its own toggle.
       lights: c.excar == SourceMode.sim ? null : sensedLights.input,
       // The simulated box's traffic never reaches the real history.
-      messages: c.relay == RelayMode.live ? messages : MemoryMessageStore());
+      messages: c.relay == RelayMode.live ? messages : MemoryMessageStore(),
+      tuningStore: tuningStore);
   // Where the cart is wired to the unit (QF), default to live
   // hardware (the controller over USB, the charger over BLE); elsewhere the
   // simulator. A saved choice in Settings and any --dart-define source
@@ -260,6 +265,11 @@ Future<void> main() async {
     // The head unit's Home key does what the rail's Home icon does.
     homeKey: (HomeKey.instance..attach()).presses,
   );
+  // The parked-test probe's one-shot operator command (section 13): only
+  // in a build with both write gates.
+  if (kProbeTest && support != null) {
+    ProbeCommandFile.attach(support, () => controller.probeDriveModes);
+  }
   runApp(DashApp(
     controller: controller,
   ));
@@ -280,7 +290,8 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
     MeshConnector? mesh,
     RelayBoxStore? relayStore,
     LightsInput? lights,
-    MessageStore? messages}) {
+    MessageStore? messages,
+    TuningBaselineStore? tuningStore}) {
   if (c.excar == SourceMode.replay) {
     throw UnsupportedError('Controller replay: captures are not bundled '
         'in the app yet (use dart run tool/watch_bus.dart for replay)');
@@ -306,7 +317,13 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
       meshConnector: mesh,
       relayStore: relayStore,
       lights: lights,
-      messageStore: messages);
+      messageStore: messages,
+      // Drive-mode writes exist only in a build made with
+      // --dart-define=CARTDASH_CONTROLLER_WRITES=true, and only on the real
+      // controller.
+      controllerWrites: kControllerWrites && c.excar == SourceMode.live,
+      probeTest: kProbeTest && c.excar == SourceMode.live,
+      tuningStore: c.excar == SourceMode.live ? tuningStore : null);
 }
 
 /// Discovers drop-in mini-apps (slice 1: at startup only; hot re-scan on a

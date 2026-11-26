@@ -137,6 +137,20 @@ class FakeBackend implements DashBackend {
     return mesh;
   }
 
+  bool _modesClaimed = false;
+
+  /// A drive-mode service; by default over a controller that is never
+  /// connected (tests may replace it before pumping).
+  DriveModeService driveModes =
+      DriveModeService(NoTuningIo(), MemoryTuningBaselineStore(durable: true));
+
+  @override
+  DriveModeService claimDriveModes() {
+    if (_modesClaimed) throw StateError('drive modes already claimed');
+    _modesClaimed = true;
+    return driveModes;
+  }
+
   @override
   BoxAdminPort claimBoxAdmin() {
     if (_adminClaimed) throw StateError('box admin already claimed');
@@ -1133,3 +1147,45 @@ final kSix = AccessoryMap([
   ])
     AccessoryCatalog.config(id, RelayChannel(role)).copyWith(activeLow: false),
 ]);
+
+/// A drive-mode controller for goldens and page tests: the reference tune
+/// on the supported controller, every interlock satisfied unless changed.
+class GoldenTuningIo implements TuningIo {
+  TuningVector vector = kOwnerControllerProfile.reference;
+  bool? park = true;
+  bool? forward = false, reverse = false;
+  String token = 'golden-1';
+  String? unavailable;
+  final writes = <String>[];
+  @override
+  TuningSession? get session =>
+      TuningSession(this, 1, kOwnerControllerProfile.key, token);
+  @override
+  String? writeUnavailable(TuningSession s) => unavailable;
+  @override
+  Future<TuningSnapshot> read(TuningSession s) async => TuningSnapshot(
+        session: s,
+        vector: vector,
+        calibration: kOwnerControllerProfile.referenceCalibration,
+        retain: 0,
+        interlock: TuningInterlock(
+            motorRpmRaw: 0,
+            throttleRaw: 0,
+            throttleSwitch: false,
+            parkBrake: park,
+            activeFault: 0,
+            stillFor: const Duration(seconds: 10),
+            forward: forward,
+            reverse: reverse),
+      );
+  @override
+  Future<TuningWriteOutcome> write(TuningSession s, TuningParam p, int raw,
+      {required String? Function(TuningInterlock) guard}) async {
+    final il = (await read(s)).interlock;
+    final r = guard(il);
+    if (r != null) return TuningWriteOutcome(TuningWriteResult.interlocked, r);
+    writes.add(p.varName);
+    vector = vector.withValue(p, raw);
+    return const TuningWriteOutcome(TuningWriteResult.ok);
+  }
+}
