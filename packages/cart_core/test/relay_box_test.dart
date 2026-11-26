@@ -533,6 +533,37 @@ void main() {
       });
     });
 
+    test(
+        'when it stops answering, the console just before goes to the '
+        'diagnostics log: the last lines both ways and the raw last bytes', () {
+      final diag = <String>[];
+      // Without the wall time each line starts with.
+      RelayDiag.sink = (l) => diag.add(l.substring(l.indexOf(' ') + 1));
+      addTearDown(() => RelayDiag.sink = null);
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.node.deaf = true;
+        r.run(r.port.set('light.high_beam', on: true),
+            const Duration(seconds: 30));
+        final head = diag.indexWhere((l) => l.startsWith('console before'));
+        expect(
+            head, greaterThan(diag.indexWhere((l) => l.startsWith('stall'))));
+        expect(diag[head], startsWith('console before stall #1 (last byte '));
+        final dump = diag.skip(head + 1).takeWhile((l) => l.startsWith('  '));
+        expect(
+            dump.where((l) => l.contains(' > control gpio write')), isNotEmpty,
+            reason: 'the command it never answered');
+        expect(dump.where((l) => l.contains(' < ')), isNotEmpty,
+            reason: 'what it said before');
+        expect(dump.last, startsWith('  raw last '));
+        // The silent knocks that follow do not repeat the dump.
+        r.settle(const Duration(seconds: 90));
+        expect(diag.where((l) => l.startsWith('console before')), hasLength(1));
+        r.node.deaf = false;
+        r.dispose();
+      });
+    });
+
     test('mid-session: no command waits forever', () {
       fakeAsync((fa) {
         final r = Rig(fa);
