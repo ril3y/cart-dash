@@ -32,6 +32,11 @@ abstract class DashBackend {
   /// Claim-once.
   BoxAdminPort claimBoxAdmin();
 
+  /// The drive-mode service (reads always; writes only in a build with
+  /// controller writes, and only on the owner's confirmed choice). Can be
+  /// claimed once, like the command ports.
+  DriveModeService claimDriveModes();
+
   /// The relay box's state (read-only: the status bar and notices).
   RelayStatus get relayStatus;
   Stream<RelayStatus> get relayStatusChanges;
@@ -129,6 +134,7 @@ class CoreBackend implements DashBackend {
   bool _accessoriesClaimed = false;
   bool _meshClaimed = false;
   bool _adminClaimed = false;
+  bool _modesClaimed = false;
 
   /// Builds a core for [config] (not started: call [start]).
   /// [location] builds the `gps.*` input (default: cart_core's sim loop);
@@ -146,7 +152,10 @@ class CoreBackend implements DashBackend {
           MeshConnector? meshConnector,
           RelayBoxStore? relayStore,
           LightsInput? lights,
-          MessageStore? messageStore}) =>
+          MessageStore? messageStore,
+          bool controllerWrites = false,
+          bool probeTest = false,
+          TuningBaselineStore? tuningStore}) =>
       CoreBackend(CartCore.create(
           config: config,
           assets: assets,
@@ -163,6 +172,9 @@ class CoreBackend implements DashBackend {
           relayStore: relayStore,
           lights: lights,
           messageStore: messageStore,
+          controllerWrites: controllerWrites,
+          probeTest: probeTest,
+          tuningStore: tuningStore,
           // Reconnects and their reasons, a few lines at most, in logcat.
           log: (line) => debugPrint('controller link: $line')));
 
@@ -192,6 +204,13 @@ class CoreBackend implements DashBackend {
     if (_meshClaimed) throw StateError('mesh messages already claimed');
     _meshClaimed = true;
     return _core.meshMessages;
+  }
+
+  @override
+  DriveModeService claimDriveModes() {
+    if (_modesClaimed) throw StateError('drive modes already claimed');
+    _modesClaimed = true;
+    return _core.driveModes;
   }
 
   @override

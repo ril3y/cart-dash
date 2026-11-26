@@ -125,6 +125,7 @@ void main() {
         await tester.tap(find.descendant(
             of: find.byKey(const Key('controller.tabs')),
             matching: find.text(switch (tab) {
+              ControllerTab.mode => 'Mode',
               ControllerTab.changes => 'Changes',
               ControllerTab.power => 'Power',
               ControllerTab.settings => 'Settings',

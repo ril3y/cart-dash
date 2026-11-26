@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:excar_protocol/excar_protocol.dart';
+import 'package:excar_protocol/tuning_write.dart';
 import 'package:excar_tables/excar_tables.dart';
 
 import 'blocks.dart';
@@ -58,6 +59,45 @@ class ExcarVerifyException implements Exception {
 
 /// Timeout before the controller answered GETINFO: usually the key is not
 /// fully on.
+/// A link that can also carry the single narrow write
+/// ([encodeTuningWrite]). Only links built with controller writes enabled
+/// implement it; implementations check every frame with
+/// [assertTuningWriteFrame] before sending. Everything else a link sends
+/// still goes through [assertReadOnlyFrame].
+abstract interface class TuningWriteLink implements SerialLink {
+  Future<void> writeTuning(TuningWriteFrame f);
+}
+
+/// Reads [size] bytes at [addr] inside a guarded write's queue slot; with
+/// [twice] (the default) each block is read twice and must match.
+typedef SlotReader = Future<Uint8List> Function(int addr, int size,
+    {bool twice});
+
+/// [ExcarController.writeTuning]'s dispatch check said no: nothing sent.
+class ExcarWriteNotDispatched implements Exception {
+  ExcarWriteNotDispatched(this.frame);
+  final TuningWriteFrame frame;
+  @override
+  String toString() => 'ExcarWriteNotDispatched($frame)';
+}
+
+/// [ExcarController.writeTuning] on a link that cannot write.
+class ExcarWriteUnavailable implements Exception {
+  ExcarWriteUnavailable(this.message);
+  final String message;
+  @override
+  String toString() => 'ExcarWriteUnavailable: $message';
+}
+
+/// A tuning write got no valid reply: it may or may not have been applied.
+class ExcarWriteOutcomeUnknown implements Exception {
+  ExcarWriteOutcomeUnknown(this.frame, this.cause);
+  final TuningWriteFrame frame;
+  final Object cause;
+  @override
+  String toString() => 'ExcarWriteOutcomeUnknown($frame: $cause)';
+}
+
 class ExcarNoTargetException implements Exception {
   @override
   String toString() =>
@@ -302,6 +342,116 @@ class ExcarController {
   Future<ExcarResponse?> _confirmInvCmd(ReadRequest req, TxLane lane) async {
     final again = await transact(req, lane: lane);
     return again.isInvCmd ? null : again;
+  }
+
+  // ------------------------------------------------- the one write ------
+
+  /// Sends one tuning write ([encodeTuningWrite]: four TFW-P0301 parameters,
+  /// RAM only) and returns the controller's reply (status only; check
+  /// [ExcarResponse.ok], INVCMD means nothing was written).
+  ///
+  /// - Only over a [TuningWriteLink] (a link built with writes enabled);
+  ///   otherwise [ExcarWriteUnavailable] and nothing is sent.
+  /// - Serialized with every read on the queue (bulk lane), one attempt:
+  ///   never resent. A timeout throws [ExcarWriteOutcomeUnknown] because the
+  ///   value may or may not have been applied; the caller must read back.
+  /// - [beforeSend] runs inside the same queue slot, right before the frame
+  ///   goes out, with a [SlotReader] that reads memory directly (nothing
+  ///   else can interleave). It is where the caller's final interlock check
+  ///   lives; throwing from it aborts with nothing sent.
+  /// - Any failure once the frame has started going out (transport error,
+  ///   timeout, bad checksum) is [ExcarWriteOutcomeUnknown]: never resent.
+  /// - Only INVCMD is evidence the command was not executed; other error
+  ///   statuses leave the outcome to a read-back.
+  ///
+  /// Order inside the slot: link preparation (drain a late reply, flush),
+  /// then [beforeSend], then the synchronous [dispatchCheck] with no await
+  /// between it and the frame going out (a false sends nothing and throws
+  /// [ExcarWriteNotDispatched]). Time and lifecycle can still move during
+  /// awaited work, so the last word is the synchronous check.
+  Future<ExcarResponse> writeTuning(TuningWriteFrame f,
+      {Future<void> Function(SlotReader read)? beforeSend,
+      bool Function()? dispatchCheck}) {
+    final l = link;
+    if (l is! TuningWriteLink) {
+      return Future.error(ExcarWriteUnavailable('link cannot write'));
+    }
+    return _queue.run(TxLane.bulk, () async {
+      assertTuningWriteFrame(f.bytes);
+      await _drainLateReply();
+      await l.flush();
+      if (beforeSend != null) await beforeSend(_slotRead);
+      if (dispatchCheck != null && !dispatchCheck()) {
+        throw ExcarWriteNotDispatched(f);
+      }
+      stats.transactions++;
+      stats.attempts++;
+      try {
+        await l.writeTuning(f);
+        final reader = ResponseReader(0,
+            suppressEchoOf: config.suppressEcho ? cmdWriteMemEx : null);
+        final sw = Stopwatch()..start();
+        final limit = _attemptTimeout(0);
+        ExcarResponse? r;
+        while (r == null && sw.elapsed < limit) {
+          final chunk = await l.read(timeout: limit - sw.elapsed);
+          if (chunk.isNotEmpty) r = reader.feed(chunk);
+        }
+        if (r == null) {
+          stats.timeouts++;
+          _lateReplyLength = 0;
+          throw TimeoutException('no reply', limit);
+        }
+        _consecutiveFailures = 0;
+        if (r.isInvCmd) stats.invCmd++;
+        return r;
+      } on Object catch (e) {
+        if (e is ChecksumException) stats.checksumErrors++;
+        stats.failedTransactions++;
+        throw ExcarWriteOutcomeUnknown(f, e);
+      }
+    });
+  }
+
+  /// Runs [body] in one queue slot (bulk lane): its reads, through the
+  /// [SlotReader], are back to back with nothing else on the wire, so a set
+  /// of samples is as close together as the link allows.
+  Future<T> inSlot<T>(Future<T> Function(SlotReader read) body) =>
+      _queue.run(TxLane.bulk, () => body(_slotRead));
+
+  /// A memory read inside the current queue slot (for [writeTuning]'s
+  /// beforeSend): no queueing, the connection's frozen read mode, each block
+  /// read twice and required to match.
+  Future<Uint8List> _slotRead(int addr, int size, {bool twice = true}) async {
+    Future<Uint8List> once() async {
+      final out = BytesBuilder(copy: false);
+      var a = addr, left = size;
+      final width = (info?.dataBusWidth ?? 1) < 1 ? 1 : info!.dataBusWidth;
+      while (left > 0) {
+        final n = maxChunk < left ? maxChunk : left;
+        final ext = _readMemExLatch || a > 0xFFFF || _forceEx;
+        final r = await _transactNow(
+            buildReadMem(a, n, extended: ext, bigEndian: _be),
+            config.bulkAttempts);
+        if (!r.ok) throw TargetStatusException(r.status);
+        if (r.data.length != n) {
+          throw ExcarProtocolException('reply ${r.data.length} B, expected $n');
+        }
+        out.add(r.data);
+        a += n ~/ width;
+        left -= n;
+      }
+      return out.toBytes();
+    }
+
+    final first = await once();
+    if (!twice) return first;
+    final second = await once();
+    if (!_same(first, second)) {
+      stats.verifyMismatches++;
+      throw ExcarVerifyException(addr, size);
+    }
+    return second;
   }
 
   // ---------------------------------------------------------- reads --------

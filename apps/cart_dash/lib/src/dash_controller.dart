@@ -62,6 +62,7 @@ const String kRelayBoxPage = 'relaybox';
 /// Built-in ids the shell itself navigates to.
 const String kHomeAppId = 'builtin.home';
 const String kSettingsAppId = 'builtin.settings';
+const String kControllerAppId = 'builtin.controller';
 const String kMediaAppId = 'builtin.media';
 
 /// App state: the backend (one CartCore), its bus model, the trip meter,
@@ -110,6 +111,7 @@ class DashController extends ChangeNotifier {
         _accessories = backend.claimAccessoryCommands(),
         _mesh = backend.claimMeshMessages(),
         _admin = backend.claimBoxAdmin(),
+        _driveModes = backend.claimDriveModes(),
         _relayStatus = backend.relayStatus,
         relayStore = relayStore ?? PrefsRelayStore.memory(),
         lightingAutoSettings = lightingAuto ?? LightingAutoSettings.memory(),
@@ -376,6 +378,14 @@ class DashController extends ChangeNotifier {
   MeshMessagePort _mesh;
   BoxAdminPort _admin;
 
+  /// Drive modes, claimed once per backend; only the Controller pane gets
+  /// it ([DriveModeScope]).
+  DriveModeService _driveModes;
+
+  /// The current drive-mode service, for the parked-test probe's operator
+  /// command (built in only with the probe test gate; never the UI).
+  DriveModeService get probeDriveModes => _driveModes;
+
   /// The relay box's binding, map and override (Settings › Relay box).
   final PrefsRelayStore relayStore;
 
@@ -590,6 +600,7 @@ class DashController extends ChangeNotifier {
       final accessories = next.claimAccessoryCommands();
       final mesh = next.claimMeshMessages();
       final admin = next.claimBoxAdmin();
+      final modes = next.claimDriveModes();
       await old.dispose();
       if (released) await next.setChargerReleased(true);
       next.start();
@@ -600,6 +611,7 @@ class DashController extends ChangeNotifier {
       _mesh = mesh;
       messageAlerts.attach(mesh);
       _admin = admin;
+      _driveModes = modes;
       _followRelay(next);
       _bus = BusModel(next.bus);
       if (!identical(oldTrip, trip)) oldTrip.detach();
@@ -715,6 +727,8 @@ class AppHost extends StatelessWidget {
         ),
       kMessagesAppId => MeshMessageScope._(port: dash._mesh, child: child),
       kSettingsAppId => BoxAdminScope._(port: dash._admin, child: child),
+      kControllerAppId =>
+        DriveModeScope._(service: dash._driveModes, child: child),
       _ => child,
     };
   }
@@ -823,6 +837,21 @@ class MeshMessageScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(MeshMessageScope old) => !identical(port, old.port);
+}
+
+/// The drive-mode service, provided only around the Controller pane (its
+/// Mode tab uses it).
+class DriveModeScope extends InheritedWidget {
+  const DriveModeScope._({required this.service, required super.child});
+
+  final DriveModeService service;
+
+  static DriveModeService? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DriveModeScope>()?.service;
+
+  @override
+  bool updateShouldNotify(DriveModeScope old) =>
+      !identical(service, old.service);
 }
 
 /// The relay box admin port, provided only around Settings (its Relay box

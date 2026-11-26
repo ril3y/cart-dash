@@ -16,6 +16,7 @@ import 'charger_source.dart';
 import 'charging_script.dart';
 import 'confirmed_intent.dart';
 import 'controller_views.dart';
+import 'drive_modes.dart';
 import 'excar_source.dart';
 import 'fault_views.dart';
 import 'gps.dart';
@@ -147,7 +148,13 @@ class CartCore {
     BatteryEstimator? battery,
     required PackFusion packFusion,
     PackModel pack = const PackModel(),
+    bool controllerWrites = false,
+    bool probeTest = false,
+    TuningBaselineStore? tuningStore,
   })  : _writer = writer,
+        _probeTest = controllerWrites && probeTest,
+        _controllerWrites = controllerWrites,
+        _tuningStore = tuningStore ?? MemoryTuningBaselineStore(),
         _battery = battery,
         _packFusion = packFusion,
         _pack = pack,
@@ -229,6 +236,9 @@ class CartCore {
     RelayBoxStore? relayStore,
     MessageStore? messageStore,
     FakeNode? simRelayNode,
+    bool controllerWrites = false,
+    bool probeTest = false,
+    TuningBaselineStore? tuningStore,
   }) {
     final now = clock ?? DateTime.now;
     final sw = Stopwatch()..start();
@@ -377,10 +387,29 @@ class CartCore {
       battery: battery,
       packFusion: packFusion,
       pack: pack,
+      controllerWrites: controllerWrites,
+      probeTest: probeTest,
+      tuningStore: tuningStore,
     );
   }
 
   final SourceConfig config;
+
+  /// Controller writes built into this app (drive modes); off by default.
+  final bool _controllerWrites;
+
+  /// The parked-test probe (design section 13): only with controller
+  /// writes, and its own gate.
+  final bool _probeTest;
+  final TuningBaselineStore _tuningStore;
+
+  /// Drive modes (docs/specs/2026-11-26-drive-modes.md): reads always; a
+  /// change only when [controllerWrites] was given and the owner asks.
+  late final DriveModeService driveModes = DriveModeService(
+      CurrentTuningIo(() => _excar), _tuningStore,
+      probeTest: _probeTest,
+      clock: _now,
+      log: (l) => _linkLog.note('drive modes', l));
 
   /// Read side for everyone (widgets, built-in apps, mini-app host).
   final VehicleBus bus;
@@ -490,6 +519,7 @@ class CartCore {
             nominalPackV: _pack.nominalV,
             invertPackCurrent: _pack.invertCurrent,
             controllerConfig: _controllerConfig,
+            tuningWrites: _controllerWrites,
             cartInputs: _cartInputs == null ? null : cartInputsMap(_cartInputs),
             defaultInputMaps: maps,
             clock: _now);
@@ -677,5 +707,46 @@ class CartCore {
     await _gate.dispose();
     await _simCharger?.dispose();
     await simLights?.dispose();
+  }
+}
+
+/// [TuningIo] over whichever controller source is current (a new one is
+/// made at every connect). Only [session] looks at the current source:
+/// every other call goes to the source the session names, so an operation
+/// never moves to a newer connection.
+class CurrentTuningIo implements TuningIo {
+  CurrentTuningIo(this._current);
+  final ExcarBusSource? Function() _current;
+
+  @override
+  TuningSession? get session => _current()?.session;
+
+  static TuningIo? _owner(TuningSession s) =>
+      s.owner is TuningIo ? s.owner as TuningIo : null;
+
+  @override
+  String? writeUnavailable(TuningSession s) {
+    final o = _owner(s);
+    if (o == null) return 'controller not connected';
+    return o.writeUnavailable(s); // null: writes available
+  }
+
+  @override
+  Future<TuningSnapshot> read(TuningSession s) {
+    final o = _owner(s);
+    if (o == null) {
+      return Future.error(const TuningSessionLost('controller not connected'));
+    }
+    return o.read(s);
+  }
+
+  @override
+  Future<TuningWriteOutcome> write(TuningSession s, TuningParam p, int raw,
+      {required String? Function(TuningInterlock) guard}) async {
+    final o = _owner(s);
+    if (o == null) {
+      return const TuningWriteOutcome(TuningWriteResult.sessionLost);
+    }
+    return o.write(s, p, raw, guard: guard);
   }
 }

@@ -6,6 +6,7 @@ import 'package:cart_core/io.dart';
 import 'package:cart_core/src/cart_inputs.dart';
 import 'package:cart_core/src/excar_source.dart';
 import 'package:excar_driver/excar_driver.dart';
+import 'package:excar_protocol/tuning_write.dart';
 import 'package:excar_tables/excar_tables.dart';
 import 'package:excar_tables/io.dart';
 import 'package:test/test.dart';
@@ -36,7 +37,7 @@ Sample sample(double t, VehicleBus bus) => (
     );
 
 /// Passes writes through but swallows every reply while [mute] is set.
-class MuteLink implements SerialLink {
+class MuteLink implements SerialLink, TuningWriteLink {
   MuteLink(this.inner);
   final SerialLink inner;
   bool mute = false;
@@ -76,6 +77,15 @@ class MuteLink implements SerialLink {
   Future<void> flush() => inner.flush();
   @override
   Future<void> close() => inner.close();
+
+  /// Forwards the narrow tuning write when the inner link carries it.
+  @override
+  Future<void> writeTuning(TuningWriteFrame f) {
+    writes++;
+    final i = inner;
+    if (i is! TuningWriteLink) throw ExcarWriteUnavailable('inner');
+    return i.writeTuning(f);
+  }
 }
 
 void main() {
@@ -119,6 +129,7 @@ void main() {
       Map<String, int> poke = const {},
       bool withCart = true,
       bool invert = false,
+      bool tuning = false,
       double? nominalPackV = 48}) async {
     final clock = FakeClock();
     final table = await tables.varTable('TFW-P0301');
@@ -141,6 +152,7 @@ void main() {
         defaultInputMaps: await tables.inputMaps(),
         nominalPackV: nominalPackV,
         invertPackCurrent: invert,
+        tuningWrites: tuning,
         clock: clock.now,
         monotonic: () => clock.elapsed);
     expect(await src.connect(), isTrue);
@@ -328,7 +340,7 @@ void main() {
       await src.step();
       expect(src.capturing, isFalse);
       expect(sink.ended.single.$1, 'sink ended');
-      expect((sink.ended.single.$2)['records'], greaterThan(0));
+      expect(sink.ended.single.$2['records'], greaterThan(0));
       expect(await framesPerStep(src), base,
           reason: 'extra reads gone, no reconnect');
 
@@ -446,6 +458,203 @@ void main() {
       await src.step();
       expect(src.capturing, isFalse);
       expect(sink.ended.single.$1, 'sink removed');
+    });
+  });
+
+  group('drive modes through the source (simulated controller)', () {
+    Future<(ExcarBusSource, FakeClock, DriveModeService)> modesRig(
+        {bool tuning = true, bool accept = true}) async {
+      final (src, _, clock) = await rig(drive: false, tuning: tuning);
+      lastTarget
+        ..acceptTuningWrites = accept
+        ..setU16(lastTable['DISignal'].addr, 0x002D) // park brake on
+        ..setU16(lastTable['ThrottleDI'].addr, 0); // throttle switch off
+      for (var i = 0; i < 25; i++) {
+        await src.step(); // the motor seen still for more than 2 s
+        clock.advance(const Duration(milliseconds: 100));
+      }
+      final store = MemoryTuningBaselineStore(durable: true);
+      return (src, clock, DriveModeService(src, store, clock: clock.now));
+    }
+
+    int i16(int addr) {
+      final u = lastTarget.u16(addr);
+      return u >= 0x8000 ? u - 0x10000 : u;
+    }
+
+    test('the simulated controller matches the pinned profile', () async {
+      final (src, _, _) = await modesRig();
+      expect(src.session!.key, kOwnerControllerProfile.key);
+    });
+
+    test('a read-only build (the default): shown, never written', () async {
+      final (src, _, svc) = await modesRig(tuning: false);
+      expect(src.writeUnavailable(src.session!), contains('read-only'));
+      final s = await svc.refresh();
+      expect((s as DriveModeUnavailable).mode, DriveMode.standard);
+      await svc.apply(DriveMode.sport);
+      expect(lastTarget.tuningWritesSeen, isEmpty);
+      expect(lastTarget.forbiddenSeen, isEmpty);
+    });
+
+    test(
+        'writes built in: Sport then Ludicrous then Standard, each written to '
+        'RAM in a safe order, read back and verified', () async {
+      final (src, _, svc) = await modesRig();
+      expect(src.writeUnavailable(src.session!), isNull);
+      await svc.refresh();
+      final s = await svc.apply(DriveMode.sport);
+      expect((s as DriveModeVerified).mode, DriveMode.sport);
+      expect(i16(throMap1.addr), 3000);
+      expect(i16(throMap.addr), 6000);
+      expect(i16(spdRefLowAccTime.addr), 1500);
+      expect(i16(fwdSpeedLimit.addr), 6271);
+      final l = await svc.apply(DriveMode.ludicrous);
+      expect((l as DriveModeVerified).mode, DriveMode.ludicrous);
+      final t = await svc.apply(DriveMode.standard);
+      expect((t as DriveModeVerified).mode, DriveMode.standard);
+      expect(i16(throMap1.addr), 1000);
+      expect(i16(fwdSpeedLimit.addr), 5341);
+      var map1 = 1000, map = 3500;
+      for (final w in lastTarget.tuningWritesSeen) {
+        if (w.target == throMap1) map1 = w.raw;
+        if (w.target == throMap) map = w.raw;
+        expect(map1, lessThanOrEqualTo(map), reason: 'after $w');
+      }
+      expect(lastTarget.forbiddenSeen, isEmpty);
+      expect(lastTarget.u16(lastTable['InterfaceParameterRetain'].addr), 0);
+    });
+
+    test('park brake off, or the throttle switch on: nothing written',
+        () async {
+      for (final (v, val, why) in [
+        ('DISignal', 0x402D, 'park brake is off'),
+        ('ThrottleDI', 1, 'throttle switch is on'),
+      ]) {
+        final (_, _, svc) = await modesRig();
+        lastTarget.setU16(lastTable[v].addr, val);
+        await svc.refresh();
+        final s = await svc.apply(DriveMode.sport);
+        expect((s as DriveModeVerified).note, contains(why));
+        expect(lastTarget.tuningWritesSeen, isEmpty);
+      }
+    });
+
+    test('a firmware that refuses the write (INVCMD): nothing changes',
+        () async {
+      final (_, _, svc) = await modesRig(accept: false);
+      await svc.refresh();
+      final s = await svc.apply(DriveMode.sport);
+      expect((s as DriveModeVerified).mode, DriveMode.standard);
+      expect(s.note, contains('refused'));
+      expect(i16(throMap.addr), 3500);
+    });
+
+    test('a session from before a reconnect is refused everywhere', () async {
+      final (src, _, _) = await modesRig();
+      final old = src.session!;
+      await src.connect();
+      expect(src.session!.generation, isNot(old.generation));
+      await expectLater(src.read(old), throwsA(isA<TuningSessionLost>()));
+      final w =
+          await src.write(old, TuningParam.throMap, 6000, guard: (_) => null);
+      expect(w.result, TuningWriteResult.sessionLost);
+      expect(lastTarget.tuningWritesSeen, isEmpty);
+    });
+
+    test(
+        'the in-slot check reads the controller itself: park brake released '
+        'after the pre-check stops the frame', () async {
+      final (src, _, _) = await modesRig();
+      final s = src.session!;
+      expect((await src.read(s)).interlock.refusal, isNull);
+      lastTarget.setU16(lastTable['DISignal'].addr, 0x402D);
+      final w = await src.write(s, TuningParam.throMap, 6000,
+          guard: (i) => i.refusal);
+      expect(w.result, TuningWriteResult.interlocked);
+      expect(w.detail, contains('park brake'));
+      expect(lastTarget.tuningWritesSeen, isEmpty);
+    });
+
+    test(
+        'the dispatch deadline itself: samples that pass the guard but age '
+        'past one poll cycle before dispatch send nothing', () async {
+      final (src, clock, _) = await modesRig();
+      final s = src.session!;
+      final w = await src.write(s, TuningParam.throMap, 6000, guard: (i) {
+        expect(i.refusal, isNull, reason: 'fresh when judged');
+        clock.advance(const Duration(milliseconds: 150)); // then it ages
+        return null;
+      });
+      expect(w.result, TuningWriteResult.interlocked);
+      expect(w.detail, contains('before dispatch'));
+      expect(lastTarget.tuningWritesSeen, isEmpty);
+    });
+
+    test('interlock reads slower than one poll cycle: refused, nothing sent',
+        () async {
+      final (src, clock, _) = await modesRig();
+      final s = src.session!;
+      lastLink.onRead = () => clock.advance(const Duration(milliseconds: 40));
+      final w = await src.write(s, TuningParam.throMap, 6000,
+          guard: (i) => i.refusal);
+      lastLink.onRead = null;
+      expect(w.result, TuningWriteResult.interlocked);
+      expect(w.detail, contains('older than one poll cycle'));
+      expect(lastTarget.tuningWritesSeen, isEmpty);
+    });
+
+    test(
+        'the probe through the source: neutral -> ThroMap 3600 in RAM and '
+        'back to 3500; forward selected -> refused, nothing sent', () async {
+      final (src, clock, _) = await modesRig();
+      final svc = DriveModeService(
+          src, MemoryTuningBaselineStore(durable: true),
+          probeTest: true, clock: clock.now);
+      await svc.refresh();
+      lastTarget.setU16(lastTable['FwdDI'].addr, 1);
+      for (var i = 0; i < 3; i++) {
+        await src.step();
+        clock.advance(const Duration(milliseconds: 100));
+      }
+      final refused = await svc.applyProbe(svc.sessionToken!);
+      expect((refused as DriveModeVerified).note, contains('not neutral'));
+      expect(lastTarget.tuningWritesSeen, isEmpty);
+      lastTarget
+        ..setU16(lastTable['FwdDI'].addr, 0)
+        ..setU16(lastTable['RevDI'].addr, 0);
+      for (var i = 0; i < 3; i++) {
+        await src.step();
+        clock.advance(const Duration(milliseconds: 100));
+      }
+      final p = await svc.applyProbe(svc.sessionToken!);
+      expect(p, isA<DriveModeProbe>());
+      expect(i16(throMap.addr), 3600);
+      expect(lastTarget.tuningWritesSeen.single.raw, 3600);
+      final r = await svc.restoreProbe(svc.sessionToken!);
+      expect((r as DriveModeVerified).mode, DriveMode.standard);
+      expect(i16(throMap.addr), 3500);
+    });
+
+    test('session tokens differ per connection and are not guessable',
+        () async {
+      final (src, _, _) = await modesRig();
+      final a = src.session!.token;
+      await src.connect();
+      final b = src.session!.token;
+      expect(a, isNot(b));
+      expect(a.length, greaterThanOrEqualTo(16));
+    });
+
+    test('a gap in the motor samples restarts the standstill time', () async {
+      final (src, clock, _) = await modesRig();
+      final s = src.session!;
+      expect((await src.read(s)).interlock.stillFor,
+          greaterThan(const Duration(seconds: 2)));
+      clock.advance(const Duration(seconds: 3)); // nothing seen meanwhile
+      final il = (await src.read(s)).interlock;
+      expect(il.stillFor, Duration.zero);
+      expect(il.refusal, 'not stopped long enough');
     });
   });
 

@@ -91,6 +91,44 @@ void main() {
     await core.stop();
   }, timeout: const Timeout(Duration(seconds: 30)));
 
+  group('drive modes through CartCore (the real proxy)', () {
+    test(
+        'writes built in: available, commissioned, and a change reaches the '
+        'interlocks (the vendor-default inputs are unverified, so it stops '
+        'there)', () async {
+      final core = CartCore.create(
+          config: const SourceConfig(),
+          assets: assets,
+          controllerWrites: true,
+          tuningStore: MemoryTuningBaselineStore(durable: true));
+      core.start();
+      await waitFor(() => core.bus.text(Keys.ctrlLink) == 'connected',
+          what: 'controller', timeout: const Duration(seconds: 10));
+      final s = await core.driveModes.refresh();
+      expect(s, isA<DriveModeVerified>(),
+          reason: 'not "unavailable": a present source with writes built in');
+      expect((s as DriveModeVerified).mode, DriveMode.standard);
+      final a = await core.driveModes.apply(DriveMode.sport);
+      expect((a as DriveModeVerified).mode, DriveMode.standard);
+      expect(a.note, startsWith('not changed'));
+      await core.stop();
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('the default (no controller writes): shown, read-only', () async {
+      final core = CartCore.create(
+          config: const SourceConfig(),
+          assets: assets,
+          tuningStore: MemoryTuningBaselineStore(durable: true));
+      core.start();
+      await waitFor(() => core.bus.text(Keys.ctrlLink) == 'connected',
+          what: 'controller', timeout: const Duration(seconds: 10));
+      final s = await core.driveModes.refresh();
+      expect((s as DriveModeUnavailable).reason, contains('read-only'));
+      expect(s.mode, DriveMode.standard);
+      await core.stop();
+    }, timeout: const Timeout(Duration(seconds: 30)));
+  });
+
   group('battery health', () {
     test('sim history gives a grade, lines and a cycle series', () async {
       final core =

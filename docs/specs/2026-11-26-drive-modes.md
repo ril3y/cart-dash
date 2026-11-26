@@ -153,7 +153,8 @@ Each mode is an **exact vector**, not a range:
 
 **"Standard" is a recorded baseline,** not the October constants (a dealer re-tune would differ). It is also not whatever is read at a connect: after Sport is applied, an app restart or a USB reconnect without a controller reset would read Sport.
 
-- **What a baseline is:** stored with the controller identity it belongs to (the GETINFO board info plus the identity words read at fixed addresses, the table name and the scales). Its provenance is recorded: when it was read, and the reset evidence (section 8, step 2c) that it was taken from an untuned controller.
+- **What a baseline is:** stored with the controller identity it belongs to (the GETINFO board info plus the identity words read at fixed addresses, the table name and the scales), with its provenance recorded.
+- **Policy revision (2026-11-26, after Codex's write-path reviews): commissioning by pinned reference, not by reset evidence.** A baseline may be commissioned when the controller holds exactly a pinned reference tune that was read independently before any write (section 12). This defines "Standard = this known, observed tune" for this cart. It is **not** evidence of a reset or of a factory tune, and the reset requirement below is not claimed to be met. A baseline from reset evidence (section 8, step 2c) remains the way to re-establish Standard if the controller ever holds anything else.
 - **It survives app restarts and reconnects.** It is re-established only from a verified controller reset.
 - **No valid baseline for this identity:** baseline Unknown, and writes are blocked.
 - **A connect reads a vector that matches no known mode:** it is shown as "Unknown tune". It is never reset, and never widens the writer's bounds.
@@ -238,6 +239,7 @@ A different speed demand and throttle curve can still change how the cart slows 
 - **Only the exact mode vectors in section 7,** plus a restore of the recorded baseline. No freely chosen targets. (A batch of single writes necessarily passes through intermediate vectors; section 10's ordering and states handle those.)
 - **`FwdSpeedLimit` is capped at 6271 rpm.**
 - **Writes only from the mode selector,** with a confirmed intent from the owner.
+  - **The only exception is the parked-test probe (section 13).** It is exactly the vector 1000/3600/3000/5341 and its exact restore to the reference tune, triggered by a one-shot operator command bound to a session token. It requires the neutral direction inputs. It is built in only with `CARTDASH_CONTROLLER_WRITES` **and** `CARTDASH_PROBE_TEST`, never from the UI. It does not broaden the mode writer.
 - **Nothing writes in the background.** No automatic re-apply at key-on or reconnect; option A of section 9 needs a separate review.
 - **The default build is read-only.** The writer is compiled out unless the reviewed write feature is enabled, and even then the serial link's opcode enforcement stays in place for everything else.
 - **`InterfaceParameterRetain`** must read the expected value (0) in the current controller session before any write batch. Its address, the `DirtyFlag*` registers and every other control register are structurally excluded: they are not in the writer's parameter list and cannot be named.
@@ -255,7 +257,7 @@ A different speed demand and throttle curve can still change how the cart slows 
 
 **Interlocks, re-checked before every frame, including rollback:**
 
-- fresh telemetry, younger than one fast cycle;
+- fresh telemetry, younger than one fast cycle: measured from the first interlock sample's request to the moment the frame is dispatched (section 12);
 - raw signed motor speed of 0 (forward and reverse), stable for at least 2 s;
 - the pedal released (throttle switch off and opening 0);
 - park brake on, or a positive brake signal, as each is actually readable on this cart;
@@ -322,6 +324,210 @@ If any of these can't be read reliably, the operation is refused. **Residual ris
 | RAM-only write lasts until a controller reset; consumed live | **not demonstrated** |
 | Read-only launch capture (driver, core, app, tests) | **built and revised** (Codex reviews 2 and 3 fixed); not yet run on the cart |
 | Baseline with provenance; reset marker | specified (sections 7 and 8); marker **not yet identified** |
-| Write design, section 10 | specified, **not built**; needs Codex's second review |
+| Write design, section 10 | **built, disabled by default**; Codex write-path reviews 1 and 2 addressed (section 12); awaiting re-review |
+| How the write path is built | see "Implementation" below |
 | Torque mode, low-speed input wiring, access-level enforcement | not explored |
 | Any controller write | **none** |
+
+## 12. Implementation (2026-11-26, disabled by default; revised after Codex's write-path review)
+
+**Protocol (`excar_protocol/tuning_write.dart`):** a separate library, not exported by `excar_protocol`.
+- `encodeTuningWrite` builds only WRITEMEM_EX, size 2, to four fixed TFW-P0301 addresses (`ThroMap1` 0x08FC, `ThroMap` 0x08FE, `SpdRefLowAccTime` 0x0A2C, `FwdSpeedLimit` 0x0A1A). It has hard raw envelopes; the `FwdSpeedLimit` ceiling is 6271.
+- `assertTuningWriteFrame` is the link guard: it accepts only a canonical frame.
+- `encodeCommand` and the read-only whitelist are unchanged.
+- **Unverified:** whether this firmware accepts WRITEMEM_EX, and the shape of its reply.
+
+**Driver:**
+- `TuningWriteLink`, an optional capability of a link.
+- `ExcarController.writeTuning(frame, beforeSend:)`:
+  - one queue slot holds the pre-send check (`SlotReader`: direct reads, each block read twice) and the frame, with nothing interleaved;
+  - one attempt, never resent;
+  - anything after the frame starts out (transport error, timeout, bad checksum) is `ExcarWriteOutcomeUnknown`.
+- `inSlot` runs a group of reads back to back.
+- Only INVCMD counts as "not executed".
+
+**Core:**
+- **The pinned controller profile (`kOwnerControllerProfile`):**
+  - table TFW-P0301;
+  - GETINFO protVer 3, cfgFlags 0, dataBusWidth 1;
+  - identity frame 0, config 149, software 4.201, motor 19 type 2, firmware 3.1, encoder 1;
+  - RpmScale 1;
+  - targets Word16, 2 bytes;
+  - the reference tune 1000/3500/3000/5341 with calibration 3277/22282/0.
+
+  Anything else fails closed.
+- **Commissioning (a deliberate decision, not reset-proven):** a baseline is recorded only if all of these hold:
+  - Cart Dash has never written;
+  - the store is durable and healthy;
+  - the controller matches the profile;
+  - the vector and calibration equal the reference tune.
+
+  The reference tune was read independently on 2026-10-17 (the Python dump) and 2026-11-26 (Cart Dash capture headers), before any write. A recorded baseline must also lie inside the writable envelope.
+- **Sessions:** every `TuningIo` call takes a `TuningSession` naming one source and one generation. A source refuses sessions it didn't make, or from an earlier generation. The `CurrentTuningIo` proxy only creates sessions from the current source; every call goes to the session's owner, never to a newer source.
+- **Interlocks:**
+  - motor 0 with a gap-aware standstill of at least 2 s (from poll, read and slot samples; a gap over 500 ms restarts it);
+  - pedal 0;
+  - verified throttle switch off;
+  - verified park brake on;
+  - no active fault;
+  - **age at most one fast poll cycle (100 ms):** measured from the first interlock sample's request to the moment of dispatch.
+
+  Snapshot reads take the signals in one slot. Before every frame, in the write's own slot:
+  1. link preparation (drain, flush);
+  2. single reads of the signals, back to back and each checksummed (about four exchanges);
+  3. the service's guard;
+  4. a synchronous dispatch check (same session, and the samples still younger than one cycle), with no await between it and the frame.
+
+  If the link can't do that in time, every write is refused.
+- **Standstill:** a `StandstillTracker` on one monotonic clock. Each sample carries its request and completion times. The gap is this sample's completion minus the previous request; standstill counts from the first still sample's completion. Out-of-order, unknown or moving samples reset it.
+- **Batch:**
+  - before each frame, the full vector must equal the expected intermediate vector;
+  - after every frame, whatever the reply, the vector is read back with the interlocks, and no field other than the one written may change;
+  - an interlock, session or unexplained change (including any change after INVCMD, and any mismatch at the final verification) **latches**: no further writes, no rollback;
+  - after a latch the state is Standard only if the last vector seen still equals the starting one; otherwise Mixed;
+  - an ordinary failure (INVCMD with nothing changed, an unknown reply, the written value not sticking) rolls back to the pre-change snapshot, in the same session, starting only from the exact vector that read back, under the same checks. Any stop during the rollback leaves Mixed.
+- **Store:**
+  - `TuningBaselineStore` exposes `durable` and `fault`;
+  - writes need a durable, healthy store;
+  - `markWritten` is persisted before the first frame.
+
+**App:**
+- `kControllerWrites` (`--dart-define=CARTDASH_CONTROLLER_WRITES=true`, default false), and only with the controller live.
+- `TuningBaselineFile`:
+  - atomic writes (temporary file, then rename);
+  - memory changes only after the write succeeds;
+  - a strict schema (version 1);
+  - any problem becomes a latched fault that blocks writes.
+
+  Without an app-support directory, the core's memory store is not durable, so writes are blocked.
+- `claimDriveModes()` is claim-once and provided only around the Controller pane.
+- **Controller › Mode:** the confirmation dialog states the limits (conditional rollback, possible mixed values, an unverified key-off reset).
+
+## 13. Parked-test proposal (revision 2, after Codex's probe review; nothing authorized)
+
+Codex reviewed revision 1 (`.claude/reviews/2026-11-26-parked-probe-review.txt`) and asked for the changes below.
+
+**Nothing here runs until:**
+- the probe code has been reviewed;
+- Codex approves this plan;
+- the owner authorizes running it.
+
+The normal build stays read-only.
+
+### Goal (each a separate go/no-go)
+
+- **A.** Does this CM7 firmware accept WRITEMEM_EX?
+- **B.** Does a written value read back?
+- **C.** Does the controller-reported throttle opening follow it?
+- **D.** Is reversion observed across one deliberate key operation?
+
+None of these is evidence of torque response, driving behaviour or safety.
+
+### The probe: a fixed, test-only exception to section 10
+
+- **Exactly one target vector:** `1000/3600/3000/5341` (`ThroMap` 35 % → 36 %; the map order is kept, the speed cap unchanged).
+- **It may be applied only when:**
+  - the controller is the pinned profile;
+  - a commissioned baseline exists;
+  - the current full vector **and** calibration equal the reference tune exactly.
+- **No general increments:** no "baseline + n", no parameter or value taken from the request, no other probe vectors.
+- **`restore` writes the baseline back.** It may act only when the current full vector is **exactly** the probe vector. A Mixed or unknown vector is never permission to overwrite.
+- **Same rules as the modes:** both are new operations through `DriveModeService`, with session binding, interlocks, every frame read back, and latching. A latched stop stays latched; recovery afterwards is a new operator command.
+- **Gated twice:** the write-enabled build flag **and** a separate test flag (`--dart-define=CARTDASH_PROBE_TEST=true`). Neither the normal build nor normal modes can reach it. Section 10's selector-only policy names this as its only exception.
+- **Implemented:**
+  - `DriveModeService.applyProbe(token)` and `restoreProbe(token)` (`cart_core`), through the shared guarded `_change`, with neutral as an extra guard at the snapshot, in-slot and dispatch;
+  - `DriveModeProbe`, the state shown while the probe is in place; modes are blocked then;
+  - `ProbeCommandFile` (app).
+
+### The trigger: a one-shot operator command, never deferred or replayed
+
+- **The session token:** the app publishes `files/probe_test.session`, `{"token", "at"}`. The token is unpredictable (64 random bits per controller source, plus the link generation) and changes at every connect, reconnect or app start.
+- **Arming:** `files/probe_test.arm`, `{"token", "at"}`. Valid for at most 10 minutes, and not newer than the command.
+- **The command:** `files/probe_cmd.json`, `{"id", "op": "probe" | "restore", "token", "at"}`.
+- **Acceptance:** both files are read, then both are **deleted before anything runs**. If either can't be deleted, nothing runs, and that fault blocks every later command in this app run. A command then runs only if all of these hold:
+  - both parse;
+  - both name the current token, and the service checks the token again before its first read;
+  - the timestamps are not in the future and not older than the app start;
+  - the command is at most 30 s old;
+  - its `id` has not been seen in this run;
+  - it starts within 2 s (monotonic) of acceptance.
+
+  Arming and command files present at startup are discarded. Everything refused is logged with its reason.
+- **No waiting:** a refused command (interlocks, state) is never retried, never waits for the cart to become eligible, and never replays after a reconnect, app restart or key cycle.
+- **Outcomes:** each `id`'s accepted, refused and completed outcome is logged to the drive-mode log (the evidence below).
+
+### Added interlock for the probe and restore: direction neutral
+
+- **Required:** fresh `FwdDI = 0` **and** `RevDI = 0` in the pre-frame snapshot, in the in-slot guard and at the dispatch check, alongside every existing interlock.
+- **Not a demonstrated torque inhibit:** it is the controller's reported direction inputs. Physical precautions stay independent of the telemetry.
+- **Freshness:** the added reads must fit the 100 ms dispatch bound; if they don't, refuse. The bound is never relaxed.
+
+### Preconditions (owner)
+
+- Level private ground, wheels chocked, park brake on.
+- Direction selector in neutral.
+- Charger unplugged, key on.
+- Controller › Mode showing "Standard" (the baseline commissioned from the reference tune).
+- A read-only launch capture running throughout.
+- **Before relying on the vendor tool as a recovery option:** confirm that ICONLive / ExCarLIVE, the programming cable and a known procedure are actually available. Do not assume the tool can write this firmware safely, or what its EEPROM save implies.
+
+### Steps
+
+1. **Read-only check:** full vector, calibration, retain, identity and interlocks, including neutral. Expected: 1000/3500/3000/5341, 3277/22282/0, retain 0, the pinned identity, all clear. Abort if anything differs.
+2. **Baseline trace (C, before):** the owner presses the pedal slowly through about a quarter to three-quarters travel and back, three times, in neutral, then releases it. This records raw pedal readings against `ThroOpening` at the reference tune.
+3. **Release and settle:** pedal released, throttle switch off, opening 0, and the standstill interval re-established (at least 2 s), before any write.
+4. **Probe (A, B):** a one-shot `probe` command. Expected:
+   - an ACK;
+   - the full read-back `1000/3600/3000/5341`;
+   - state "probe verified".
+
+   Outcomes:
+   - **INVCMD with an unchanged full-vector read-back:** the firmware refused the write. Stop, and report exactly that.
+   - **Anything else unexpected:** stop and go to Recovery.
+5. **Probe trace (C, after):** the same pedal sweeps in neutral, then release and settle as in step 3.
+6. **Restore:** a one-shot `restore` command. Expected: the full read-back `1000/3500/3000/5341` and Standard.
+7. **Restored trace (C, control):** the same pedal sweeps, then release and settle.
+   - **Comparison:** `ThroOpening` at matched raw pedal readings, in small bins with repeated stable samples, across baseline, probe and restored, with calibration unchanged and direction, brake and motor speed logged.
+   - **Resolution:** the expected difference is one output count at half pedal (`ThroOpening` reports whole percents), so the result may well be **inconclusive**. That is acceptable; the probe is never increased automatically. A reproducible baseline → probe → restored pattern supports consumption by the reported throttle path only. No change is inconclusive, not proof the parameter is ignored.
+   - **No powered or driving fallback** in this plan. Any such test is a separate proposal.
+8. **Key operation (D):**
+   - a one-shot `probe` command, with a verified read-back of 3600; the probe operation is then finished;
+   - **an intentional boundary:** no operation or command survives it, and the app must not auto-restore, replay or re-commission;
+   - the owner turns the key off, waits 60 s (the dash should show the controller link "off"), and turns it on;
+   - on reconnect, read the **full** vector, calibration, retain and identity, not `ThroMap` alone;
+   - log that no restore, replay or re-commissioning ran.
+
+   How to report it:
+   - **3500:** "After a verified 3600 read-back, the parameter was observed at 3500 following this key operation, with no intervening software restore. This demonstrates observed reversion in this sequence; the reset/persistence mechanism remains unproven unless independent reset evidence was recorded."
+   - **3600:** no observed reversion; persistent storage and no-reset both remain possible. Then a fresh one-shot `restore` in the new session, with every prerequisite re-established, and stop. No modes until it is understood.
+   - Neither outcome generalizes to other fields or other cycles.
+9. **Close:** record the final full vector (restored, or the unresolved state) **before** ending. Then reinstall the read-only build. Reinstalling removes write capability; it does **not** restore controller RAM.
+
+A mode change (Chill first) is a **separate** later proposal.
+
+### Abort and recovery
+
+- **Abort on:**
+  - any refusal other than an INVCMD whose full-vector read-back is unchanged;
+  - Mixed;
+  - an unexpected read-back;
+  - a new controller fault;
+  - any motion;
+  - any key or link change, except the intentional boundary in step 8, after the probe operation has finished;
+  - anything the owner doesn't like.
+
+  Mixed or uncertain is a stop condition, never a reason to bypass the writer's checks.
+- **Recovery, all conditional:**
+  1. read the full vector;
+  2. if it is exactly the probe vector and every interlock holds, a fresh one-shot `restore`;
+  3. a key operation is an **unproven** recovery attempt, not a guaranteed fallback;
+  4. the vendor tool, only if confirmed available beforehand (Preconditions).
+- **Reporting:** the exact values observed, with no claim about driving safety.
+
+### Evidence kept
+
+- The launch capture files (with their header tune snapshots).
+- The drive-mode log: each command `id` and its outcome, each frame, read-back and session; the absence of auto-restore, replay and re-commissioning across the step 8 boundary.
+- `relay_diag.log`.
+- `tuning_baseline.json` before and after.
+- A results note added here.

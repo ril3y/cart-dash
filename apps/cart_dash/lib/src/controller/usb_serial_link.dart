@@ -3,12 +3,18 @@ import 'dart:typed_data';
 
 import 'package:cart_core/serial_link.dart'
     show
+        ExcarWriteUnavailable,
         RxBuffer,
         SerialConnector,
         SerialLink,
         SerialLinkAbsentException,
-        assertReadOnlyFrame;
+        TuningWriteFrame,
+        TuningWriteLink,
+        assertReadOnlyFrame,
+        assertTuningWriteFrame;
 import 'package:cart_usb/cart_usb.dart';
+
+import 'controller_writes.dart';
 
 /// FTDI FT232 on the head unit (the cart's controller cable).
 const int kFtdiVendorId = 0x0403;
@@ -49,7 +55,7 @@ class UsbCableAbsentException extends UsbSerialException
 /// the link and throws; cart_core then reports `ctrl.link` lost and
 /// reconnects. [close] returns within [closeTimeout] whatever the cable
 /// does.
-class UsbSerialLink implements SerialLink {
+class UsbSerialLink implements SerialLink, TuningWriteLink {
   /// Wires RX buffering onto [inputStream]; [_writeBytes] and [_closePort]
   /// are the port's raw write/close. Used by [connect] with a real
   /// [UsbPort], and directly by tests with a fake stream/sink (no hardware,
@@ -139,6 +145,27 @@ class UsbSerialLink implements SerialLink {
       await _writeBytes(data).timeout(writeTimeout);
     } on Object catch (e) {
       // Failed or hung: this link is done; cart_core reconnects.
+      unawaited(close());
+      throw UsbSerialException(e is TimeoutException || e is UsbTimeout
+          ? 'controller cable stopped taking data'
+          : 'USB write failed: $e');
+    }
+  }
+
+  /// The one narrow write (drive modes). Only in a build made with
+  /// [kControllerWrites]; otherwise refused before anything is sent. Even
+  /// then the frame must be exactly what the tuning encoder makes for one
+  /// of its four targets ([assertTuningWriteFrame]).
+  @override
+  Future<void> writeTuning(TuningWriteFrame f) async {
+    if (!kControllerWrites) {
+      throw ExcarWriteUnavailable('this build is read-only');
+    }
+    assertTuningWriteFrame(f.bytes);
+    if (_closed) throw UsbSerialException('USB serial link closed');
+    try {
+      await _writeBytes(f.bytes).timeout(writeTimeout);
+    } on Object catch (e) {
       unawaited(close());
       throw UsbSerialException(e is TimeoutException || e is UsbTimeout
           ? 'controller cable stopped taking data'

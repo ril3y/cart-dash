@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:excar_protocol/tuning_write.dart';
 import 'package:excar_tables/excar_tables.dart';
 
+import '../controller.dart' show TuningWriteLink;
 import '../serial_link.dart';
 import 'drive_scenario.dart';
 import 'sim_target.dart';
@@ -29,7 +31,7 @@ class LineNoise {
 /// A [SerialLink] backed by a [SimTarget] (seeded from the owner's full
 /// dump), answering like the CM7 firmware, with optional bit-flip noise and an
 /// optional scripted drive.
-class SimulatedExcarLink implements SerialLink {
+class SimulatedExcarLink implements SerialLink, TuningWriteLink {
   SimulatedExcarLink(this.target,
       {this.noise = LineNoise.none,
       this.scenario,
@@ -88,6 +90,14 @@ class SimulatedExcarLink implements SerialLink {
       }
     }
     _rx.add(reply);
+  }
+
+  /// The simulator carries the tuning write; whether the target accepts it
+  /// is [SimTarget.acceptTuningWrites] (off by default: INVCMD).
+  @override
+  Future<void> writeTuning(TuningWriteFrame f) {
+    assertTuningWriteFrame(f.bytes);
+    return write(f.bytes);
   }
 
   @override
