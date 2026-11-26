@@ -1156,6 +1156,9 @@ class GoldenTuningIo implements TuningIo {
   bool? forward = false, reverse = false;
   String token = 'golden-1';
   String? unavailable;
+
+  /// The reply to every frame; anything but ok leaves the vector unchanged.
+  TuningWriteResult result = TuningWriteResult.ok;
   final writes = <String>[];
   @override
   TuningSession? get session =>
@@ -1185,6 +1188,7 @@ class GoldenTuningIo implements TuningIo {
     final r = guard(il);
     if (r != null) return TuningWriteOutcome(TuningWriteResult.interlocked, r);
     writes.add(p.varName);
+    if (result != TuningWriteResult.ok) return TuningWriteOutcome(result);
     vector = vector.withValue(p, raw);
     return const TuningWriteOutcome(TuningWriteResult.ok);
   }

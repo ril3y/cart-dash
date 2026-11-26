@@ -517,9 +517,24 @@ enum TuningWriteResult {
 /// One write's result, with the interlock refusal when [result] is
 /// [TuningWriteResult.interlocked].
 class TuningWriteOutcome {
-  const TuningWriteOutcome(this.result, [this.detail]);
+  const TuningWriteOutcome(this.result, [this.detail]) : _local = false;
+
+  /// Refused before any frame was built or sent (unknown target, value out
+  /// of its envelope).
+  const TuningWriteOutcome.notSent(String this.detail)
+      : result = TuningWriteResult.refused,
+        _local = true;
+
   final TuningWriteResult result;
   final String? detail;
+  final bool _local;
+
+  /// A frame went out (ok, an INVCMD refusal, or an unknown outcome).
+  bool get sent =>
+      !_local &&
+      (result == TuningWriteResult.ok ||
+          result == TuningWriteResult.refused ||
+          result == TuningWriteResult.unknown);
 }
 
 /// What the mode service needs from the controller link
@@ -708,10 +723,37 @@ class DriveModeService {
   /// True while an operation or a refresh runs.
   bool get busy => _busy;
 
-  /// Evidence for the operation in progress (probe commands collect it).
-  List<Map<String, Object?>>? _evidence;
+  /// Counts operation boundaries: +1 when any refresh, mode change or probe
+  /// command starts and +1 when it ends. A probe command names the value
+  /// it was armed at, so any operation since (even one that started and
+  /// ended between two polls) refuses it; nothing made during one runs
+  /// after it.
+  int get operationGeneration => _opGen;
+  int _opGen = 0;
 
-  void _note(Map<String, Object?> e) => _evidence?.add(e);
+  bool _enter() {
+    if (_busy) return false;
+    _busy = true;
+    _opGen++;
+    return true;
+  }
+
+  void _leave() {
+    _opGen++;
+    _busy = false;
+  }
+
+  /// Evidence for the operation in progress (probe commands collect it).
+  /// Buffered in memory while the operation runs (no disk I/O near a
+  /// dispatch); each step carries its own wall and monotonic time.
+  List<Map<String, Object?>>? _evidence;
+  final _mono = Stopwatch()..start();
+
+  void _note(Map<String, Object?> e) => _evidence?.add({
+        't': _now().toIso8601String(),
+        'monoUs': _mono.elapsedMicroseconds,
+        ...e,
+      });
 
   void _set(DriveModeState s) {
     _state = s;
@@ -781,12 +823,11 @@ class DriveModeService {
 
   /// Reads the controller and shows what it is in. Writes nothing.
   Future<DriveModeState> refresh() async {
-    if (_busy) return _state;
-    _busy = true;
+    if (!_enter()) return _state;
     try {
       _set(await _classify());
     } finally {
-      _busy = false;
+      _leave();
     }
     return _state;
   }
@@ -832,14 +873,13 @@ class DriveModeService {
 
   /// Changes to [target] (the owner confirmed it). Returns the new state.
   Future<DriveModeState> apply(DriveMode target) async {
-    if (_busy) return _state;
-    _busy = true;
+    if (!_enter()) return _state;
     try {
       _set(await _apply(target));
     } on Object catch (e) {
       _set(DriveModeMixed('unexpected error: $e'));
     } finally {
-      _busy = false;
+      _leave();
     }
     return _state;
   }
@@ -979,30 +1019,39 @@ class DriveModeService {
   /// Writes the probe vector, from exactly the reference tune. [token] is
   /// the session the operator's command named; it must be the current one.
   Future<DriveModeState> applyProbe(String token) async =>
-      (await probeCommand(token, toProbe: true)).state;
+      (await probeCommand(token, toProbe: true, generation: _opGen)).state;
 
   /// Writes the reference tune back, from exactly the probe vector.
   Future<DriveModeState> restoreProbe(String token) async =>
-      (await probeCommand(token, toProbe: false)).state;
+      (await probeCommand(token, toProbe: false, generation: _opGen)).state;
 
   /// One probe command, with its own result: whether it started at all
   /// (a busy service starts nothing and leaves the current state alone),
   /// the state it ended in, and the evidence of every step (vectors,
   /// frames, replies, read-backs, rollback) for the command's log.
+  ///
+  /// [generation] is the [operationGeneration] the command was armed at;
+  /// if any operation has started since, nothing starts.
   Future<ProbeCommandResult> probeCommand(String token,
-      {required bool toProbe}) async {
-    if (_busy) {
+      {required bool toProbe, required int generation}) async {
+    if (generation != _opGen) {
+      return ProbeCommandResult(
+          started: false,
+          state: _state,
+          reason: 'another operation ran since the arming',
+          evidence: const []);
+    }
+    if (!_enter()) {
       return ProbeCommandResult(
           started: false, state: _state, reason: 'busy', evidence: const []);
     }
-    _busy = true;
     final evidence = _evidence = <Map<String, Object?>>[];
     try {
       _set(await _probe(token, toProbe: toProbe));
     } on Object catch (e) {
       _set(DriveModeMixed('unexpected error: $e'));
     } finally {
-      _busy = false;
+      _leave();
       _evidence = null;
     }
     return ProbeCommandResult(started: true, state: _state, evidence: evidence);
@@ -1115,6 +1164,7 @@ class DriveModeService {
         'param': p.varName,
         'value': goal[p],
         'result': out.result.name,
+        'sent': out.sent,
         'detail': out.detail,
       });
       switch (out.result) {
@@ -1260,10 +1310,13 @@ class ProbeCommandResult {
   /// (vector, calibration, retain), stop, rollback, final.
   final List<Map<String, Object?>> evidence;
 
-  /// Frames sent (ok or unknown replies).
-  int get frames => evidence
-      .where((e) =>
-          e['step'] == 'frame' &&
-          (e['result'] == 'ok' || e['result'] == 'unknown'))
+  /// Frames that went out: accepted, refused by the firmware (an INVCMD
+  /// frame was still sent) or with an unknown outcome.
+  int get framesSent =>
+      evidence.where((e) => e['step'] == 'frame' && e['sent'] == true).length;
+
+  /// Of those, the ones whose outcome is unknown (they may have executed).
+  int get framesUnknown => evidence
+      .where((e) => e['step'] == 'frame' && e['result'] == 'unknown')
       .length;
 }

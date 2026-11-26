@@ -11,20 +11,31 @@ import 'package:flutter/foundation.dart';
 ///
 /// Files under app support:
 /// - `probe_test.session` (written by the app): the current controller
-///   connection's unpredictable token, for the operator to name.
-/// - `probe_test.arm` (operator): `{"token": ..., "at": epochMs}`.
-/// - `probe_cmd.json` (operator): `{"id": ..., "op": "probe"|"restore",
-///   "token": ..., "at": epochMs}`.
+///   connection's unpredictable token and the service's operation
+///   generation ([DriveModeService.operationGeneration]), for the operator
+///   to name.
+/// - `probe_test.arm` (operator): `{"token", "generation", "at": epochMs}`.
+/// - `probe_cmd.json` (operator): `{"id", "op": "probe"|"restore",
+///   "token", "generation", "at": epochMs}`.
 /// - `probe_test.log` (app): one JSON line per outcome, by command id.
+///   A command's step evidence is buffered in memory while it runs (no
+///   disk I/O near a dispatch) and written when it returns, each step with
+///   its own wall and monotonic time; a crash mid-operation can leave only
+///   the `accepted` line.
 ///
 /// A command runs once, now, or never:
 /// - Arm and command files present at startup are discarded.
 /// - Both files are deleted BEFORE anything runs; if either can't be
 ///   deleted, nothing runs (and the fault blocks further commands).
-/// - Refused unless: both parse; both name the current token; the arming
-///   is at most [armFor] old and not newer than the command; the command is
-///   at most [commandFor] old, not in the future, and newer than the app
-///   start; its id has not been seen in this run.
+/// - The command's id is reserved first, before any other check: a
+///   refused id never runs later.
+/// - Refused unless: both parse; both name the current token and the
+///   current operation generation (any refresh, mode change or command
+///   since, even one that started and ended between polls, changes it);
+///   the arming is at most [armFor] old and not newer than the command;
+///   the command is at most [commandFor] old, not in the future, and newer
+///   than the app start; its id has not been seen in this run. The service
+///   checks the token and generation again as it starts.
 /// - A refused command is never retried or kept waiting for the cart to
 ///   become eligible; every command needs a fresh arming (the previous one
 ///   was consumed); nothing survives a reconnect, restart or key cycle
@@ -70,6 +81,7 @@ class ProbeCommandFile {
   late final DateTime _startedAt;
   final _seen = <String>{};
   String? _published;
+  int? _publishedGen;
   String? _fault;
   bool _running = false;
   Timer? _timer;
@@ -88,10 +100,6 @@ class ProbeCommandFile {
   }
 
   void dispose() => _timer?.cancel();
-
-  /// When the last command's operation ended: anything made before then
-  /// (arming or command) was made while it ran and is refused.
-  DateTime? _lastOpEnd;
 
   /// Publishes the token and handles a command if one is there. A command
   /// that arrives while one runs (here or anywhere in the service) is
@@ -143,12 +151,15 @@ class ProbeCommandFile {
   }
 
   void _publish() {
-    final t = _modes().sessionToken;
-    if (t == _published) return;
+    final m = _modes();
+    final t = m.sessionToken, g = m.operationGeneration;
+    if (t == _published && g == _publishedGen) return;
     _published = t;
+    _publishedGen = g;
     try {
       session.writeAsStringSync(jsonEncode({
         'token': t,
+        'generation': g,
         'at': _now().millisecondsSinceEpoch,
       }));
     } on Object catch (e) {
@@ -157,44 +168,58 @@ class ProbeCommandFile {
   }
 
   Future<void> _handle() async {
-    // Read, then consume both files before anything else; fail closed.
-    String? armText, cmdText;
+    // Read each file on its own, then consume both before anything else;
+    // fail closed.
+    String? cmdText, armText, unreadable;
     try {
       cmdText = command.readAsStringSync();
+    } on Object catch (e) {
+      unreadable = 'the command is unreadable ($e)';
+    }
+    try {
       if (arm.existsSync()) armText = arm.readAsStringSync();
     } on Object catch (e) {
-      cmdText = null;
-      _record(null, null, 'refused', 'unreadable ($e)');
+      unreadable ??= 'the arming is unreadable ($e)';
     }
     try {
       _delete(command);
       if (arm.existsSync()) _delete(arm);
     } on Object catch (e) {
       _fault = 'could not consume the command files ($e)';
-      _record(null, null, 'fault', _fault!);
+      _record(_idOf(cmdText), null, 'fault', _fault!);
       return;
     }
-    if (cmdText == null) return;
-    Map<String, Object?>? cmd, armed;
-    try {
-      cmd = (jsonDecode(cmdText) as Map).cast<String, Object?>();
-      if (armText != null) {
-        armed = (jsonDecode(armText) as Map).cast<String, Object?>();
+    // Reserve the id before any other check: a refused id never runs.
+    final idText = _idOf(cmdText);
+    if (idText != null) {
+      if (_seen.contains(idText)) {
+        _record(idText, null, 'refused', 'duplicate id');
+        return;
       }
+      _seen.add(idText);
+    }
+    if (unreadable != null) {
+      _record(idText, null, 'refused', unreadable);
+      return;
+    }
+    Map<String, Object?> cmd;
+    try {
+      cmd = (jsonDecode(cmdText!) as Map).cast<String, Object?>();
     } on Object {
-      _record(null, null, 'refused', 'malformed');
+      _record(idText, null, 'refused', 'malformed command');
       return;
     }
-    final id = cmd['id'], op = cmd['op'];
-    final idText = id is String && id.isNotEmpty ? id : null;
+    final op = cmd['op'];
     final opText = op is String ? op : null;
-    // An id is reserved the moment it is seen: a refused id never runs
-    // later (a retry needs a new id and a new arming).
-    if (idText != null && _seen.contains(idText)) {
-      _record(idText, opText, 'refused', 'duplicate id');
-      return;
+    Map<String, Object?>? armed;
+    if (armText != null) {
+      try {
+        armed = (jsonDecode(armText) as Map).cast<String, Object?>();
+      } on Object {
+        _record(idText, opText, 'refused', 'malformed arming');
+        return;
+      }
     }
-    if (idText != null) _seen.add(idText);
     final why = _refusal(cmd, armed, idText, opText);
     if (why != null) {
       _record(idText, opText, 'refused', why);
@@ -212,10 +237,10 @@ class ProbeCommandFile {
           token: token);
       return;
     }
-    final r = await modes.probeCommand(token, toProbe: opText == 'probe');
-    _lastOpEnd = _now();
+    final r = await modes.probeCommand(token,
+        toProbe: opText == 'probe', generation: cmd['generation']! as int);
     if (!r.started) {
-      _record(idText, opText, 'refused', 'service busy: not started',
+      _record(idText, opText, 'refused', 'not started: ${r.reason}',
           token: token);
       return;
     }
@@ -224,7 +249,8 @@ class ProbeCommandFile {
       ok &= _record(idText, opText, 'evidence', null, token: token, data: e);
     }
     ok &= _record(idText, opText, 'completed', _describe(r.state),
-        token: token, data: {'frames': r.frames});
+        token: token,
+        data: {'framesSent': r.framesSent, 'framesUnknown': r.framesUnknown});
     if (!ok) _fault = 'the evidence log could not be written in full';
   }
 
@@ -238,6 +264,13 @@ class ProbeCommandFile {
     if (token == null) return 'no controller connection';
     if (cmd['token'] != token) return 'the command names another connection';
     if (armed['token'] != token) return 'the arming names another connection';
+    final gen = _modes().operationGeneration;
+    if (cmd['generation'] is! int || armed['generation'] is! int) {
+      return 'no operation generation';
+    }
+    if (cmd['generation'] != gen || armed['generation'] != gen) {
+      return 'another operation ran since it was made';
+    }
     final now = _now().millisecondsSinceEpoch;
     final at = cmd['at'], armAt = armed['at'];
     if (at is! int || armAt is! int) return 'no timestamp';
@@ -249,10 +282,6 @@ class ProbeCommandFile {
     if (now - at > commandFor.inMilliseconds) return 'command expired';
     if (now - armAt > armFor.inMilliseconds) return 'arming expired';
     if (armAt > at) return 'armed after the command';
-    final end = _lastOpEnd?.millisecondsSinceEpoch;
-    if (end != null && (at < end || armAt < end)) {
-      return 'made while another command was running';
-    }
     return null;
   }
 

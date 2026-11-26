@@ -33,17 +33,25 @@ void main() {
 
   int ms(DateTime t) => t.millisecondsSinceEpoch;
 
-  void armIt({String? token, DateTime? at}) =>
-      File('${dir.path}/probe_test.arm').writeAsStringSync(
-          jsonEncode({'token': token ?? io.token, 'at': ms(at ?? now)}));
+  void armIt({String? token, DateTime? at, int? gen}) =>
+      File('${dir.path}/probe_test.arm').writeAsStringSync(jsonEncode({
+        'token': token ?? io.token,
+        'generation': gen ?? modes.operationGeneration,
+        'at': ms(at ?? now),
+      }));
 
   void send(String op,
-          {String id = 'c1', String? token, DateTime? at, String? raw}) =>
+          {String id = 'c1',
+          String? token,
+          DateTime? at,
+          int? gen,
+          String? raw}) =>
       File('${dir.path}/probe_cmd.json').writeAsStringSync(raw ??
           jsonEncode({
             'id': id,
             'op': op,
             'token': token ?? io.token,
+            'generation': gen ?? modes.operationGeneration,
             'at': ms(at ?? now),
           }));
 
@@ -74,6 +82,7 @@ void main() {
         jsonDecode(File('${dir.path}/probe_test.session').readAsStringSync())
             as Map;
     expect(s['token'], 'golden-1');
+    expect(s['generation'], modes.operationGeneration);
   });
 
   test(
@@ -323,7 +332,9 @@ void main() {
     expect((ev.last['vector']! as Map)['ThroMap'], 3600);
     final done = log().lastWhere((l) => l['outcome'] == 'completed');
     expect(done['session'], 'golden-1');
-    expect((done['data']! as Map)['frames'], 1);
+    expect((done['data']! as Map)['framesSent'], 1);
+    expect((done['data']! as Map)['framesUnknown'], 0);
+    expect(ev.every((e) => e['t'] is String && e['monoUs'] is int), isTrue);
   });
 
   test('an unwritable evidence log: nothing runs', () async {
@@ -334,6 +345,71 @@ void main() {
     send('probe');
     await f.poll();
     expect(io.writes, isEmpty);
+  });
+
+  test(
+      'a valid command with a malformed arming: refused, and its id stays '
+      'reserved', () async {
+    final f = make();
+    now = now.add(const Duration(seconds: 1));
+    send('probe', id: 'ma');
+    File('${dir.path}/probe_test.arm').writeAsStringSync('{bad');
+    await f.poll();
+    expect(log().last['detail'], 'malformed arming');
+    expect(log().last['id'], 'ma');
+    armIt();
+    send('probe', id: 'ma');
+    await f.poll();
+    expect(io.writes, isEmpty);
+    expect(log().last['detail'], 'duplicate id');
+  });
+
+  test(
+      'a whole refresh between two polls: a command made during it is '
+      'refused, never run', () async {
+    final held = HeldReadIo();
+    modes = DriveModeService(held, MemoryTuningBaselineStore(durable: true),
+        probeTest: true);
+    await modes.refresh();
+    final f = make();
+    await f.poll(); // publishes the generation
+    now = now.add(const Duration(seconds: 1));
+    held.hold();
+    final refresh = modes.refresh();
+    await Future<void>.delayed(Duration.zero);
+    // The operator uses the published generation (from before the
+    // refresh) while it runs.
+    final published =
+        jsonDecode(File('${dir.path}/probe_test.session').readAsStringSync())
+            as Map;
+    armIt(gen: published['generation'] as int);
+    send('probe', gen: published['generation'] as int);
+    held.release();
+    await refresh;
+    expect(modes.busy, isFalse);
+    await f.poll();
+    expect(held.writes, isEmpty);
+    expect(log().last['detail'], 'another operation ran since it was made');
+  });
+
+  test('the generation is checked again by the service as it starts', () async {
+    final r = await modes.probeCommand(io.token,
+        toProbe: true, generation: modes.operationGeneration - 1);
+    expect(r.started, isFalse);
+    expect(r.reason, contains('another operation'));
+    expect(io.writes, isEmpty);
+  });
+
+  test('a firmware-refused (INVCMD) probe frame still counts as sent',
+      () async {
+    final f = make();
+    now = now.add(const Duration(seconds: 1));
+    io.result = TuningWriteResult.refused;
+    armIt();
+    send('probe');
+    await f.poll();
+    final done = log().lastWhere((l) => l['outcome'] == 'completed');
+    expect((done['data']! as Map)['framesSent'], 1);
   });
 }
 
