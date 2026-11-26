@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:excar_protocol/excar_protocol.dart';
 import 'package:excar_protocol/target.dart';
+import 'package:excar_protocol/tuning_write.dart';
 
 /// How the fake target reacts to the read commands.
 enum SimFirmware {
@@ -61,6 +62,23 @@ class SimTarget {
 
   /// Non-whitelisted commands received (must stay empty).
   final List<int> forbiddenSeen = [];
+
+  /// Test-only: accept the narrow tuning write (WRITEMEM_EX to one of the
+  /// four TFW-P0301 targets, checked with assertTuningWriteFrame) and apply
+  /// it to RAM. Off by default: every write is then INVCMD and lands in
+  /// [forbiddenSeen], as on a read-only target.
+  bool acceptTuningWrites = false;
+
+  /// Tuning writes received and accepted, in order.
+  final List<TuningWriteFrame> tuningWritesSeen = [];
+
+  /// Test-only: what is stored for an accepted write (default: the value
+  /// written), to simulate a controller that clamps or ignores a value.
+  int Function(TuningWriteFrame f)? storeTuning;
+
+  /// Test-only: answer the next accepted tuning write with nothing (after
+  /// applying it), as when the reply is lost.
+  bool dropNextTuningReply = false;
   int requests = 0;
 
   ByteData get _bd => ByteData.sublistView(ram);
@@ -100,6 +118,21 @@ class SimTarget {
     if (f == null) return encodeResponse(stsCmdTooLong);
     commandsSeen.add(f.cmd);
     if (!f.checksumOk) return encodeResponse(stsCmdCsErr);
+    if (acceptTuningWrites && f.cmd == cmdWriteMemEx) {
+      try {
+        final w = assertTuningWriteFrame([sob, ...stuff(body)]);
+        tuningWritesSeen.add(w);
+        setI16(w.target.addr, storeTuning?.call(w) ?? w.raw);
+        if (dropNextTuningReply) {
+          dropNextTuningReply = false;
+          return Uint8List(0);
+        }
+        return encodeResponse(stsOk);
+      } on TuningWriteRefused {
+        forbiddenSeen.add(f.cmd);
+        return encodeResponse(stsInvCmd);
+      }
+    }
     if (!f.isReadOnly) {
       forbiddenSeen.add(f.cmd);
       return encodeResponse(stsInvCmd);
