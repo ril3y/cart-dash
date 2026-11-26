@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:excar_driver/excar_driver.dart';
 import 'package:excar_protocol/excar_protocol.dart';
+import 'package:excar_protocol/tuning_write.dart';
 import 'package:excar_tables/excar_tables.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'drive_modes.dart';
 import 'launch_capture.dart';
 import 'source_mode.dart';
 
@@ -33,7 +36,7 @@ const double _kmhPerMph = 1.609344;
 ///
 /// Internal to cart_core: never handed out (the link and the controller are
 /// private), so nothing outside can issue its own reads.
-class ExcarBusSource {
+class ExcarBusSource implements TuningIo {
   ExcarBusSource({
     required SerialLink link,
     required ExcarTableStore tables,
@@ -50,6 +53,7 @@ class ExcarBusSource {
     List<InputMap> defaultInputMaps = const [],
     DateTime Function()? clock,
     Duration Function()? monotonic,
+    this.tuningWrites = false,
   })  : _writer = writer,
         _mono = monotonic ?? _stopwatchClock(),
         _cartInputs = cartInputs,
@@ -59,6 +63,11 @@ class ExcarBusSource {
 
   final ExcarController _controller;
   final SourceMode mode;
+
+  /// Controller writes are built into this app (the drive-mode writer;
+  /// off by default). Even then only [encodeTuningWrite] frames over a
+  /// [TuningWriteLink] can be sent.
+  final bool tuningWrites;
   final LimitSettings limits;
   final int maskEveryCycles;
   final PollerConfig pollerConfig;
@@ -170,6 +179,249 @@ class ExcarBusSource {
   /// Bumped by every connect, loss and stop: an awaited step that started
   /// in an older link generation must not act on the new one.
   int _linkGen = 0;
+
+  // ---- drive-mode tuning I/O (TuningIo; the rules live in DriveModeService)
+
+  /// Motor standstill from every MotorSpeed sample (the poll, tuning
+  /// reads, the in-slot check), on the monotonic clock.
+  final _still = StandstillTracker();
+
+  /// The poll cycle in progress: when it started (monotonic).
+  Duration? _pollStarted;
+
+  void _trackStill(ExcarSnapshot snap) {
+    final r = snap['MotorSpeed'];
+    final started = _pollStarted;
+    if (r == null || !r.isFresh || started == null) {
+      _still.reset();
+      return;
+    }
+    // The sample is from somewhere inside this poll cycle.
+    _still.note(r.raw, requested: started, done: _mono());
+  }
+
+  ControllerKey? _key() {
+    final i = info;
+    if (i == null) return null;
+    final id = i.identity;
+    return ControllerKey(
+      table: i.table,
+      identity: {
+        'frameId': id.frameId,
+        'configId': id.configId,
+        'swId': id.swId,
+        'swVer': id.swVer,
+        'motId': id.motId,
+        'motType': id.motType,
+        'fwId': id.fwId,
+        'fwVer': id.fwVer,
+        'encType': id.encType,
+      },
+      scales: {
+        if (i.scales['RpmScale'] != null) 'RpmScale': i.scales['RpmScale']!,
+      },
+      board: {
+        'protVer': i.board.protVer,
+        'cfgFlags': i.board.cfgFlags,
+        'dataBusWidth': i.board.dataBusWidth,
+      },
+    );
+  }
+
+  @override
+  TuningSession? get session {
+    final k = _key();
+    if (k == null || _stopRequested) return null;
+    return TuningSession(this, _linkGen, k, '$_salt-$_linkGen');
+  }
+
+  /// Unpredictable per source (one per connect), so a session token can't
+  /// be guessed or carried over from an earlier connection.
+  final String _salt = () {
+    final r = math.Random.secure();
+    return [for (var i = 0; i < 8; i++) r.nextInt(256)]
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+  }();
+
+  bool _current(TuningSession s) =>
+      identical(s.owner, this) && s.generation == _linkGen && !_stopRequested;
+
+  @override
+  String? writeUnavailable(TuningSession s) {
+    if (!tuningWrites) {
+      return 'this build is read-only (controller writes are not built in)';
+    }
+    if (!_current(s)) return 'the controller connection changed';
+    if (_controller.link is! TuningWriteLink) return 'the link cannot write';
+    final t = _controller.table;
+    if (t == null) return 'controller not connected';
+    if (t.name != kTuningTable) return 'unsupported controller (${t.name})';
+    for (final target in kTuningTargets.values) {
+      if (!t.contains(target.name)) return 'no ${target.name} in the table';
+      final d = t[target.name];
+      if (d.addr != target.addr || d.size != 2 || d.type != 'Word16') {
+        return "the controller's table differs at ${target.name}";
+      }
+    }
+    return null;
+  }
+
+  /// The interlock signals, in one slot: single reads back to back (each
+  /// checksummed; not the repeated-read agreement the tune gets, a trade
+  /// for age), decoded with the park-brake and throttle-switch inputs whose
+  /// mapping was verified on the cart ("verified" is the mapping, not
+  /// independently validated telemetry). [firstRequest] gets the monotonic time of the first request,
+  /// for the dispatch-time age check.
+  Future<TuningInterlock> _readInterlock(SlotReader read,
+      {void Function(Duration)? firstRequest}) async {
+    final t = _controller.table!;
+    final park = _activeSource('park_brake');
+    final sw = _activeSource('throttle_switch');
+    final names = <String>{
+      'MotorSpeed',
+      'ThroOpening',
+      'ActiveFault',
+      if (t.contains('FwdDI')) 'FwdDI',
+      if (t.contains('RevDI')) 'RevDI',
+      if (park != null && park.isVerified) park.varName,
+      if (sw != null && sw.isVerified) sw.varName,
+    };
+    final t0 = _mono();
+    firstRequest?.call(t0);
+    final raw = <String, int>{};
+    Duration? motorReq, motorDone;
+    for (final b in planBlocks([for (final n in names) t[n]], 43)) {
+      final req = _mono();
+      final data = await read(b.start, b.size, twice: false);
+      final done = _mono();
+      _controller.decodeBlock(b, data, raw);
+      if (b.vars.any((v) => v.name == 'MotorSpeed')) {
+        motorReq = req;
+        motorDone = done;
+      }
+    }
+    int i16(int u) => (u & 0xFFFF) >= 0x8000 ? (u & 0xFFFF) - 0x10000 : u;
+    final motor = i16(raw['MotorSpeed']!);
+    _still.note(motor, requested: motorReq!, done: motorDone!);
+    final now = _mono();
+    return TuningInterlock(
+      motorRpmRaw: motor,
+      throttleRaw: i16(raw['ThroOpening']!),
+      throttleSwitch:
+          sw != null && sw.isVerified ? sw.decode(raw[sw.varName]!) : null,
+      parkBrake: park != null && park.isVerified
+          ? park.decode(raw[park.varName]!)
+          : null,
+      activeFault: raw['ActiveFault']!,
+      stillFor: _still.stillFor(now),
+      sampleAge: now - t0,
+      maxAge: pollerConfig.fastPeriod,
+      forward: raw['FwdDI'] == null ? null : raw['FwdDI'] != 0,
+      reverse: raw['RevDI'] == null ? null : raw['RevDI'] != 0,
+    );
+  }
+
+  @override
+  Future<TuningSnapshot> read(TuningSession s) async {
+    if (!_current(s)) {
+      throw const TuningSessionLost('the controller connection changed');
+    }
+    final t = _controller.table!;
+    const names = [
+      'ThroMap1',
+      'ThroMap',
+      'SpdRefLowAccTime',
+      'FwdSpeedLimit',
+      'ThroDeadband',
+      'ThroMax',
+      'ThroOffset',
+      'InterfaceParameterRetain',
+    ];
+    final raw = await _controller
+        .readMany([for (final n in names) t[n]], verified: true);
+    final il = await _controller.inSlot(_readInterlock);
+    if (!_current(s)) {
+      throw const TuningSessionLost('the controller connection changed');
+    }
+    int i16(String n) {
+      final u = raw[n]! & 0xFFFF;
+      return u >= 0x8000 ? u - 0x10000 : u;
+    }
+
+    return TuningSnapshot(
+      session: s,
+      vector: TuningVector(
+        map1: i16('ThroMap1'),
+        map: i16('ThroMap'),
+        lowAcc: i16('SpdRefLowAccTime'),
+        fwdLimit: i16('FwdSpeedLimit'),
+      ),
+      calibration: TuningCalibration(
+          deadband: i16('ThroDeadband'),
+          max: i16('ThroMax'),
+          offset: i16('ThroOffset')),
+      retain: raw['InterfaceParameterRetain']!,
+      interlock: il,
+    );
+  }
+
+  @override
+  Future<TuningWriteOutcome> write(TuningSession s, TuningParam p, int raw,
+      {required String? Function(TuningInterlock) guard}) async {
+    if (!_current(s)) {
+      return const TuningWriteOutcome(TuningWriteResult.sessionLost);
+    }
+    final target = kTuningTargets[p.varName];
+    if (target == null) {
+      return const TuningWriteOutcome(TuningWriteResult.refused);
+    }
+    final TuningWriteFrame frame;
+    try {
+      frame = encodeTuningWrite(target, raw);
+    } on TuningWriteRefused catch (e) {
+      return TuningWriteOutcome(TuningWriteResult.refused, '$e');
+    }
+    Duration? sampled;
+    try {
+      final r = await _controller.writeTuning(frame, beforeSend: (read) async {
+        if (!_current(s)) throw const _SessionGone();
+        final il = await _readInterlock(read, firstRequest: (t) => sampled = t);
+        final refusal = guard(il);
+        if (refusal != null) throw _Interlocked(refusal);
+      }, dispatchCheck: () {
+        // Synchronous, right before the frame: still this session, and the
+        // samples still younger than one poll cycle.
+        final t = sampled;
+        return _current(s) &&
+            t != null &&
+            _mono() - t <= pollerConfig.fastPeriod;
+      });
+      if (r.ok) return const TuningWriteOutcome(TuningWriteResult.ok);
+      if (r.isInvCmd) {
+        return const TuningWriteOutcome(TuningWriteResult.refused);
+      }
+      return TuningWriteOutcome(
+          TuningWriteResult.unknown, 'status 0x${r.status.toRadixString(16)}');
+    } on _Interlocked catch (e) {
+      return TuningWriteOutcome(TuningWriteResult.interlocked, e.reason);
+    } on _SessionGone {
+      return const TuningWriteOutcome(TuningWriteResult.sessionLost);
+    } on ExcarWriteNotDispatched {
+      return _current(s)
+          ? const TuningWriteOutcome(TuningWriteResult.interlocked,
+              'the interlock samples aged past one poll cycle before dispatch')
+          : const TuningWriteOutcome(TuningWriteResult.sessionLost);
+    } on ExcarWriteOutcomeUnknown catch (e) {
+      return TuningWriteOutcome(TuningWriteResult.unknown, '${e.cause}');
+    } on ExcarWriteUnavailable catch (e) {
+      return TuningWriteOutcome(TuningWriteResult.refused, e.message);
+    } on Object catch (e) {
+      // A failure in the pre-send reads: nothing was sent.
+      return TuningWriteOutcome(
+          TuningWriteResult.interlocked, 'interlock read failed ($e)');
+    }
+  }
 
   // ---- launch capture (read only; see LaunchCapture) ---------------------
 
@@ -369,7 +621,7 @@ class ExcarBusSource {
     if (_poller == null) throw StateError('connect() first');
     await _maybeStartCapture();
     final p = _poller!;
-    final stepStart = _mono();
+    final stepStart = _pollStarted = _mono();
     final snap = await p.pollOnce();
     final cycleMs = (_mono() - stepStart).inMilliseconds;
     // The capture's monotonic anchor, taken with the snapshot (before the
@@ -380,6 +632,7 @@ class ExcarBusSource {
     }
     _cycle++;
     _publish(snap);
+    _trackStill(snap);
     final capture = _capture;
     if (capture != null) {
       if (!identical(capture, LaunchCapture.sink)) {
@@ -428,6 +681,7 @@ class ExcarBusSource {
 
   void _lost() {
     _linkGen++;
+    _still.reset();
     _endCapture('link lost', replan: false);
     _linkState('lost');
     for (final ns in [Namespace.drive, Namespace.pack, Namespace.fault]) {
@@ -602,4 +856,13 @@ class ExcarBusSource {
     }
     _linkState('off');
   }
+}
+
+class _Interlocked implements Exception {
+  const _Interlocked(this.reason);
+  final String reason;
+}
+
+class _SessionGone implements Exception {
+  const _SessionGone();
 }

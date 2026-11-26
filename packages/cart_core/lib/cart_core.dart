@@ -53,6 +53,7 @@ export 'src/controller_views.dart'
         InputMapInputView,
         InputMapView,
         ReadoutKind;
+export 'src/drive_modes.dart';
 export 'src/fault_views.dart'
     show
         FaultCatalog,

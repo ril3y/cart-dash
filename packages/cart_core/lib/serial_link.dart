@@ -12,6 +12,17 @@
 library;
 
 export 'package:excar_driver/excar_driver.dart'
-    show SerialLink, RxBuffer, assertReadOnlyFrame, ForbiddenFrameException;
+    show
+        SerialLink,
+        RxBuffer,
+        assertReadOnlyFrame,
+        ForbiddenFrameException,
+        TuningWriteLink,
+        ExcarWriteUnavailable;
+// The one narrow write (drive modes): a link built with writes enabled may
+// implement TuningWriteLink and must check every frame with
+// assertTuningWriteFrame. Nothing here can build a frame.
+export 'package:excar_protocol/tuning_write.dart'
+    show TuningWriteFrame, assertTuningWriteFrame, TuningWriteRefused;
 
 export 'src/cart_core.dart' show SerialConnector, SerialLinkAbsentException;
