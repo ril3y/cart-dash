@@ -415,7 +415,7 @@ class ExcarBusSource implements TuningIo {
     } on ExcarWriteOutcomeUnknown catch (e) {
       return TuningWriteOutcome(TuningWriteResult.unknown, '${e.cause}');
     } on ExcarWriteUnavailable catch (e) {
-      return TuningWriteOutcome(TuningWriteResult.refused, e.message);
+      return TuningWriteOutcome.notSent(e.message);
     } on Object catch (e) {
       // A failure in the pre-send reads: nothing was sent.
       return TuningWriteOutcome(
