@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -95,7 +96,10 @@ void main() {
     await f.poll();
     expect(io.writes, ['ThroMap', 'ThroMap']);
     expect(io.vector, kOwnerControllerProfile.reference);
-    final outcomes = log().map((l) => '${l['id']} ${l['outcome']}').toList();
+    final outcomes = log()
+        .where((l) => l['outcome'] != 'evidence')
+        .map((l) => '${l['id']} ${l['outcome']}')
+        .toList();
     expect(outcomes, [
       'c1 accepted',
       'c1 completed',
@@ -222,4 +226,130 @@ void main() {
     await f.poll();
     expect(io.writes, isEmpty);
   });
+
+  test(
+      'a command arriving while one runs is consumed and refused at once, '
+      'never run afterwards; its id stays reserved', () async {
+    final held = HeldReadIo();
+    modes = DriveModeService(held, MemoryTuningBaselineStore(durable: true),
+        probeTest: true);
+    await modes.refresh();
+    final f = make();
+    now = now.add(const Duration(seconds: 1));
+    armIt();
+    send('probe');
+    held.hold();
+    final first = f.poll();
+    await Future<void>.delayed(Duration.zero);
+    armIt();
+    send('restore', id: 'r1');
+    await f.poll(); // while the probe runs
+    expect(gone(), isTrue, reason: 'consumed, not left pending');
+    held.release();
+    await first;
+    await f.poll();
+    await f.poll();
+    expect(held.writes, ['ThroMap'], reason: 'only the probe');
+    expect(
+        log().where((l) => l['id'] == 'r1').map((l) => l['outcome']).toList(),
+        ['refused']);
+    // r1 can't be resubmitted later, even armed.
+    now = now.add(const Duration(seconds: 1));
+    armIt();
+    send('restore', id: 'r1');
+    await f.poll();
+    expect(held.writes, ['ThroMap']);
+    expect(log().last['detail'], 'duplicate id');
+  });
+
+  test('a refused id is reserved: fixing the cause needs a new id', () async {
+    final f = make();
+    now = now.add(const Duration(seconds: 1));
+    send('probe', id: 'same'); // not armed
+    await f.poll();
+    expect(log().last['detail'], 'not armed');
+    armIt();
+    send('probe', id: 'same');
+    await f.poll();
+    expect(io.writes, isEmpty);
+    expect(log().last['detail'], 'duplicate id');
+  });
+
+  test(
+      'a busy service (a refresh in progress) is a refusal, never logged as '
+      'completed', () async {
+    final held = HeldReadIo();
+    modes = DriveModeService(held, MemoryTuningBaselineStore(durable: true),
+        probeTest: true);
+    await modes.refresh();
+    final f = make();
+    now = now.add(const Duration(seconds: 1));
+    held.hold();
+    final refresh = modes.refresh();
+    await Future<void>.delayed(Duration.zero);
+    armIt();
+    send('probe');
+    await f.poll();
+    held.release();
+    await refresh;
+    expect(held.writes, isEmpty);
+    expect(log().last['outcome'], 'refused');
+    expect('${log().last['detail']}', contains('busy'));
+    expect(log().any((l) => l['outcome'] == 'completed'), isFalse);
+  });
+
+  test(
+      'evidence: every step of probe and restore, with the session and full '
+      'vectors', () async {
+    final f = make();
+    now = now.add(const Duration(seconds: 1));
+    armIt();
+    send('probe');
+    await f.poll();
+    final ev = [
+      for (final l in log())
+        if (l['outcome'] == 'evidence') l['data']! as Map
+    ];
+    expect(ev.map((e) => e['step']), ['start', 'frame', 'readback', 'final']);
+    final start = ev.first;
+    expect(start['session'], 'golden-1');
+    expect((start['vector']! as Map)['ThroMap'], 3500);
+    expect(start['retain'], 0);
+    expect((start['identity']! as Map)['table'], 'TFW-P0301');
+    expect(ev[1]['param'], 'ThroMap');
+    expect(ev[1]['value'], 3600);
+    expect(ev[1]['result'], 'ok');
+    expect((ev[2]['vector']! as Map)['ThroMap'], 3600);
+    expect((ev.last['vector']! as Map)['ThroMap'], 3600);
+    final done = log().lastWhere((l) => l['outcome'] == 'completed');
+    expect(done['session'], 'golden-1');
+    expect((done['data']! as Map)['frames'], 1);
+  });
+
+  test('an unwritable evidence log: nothing runs', () async {
+    final f = make();
+    now = now.add(const Duration(seconds: 1));
+    Directory('${dir.path}/probe_test.log').createSync(); // can't append
+    armIt();
+    send('probe');
+    await f.poll();
+    expect(io.writes, isEmpty);
+  });
+}
+
+/// GoldenTuningIo whose reads can be held, to keep an operation running.
+class HeldReadIo extends GoldenTuningIo {
+  Completer<void>? _gate;
+  void hold() => _gate = Completer<void>();
+  void release() {
+    _gate?.complete();
+    _gate = null;
+  }
+
+  @override
+  Future<TuningSnapshot> read(TuningSession s) async {
+    final g = _gate;
+    if (g != null) await g.future;
+    return super.read(s);
+  }
 }

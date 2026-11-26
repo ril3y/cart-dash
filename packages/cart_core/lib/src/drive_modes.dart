@@ -705,6 +705,14 @@ class DriveModeService {
   Stream<DriveModeState> get changes => _changes.stream;
   bool _busy = false;
 
+  /// True while an operation or a refresh runs.
+  bool get busy => _busy;
+
+  /// Evidence for the operation in progress (probe commands collect it).
+  List<Map<String, Object?>>? _evidence;
+
+  void _note(Map<String, Object?> e) => _evidence?.add(e);
+
   void _set(DriveModeState s) {
     _state = s;
     if (!_changes.isClosed) _changes.add(s);
@@ -915,6 +923,18 @@ class DriveModeService {
       return unchanged('not changed: could not record the write ($e)');
     }
 
+    _note({
+      'step': 'start',
+      'label': label,
+      'session': s.token,
+      'generation': s.generation,
+      'identity': s.key.toJson(),
+      'vector': s0.vector.toJson(),
+      'calibration': s0.calibration.toJson(),
+      'retain': s0.retain,
+      'goal': goal.toJson(),
+      'order': [for (final p in order) p.varName],
+    });
     _set(DriveModeApplying(label, target: target));
     _log('drive modes: -> $label ${order.map((p) => p.varName)}');
     final run = await _writeAll(s, b, s0.vector, order, goal, refusal);
@@ -926,6 +946,7 @@ class DriveModeService {
       } on Object catch (e) {
         return DriveModeMixed('final read failed ($e)');
       }
+      _note({'step': 'final', 'vector': end.vector.toJson()});
       if (end.vector == goal) {
         _log('drive modes: verified $label');
         return done();
@@ -935,6 +956,13 @@ class DriveModeService {
       return DriveModeMixed('the tune changed after the last write '
           '(${end.vector}); stopped with no rollback');
     }
+    _note({
+      'step': 'stop',
+      'reason': stop.reason,
+      'latched': stop.latched,
+      'frames': run.writes,
+      'lastSeen': run.seen?.toJson(),
+    });
     if (stop.latched) {
       _log('drive modes: stopped (${stop.reason}); no rollback');
       // Unchanged only if the last vector seen is still the starting one.
@@ -950,24 +978,34 @@ class DriveModeService {
 
   /// Writes the probe vector, from exactly the reference tune. [token] is
   /// the session the operator's command named; it must be the current one.
-  Future<DriveModeState> applyProbe(String token) =>
-      _probeOp(token, toProbe: true);
+  Future<DriveModeState> applyProbe(String token) async =>
+      (await probeCommand(token, toProbe: true)).state;
 
   /// Writes the reference tune back, from exactly the probe vector.
-  Future<DriveModeState> restoreProbe(String token) =>
-      _probeOp(token, toProbe: false);
+  Future<DriveModeState> restoreProbe(String token) async =>
+      (await probeCommand(token, toProbe: false)).state;
 
-  Future<DriveModeState> _probeOp(String token, {required bool toProbe}) async {
-    if (_busy) return _state;
+  /// One probe command, with its own result: whether it started at all
+  /// (a busy service starts nothing and leaves the current state alone),
+  /// the state it ended in, and the evidence of every step (vectors,
+  /// frames, replies, read-backs, rollback) for the command's log.
+  Future<ProbeCommandResult> probeCommand(String token,
+      {required bool toProbe}) async {
+    if (_busy) {
+      return ProbeCommandResult(
+          started: false, state: _state, reason: 'busy', evidence: const []);
+    }
     _busy = true;
+    final evidence = _evidence = <Map<String, Object?>>[];
     try {
       _set(await _probe(token, toProbe: toProbe));
     } on Object catch (e) {
       _set(DriveModeMixed('unexpected error: $e'));
     } finally {
       _busy = false;
+      _evidence = null;
     }
-    return _state;
+    return ProbeCommandResult(started: true, state: _state, evidence: evidence);
   }
 
   Future<DriveModeState> _probe(String token, {required bool toProbe}) async {
@@ -1072,6 +1110,13 @@ class DriveModeService {
       if (pre != null) return latch(pre);
       final out = await io.write(s, p, goal[p], guard: refusal);
       _log('drive modes: ${p.varName} <- ${goal[p]}: ${out.result.name}');
+      _note({
+        'step': 'frame',
+        'param': p.varName,
+        'value': goal[p],
+        'result': out.result.name,
+        'detail': out.detail,
+      });
       switch (out.result) {
         case TuningWriteResult.interlocked:
           return latch(out.detail ?? 'interlock');
@@ -1090,6 +1135,12 @@ class DriveModeService {
         return latch('read failed ($e)');
       }
       seen = back.vector;
+      _note({
+        'step': 'readback',
+        'vector': back.vector.toJson(),
+        'calibration': back.calibration.toJson(),
+        'retain': back.retain,
+      });
       final after = _tuneProblem(back, b) ?? refusal(back.interlock);
       if (after != null) return latch(after);
       for (final q in TuningParam.values) {
@@ -1148,6 +1199,8 @@ class DriveModeService {
       _Stop why,
       String? Function(TuningInterlock) refusal) async {
     _log('drive modes: failed (${why.reason}); rolling back');
+    _note(
+        {'step': 'rollback', 'from': known.toJson(), 'to': snapshot.toJson()});
     final TuningSnapshot now;
     try {
       now = await io.read(s);
@@ -1184,4 +1237,33 @@ class DriveModeService {
   }
 
   Future<void> dispose() => _changes.close();
+}
+
+/// How one probe command ended ([DriveModeService.probeCommand]).
+class ProbeCommandResult {
+  const ProbeCommandResult({
+    required this.started,
+    required this.state,
+    required this.evidence,
+    this.reason,
+  });
+
+  /// False: the service was busy and nothing was attempted.
+  final bool started;
+  final DriveModeState state;
+
+  /// Why it did not start.
+  final String? reason;
+
+  /// Each step: start (session, identity, vectors, calibration, retain,
+  /// goal, order), frame (param, value, result, detail), read-back
+  /// (vector, calibration, retain), stop, rollback, final.
+  final List<Map<String, Object?>> evidence;
+
+  /// Frames sent (ok or unknown replies).
+  int get frames => evidence
+      .where((e) =>
+          e['step'] == 'frame' &&
+          (e['result'] == 'ok' || e['result'] == 'unknown'))
+      .length;
 }
