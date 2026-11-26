@@ -11,6 +11,8 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -19,7 +21,10 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import androidx.annotation.RequiresApi
+import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,6 +42,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * Rules here:
  * - **Every transfer has a finite timeout** (`bulkTransfer`/`controlTransfer`
  *   never get 0), so no thread can be stuck in the kernel for longer than it.
+ *   The one exception is the reader's queued IN read: it stays queued while
+ *   the line is quiet, and its thread wakes every [READ_MS] (a timed wait,
+ *   not a cancel; see [Port.queuedReadLoop]).
  * - **No USB I/O on the main thread.** Each port has its own I/O thread
  *   (control transfers and writes, in order) and its own reader thread; close
  *   runs on a worker thread. The main thread only dispatches and posts
@@ -426,6 +434,79 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
         }
 
         private fun readLoop() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) queuedReadLoop() else pollingReadLoop()
+        }
+
+        /**
+         * One IN read always queued in the kernel; [READ_MS] is only how often
+         * the thread looks at [stopped]. A quiet line leaves the read queued:
+         * nothing is cancelled. The old loop's `bulkTransfer(.., READ_MS)`
+         * cancelled a read every 200 ms on an idle box (~18,000 an hour), and
+         * each cancel made the K706's USB host (musb-hdrc, DMA) abort a
+         * transfer ("dma interrupt clear channel" in dmesg every 204 ms, gone
+         * while the app was paused). 45 to 70 minutes in, the box's input
+         * stopped coming through until the head unit restarted (2026-11-23
+         * and 24: a box reboot did not help; the controller cable, whose
+         * reads always return data, never stopped).
+         */
+        @RequiresApi(Build.VERSION_CODES.O)
+        private fun queuedReadLoop() {
+            val size = inEp.maxPacketSize.coerceAtLeast(64)
+            val buf = ByteBuffer.allocate(size * 4)
+            val req = UsbRequest()
+            if (!req.initialize(conn, inEp)) {
+                pollingReadLoop()
+                return
+            }
+            var queued = false
+            try {
+                while (!stopped) {
+                    if (!queued) {
+                        buf.clear()
+                        if (!req.queue(buf)) {
+                            SystemClock.sleep(20)
+                            continue
+                        }
+                        queued = true
+                    }
+                    val done = try {
+                        conn.requestWait(READ_MS.toLong())
+                    } catch (_: TimeoutException) {
+                        continue // quiet line: the read stays queued
+                    }
+                    if (stopped) break
+                    if (done == null) {
+                        // The wait failed (device gone, port closing): drop the
+                        // read and don't spin.
+                        req.cancel()
+                        queued = false
+                        SystemClock.sleep(20)
+                        continue
+                    }
+                    queued = false
+                    val n = buf.position()
+                    if (n <= 0) continue
+                    val raw = ByteArray(n)
+                    buf.flip()
+                    buf.get(raw)
+                    val bytes = if (ftdi) stripFtdiStatus(raw, n, size) else raw
+                    if (bytes.isNotEmpty()) channel.data(this, bytes)
+                }
+            } finally {
+                if (queued) {
+                    // The one cancel, at close; reap it so the request is free.
+                    req.cancel()
+                    try {
+                        conn.requestWait(READ_MS.toLong())
+                    } catch (_: Exception) {
+                    }
+                }
+                req.close()
+            }
+        }
+
+        /** Before Android 8 there is no timed wait on a queued read. */
+        private fun pollingReadLoop() {
             val size = inEp.maxPacketSize.coerceAtLeast(64)
             val buf = ByteArray(size * 4)
             while (!stopped) {
