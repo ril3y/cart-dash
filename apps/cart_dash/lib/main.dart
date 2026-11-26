@@ -21,6 +21,7 @@ import 'src/builtins.dart';
 import 'src/cart_profile.dart';
 import 'src/control/notice_center.dart';
 import 'src/controller/controller_store.dart';
+import 'src/controller/launch_capture_file.dart';
 import 'src/dash_controller.dart';
 import 'src/faults/fault_log.dart';
 import 'src/head_unit/audio/sound_sync.dart';
@@ -120,6 +121,8 @@ Future<void> main() async {
   }
   // The relay box's link diagnostics, kept across restarts.
   if (support != null) RelayDiagFile.attach(support);
+  // A read-only controller capture for throttle tuning, armed over adb.
+  if (support != null) LaunchCaptureFile.attach(support);
 
   // Map tiles, and the offline map areas next to them.
   String? tileCache;

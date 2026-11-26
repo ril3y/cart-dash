@@ -13,3 +13,6 @@ art/out/**/*_rerender.png
 # tools/coverage.sh output
 /coverage/
 apps/cart_dash/test/failures/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/

@@ -62,6 +62,7 @@ export 'src/fault_views.dart'
         FaultSnapshot,
         runtimeHms;
 export 'src/gps.dart';
+export 'src/launch_capture.dart';
 export 'src/lights.dart';
 export 'src/pack_adapters.dart' show ChargerPackAdapter, ControllerPackAdapter;
 export 'src/pack_fusion.dart'

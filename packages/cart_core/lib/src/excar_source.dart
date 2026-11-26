@@ -6,6 +6,7 @@ import 'package:excar_protocol/excar_protocol.dart';
 import 'package:excar_tables/excar_tables.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'launch_capture.dart';
 import 'source_mode.dart';
 
 const double _kmhPerMph = 1.609344;
@@ -48,7 +49,9 @@ class ExcarBusSource {
     InputMap? cartInputs,
     List<InputMap> defaultInputMaps = const [],
     DateTime Function()? clock,
+    Duration Function()? monotonic,
   })  : _writer = writer,
+        _mono = monotonic ?? _stopwatchClock(),
         _cartInputs = cartInputs,
         _defaultMaps = defaultInputMaps,
         _now = clock ?? DateTime.now,
@@ -156,9 +159,170 @@ class ExcarBusSource {
         at);
   }
 
-  ExcarPoller _newPoller() => ExcarPoller(_controller,
-      config: pollerConfig.withSlowVars(_selection?.map?.varNames ?? const {}),
-      clock: _now);
+  ExcarPoller _newPoller() =>
+      ExcarPoller(_controller, config: _planFor(launch: false), clock: _now);
+
+  PollerConfig _planFor({required bool launch}) {
+    final c = pollerConfig.withSlowVars(_selection?.map?.varNames ?? const {});
+    return launch ? c.withFastVars(LaunchCapture.extraFastVars) : c;
+  }
+
+  /// Bumped by every connect, loss and stop: an awaited step that started
+  /// in an older link generation must not act on the new one.
+  int _linkGen = 0;
+
+  // ---- launch capture (read only; see LaunchCapture) ---------------------
+
+  /// The sink of the running capture (null: none running).
+  LaunchCaptureSink? _capture;
+
+  /// Monotonic time for captures (a stopwatch; injectable for tests).
+  final Duration Function() _mono;
+  Duration _captureStart = Duration.zero;
+
+  static Duration Function() _stopwatchClock() {
+    final sw = Stopwatch()..start();
+    return () => sw.elapsed;
+  }
+
+  int get _captureMs => (_mono() - _captureStart).inMilliseconds;
+  int _captureRecords = 0;
+  DateTime? _nextCaptureCheck;
+  Map<String, int> _captureLinkStart = const {};
+
+  /// The previous complete step, poll to record (masks, publishing and the
+  /// sink's own write included), for the next record.
+  int? _lastStepMs;
+
+  /// How often an idle source asks the sink whether a capture is wanted.
+  static const Duration captureCheckEvery = Duration(seconds: 1);
+
+  bool get capturing => _capture != null;
+
+  /// At a cycle boundary: starts a capture the sink asks for (header first,
+  /// then the launch poll plan).
+  Future<void> _maybeStartCapture() async {
+    final sink = LaunchCapture.sink;
+    if (sink == null || _capture != null) return;
+    final now = _now();
+    final next = _nextCaptureCheck;
+    if (next != null && now.isBefore(next)) return;
+    _nextCaptureCheck = now.add(captureCheckEvery);
+    if (!sink.requested) return;
+    final gen = _linkGen;
+    final header = await _captureHeader();
+    // The header read awaited I/O: start only if nothing changed meanwhile
+    // (no stop, loss or reconnect, the same sink). The request is not
+    // consumed otherwise.
+    final poller = _poller;
+    if (_stopRequested ||
+        gen != _linkGen ||
+        poller == null ||
+        !identical(LaunchCapture.sink, sink)) {
+      return;
+    }
+    if (!sink.begin(header)) return;
+    _capture = sink;
+    _captureRecords = 0;
+    _lastStepMs = null;
+    _captureLinkStart = _controller.stats.toJson();
+    _captureStart = _mono();
+    poller.reconfigure(_planFor(launch: true));
+  }
+
+  /// Ends the running capture and goes back to the normal poll plan (at a
+  /// cycle boundary; no reconnect). [replan] false when the poller is being
+  /// replaced or dropped anyway.
+  void _endCapture(String reason, {bool replan = true}) {
+    final sink = _capture;
+    if (sink == null) return;
+    _capture = null;
+    final ms = _captureMs;
+    if (replan) _poller?.reconfigure(_planFor(launch: false));
+    final link = _controller.stats.toJson();
+    sink.end(reason, {
+      'records': _captureRecords,
+      'ms': ms,
+      // Link counters over this capture (deltas, not lifetime totals).
+      'link': {
+        for (final e in link.entries)
+          e.key: e.value - (_captureLinkStart[e.key] ?? 0),
+      },
+    });
+  }
+
+  Future<Map<String, Object?>> _captureHeader() async {
+    final sw = Stopwatch()..start();
+    final i = info, t = _controller.table;
+    final units = <String, String?>{
+      for (final n in LaunchCapture.vars)
+        if (t != null && t.contains(n)) n: t[n].unit,
+    };
+    Object? params;
+    if (t != null) {
+      final defs = [
+        for (final n in LaunchCapture.headerParams)
+          if (t.contains(n)) t[n]
+      ];
+      try {
+        final raw = await _controller.readMany(defs, verified: true);
+        params = {
+          for (final d in defs)
+            if (raw[d.name] != null)
+              d.name: {
+                'raw': raw[d.name],
+                'value': _scaledOrNull(d, raw[d.name]!),
+                'unit': d.unit,
+              },
+        };
+      } on Object catch (e) {
+        params = 'unread: $e';
+      }
+    }
+    final id = i?.identity;
+    return {
+      'format': LaunchCapture.format,
+      'started': _now().toIso8601String(),
+      'source': source,
+      'table': i?.table,
+      'identity': id == null
+          ? null
+          : {
+              'frameId': id.frameId,
+              'configId': id.configId,
+              'swId': id.swId,
+              'swVer': id.swVer,
+              'motId': id.motId,
+              'motType': id.motType,
+              'fwId': id.fwId,
+              'fwVer': id.fwVer,
+              'encType': id.encType,
+            },
+      'scales': {...?i?.scales},
+      'vars': LaunchCapture.vars,
+      'units': units,
+      'fastPeriodMs': pollerConfig.fastPeriod.inMilliseconds,
+      // DCCurrent in records is the controller's own sign; the dashboard's
+      // pack.current applies this inversion (and holds voltage back for
+      // wakeSettle after a connect). Records are before all of that.
+      'invertPackCurrent': invertPackCurrent,
+      'nominalPackV': nominalPackV,
+      'params': params,
+      // Normal polling paused for this read (verified, bulk lane).
+      'headerReadMs': sw.elapsedMilliseconds,
+      // Read ages bracket the host's memory-read transaction (request to
+      // reply), not the controller's own sampling instant.
+      'ages': 'host read request/complete, ms before t',
+    };
+  }
+
+  num? _scaledOrNull(VarDef d, int raw) {
+    try {
+      return d.scaled(raw, _controller.scales);
+    } on Object {
+      return null;
+    }
+  }
 
   /// Fault and alarm history + counters (bulk lane, read twice).
   Future<ExcarFaults> readFaults() => _controller.readFaults();
@@ -190,6 +354,8 @@ class ExcarBusSource {
       return false;
     }
     _select();
+    _linkGen++;
+    _endCapture('reconnected', replan: false);
     _poller = _newPoller();
     _cycle = 0;
     _connectedAt = _now();
@@ -200,14 +366,32 @@ class ExcarBusSource {
 
   /// One poll cycle, published to the bus. Public for deterministic tests.
   Future<ExcarSnapshot> step() async {
-    final p = _poller;
-    if (p == null) throw StateError('connect() first');
+    if (_poller == null) throw StateError('connect() first');
+    await _maybeStartCapture();
+    final p = _poller!;
+    final stepStart = _mono();
     final snap = await p.pollOnce();
+    final cycleMs = (_mono() - stepStart).inMilliseconds;
+    // The capture's monotonic anchor, taken with the snapshot (before the
+    // mask reads below), so `m` and the read ages refer to the same instant.
+    final monoMs = _captureMs;
     if (maskEveryCycles > 0 && _cycle % maskEveryCycles == 0) {
       await _readMasks();
     }
     _cycle++;
     _publish(snap);
+    final capture = _capture;
+    if (capture != null) {
+      if (!identical(capture, LaunchCapture.sink)) {
+        _endCapture('sink removed');
+      } else {
+        _captureRecords++;
+        final keep = capture.record(LaunchCapture.recordOf(snap,
+            monoMs: monoMs, cycleMs: cycleMs, prevStepMs: _lastStepMs));
+        _lastStepMs = (_mono() - stepStart).inMilliseconds;
+        if (!keep) _endCapture(capture.stopReason ?? 'sink ended');
+      }
+    }
     return snap;
   }
 
@@ -238,9 +422,13 @@ class ExcarBusSource {
   void stop() {
     _stopRequested = true;
     _running = false;
+    _linkGen++;
+    _endCapture('stopped', replan: false);
   }
 
   void _lost() {
+    _linkGen++;
+    _endCapture('link lost', replan: false);
     _linkState('lost');
     for (final ns in [Namespace.drive, Namespace.pack, Namespace.fault]) {
       _writer.markStale(namespace: ns);

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:bm2_client/bm2_client.dart';
 
@@ -184,6 +185,20 @@ class MeshNodeSession {
   int _detaches = 0, _timeouts = 0, _reboots = 0, _stalls = 0, _silents = 0;
   Timer? _silentTimer;
 
+  /// The box's raw output, newest last, and when its last byte came: a
+  /// reply cut off mid-line never reaches [_log] (which holds whole lines).
+  static const int rawTailLength = 160;
+  final List<int> _rawTail = [];
+  DateTime? _lastByteAt;
+
+  /// Console lines written to [RelayDiag] when the box stops answering
+  /// ([_dumpConsole]): what it said and was sent just before.
+  static const int dumpLines = 30;
+
+  /// A silent-at-open dumps the console only once until the next READY:
+  /// the session knocks every [silentAfter], and every knock looks alike.
+  bool _dumpedSinceReady = false;
+
   /// An open port with no prompt from the box this long: the box is stuck
   /// ([_silentAtOpen]). A box shows its prompt within seconds of an open,
   /// a cold boot included.
@@ -229,6 +244,7 @@ class MeshNodeSession {
     if (_started) return;
     _started = true;
     _subs
+      ..add(_transport.bytes.listen(_onBytes, onError: (Object _) {}))
       ..add(_session.phase.listen(_onPhase))
       ..add(_session.lines.listen(_onLine))
       ..add(_session.becameReady.listen((_) => _onReady()));
@@ -289,8 +305,9 @@ class MeshNodeSession {
     _silents++;
     final why = 'no prompt ${silentAfter.inSeconds} s after opening';
     final reset = _transport is UsbResettable;
-    _logLine('($why: ${reset ? 'resetting USB and ' : ''}re-opening the link)');
     RelayDiag.log('silent #$_silents: $why');
+    if (!_dumpedSinceReady) _dumpConsole('silent #$_silents');
+    _logLine('($why: ${reset ? 'resetting USB and ' : ''}re-opening the link)');
     if (_transport case final UsbResettable r) r.resetBeforeNextOpen(why);
     unawaited(reprovision());
   }
@@ -305,8 +322,9 @@ class MeshNodeSession {
     _stalls++;
     final why = 'no answer to "$line" in ${stuckAfter.inSeconds} s';
     final reset = _transport is UsbResettable;
-    _logLine('($why: ${reset ? 'resetting USB and ' : ''}re-opening the link)');
     RelayDiag.log('stall #$_stalls: $why');
+    _dumpConsole('stall #$_stalls');
+    _logLine('($why: ${reset ? 'resetting USB and ' : ''}re-opening the link)');
     if (_transport case final UsbResettable r) r.resetBeforeNextOpen(why);
     unawaited(reprovision());
   }
@@ -361,6 +379,7 @@ class MeshNodeSession {
       ble: BlePosture.parse(p['ble']?.lines ?? const []),
     );
     _ready = true;
+    _dumpedSinceReady = false;
     RelayDiag.log('ready: ${_facts!.nodeId}');
     _emit(SessionReady(_facts!));
   }
@@ -386,6 +405,10 @@ class MeshNodeSession {
 
   void _onLine(ClassifiedLine l) {
     _logLine(l.raw);
+    // The box's own word on its USB console, boots and watchdog (BM2:
+    // "[WRN][USB] console host stopped reading for N ms", "[BOOT] reset
+    // reason: ...", "[WDT] ..."): rare, and the evidence when it goes quiet.
+    if (_boxNotice.hasMatch(l.raw)) RelayDiag.log('box said: ${_clip(l.raw)}');
     switch (l) {
       case InboundDm(:final msg) || InboundBc(:final msg):
         _emit(MessageArrived(msg));
@@ -418,6 +441,50 @@ class MeshNodeSession {
     if (connected == _yielded) return;
     _yielded = connected;
     _emit(YieldChanged(yielded: connected));
+  }
+
+  static final RegExp _boxNotice =
+      RegExp(r'\[(USB|BOOT|WDT)\]|panic|Guru Meditation', caseSensitive: false);
+
+  static String _clip(String s, [int max = 200]) =>
+      s.length <= max ? s : '${s.substring(0, max)}…';
+
+  void _onBytes(Uint8List data) {
+    _lastByteAt = _now();
+    _rawTail.addAll(data);
+    final extra = _rawTail.length - rawTailLength;
+    if (extra > 0) _rawTail.removeRange(0, extra);
+  }
+
+  /// Writes what the box said (and was sent) just before it went quiet to
+  /// [RelayDiag]: the last [dumpLines] console lines, when its last byte
+  /// came, and its raw last bytes (a reply cut off mid-line shows there).
+  void _dumpConsole(String why) {
+    _dumpedSinceReady = true;
+    final now = _now();
+    final last = _lastByteAt;
+    final ago = last == null
+        ? 'no byte yet'
+        : 'last byte ${(now.difference(last).inMilliseconds / 1000).toStringAsFixed(1)} s ago';
+    final lines =
+        _log.length <= dumpLines ? _log : _log.sublist(_log.length - dumpLines);
+    RelayDiag.log('console before $why ($ago), last ${lines.length} lines:');
+    for (final l in lines) {
+      final t = l.at.toIso8601String();
+      RelayDiag.log('  ${t.substring(t.indexOf('T') + 1)} '
+          '${l.outbound ? '>' : '<'} ${_clip(l.text)}');
+    }
+    final raw = StringBuffer();
+    for (final b in _rawTail) {
+      raw.write(switch (b) {
+        0x0A => r'\n',
+        0x0D => r'\r',
+        0x5C => r'\\',
+        >= 0x20 && < 0x7F => String.fromCharCode(b),
+        _ => '\\x${b.toRadixString(16).padLeft(2, '0')}',
+      });
+    }
+    RelayDiag.log('  raw last ${_rawTail.length} bytes: "$raw"');
   }
 
   void _logLine(String text, {bool outbound = false}) {
