@@ -89,15 +89,56 @@ class ProbeCommandFile {
 
   void dispose() => _timer?.cancel();
 
-  /// Publishes the token and handles a command if one is there.
+  /// When the last command's operation ended: anything made before then
+  /// (arming or command) was made while it ran and is refused.
+  DateTime? _lastOpEnd;
+
+  /// Publishes the token and handles a command if one is there. A command
+  /// that arrives while one runs (here or anywhere in the service) is
+  /// consumed and refused at once: nothing is ever left pending.
   Future<void> poll() async {
     _publish();
-    if (_running || !command.existsSync()) return;
+    if (!command.existsSync()) return;
+    if (_running || _modes().busy) {
+      await _consumeAndRefuse('busy: another operation is running');
+      return;
+    }
     _running = true;
     try {
       await _handle();
     } finally {
       _running = false;
+    }
+  }
+
+  Future<void> _consumeAndRefuse(String why) async {
+    String? text;
+    try {
+      text = command.readAsStringSync();
+    } on Object {
+      text = null;
+    }
+    try {
+      _delete(command);
+      if (arm.existsSync()) _delete(arm);
+    } on Object catch (e) {
+      _fault = 'could not consume the command files ($e)';
+      _record(null, null, 'fault', _fault!);
+      return;
+    }
+    final id = _idOf(text);
+    if (id != null) _seen.add(id);
+    _record(id, null, 'refused', why);
+  }
+
+  static String? _idOf(String? text) {
+    if (text == null) return null;
+    try {
+      final j = jsonDecode(text);
+      final id = j is Map ? j['id'] : null;
+      return id is String && id.isNotEmpty ? id : null;
+    } on Object {
+      return null;
     }
   }
 
@@ -145,26 +186,46 @@ class ProbeCommandFile {
       return;
     }
     final id = cmd['id'], op = cmd['op'];
-    final idText = id is String ? id : null;
+    final idText = id is String && id.isNotEmpty ? id : null;
     final opText = op is String ? op : null;
+    // An id is reserved the moment it is seen: a refused id never runs
+    // later (a retry needs a new id and a new arming).
+    if (idText != null && _seen.contains(idText)) {
+      _record(idText, opText, 'refused', 'duplicate id');
+      return;
+    }
+    if (idText != null) _seen.add(idText);
     final why = _refusal(cmd, armed, idText, opText);
     if (why != null) {
       _record(idText, opText, 'refused', why);
       return;
     }
-    _seen.add(idText!);
+    final token = cmd['token']! as String;
     final accepted = _mono();
-    _record(idText, opText, 'accepted', null);
+    if (!_record(idText, opText, 'accepted', null, token: token)) {
+      _fault = 'the evidence log cannot be written';
+      return; // no write without retained evidence
+    }
     final modes = _modes();
-    if (_mono() - accepted > startWithin) {
-      _record(idText, opText, 'refused', 'did not start in time');
+    if (_mono() - accepted > startWithin || modes.busy) {
+      _record(idText, opText, 'refused', 'did not start (busy or late)',
+          token: token);
       return;
     }
-    final token = cmd['token']! as String;
-    final state = opText == 'probe'
-        ? await modes.applyProbe(token)
-        : await modes.restoreProbe(token);
-    _record(idText, opText, 'completed', _describe(state));
+    final r = await modes.probeCommand(token, toProbe: opText == 'probe');
+    _lastOpEnd = _now();
+    if (!r.started) {
+      _record(idText, opText, 'refused', 'service busy: not started',
+          token: token);
+      return;
+    }
+    var ok = true;
+    for (final e in r.evidence) {
+      ok &= _record(idText, opText, 'evidence', null, token: token, data: e);
+    }
+    ok &= _record(idText, opText, 'completed', _describe(r.state),
+        token: token, data: {'frames': r.frames});
+    if (!ok) _fault = 'the evidence log could not be written in full';
   }
 
   String? _refusal(Map<String, Object?> cmd, Map<String, Object?>? armed,
@@ -172,7 +233,6 @@ class ProbeCommandFile {
     if (_fault != null) return 'blocked by a fault: $_fault';
     if (id == null || id.isEmpty) return 'no id';
     if (op != 'probe' && op != 'restore') return 'unknown op';
-    if (_seen.contains(id)) return 'duplicate id';
     if (armed == null) return 'not armed';
     final token = _modes().sessionToken;
     if (token == null) return 'no controller connection';
@@ -189,6 +249,10 @@ class ProbeCommandFile {
     if (now - at > commandFor.inMilliseconds) return 'command expired';
     if (now - armAt > armFor.inMilliseconds) return 'arming expired';
     if (armAt > at) return 'armed after the command';
+    final end = _lastOpEnd?.millisecondsSinceEpoch;
+    if (end != null && (at < end || armAt < end)) {
+      return 'made while another command was running';
+    }
     return null;
   }
 
@@ -203,19 +267,25 @@ class ProbeCommandFile {
         DriveModeApplying(:final label) => 'still applying $label',
       };
 
-  void _record(String? id, String? op, String outcome, String? detail) {
+  /// One retained log line; false (and a debug line) if it could not be
+  /// written.
+  bool _record(String? id, String? op, String outcome, String? detail,
+      {String? token, Map<String, Object?>? data}) {
     final line = jsonEncode({
       't': _now().toIso8601String(),
       'id': id,
       'op': op,
       'outcome': outcome,
+      if (token != null) 'session': token,
       'detail': detail,
+      if (data != null) 'data': data,
     });
     debugPrint('probe test: $line');
     try {
       log.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+      return true;
     } on Object {
-      // The debug line above is the fallback.
+      return false;
     }
   }
 }
