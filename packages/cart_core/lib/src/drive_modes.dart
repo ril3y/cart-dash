@@ -1000,7 +1000,9 @@ class DriveModeService {
       'step': 'stop',
       'reason': stop.reason,
       'latched': stop.latched,
-      'frames': run.writes,
+      // Frames answered OK or with an unknown outcome (INVCMD excluded);
+      // each frame step's 'sent' is the dispatch record.
+      'framesOkOrUnknown': run.writes,
       'lastSeen': run.seen?.toJson(),
     });
     if (stop.latched) {
