@@ -35,6 +35,26 @@ const List<String> kSlowVars = [
   'TotalMeater',
 ];
 
+/// Added to the fast lane while a launch capture is armed (read-only): how
+/// the pedal becomes a speed command, torque and current, and whether the
+/// low-voltage derate is cutting in. For tuning the throttle (docs/specs/
+/// 2026-11-26-drive-modes.md, section 6). Names missing from a table are
+/// skipped like any other.
+const List<String> kLaunchVars = [
+  'Thro1Signal',
+  'SpeedRef',
+  'SpeedRefRampOut',
+  'MotorTorque',
+  'FinalTorqueRef',
+  'BatUNVDegradeCoeff',
+  'FinalDegradeCoeff',
+  'BatPwrOutTorqLimit',
+  'MotPwrMotTorqLimit',
+  'McuTorqLimit',
+  'LowSpeedModeState',
+  'MotDirReq',
+];
+
 /// Python `telemetry.TELEMETRY_VARS` (used for byte-identical replays).
 const List<String> kPythonTelemetryVars = [
   'DCVoltage',
@@ -73,6 +93,9 @@ class Reading {
     this.label,
     this.updatedAt,
     this.note,
+    this.readDoneAt,
+    this.lastRaw,
+    this.lastRawAt,
   });
 
   final String name;
@@ -88,17 +111,35 @@ class Reading {
   /// Why it is stale ("rejected: jump", "read failed", "old").
   final String? note;
 
+  /// When the read that produced [value] completed ([updatedAt] is when it
+  /// was requested): the sample lies between the two.
+  final DateTime? readDoneAt;
+
+  /// The newest raw sample, accepted or not, and when it was requested: a
+  /// sample the gates rejected shows here though [value] keeps the last
+  /// accepted one (for diagnostics; dashboards use [value]).
+  final int? lastRaw;
+  final DateTime? lastRawAt;
+
   bool get isFresh => status == ReadingStatus.fresh;
 
-  Reading copyWith({ReadingStatus? status, String? note}) => Reading(
-      name: name,
-      status: status ?? this.status,
-      raw: raw,
-      value: value,
-      unit: unit,
-      label: label,
-      updatedAt: updatedAt,
-      note: note ?? this.note);
+  Reading copyWith(
+          {ReadingStatus? status,
+          String? note,
+          int? lastRaw,
+          DateTime? lastRawAt}) =>
+      Reading(
+          name: name,
+          status: status ?? this.status,
+          raw: raw,
+          value: value,
+          unit: unit,
+          label: label,
+          updatedAt: updatedAt,
+          note: note ?? this.note,
+          readDoneAt: readDoneAt,
+          lastRaw: lastRaw ?? this.lastRaw,
+          lastRawAt: lastRawAt ?? this.lastRawAt);
 
   @override
   String toString() => 'Reading($name=$value${unit ?? ''} ${status.name}'
@@ -165,6 +206,30 @@ class PollerConfig {
         ],
         rules: rules,
       );
+
+  /// This config with [extra] in the fast lane: appended once, and moved
+  /// out of the slow lane if they were there (promoted, read every cycle).
+  PollerConfig withFastVars(Iterable<String> extra) {
+    final add = extra.toSet();
+    return PollerConfig(
+      fastPeriod: fastPeriod,
+      fastStaleAfter: fastStaleAfter,
+      slowStaleAfter: slowStaleAfter,
+      slowBlocksPerCycle: slowBlocksPerCycle,
+      gearRatio: gearRatio,
+      tyreDiameterM: tyreDiameterM,
+      fastVars: [
+        ...fastVars,
+        for (final n in add)
+          if (!fastVars.contains(n)) n,
+      ],
+      slowVars: [
+        for (final n in slowVars)
+          if (!add.contains(n)) n,
+      ],
+      rules: rules,
+    );
+  }
 }
 
 /// Polls the fast lane every [PollerConfig.fastPeriod] plus slow blocks
@@ -173,36 +238,61 @@ class PollerConfig {
 /// the bulk lane and interleave between live transactions.
 class ExcarPoller {
   ExcarPoller(this.controller,
-      {this.config = const PollerConfig(), DateTime Function()? clock})
-      : _now = clock ?? DateTime.now {
+      {PollerConfig config = const PollerConfig(), DateTime Function()? clock})
+      : _config = config,
+        _now = clock ?? DateTime.now {
     final t = controller.table;
     if (t == null) throw StateError('connect() the controller first');
     _table = t;
+    _plan(config);
+  }
+
+  final ExcarController controller;
+  PollerConfig _config;
+  PollerConfig get config => _config;
+  final DateTime Function() _now;
+  late final VarTable _table;
+  late List<ReadBlock> _fastBlocks;
+  late List<ReadBlock> _slowBlocks;
+
+  /// Changes the lanes to [next] between cycles. Every variable in both the
+  /// old and new plans keeps its reading and its plausibility history (so a
+  /// one-sample spike right after the change is still caught); only new
+  /// names start cold, and names no longer polled are dropped.
+  void reconfigure(PollerConfig next) {
+    _config = next;
+    _plan(next);
+  }
+
+  void _plan(PollerConfig c) {
+    final t = _table;
     final fast = [
-      for (final n in config.fastVars)
+      for (final n in c.fastVars)
         if (t.contains(n)) t[n]
     ];
     final slow = [
-      for (final n in config.slowVars)
+      for (final n in c.slowVars)
         if (t.contains(n)) t[n]
     ];
     _fastBlocks = planBlocks(fast, controller.maxChunk);
     _slowBlocks = planBlocks(slow, controller.maxChunk);
+    final names = <String>{};
     for (final v in [...fast, ...slow]) {
-      _gates[v.name] =
-          PlausibilityGate.forVar(v, controller.scales, rules: config.rules);
+      names.add(v.name);
+      _gates.putIfAbsent(v.name,
+          () => PlausibilityGate.forVar(v, controller.scales, rules: c.rules));
       _fastNames[v.name] = fast.contains(v);
-      _readings[v.name] =
-          Reading(name: v.name, status: ReadingStatus.missing, unit: v.unit);
+      _readings.putIfAbsent(
+          v.name,
+          () => Reading(
+              name: v.name, status: ReadingStatus.missing, unit: v.unit));
     }
+    _gates.removeWhere((n, _) => !names.contains(n));
+    _fastNames.removeWhere((n, _) => !names.contains(n));
+    _readings.removeWhere((n, _) => !names.contains(n));
+    _slowCursor = 0;
   }
 
-  final ExcarController controller;
-  final PollerConfig config;
-  final DateTime Function() _now;
-  late final VarTable _table;
-  late final List<ReadBlock> _fastBlocks;
-  late final List<ReadBlock> _slowBlocks;
   final _gates = <String, PlausibilityGate>{};
   final _fastNames = <String, bool>{};
   final _readings = <String, Reading>{};
@@ -246,8 +336,10 @@ class ExcarPoller {
   Future<void> _readBlock(ReadBlock b, TxLane lane) async {
     final at = _now();
     final raw = <String, int>{};
+    final DateTime done;
     try {
       final data = await controller.readMem(b.start, b.size, lane: lane);
+      done = _now();
       controller.decodeBlock(b, data, raw);
     } on Object catch (e) {
       for (final v in b.vars) {
@@ -264,17 +356,17 @@ class ExcarPoller {
       return;
     }
     for (final v in b.vars) {
-      _ingest(v, raw[v.name]!, at);
+      _ingest(v, raw[v.name]!, at, done);
     }
   }
 
-  void _ingest(VarDef v, int raw, DateTime at) {
+  void _ingest(VarDef v, int raw, DateTime at, DateTime done) {
     final num value;
     try {
       value = v.scaled(raw, controller.scales);
     } on FormulaException {
-      _readings[v.name] =
-          _readings[v.name]!.copyWith(note: 'scale unavailable');
+      _readings[v.name] = _readings[v.name]!
+          .copyWith(note: 'scale unavailable', lastRaw: raw, lastRawAt: at);
       return;
     }
     final verdict = _gates[v.name]!.check(raw, value, at);
@@ -285,7 +377,9 @@ class ExcarPoller {
           status: r.status == ReadingStatus.missing
               ? ReadingStatus.missing
               : ReadingStatus.stale,
-          note: 'rejected: ${verdict.name}');
+          note: 'rejected: ${verdict.name}',
+          lastRaw: raw,
+          lastRawAt: at);
       return;
     }
     _readings[v.name] = Reading(
@@ -296,6 +390,9 @@ class ExcarPoller {
       unit: v.unit,
       label: v.labelFor(raw),
       updatedAt: at,
+      readDoneAt: done,
+      lastRaw: raw,
+      lastRawAt: at,
     );
   }
 

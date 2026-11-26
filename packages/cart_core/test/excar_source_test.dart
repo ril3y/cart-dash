@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cart_core/cart_core.dart';
@@ -39,11 +40,30 @@ class MuteLink implements SerialLink {
   MuteLink(this.inner);
   final SerialLink inner;
   bool mute = false;
+
+  /// Frames sent (one per transaction attempt).
+  int writes = 0;
+
+  /// The next read waits for this (once), to hold a transaction mid-way.
+  Completer<void>? gate;
+
+  /// Called before every read (e.g. to advance a fake clock per exchange).
+  void Function()? onRead;
   @override
-  Future<void> write(Uint8List data) => inner.write(data);
+  Future<void> write(Uint8List data) {
+    writes++;
+    return inner.write(data);
+  }
+
   @override
   Future<Uint8List> read(
       {required Duration timeout, int maxBytes = 512}) async {
+    onRead?.call();
+    final g = gate;
+    if (g != null) {
+      gate = null;
+      await g.future;
+    }
     if (mute) {
       await inner.flush();
       await Future<void>.delayed(timeout);
@@ -121,7 +141,8 @@ void main() {
         defaultInputMaps: await tables.inputMaps(),
         nominalPackV: nominalPackV,
         invertPackCurrent: invert,
-        clock: clock.now);
+        clock: clock.now,
+        monotonic: () => clock.elapsed);
     expect(await src.connect(), isTrue);
     return (src, bus, clock);
   }
@@ -225,6 +246,207 @@ void main() {
     expect(compared, greaterThan(10));
     await a.close();
     await b.close();
+  });
+
+  group('launch capture (read only; the source drives the lifecycle)', () {
+    tearDown(() => LaunchCapture.sink = null);
+
+    /// Frames in a plain cycle: the fewest over a full fault-mask period
+    /// (every 10th cycle also reads the masks; a new plan's first cycle
+    /// reads every slow block).
+    Future<int> framesPerStep(ExcarBusSource src) async {
+      await src.step();
+      var fewest = 1 << 30;
+      for (var i = 0; i < 11; i++) {
+        final before = lastLink.writes;
+        await src.step();
+        final n = lastLink.writes - before;
+        if (n < fewest) fewest = n;
+      }
+      return fewest;
+    }
+
+    test('no request: no capture, and the normal poll plan', () async {
+      final sink = FakeCaptureSink();
+      LaunchCapture.sink = sink;
+      final (src, _, clock) = await rig(drive: false);
+      final base = await framesPerStep(src);
+      clock.advance(const Duration(seconds: 2));
+      await src.step();
+      expect(sink.begun, isEmpty);
+      expect(sink.records, isEmpty);
+      expect(src.capturing, isFalse);
+      expect(await framesPerStep(src), base);
+    });
+
+    test(
+        'requested: header (identity, units, tune snapshot) then one record per '
+        'cycle with values, raw, read ages; ending restores the plan without '
+        'a reconnect; a new request starts a new capture', () async {
+      final sink = FakeCaptureSink();
+      LaunchCapture.sink = sink;
+      final (src, _, clock) =
+          await rig(drive: false, poke: {'SpeedRef': 1234, 'ThroOpening': 0});
+      final base = await framesPerStep(src);
+
+      sink.requested = true;
+      clock.advance(const Duration(seconds: 2));
+      await src.step();
+      expect(src.capturing, isTrue);
+      expect(sink.begun, hasLength(1));
+      expect(sink.requested, isFalse, reason: 'begin consumed the request');
+      final h = sink.begun.single;
+      expect(h['table'], 'TFW-P0301');
+      expect((h['identity']! as Map)['fwId'], isA<int>());
+      expect((h['units']! as Map)['SpeedRef'], 'RPM');
+      final params = h['params']! as Map;
+      expect((params['ThroMap1']! as Map)['raw'], 1000);
+      expect((params['ThroMap1']! as Map)['value'], 10);
+      expect(params.containsKey('InterfaceParameterRetain'), isTrue);
+      expect(h['invertPackCurrent'], isA<bool>());
+
+      final launch = await framesPerStep(src);
+      expect(launch, greaterThan(base), reason: 'the launch reads were added');
+      final r = sink.records.last;
+      expect(r['t'], isA<int>());
+      expect(r['m'], isA<int>());
+      expect(r['cms'], isA<int>());
+      final v = r['v']! as Map;
+      for (final n in LaunchCapture.vars) {
+        expect(v.containsKey(n), isTrue, reason: n);
+      }
+      final sr = v['SpeedRef']! as List;
+      expect(sr[0], 1234);
+      expect(sr[1], 1234);
+      expect(sr[2], isA<int>());
+      expect(sr[3], isA<int>());
+      expect(sr[2] as int, greaterThanOrEqualTo(sr[3] as int),
+          reason: 'requested before it completed');
+
+      // The sink ends it (limit, stop, unwritable): the plan goes back.
+      sink.keep = false;
+      await src.step();
+      expect(src.capturing, isFalse);
+      expect(sink.ended.single.$1, 'sink ended');
+      expect((sink.ended.single.$2)['records'], greaterThan(0));
+      expect(await framesPerStep(src), base,
+          reason: 'extra reads gone, no reconnect');
+
+      // A new request: a second, separate capture.
+      sink
+        ..keep = true
+        ..requested = true;
+      clock.advance(const Duration(seconds: 2));
+      await src.step();
+      expect(sink.begun, hasLength(2));
+      expect(src.capturing, isTrue);
+    });
+
+    test('a refused begin captures nothing and keeps the normal plan',
+        () async {
+      final sink = FakeCaptureSink()
+        ..requested = true
+        ..accept = false;
+      LaunchCapture.sink = sink;
+      final (src, _, _) = await rig(drive: false);
+      final base = await framesPerStep(src);
+      expect(src.capturing, isFalse);
+      expect(sink.records, isEmpty);
+      expect(await framesPerStep(src), base);
+    });
+
+    test('the link stops: the capture ends with that reason', () async {
+      final sink = FakeCaptureSink()..requested = true;
+      LaunchCapture.sink = sink;
+      final (src, _, _) = await rig(drive: false);
+      await src.step();
+      expect(src.capturing, isTrue);
+      src.stop();
+      expect(src.capturing, isFalse);
+      expect(sink.ended.single.$1, 'stopped');
+    });
+
+    for (final what in ['a stop', 'a sink replacement']) {
+      test(
+          '$what while the header is being read: no capture starts and the '
+          'request is not consumed', () async {
+        final sink = FakeCaptureSink();
+        LaunchCapture.sink = sink;
+        final (src, _, clock) = await rig(drive: false);
+        await src.step();
+        sink.requested = true;
+        clock.advance(const Duration(seconds: 2));
+        final hold = Completer<void>();
+        lastLink.gate = hold;
+        final step = src.step(); // the header read is the first exchange
+        await Future<void>.delayed(Duration.zero);
+        if (what == 'a stop') {
+          src.stop();
+        } else {
+          LaunchCapture.sink = FakeCaptureSink();
+        }
+        hold.complete();
+        await step;
+        expect(src.capturing, isFalse);
+        expect(sink.begun, isEmpty);
+        expect(sink.requested, isTrue);
+      });
+    }
+
+    test(
+        'the monotonic time is taken with the snapshot, not after the mask '
+        'reads; pms reports the whole previous step', () async {
+      final sink = FakeCaptureSink();
+      LaunchCapture.sink = sink;
+      final (src, _, clock) = await rig(drive: false);
+      await src.step();
+      sink.requested = true;
+      clock.advance(const Duration(seconds: 2));
+      // Every exchange takes 5 ms of (fake) time: mask cycles take longer.
+      lastLink.onRead = () => clock.advance(const Duration(milliseconds: 5));
+      for (var i = 0; i < 25; i++) {
+        await src.step();
+      }
+      final recs = sink.records;
+      expect(recs.length, greaterThan(20));
+      final t0 = (recs.first['t']! as int) - (recs.first['m']! as int);
+      for (final r in recs) {
+        expect((r['t']! as int) - (r['m']! as int), t0,
+            reason: 'm and t refer to the same instant (cycle ${r['c']})');
+      }
+      final pms = [for (final r in recs.skip(1)) r['pms']! as int];
+      final cms = [for (final r in recs) r['cms']! as int];
+      expect(pms.reduce((a, b) => a > b ? a : b),
+          greaterThan(cms.reduce((a, b) => a > b ? a : b)),
+          reason: 'mask cycles show in the full step time');
+    });
+
+    test('the sink gives its reason for ending', () async {
+      final sink = FakeCaptureSink()..requested = true;
+      LaunchCapture.sink = sink;
+      final (src, _, _) = await rig(drive: false);
+      await src.step();
+      sink
+        ..keep = false
+        ..stopReason = 'size limit';
+      await src.step();
+      expect(sink.ended.single.$1, 'size limit');
+      final link = sink.ended.single.$2['link']! as Map;
+      expect(link['transactions'], greaterThan(0));
+      expect(link['transactions'], lessThan(lastLink.writes),
+          reason: 'deltas over the capture, not lifetime totals');
+    });
+
+    test('the sink is removed mid-capture: it ends', () async {
+      final sink = FakeCaptureSink()..requested = true;
+      LaunchCapture.sink = sink;
+      final (src, _, _) = await rig(drive: false);
+      await src.step();
+      LaunchCapture.sink = null;
+      await src.step();
+      expect(src.capturing, isFalse);
+      expect(sink.ended.single.$1, 'sink removed');
+    });
   });
 
   group('pack voltage after a wake', () {
@@ -395,4 +617,35 @@ void main() {
     expect(src.stopRequested, isTrue);
     await src.close();
   });
+}
+
+/// A [LaunchCaptureSink] that records the lifecycle calls.
+class FakeCaptureSink implements LaunchCaptureSink {
+  @override
+  bool requested = false;
+  bool accept = true;
+  bool keep = true;
+  @override
+  String? stopReason;
+  final begun = <Map<String, Object?>>[];
+  final records = <Map<String, Object?>>[];
+  final ended = <(String, Map<String, Object?>)>[];
+
+  @override
+  bool begin(Map<String, Object?> header) {
+    if (!accept) return false;
+    requested = false;
+    begun.add(header);
+    return true;
+  }
+
+  @override
+  bool record(Map<String, Object?> record) {
+    records.add(record);
+    return keep;
+  }
+
+  @override
+  void end(String reason, Map<String, Object?> summary) =>
+      ended.add((reason, summary));
 }
