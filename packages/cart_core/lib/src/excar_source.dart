@@ -374,13 +374,13 @@ class ExcarBusSource implements TuningIo {
     }
     final target = kTuningTargets[p.varName];
     if (target == null) {
-      return const TuningWriteOutcome(TuningWriteResult.refused);
+      return const TuningWriteOutcome.notSent('no write target');
     }
     final TuningWriteFrame frame;
     try {
       frame = encodeTuningWrite(target, raw);
     } on TuningWriteRefused catch (e) {
-      return TuningWriteOutcome(TuningWriteResult.refused, '$e');
+      return TuningWriteOutcome.notSent('$e');
     }
     Duration? sampled;
     try {

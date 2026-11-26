@@ -441,18 +441,21 @@ None of these is evidence of torque response, driving behaviour or safety.
 
 ### The trigger: a one-shot operator command, never deferred or replayed
 
-- **The session token:** the app publishes `files/probe_test.session`, `{"token", "at"}`. The token is unpredictable (64 random bits per controller source, plus the link generation) and changes at every connect, reconnect or app start.
-- **Arming:** `files/probe_test.arm`, `{"token", "at"}`. Valid for at most 10 minutes, and not newer than the command.
-- **The command:** `files/probe_cmd.json`, `{"id", "op": "probe" | "restore", "token", "at"}`.
-- **Acceptance:** both files are read, then both are **deleted before anything runs**. If either can't be deleted, nothing runs, and that fault blocks every later command in this app run. A command then runs only if all of these hold:
+- **The session token and operation generation:** the app publishes `files/probe_test.session`, `{"token", "generation", "at"}`.
+  - The token is unpredictable (64 random bits per controller source, plus the link generation) and changes at every connect, reconnect or app start.
+  - The generation goes up by one when any refresh, mode change or probe command starts and again when it ends. A command made before or during any operation is therefore refused, even one that started and ended between two polls.
+- **Arming:** `files/probe_test.arm`, `{"token", "generation", "at"}`. Valid for at most 10 minutes, and not newer than the command.
+- **The command:** `files/probe_cmd.json`, `{"id", "op": "probe" | "restore", "token", "generation", "at"}`.
+- **Acceptance:** both files are read separately, then both are **deleted before anything runs**. If either can't be deleted, nothing runs, and that fault blocks every later command in this app run. The command's id is reserved next, before any other check, so a refused id never runs later. A command then runs only if all of these hold:
   - both parse;
-  - both name the current token, and the service checks the token again before its first read;
+  - both name the current token and generation, and the service checks both again as it starts;
   - the timestamps are not in the future and not older than the app start;
   - the command is at most 30 s old;
   - its `id` has not been seen in this run;
   - it starts within 2 s (monotonic) of acceptance.
 
-  Arming and command files present at startup are discarded. Everything refused is logged with its reason.
+  Arming and command files present at startup are discarded. A command that appears while any operation runs is consumed and refused at once. Everything refused is logged with its reason.
+- **Evidence:** each command's steps (start with session, identity, full vector, calibration and retain; every frame with its result and whether it was sent; every read-back; stop; rollback; final) are buffered in memory while it runs, so there is no disk I/O near a dispatch. They are written to `probe_test.log` under the command id when it returns. Each step carries its own wall-clock and monotonic time, for alignment with the launch trace. **Limit:** a crash or hang mid-operation can leave only the `accepted` line.
 - **No waiting:** a refused command (interlocks, state) is never retried, never waits for the cart to become eligible, and never replays after a reconnect, app restart or key cycle.
 - **Outcomes:** each `id`'s accepted, refused and completed outcome is logged to the drive-mode log (the evidence below).
 
