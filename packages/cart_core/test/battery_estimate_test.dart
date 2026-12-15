@@ -25,6 +25,9 @@ const owner = PackModel();
 void main() {
   late FakeAsync async;
   late DateTime Function() now;
+
+  /// How far the dash clock has been set back (a clock jump).
+  var clockBack = Duration.zero;
   late VehicleBus bus;
   late BusWriter writer;
   late BatteryEstimator est;
@@ -39,7 +42,9 @@ void main() {
       PackAdapter? device,
       bool lester = true}) {
     async = a;
-    now = a.getClock(DateTime(2026, 10, 27, 8)).now;
+    clockBack = Duration.zero;
+    final clock = a.getClock(DateTime(2026, 10, 27, 8));
+    now = () => clock.now().subtract(clockBack);
     bus = VehicleBus();
     writer = bus.claimWriter();
     // The devices' keys reach the estimate through the pack model, as on
@@ -941,6 +946,456 @@ void main() {
         expect(soc(), closeTo(restored, .05));
       });
     });
+  });
+
+  group('unknown chemistry: nothing is guessed', () {
+    const unknown = PackModel(chemistry: PackChemistry.unknown);
+
+    test('no seed from the controller or the charger', () {
+      fakeAsync((a) {
+        begin(a, pack: unknown);
+        put(Keys.chargerSocPct, 60);
+        seedBdi(80);
+        step(const Duration(minutes: 2));
+        expect(soc(), isNull);
+        expect(bus.latest(Keys.batterySocPct), isNull);
+      });
+    });
+
+    test('a complete charge to Lester finish volts is logged, not full', () {
+      fakeAsync((a) {
+        begin(a, pack: unknown);
+        lesterCharge();
+        expect(bus.value(Keys.batteryChargeOutcome), 'complete');
+        expect(soc(), isNull);
+        expect(bus.latest(Keys.batterySocPct), isNull);
+      });
+    });
+
+    test('no taper full from voltage and current alone', () {
+      fakeAsync((a) {
+        final shunt = PushedPackAdapter(PackRole.shunt);
+        begin(a, device: shunt, lester: false, pack: unknown);
+        for (var i = 0; i < 10 * 60; i++) {
+          shunt.push(PackReading(
+              at: now(), source: 'shunt.test', voltage: 58.2, current: 4));
+          step(const Duration(seconds: 1));
+        }
+        expect(soc(), isNull);
+      });
+    });
+
+    test('a measured SOC passes through; charger Ah adds nothing to it', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        bms.push(PackReading(
+            at: now(),
+            source: 'bms.test',
+            voltage: 50,
+            current: 0,
+            soc: 40,
+            socKind: SocKind.measured));
+        step();
+        expect(soc(), 40);
+        startCharge();
+        put(Keys.chargerAmpHours, 11.0);
+        step(const Duration(seconds: 6));
+        expect(soc(), 40, reason: 'no charge efficiency to credit it with');
+        expect(bus.value(Keys.batterySocAnchor), 'measured');
+      });
+    });
+
+    void measured(PushedPackAdapter bms, double soc,
+            {double amps = 0, DateTime? at}) =>
+        bms.push(PackReading(
+            at: at ?? now(),
+            source: 'bms.test',
+            voltage: 52,
+            current: amps,
+            soc: soc,
+            socKind: SocKind.measured));
+
+    test('a reading that turns measured at the same percentage is shown', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        bms.push(PackReading(
+            at: now(),
+            source: 'bms.test',
+            voltage: 52,
+            current: 0,
+            soc: 40,
+            socKind: SocKind.estimated));
+        step();
+        expect(soc(), isNull);
+        for (var i = 0; i < 11; i++) {
+          measured(bms, 40);
+          step(const Duration(seconds: 1));
+        }
+        expect(soc(), 40);
+        expect(bus.number(Keys.batterySocPct), 40);
+        expect(bus.value(Keys.batterySocAnchor), 'measured');
+      });
+    });
+
+    test('the same percentage is shown again after it lapsed', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        measured(bms, 40);
+        step(const Duration(minutes: 3));
+        expect(soc(), isNull);
+        measured(bms, 40);
+        step();
+        expect(soc(), 40);
+      });
+    });
+
+    test(
+        'an older reading delivered later changes neither the display nor '
+        'the final SOC', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        step(const Duration(seconds: 10));
+        final t = now();
+        measured(bms, 91, at: t);
+        step();
+        measured(bms, 80, at: t.subtract(const Duration(seconds: 1)));
+        step();
+        expect(bus.number(Keys.batteryDeviceSocPct), 80,
+            reason: 'the older reading did reach the bus');
+        writer.put(Keys.batteryChargeOutcome, 'complete',
+            quality: SignalQuality.live, source: 't', at: t);
+        step();
+        expect(soc(), 91);
+        expect(bus.number(Keys.batteryChargeEndSocPct), 91);
+      });
+    });
+
+    test('a reading dated in the future is ignored; current ones still count',
+        () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        measured(bms, 99, at: now().add(const Duration(days: 3)));
+        step();
+        expect(soc(), isNull);
+        for (var i = 0; i < 15; i++) {
+          measured(bms, 42);
+          step(const Duration(seconds: 1));
+        }
+        expect(soc(), 42);
+        writer.put(Keys.batteryChargeOutcome, 'complete',
+            quality: SignalQuality.live, source: 't', at: now());
+        step();
+        expect(bus.number(Keys.batteryChargeEndSocPct), 42);
+      });
+    });
+
+    test('after the dash clock goes back, new readings establish the SOC', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        measured(bms, 99);
+        step();
+        expect(soc(), 99);
+        clockBack = const Duration(days: 3); // the clock jumps back
+        for (var i = 0; i < 15; i++) {
+          measured(bms, 42);
+          step(const Duration(seconds: 1));
+        }
+        expect(soc(), 42);
+        writer.put(Keys.batteryChargeOutcome, 'complete',
+            quality: SignalQuality.live, source: 't', at: now());
+        step();
+        expect(bus.number(Keys.batteryChargeEndSocPct), 42);
+      });
+    });
+
+    test('a charge after the clock went back gets its own final SOC', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        void outcome(Object? v) => writer.put(Keys.batteryChargeOutcome, v,
+            quality: SignalQuality.live, source: 't', at: now());
+        measured(bms, 99);
+        step();
+        outcome('complete');
+        step();
+        expect(bus.number(Keys.batteryChargeEndSocPct), 99);
+        outcome(null); // the next charge begins
+        step();
+        clockBack = const Duration(days: 3);
+        for (var i = 0; i < 15; i++) {
+          measured(bms, 42);
+          step(const Duration(seconds: 1));
+        }
+        final end = now();
+        outcome('complete');
+        step();
+        final last = bus.latest(Keys.batteryChargeEndSocPct)!;
+        expect(last.asDouble, 42);
+        expect(last.timestamp, end);
+        // The same outcome delivered again (a backend restart) is not a
+        // second charge: its final SOC stays the one it was taken with.
+        measured(bms, 41);
+        step();
+        writer.put(Keys.batteryChargeOutcome, 'complete',
+            quality: SignalQuality.live, source: 't', at: end);
+        step();
+        expect(bus.number(Keys.batteryChargeEndSocPct), 42);
+        expect(bus.latest(Keys.batteryChargeEndSocPct)!.timestamp, end);
+      });
+    });
+
+    test('an outcome dated in the future is ignored and blocks nothing', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        measured(bms, 60);
+        step();
+        writer.put(Keys.batteryChargeOutcome, 'complete',
+            quality: SignalQuality.live,
+            source: 't',
+            at: now().add(const Duration(days: 3)));
+        step();
+        expect(bus.value(Keys.batteryChargeEndSocPct), isNull);
+        writer.put(Keys.batteryChargeOutcome, null,
+            quality: SignalQuality.live, source: 't', at: now());
+        step(); // the next charge begins
+        final end = now();
+        writer.put(Keys.batteryChargeOutcome, 'complete',
+            quality: SignalQuality.live, source: 't', at: end);
+        step();
+        expect(bus.number(Keys.batteryChargeEndSocPct), 60);
+        expect(bus.latest(Keys.batteryChargeEndSocPct)!.timestamp, end);
+      });
+    });
+
+    test('of two readings with the same time, the one delivered last wins', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        step(const Duration(seconds: 10));
+        final t = now();
+        measured(bms, 91, at: t);
+        step();
+        measured(bms, 92, at: t);
+        step();
+        writer.put(Keys.batteryChargeOutcome, 'complete',
+            quality: SignalQuality.live, source: 't', at: t);
+        step();
+        expect(soc(), 92);
+        expect(bus.number(Keys.batteryChargeEndSocPct), 92);
+      });
+    });
+
+    test('regen or draw never moves a measurement; a real 100 is still full',
+        () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        measured(bms, 99.8);
+        step();
+        drive(-66, 60); // regen into the pack
+        expect(soc(), 99.8);
+        expect(bus.value(Keys.batterySocSource), 'bms');
+        measured(bms, 99.8);
+        step();
+        drive(66, 60); // draw
+        expect(soc(), 99.8);
+        measured(bms, 100);
+        step();
+        expect(soc(), 100);
+        expect(bus.value(Keys.batterySocAnchor), 'full');
+      });
+    });
+
+    test(
+        'a measurement taken before a charge is withdrawn, never the final '
+        'SOC; a fresh one restores it', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        measured(bms, 40);
+        step();
+        expect(bus.number(Keys.batterySocPct), 40);
+        final takenAt = bus.latest(Keys.batterySocPct)!.timestamp;
+        step(const Duration(seconds: 30));
+        expect(bus.latest(Keys.batterySocPct)!.timestamp, takenAt,
+            reason: 'republishing keeps the measurement time');
+        lesterCharge();
+        expect(bus.value(Keys.batteryChargeOutcome), 'complete');
+        expect(soc(), isNull);
+        expect(bus.value(Keys.batterySocPct), isNull);
+        expect(bus.value(Keys.batteryChargeEndSocPct), isNull,
+            reason: 'no final SOC without a current measurement');
+        measured(bms, 95);
+        step();
+        expect(soc(), 95);
+        expect(bus.number(Keys.batterySocPct), 95);
+      });
+    });
+
+    test('a measurement near the end of a charge is its final SOC', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        measured(bms, 60);
+        step();
+        startCharge();
+        step(const Duration(minutes: 3));
+        expect(soc(), isNull, reason: 'past the hold, nothing newer');
+        measured(bms, 97);
+        step();
+        put(Keys.batteryChargeOutcome, 'complete');
+        step();
+        expect(soc(), 97);
+        expect(bus.number(Keys.batteryChargeEndSocPct), 97);
+      });
+    });
+
+    test('a steady reader past the hold stays shown, with its own time', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        for (var i = 0; i < 181; i++) {
+          measured(bms, 40);
+          step(const Duration(seconds: 1));
+        }
+        expect(soc(), 40);
+        expect(bus.number(Keys.batterySocPct), 40);
+        expect(bus.value(Keys.batterySocSource), 'bms');
+        final age = now().difference(bus.latest(Keys.batterySocPct)!.timestamp);
+        expect(age, lessThan(const Duration(seconds: 6)));
+        // Then silence: withdrawn after the hold.
+        step(const Duration(minutes: 3));
+        expect(soc(), isNull);
+        expect(bus.value(Keys.batterySocPct), isNull);
+      });
+    });
+
+    test(
+        'a same-percentage estimated reading does not keep a measurement '
+        'alive or relabel it', () {
+      fakeAsync((a) {
+        final bms = PushedPackAdapter(PackRole.bms);
+        begin(a, device: bms, pack: unknown);
+        measured(bms, 40);
+        step();
+        for (var i = 0; i < 181; i++) {
+          bms.push(PackReading(
+              at: now(),
+              source: 'bms.test',
+              voltage: 52,
+              current: 0,
+              soc: 40,
+              socKind: SocKind.estimated));
+          step(const Duration(seconds: 1));
+          if (soc() != null) {
+            expect(bus.value(Keys.batterySocSource), 'bms');
+            expect(bus.value(Keys.batterySocAnchor), 'measured');
+          }
+        }
+        expect(soc(), isNull);
+      });
+    });
+
+    group('final SOC comes from a reading before the outcome', () {
+      void outcomeAt(DateTime t) =>
+          writer.put(Keys.batteryChargeOutcome, 'complete',
+              quality: SignalQuality.live, source: 't', at: t);
+
+      test('a reading after the outcome time is not it (late outcome)', () {
+        fakeAsync((a) {
+          final bms = PushedPackAdapter(PackRole.bms);
+          begin(a, device: bms, pack: unknown);
+          final t = now();
+          step(const Duration(seconds: 5));
+          measured(bms, 93);
+          step();
+          outcomeAt(t);
+          step();
+          expect(bus.value(Keys.batteryChargeEndSocPct), isNull);
+          expect(soc(), 93, reason: 'still the current display value');
+        });
+      });
+
+      test('a reading shortly before is', () {
+        fakeAsync((a) {
+          final bms = PushedPackAdapter(PackRole.bms);
+          begin(a, device: bms, pack: unknown);
+          measured(bms, 91);
+          step(const Duration(seconds: 30));
+          measured(bms, 99); // after the outcome below
+          final t = now().subtract(const Duration(seconds: 1));
+          step();
+          outcomeAt(t);
+          step();
+          expect(bus.number(Keys.batteryChargeEndSocPct), 91);
+        });
+      });
+
+      for (final (offset, eligible) in [
+        (Duration.zero, true),
+        (const Duration(minutes: 2), true),
+        (const Duration(minutes: 2, microseconds: 1), false),
+      ]) {
+        test(
+            'a reading ${offset.inMicroseconds} us before: '
+            '${eligible ? '' : 'not '}eligible', () {
+          fakeAsync((a) {
+            final bms = PushedPackAdapter(PackRole.bms);
+            begin(a, device: bms, pack: unknown);
+            final readAt = now();
+            measured(bms, 77);
+            step(offset + const Duration(seconds: 1));
+            outcomeAt(readAt.add(offset));
+            step();
+            expect(
+                bus.value(Keys.batteryChargeEndSocPct), eligible ? 77 : isNull);
+          });
+        });
+      }
+    });
+
+    test('a saved estimate is not restored', () {
+      fakeAsync((a) {
+        final store = MemoryStore({
+          'v': BatteryEstimator.storeVersion,
+          'at': DateTime(2026, 10, 26, 8).toIso8601String(),
+          'soc': 80.0,
+          'ahSinceFull': 22.0,
+          'anchor': 'rest_voltage',
+        });
+        begin(a, store: store, pack: unknown);
+        expect(soc(), isNull);
+      });
+    });
+
+    test('no rest-voltage reading', () {
+      expect(unknown.cells, isNull);
+      expect(PackChemistry.unknown.isLeadAcid, isFalse);
+      expect(PackChemistry.unknown.isSealed, isFalse);
+      expect(PackChemistry.unknown.isKnown, isFalse);
+    });
+  });
+
+  test('chemistry names: missing keeps flooded, unrecognised is unknown', () {
+    expect(PackChemistry.parse(null), PackChemistry.flooded);
+    expect(PackChemistry.parse('flooded'), PackChemistry.flooded);
+    expect(PackChemistry.parse('AGM'), PackChemistry.agm);
+    expect(PackChemistry.parse('gel'), PackChemistry.gel);
+    expect(PackChemistry.parse('LiFePO4'), PackChemistry.lithium);
+    expect(PackChemistry.parse('unknown'), PackChemistry.unknown);
+    expect(PackChemistry.parse('nickel-iron'), PackChemistry.unknown);
+    expect(PackChemistry.parse(''), PackChemistry.unknown);
+    for (final c in PackChemistry.values.where((c) => c.isKnown)) {
+      expect(c.chargeEfficiency, isNotNull, reason: c.name);
+      expect(c.cellVolts, isNotNull, reason: c.name);
+    }
   });
 
   test('rest table and the dash scale', () {

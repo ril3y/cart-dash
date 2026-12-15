@@ -28,7 +28,19 @@ enum PackChemistry {
       selfDischargePerDay: .05,
       cellVolts: 3.2,
       taperCellVolts: 3.45,
-      taperC: .05);
+      taperC: .05),
+
+  /// Not known: every chemistry-dependent inference is off (no rest
+  /// voltage, absorption, taper, self-discharge, charge efficiency, health
+  /// or maintenance). Only a measured SOC (a BMS) is passed through; the
+  /// dash estimates nothing, so its charge level and range show as
+  /// unavailable rather than guessed.
+  unknown('Unknown',
+      chargeEfficiency: null,
+      selfDischargePerDay: null,
+      cellVolts: null,
+      taperCellVolts: null,
+      taperC: null);
 
   const PackChemistry(
     this.label, {
@@ -40,34 +52,43 @@ enum PackChemistry {
   });
 
   /// Nominal volts per cell (cells in series = nominal pack volts / this).
-  final double cellVolts;
+  /// Null (with every other constant here) for [unknown].
+  final double? cellVolts;
 
   /// Full by taper (a charge with no stages to say so): the charge current
   /// has fallen to [taperC] × the rated Ah or less while the pack is at
   /// [taperCellVolts] per cell or more (the absorption voltage).
-  final double taperCellVolts;
-  final double taperC;
+  final double? taperCellVolts;
+  final double? taperC;
 
   final String label;
 
   /// Share of the charger's amp-hours that ends up stored (lead-acid
   /// gasses part of it away).
-  final double chargeEfficiency;
+  final double? chargeEfficiency;
 
   /// Self-discharge, % of rated capacity per day.
-  final double selfDischargePerDay;
+  final double? selfDischargePerDay;
 
-  bool get isLeadAcid => this != lithium;
+  /// The dash knows this chemistry's constants.
+  bool get isKnown => this != unknown;
 
-  /// Never equalized or watered.
-  bool get isSealed => this != flooded;
+  bool get isLeadAcid => this == flooded || this == agm || this == gel;
 
-  /// The profile's `battery.chemistry` (`flooded` when missing or unknown).
+  /// Never equalized or watered. Unknown is neither sealed nor flooded:
+  /// no maintenance advice either way.
+  bool get isSealed => this == agm || this == gel || this == lithium;
+
+  /// The profile's `battery.chemistry`: `flooded` when missing (what older
+  /// builds assumed, so an existing cart keeps it); a value the dash does
+  /// not know is [unknown], never a guess.
   static PackChemistry parse(String? s) => switch (s?.toLowerCase()) {
+        null => flooded,
+        'flooded' => flooded,
         'agm' => agm,
         'gel' => gel,
         'lithium' || 'lifepo4' || 'li' => lithium,
-        _ => flooded,
+        _ => unknown,
       };
 }
 
@@ -98,8 +119,12 @@ class PackModel {
   /// Amp-hours per 1 % on the dash's scale.
   double get ahPerPct => ratedAh * usableFraction / 100;
 
-  /// Cells in series (2 V lead-acid, 3.2 V LiFePO4).
-  int get cells => math.max(1, (nominalV / chemistry.cellVolts).round());
+  /// Cells in series (2 V lead-acid, 3.2 V LiFePO4); null for an unknown
+  /// chemistry.
+  int? get cells {
+    final per = chemistry.cellVolts;
+    return per == null ? null : math.max(1, (nominalV / per).round());
+  }
 
   /// The dash's SOC for a true (0–100 % of rated) state of charge.
   double dashFromTrue(double truePct) =>
@@ -210,6 +235,7 @@ class BatteryEstimator {
     this.saveEvery = const Duration(seconds: 30),
     this.publishEvery = const Duration(seconds: 5),
     this.maxSaveAge = const Duration(days: 14),
+    this.measuredHold = const Duration(minutes: 2),
   })  : _bus = bus,
         _writer = writer,
         _now = clock ?? DateTime.now;
@@ -234,6 +260,11 @@ class BatteryEstimator {
   /// charge is done), so the taper rule is off even while it is silent.
   final bool phaseCapable;
   final Duration maxSaveAge;
+
+  /// Unknown chemistry: how long a measured SOC stands with no newer
+  /// measurement. Nothing carries it forward (no counting, no model), so
+  /// after this it is withdrawn rather than shown as if current.
+  final Duration measuredHold;
   final double restAmps, restSpread, bdiFrozenAh;
 
   static const source = 'battery.estimate';
@@ -296,6 +327,8 @@ class BatteryEstimator {
     Keys.batteryChargeOutcome,
     Keys.batteryChargeAh,
     Keys.batteryDeviceSocPct,
+    Keys.batteryDeviceSocKind,
+    Keys.batteryDeviceSocRole,
   ];
 
   Future<void> start() async {
@@ -311,6 +344,7 @@ class BatteryEstimator {
     });
     _tick = Timer.periodic(publishEvery, (_) {
       _seedFromBdi();
+      _expireMeasured();
       _publish();
       final saved = _savedAt;
       if (_dirty && (saved == null || _now().difference(saved) >= saveEvery)) {
@@ -363,7 +397,12 @@ class BatteryEstimator {
         _checkAbsorbed(s);
         _onVolts(s);
       case Keys.batteryDeviceSocPct:
-        _onDeviceSoc(s);
+        _relayOnly ? _reconcileMeasured() : _onDeviceSoc(s);
+      case Keys.batteryDeviceSocKind:
+      case Keys.batteryDeviceSocRole:
+        // A reading can turn measured (or change device) at the same
+        // percentage: the bus sends no new value event for that.
+        if (_relayOnly) _reconcileMeasured();
       case Keys.batteryChargeOutcome:
         _onOutcome(s);
       case Keys.batteryState:
@@ -388,6 +427,7 @@ class BatteryEstimator {
     final role = _text(Keys.batteryDeviceSocRole);
     if (_text(Keys.batteryDeviceSocKind) == 'measured') {
       _measured = role ?? 'bms';
+      _measuredAt = s.timestamp;
       if (v >= 100) {
         _full(s.timestamp);
       } else {
@@ -414,7 +454,17 @@ class BatteryEstimator {
   /// absorption voltage, is a full charge. Anything else leaves the
   /// counted estimate as it is.
   void _onOutcome(Signal s) {
+    final now = _now();
+    // Each outcome is taken once, within a charge episode and a clock era:
+    // a cleared outcome starts a new episode, and a watermark the dash
+    // clock has gone back past belongs to the old era.
+    if (s.value == null || (_outcomeTaken?.isAfter(now) ?? false)) {
+      _outcomeTaken = null;
+    }
     if (s.value == null) return;
+    // An outcome dated in the future is not believed (nor remembered).
+    if (s.timestamp.isAfter(now)) return;
+    if (_relayOnly) _reconcileMeasured();
     final taken = _outcomeTaken;
     if (taken != null && !s.timestamp.isAfter(taken)) return;
     _outcomeTaken = s.timestamp;
@@ -428,11 +478,85 @@ class BatteryEstimator {
     if (full) _full(s.timestamp);
     // The charge's final SOC, tied to its outcome (later readings, a
     // drive away or a rest correction, are not the charge's).
-    final soc = _soc;
+    // Unknown chemistry: only a measurement taken within [measuredHold]
+    // before the outcome is the charge's (never one from after it, nor the
+    // held display value).
+    final soc = _relayOnly ? _measurementBefore(s.timestamp) : _soc;
     if (soc != null) {
       _writer.put(Keys.batteryChargeEndSocPct, (soc * 10).round() / 10,
           quality: quality, source: source, at: s.timestamp);
     }
+  }
+
+  /// Unknown chemistry: recent measured SOCs, sorted by their own time
+  /// (one per time: of two observed at the same time, the one delivered
+  /// last).
+  final _recentMeasured = <(DateTime, double)>[];
+
+  void _noteMeasurement(DateTime at, double pct) {
+    var i = _recentMeasured.length;
+    while (i > 0 && _recentMeasured[i - 1].$1.isAfter(at)) {
+      i--;
+    }
+    if (i > 0 && _recentMeasured[i - 1].$1 == at) {
+      _recentMeasured[i - 1] = (at, pct);
+    } else {
+      _recentMeasured.insert(i, (at, pct));
+    }
+    // Kept a while past the hold, for an outcome that arrives late.
+    final keepFrom = _recentMeasured.last.$1.subtract(measuredHold * 4);
+    _recentMeasured.removeWhere((m) => m.$1.isBefore(keepFrom));
+  }
+
+  /// The measurement with the latest time in [at] - [measuredHold] .. [at]
+  /// (both ends included), or null.
+  double? _measurementBefore(DateTime at) {
+    for (final (t, v) in _recentMeasured.reversed) {
+      if (t.isAfter(at)) continue;
+      return at.difference(t) <= measuredHold ? v : null;
+    }
+    return null;
+  }
+
+  /// Unknown chemistry: brings the relayed SOC in line with the latest
+  /// device reading on the bus, taken as a whole (value, kind, role and
+  /// its own time). The bus refreshes an unchanged value's time, or its
+  /// kind, without a value event, so this runs on every kind or role
+  /// change, every tick and before an outcome. Only a fresh measured
+  /// reading counts. One observed before the one shown goes into the
+  /// history only: the shown time never goes backwards.
+  void _reconcileMeasured() {
+    final now = _now();
+    // The dash clock went back: what was observed "later" belongs to the
+    // old clock era and must not hold off readings in the new one.
+    final shownAt = _measuredAt;
+    if (shownAt != null && shownAt.isAfter(now)) _measuredAt = null;
+    _recentMeasured.removeWhere((m) => m.$1.isAfter(now));
+    final latest = _bus.latest(Keys.batteryDeviceSocPct);
+    final v = latest?.asDouble;
+    if (latest == null || !latest.isFresh || v == null) return;
+    if (_text(Keys.batteryDeviceSocKind) != 'measured') return;
+    final at = latest.timestamp;
+    // An observation dated in the future is not believed (nor kept).
+    if (at.isAfter(now)) return;
+    final pct = v.clamp(0, 100).toDouble();
+    final role = _text(Keys.batteryDeviceSocRole) ?? 'bms';
+    _noteMeasurement(at, pct);
+    final shown = _measuredAt;
+    if (shown != null && at.isBefore(shown)) return;
+    if (now.difference(at) > measuredHold) return;
+    if (shown == at && _soc == pct && _measured == role) return;
+    _measuredAt = at;
+    _measured = role;
+    if (pct >= 100) {
+      _full(at);
+      return;
+    }
+    _soc = pct;
+    _ahSinceFull = (100 - pct) * pack.ahPerPct;
+    _anchor = 'measured';
+    _dirty = true;
+    _publish();
   }
 
   void _resetPlug() {
@@ -447,13 +571,51 @@ class BatteryEstimator {
     if (v == null || !_charging) return;
     final phase = _text(Keys.batteryChargePhase);
     if (phase != null && phase != 'topping') return;
-    if (v < pack.chemistry.taperCellVolts * pack.cells) return;
+    final perCell = pack.chemistry.taperCellVolts, cells = pack.cells;
+    // An unknown chemistry has no absorption voltage: a charge it ends is
+    // logged as complete without claiming the pack is full.
+    if (perCell == null || cells == null) return;
+    if (v < perCell * cells) return;
     if (_now().difference(s.timestamp) > maxGap) return;
     _absorbedAt = s.timestamp;
   }
 
   /// The role of a measured SOC passed through (null: the estimate).
   String? _measured;
+
+  /// When the last measured SOC was taken.
+  DateTime? _measuredAt;
+
+  /// An unknown chemistry: the dash infers nothing, it only relays a fresh
+  /// measured SOC.
+  bool get _relayOnly => !pack.chemistry.isKnown;
+
+  /// Unknown chemistry: drops a measured SOC once [measuredHold] has passed
+  /// with no newer one, and clears it on the bus.
+  void _expireMeasured() {
+    if (!_relayOnly) return;
+    // A steady reader refreshes it here; anything else (a lapsed or an
+    // estimated reading) does not, and the held one runs out its hold.
+    _reconcileMeasured();
+    if (_soc == null) return;
+    final at = _measuredAt;
+    if (at != null &&
+        !_now().difference(at).isNegative &&
+        _now().difference(at) <= measuredHold) {
+      return;
+    }
+    _soc = null;
+    _anchor = null;
+    _measured = null;
+    final when = _now();
+    for (final k in [
+      Keys.batterySocPct,
+      Keys.batterySocAnchor,
+      Keys.batteryAhSinceFull
+    ]) {
+      _writer.put(k, null, quality: quality, source: source, at: when);
+    }
+  }
 
   /// Full by taper, for a charge no device reports phases for (one that
   /// does says when its charge is over).
@@ -468,10 +630,14 @@ class BatteryEstimator {
     final volts = v != null && v.isFresh ? v.asDouble : null;
     final amps = a != null && a.isFresh ? a.asDouble : null;
     final c = pack.chemistry;
+    final perCell = c.taperCellVolts, taperC = c.taperC, cells = pack.cells;
     final tapered = volts != null &&
         amps != null &&
-        volts >= c.taperCellVolts * pack.cells &&
-        amps <= c.taperC * pack.ratedAh;
+        perCell != null &&
+        taperC != null &&
+        cells != null &&
+        volts >= perCell * cells &&
+        amps <= taperC * pack.ratedAh;
     if (!tapered) {
       _taperSince = null;
       return;
@@ -497,6 +663,10 @@ class BatteryEstimator {
     final dt = now.difference(from);
     if (dt <= Duration.zero || dt > maxGap) return;
     final ah = a * dt.inMicroseconds / Duration.microsecondsPerHour;
+    // Unknown chemistry: neither direction is counted. Regen into the pack
+    // has no known efficiency, and a counted value would no longer be the
+    // measurement it is published as.
+    if (_relayOnly) return;
     if (ah > 0 && _bdi != null) {
       _ahOutSinceBdi += ah;
       if (_ahOutSinceBdi > bdiFrozenAh) _bdiFrozen = true;
@@ -541,7 +711,11 @@ class BatteryEstimator {
     if (!_charging) return;
     final step = last == null ? 0.0 : (v >= last ? v - last : v);
     if (step <= 0) return;
-    _apply(step * pack.chemistry.chargeEfficiency, charging: true);
+    // Unknown chemistry: how much of the charger's Ah is stored is not
+    // known, so none is credited (a measured SOC corrects the pack).
+    final efficiency = pack.chemistry.chargeEfficiency;
+    if (efficiency == null) return;
+    _apply(step * efficiency, charging: true);
     _publish();
   }
 
@@ -581,7 +755,9 @@ class BatteryEstimator {
     }
     _restCheck = false;
     _restFirst = null;
-    final target = pack.dashFromTrue(restVoltsToTruePct(v / pack.cells));
+    final cells = pack.cells;
+    if (cells == null) return;
+    final target = pack.dashFromTrue(restVoltsToTruePct(v / cells));
     final soc = _soc;
     // A BDI seed is a guess, and an unverified one may be wrong: the rest
     // voltage replaces them.
@@ -595,7 +771,9 @@ class BatteryEstimator {
   // ---- the estimate ---------------------------------------------------
 
   void _seed(double? pct, String anchor) {
-    if (pct == null) return;
+    // An unknown chemistry has no defensible anchor: a charger's or the
+    // controller's percentage assumes one. Only a measured SOC sets it.
+    if (pct == null || !pack.chemistry.isKnown) return;
     // The charger's SOC outranks a BDI seed (but not anything since).
     final replace = anchor == 'charger' && _anchor == 'controller';
     if (_soc != null && !replace) return;
@@ -630,7 +808,9 @@ class BatteryEstimator {
   void _publish() {
     final soc = _soc;
     if (soc == null) return;
-    final when = _now();
+    // A relayed measurement keeps its own time: republishing it must not
+    // make it look newer than it is.
+    final when = _relayOnly ? (_measuredAt ?? _now()) : _now();
     void put(String k, Object? v) =>
         _writer.put(k, v, quality: quality, source: source, at: when);
     put(Keys.batterySocPct, (soc * 10).round() / 10);
@@ -642,6 +822,10 @@ class BatteryEstimator {
   // ---- saving ---------------------------------------------------------
 
   Future<void> _restore() async {
+    // Nothing saved can be carried forward without self-discharge figures;
+    // a measured SOC republishes on its own.
+    final selfDischarge = pack.chemistry.selfDischargePerDay;
+    if (selfDischarge == null) return;
     final Map<String, Object?>? m;
     try {
       m = await store?.read();
@@ -658,7 +842,7 @@ class BatteryEstimator {
     if (off > maxSaveAge || off.isNegative) return;
     final lastFull = DateTime.tryParse('${m['lastFull']}');
     final days = off.inMinutes / (60 * 24);
-    final lostPctRated = pack.chemistry.selfDischargePerDay * days;
+    final lostPctRated = selfDischarge * days;
     _soc = (soc - lostPctRated / pack.usableFraction).clamp(0, 100).toDouble();
     _ahSinceFull = ((m['ahSinceFull'] as num?)?.toDouble() ?? 0) +
         lostPctRated / 100 * pack.ratedAh;

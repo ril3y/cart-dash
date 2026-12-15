@@ -129,7 +129,8 @@ class DashController extends ChangeNotifier {
         _darkness = darkness,
         messageSettings = messageSettings ?? MessageSettings.memory(),
         speech = speech ?? const NoMessageSpeech(),
-        _bus = BusModel(backend.bus),
+        _bus = BusModel(backend.bus,
+            controllerSocFallback: profile.battery.chemistry.isKnown),
         _media = media ?? SimMediaSource(),
         _simMedia = simMedia,
         _albumArt = albumArt,
@@ -708,7 +709,8 @@ class DashController extends ChangeNotifier {
         return;
       }
       next.start();
-      final nextBus = BusModel(next.bus);
+      final nextBus = BusModel(next.bus,
+          controllerSocFallback: profile.battery.chemistry.isKnown);
       _backend = next;
       _backendStopped = false;
       _bus = nextBus;

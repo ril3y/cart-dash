@@ -4,8 +4,13 @@ import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/battery_app.dart';
+import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/bus_model.dart';
 import 'package:cart_dash/src/cart_profile.dart';
+import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/registry.dart';
+import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers.dart';
@@ -47,6 +52,56 @@ void main() {
       m = BusModel(bus);
       expect(m.displaySoc.value, 42);
       m.dispose();
+    });
+  });
+
+  group('unknown chemistry: the controller percentage never stands in', () {
+    final at = DateTime(2026, 10, 27, 9);
+
+    CartProfile unknownProfile() {
+      final j = jsonDecode(loadProfileJson()) as Map<String, dynamic>;
+      (j['battery'] as Map<String, dynamic>)['chemistry'] = 'unknown';
+      return CartProfile.fromJson(j);
+    }
+
+    test('nothing to show, and no SOC into the trip meter', () {
+      final bus = VehicleBus();
+      final w = bus.claimWriter();
+      w.put(Keys.packSocPct, 80,
+          quality: SignalQuality.live, source: 'excar', at: at);
+      final known = BusModel(bus);
+      expect(known.displaySoc.value, 80);
+      known.dispose();
+      final m = BusModel(bus, controllerSocFallback: false);
+      expect(m.displaySoc.value, isNull);
+      expect(m.number(Keys.packSocPct), 80,
+          reason: 'the raw reading stays for the Controller app');
+      expect(tripSampleFrom(m, unknownProfile(), at).socPct, isNull);
+      // A measured SOC is still shown.
+      w.put(Keys.batterySocPct, 55,
+          quality: SignalQuality.live, source: 'battery.estimate', at: at);
+      w.put(Keys.batterySocSource, 'bms',
+          quality: SignalQuality.live, source: 'battery.estimate', at: at);
+      final m2 = BusModel(bus, controllerSocFallback: false);
+      expect(m2.displaySoc.value, 55);
+      m.dispose();
+      m2.dispose();
+    });
+
+    test('the dash sets it from the cart profile', () {
+      expect(unknownProfile().battery.chemistry, PackChemistry.unknown);
+      DashController make(CartProfile p) => DashController(
+          backend: FakeBackend(),
+          settings: DashSettings.memory(),
+          registry: AppRegistry.memory(builtInApps()),
+          profile: p,
+          clock: () => at);
+      final unknown = make(unknownProfile());
+      expect(unknown.bus.controllerSocFallback, isFalse);
+      unknown.dispose();
+      final owner = make(loadProfile());
+      expect(owner.bus.controllerSocFallback, isTrue);
+      owner.dispose();
     });
   });
 
