@@ -17,11 +17,22 @@ import 'package:cart_setup/cart_setup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reactive_ble_platform_interface/reactive_ble_platform_interface.dart';
 
 import 'helpers.dart';
 
 const second =
     NearbyDevice(id: 'B', name: 'Second charger', rssi: -30, isCharger: true);
+
+/// The BLE plugin registers a platform only on Android, iOS and macOS. On
+/// Linux (CI) its default platform throws from initialize(), which the
+/// shared FlutterReactiveBle calls as soon as it is made.
+class _QuietBle extends ReactiveBlePlatform {
+  @override
+  Future<void> initialize() async {}
+  @override
+  Stream<BleStatus> get bleStatusStream => const Stream.empty();
+}
 
 class _Ble extends ChargerBle {
   _Ble() : super(chosenId: 'A', chosenName: 'First charger');
@@ -51,6 +62,7 @@ class _Backend extends FakeBackend {
 }
 
 void main() {
+  ReactiveBlePlatform.instance = _QuietBle();
   TestWidgetsFlutterBinding.ensureInitialized();
   late SqliteLogStore store;
   late Directory dir;
