@@ -85,7 +85,7 @@ It is built and tested on one cart, and today it only supports that cart's
 parts:
 
 - a 2023 Bintelli 6-seater (model not confirmed; see [`docs/carts/owner-cart.md`](docs/carts/owner-cart.md));
-- a QF-platform Android head unit, model K706, 1280x720, on a 3D-printed dash mount ([`docs/head-units/k706.md`](docs/head-units/k706.md));
+- a QF-platform Android head unit, model K706, 1280x720, on a 3D-printed dash mount ([model](https://a360.co/4fwmOUS); [`docs/head-units/k706.md`](docs/head-units/k706.md));
 - a Tercel motor controller read over the EXCAR FTDI cable (read-only by default);
 - a Lester charger over Bluetooth LE;
 - optionally, a BattleMesh relay box on USB for lights and the mesh radio.
