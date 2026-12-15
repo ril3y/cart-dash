@@ -1,0 +1,15 @@
+name: cart_setup
+description: >-
+  Cart Dash cart setup: which pack, controller, charger, battery monitor and
+  relay box a cart has, as one validated, versioned description. The schema,
+  validation, migration from the legacy cart profile and the change
+  classifier. Pure Dart, imports no driver.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0
