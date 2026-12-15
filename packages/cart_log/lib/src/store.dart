@@ -4,6 +4,72 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'history.dart';
 import 'model.dart';
+import 'pack_epoch.dart';
+import 'setup_commit.dart';
+
+/// One part of a session's readings: what it acquired in one segment (one
+/// run of the app, in one clock era), oldest first, and the times of its
+/// first and last reading of any key (null: none).
+typedef SamplePart = ({
+  Map<String, List<SamplePoint>> byKey,
+  DateTime? first,
+  DateTime? last,
+});
+
+/// A session's readings on one timeline, for display and for durations. A
+/// part whose readings start before the previous part's end (the clock was
+/// set back between them) is moved forward to follow it, 1 ms after, so
+/// the timeline never runs backwards; parts in order keep their own gaps.
+/// Each point keeps its part ([SamplePoint.part]): analyzers integrate
+/// within a part and add the parts, never holding a reading across.
+class SessionSamples {
+  const SessionSamples(this.byKey, {this.shift = Duration.zero});
+
+  /// Readings by key, oldest first on the joined timeline.
+  final Map<String, List<SamplePoint>> byKey;
+
+  /// How far the last part was moved (zero unless the clock went back
+  /// while the session was open): [align] moves the session's end with it.
+  final Duration shift;
+
+  List<SamplePoint> operator [](String key) => byKey[key] ?? const [];
+
+  /// [s] with its end times on this timeline (analyzers compare them with
+  /// the readings).
+  SessionRecord align(SessionRecord s) => shift == Duration.zero
+      ? s
+      : s.copyWith(
+          lastSeenAt: s.lastSeenAt.add(shift),
+          endedAt: s.endedAt?.add(shift),
+          outcomeAt: s.outcomeAt?.add(shift));
+
+  static SessionSamples join(Iterable<String> keys, List<SamplePart> parts) {
+    final out = {for (final k in keys) k: <SamplePoint>[]};
+    var shift = Duration.zero;
+    DateTime? end;
+    var index = 0;
+    for (final p in parts) {
+      final first = p.first, last = p.last;
+      if (first == null || last == null) continue;
+      var offset = Duration.zero;
+      if (end != null && first.isBefore(end)) {
+        offset = end.difference(first) + const Duration(milliseconds: 1);
+      }
+      for (final e in p.byKey.entries) {
+        out[e.key]?.addAll([
+          for (final q in e.value)
+            SamplePoint(q.at.add(offset),
+                value: q.value, text: q.text, part: index)
+        ]);
+      }
+      index++;
+      final moved = last.add(offset);
+      if (end == null || moved.isAfter(end)) end = moved;
+      shift = offset;
+    }
+    return SessionSamples(out, shift: shift);
+  }
+}
 
 /// Where samples, sessions and metrics live. Synchronous: SQLite through
 /// FFI is synchronous, writes are a few rows every few seconds, and a
@@ -16,8 +82,11 @@ abstract interface class LogStore {
   /// registry) the first time.
   void registerSignal(String key, {String? unit});
 
-  /// Appends samples in one transaction.
-  void addSamples(List<SampleRow> rows);
+  /// Appends samples in one transaction. [acquiredAt]: the dash time the
+  /// rows were taken by (default now). A time before the last write's by
+  /// more than a second (the clock set back) begins a new segment, so a
+  /// batch taken before a clock change is written in the old one.
+  void addSamples(List<SampleRow> rows, {DateTime? acquiredAt});
 
   /// Inserts [s] and returns it with its id.
   SessionRecord insertSession(SessionRecord s);
@@ -47,16 +116,38 @@ abstract interface class LogStore {
   Map<String, List<SamplePoint>> samples(
       Iterable<String> keys, DateTime from, DateTime to);
 
-  /// Replaces the session's metrics.
+  /// The readings of [keys] that [s] recorded: those tagged with it when
+  /// they were acquired ([SampleRow.sessions]), never another session's,
+  /// whatever their wall times. A session resumed in a later run, or one
+  /// the clock went back during, reads each part in the order recorded,
+  /// laid end to end on one timeline ([SessionSamples]). A session from
+  /// the log before the new file (or a memory store's untagged fixture)
+  /// is read by time, as before.
+  SessionSamples sessionSamples(SessionRecord s, Iterable<String> keys);
+
+  /// Replaces the session's metrics, and takes it off [pendingSummaries].
   void putMetrics(int session, Map<String, double> metrics,
       {required int version});
   Map<String, double> metrics(int session);
+
+  /// Sessions closed (by a detector, or by a setup commit) and not yet
+  /// summarized, oldest first. Queued in the transaction that closes the
+  /// session, so a crash or an ended lease loses none.
+  List<int> pendingSummaries();
+
+  /// Takes [session] off [pendingSummaries] without metrics (no analyzer
+  /// for its type).
+  void dropPendingSummary(int session);
 
   String? historyCursor(HistoryScope scope);
   int historyIgnored(HistoryScope scope);
   List<StoredCharge> historyRecords({HistoryScope? scope, bool? simulated});
   List<HistoryGap> historyGaps({HistoryScope? scope, bool? simulated});
   List<HistoryScope> pendingHistoryScopes();
+
+  /// Charge sessions under this physical installation and charger binding.
+  /// Calibration epochs keep their binding. Simulated streams stay separate.
+  List<SessionRecord> historySessions(HistoryScope scope);
 
   /// Compare the expected cursor and commit records, links, coverage and
   /// the next cursor together. A replay or stale reader returns false.
@@ -74,14 +165,67 @@ abstract interface class LogStore {
   /// Row counts (diagnostics).
   ({int samples, int sessions, int signals}) counts();
 
+  /// The pack epoch in force now (the newest).
+  PackEpoch currentPack();
+
+  /// Every pack epoch, oldest first; never empty.
+  List<PackEpoch> packEpochs();
+
+  /// The pack epoch session [sessionId] was recorded in.
+  PackEpoch epochOfSession(int sessionId);
+
+  /// Records the calibration of the current epoch if none is recorded yet
+  /// (the first launch with epochs fills in what the old build ran with).
+  /// Returns whether it wrote. Never starts a new epoch.
+  bool fillPackCalibration(Map<String, Object?> calibration);
+
+  /// A new lease for a set of writers (a session log, its detectors,
+  /// recorder and history reader). Every earlier lease ends.
+  LogLease lease();
+
+  /// Runs [write] in one transaction with a check that [lease] is still
+  /// current; throws [StaleLease] (writing nothing) when it is not.
+  T writeUnder<T>(LogLease lease, T Function() write);
+
+  /// Check before starting an asynchronous read. Its later write must
+  /// still use [writeUnder] to close the race with a setup commit.
+  void checkLease(LogLease lease);
+
+  /// The committed setup, or null before the first commit.
+  CommittedSetup? committedSetup();
+
+  /// Checks op identity and the base revision before a caller checkpoints.
+  /// A matching prior operation returns its receipt; a new operation returns
+  /// null. The commit repeats these checks inside its write transaction.
+  SetupReceipt? preflightSetup(SetupRequest request);
+
+  /// Commits a setup change, with its pack epoch and carried state, in one
+  /// transaction (see [SetupRequest], [SetupEffect]). Idempotent per op id.
+  SetupReceipt commitSetup(SetupRequest request, SetupClassifier classify);
+
+  /// Saved state of the current projection generation (estimate, trip
+  /// since charge, learned Wh/mi ...), by name.
+  Map<String, String?> packState();
+  void putPackState(Map<String, String?> values);
+
+  /// Cart-wide saved state (odometer, lifetime totals).
+  Map<String, String?> cartState();
+  void putCartState(Map<String, String?> values);
+
   void close();
 }
 
 /// In memory (tests, goldens, and the fallback when no database opens).
 class MemoryLogStore implements LogStore {
   final _samples = <SampleRow>[];
+
+  /// The segment each of [_samples] was written in (as the file store).
+  final _rowSegment = <int>[];
+  int _segment = 1;
+  DateTime? _lastWrite;
   final _sessions = <int, SessionRecord>{};
-  final _outcomes = <(bool, int), int>{};
+  final _sessionEpoch = <int, int>{};
+  final _outcomes = <(int, int, bool, int), int>{};
   final _metrics = <int, Map<String, double>>{};
   int _nextId = 1;
   final units = <String, String?>{};
@@ -91,22 +235,54 @@ class MemoryLogStore implements LogStore {
       units.putIfAbsent(key, () => unit);
 
   @override
-  void addSamples(List<SampleRow> rows) => _samples.addAll(rows);
+  void addSamples(List<SampleRow> rows, {DateTime? acquiredAt}) {
+    if (rows.isEmpty) return;
+    final now = acquiredAt ?? DateTime.now();
+    final last = _lastWrite;
+    if (last != null &&
+        now.isBefore(last.subtract(const Duration(seconds: 1)))) {
+      _segment++;
+    }
+    _lastWrite = now;
+    _samples.addAll(rows);
+    _rowSegment.addAll(List.filled(rows.length, _segment));
+  }
 
   @override
   SessionRecord insertSession(SessionRecord s) {
     final r = s.copyWith(id: _nextId++);
     _sessions[r.id!] = r;
+    _sessionEpoch[r.id!] = currentPack().seq;
     return r;
   }
 
   @override
-  void updateSession(SessionRecord s) => _sessions[s.id!] = s;
+  void updateSession(SessionRecord s) {
+    final was = _sessions[s.id!];
+    if (was != null && was.isOpen && !s.isOpen) _pending.add(s.id!);
+    _sessions[s.id!] = s;
+  }
+
+  final _pending = <int>{};
+
+  @override
+  List<int> pendingSummaries() => List.of(_pending);
+
+  @override
+  void dropPendingSummary(int session) => _pending.remove(session);
 
   @override
   SessionRecord closeWithOutcome(SessionRecord closed, DateTime outcomeAt,
       {double? endSoc}) {
-    final key = (closed.sim, outcomeAt.microsecondsSinceEpoch);
+    final own = closed.sim
+        ? (install: 0, binding: 0)
+        : epochOfSession(closed.id!).owner;
+    final key = (
+      own.install,
+      own.binding,
+      closed.sim,
+      outcomeAt.microsecondsSinceEpoch
+    );
     final owner = _outcomes.putIfAbsent(key, () => closed.id!);
     final result = owner == closed.id
         ? closed.copyWith(outcomeAt: outcomeAt, endSoc: endSoc)
@@ -122,6 +298,7 @@ class MemoryLogStore implements LogStore {
         r.sessionId == id ? r.classified(HistoryDisposition.unresolved) : r);
     _outcomes.removeWhere((_, owner) => owner == id);
     _metrics.remove(id);
+    _pending.remove(id);
   }
 
   @override
@@ -172,9 +349,48 @@ class MemoryLogStore implements LogStore {
   }
 
   @override
+  SessionSamples sessionSamples(SessionRecord s, Iterable<String> keys) {
+    final id = s.id;
+    final end = s.endedAt ?? s.lastSeenAt;
+    final want = keys.toSet();
+    // Untagged rows (fixtures, as a migrated log holds them) by time;
+    // tagged ones by owner, per segment, in the order written.
+    final legacy = <SampleRow>[];
+    final bySegment = <int, List<SampleRow>>{};
+    for (final (i, r) in _samples.indexed) {
+      if (r.sessions.isEmpty) {
+        if (!r.at.isBefore(s.startedAt) && !r.at.isAfter(end)) legacy.add(r);
+      } else if (id != null && r.sessions.contains(id)) {
+        bySegment.putIfAbsent(_rowSegment[i], () => []).add(r);
+      }
+    }
+    SamplePart part(List<SampleRow> rows) {
+      rows.sort((a, b) => a.at.compareTo(b.at));
+      return (
+        byKey: {
+          for (final k in want)
+            k: [
+              for (final r in rows)
+                if (r.key == k) SamplePoint(r.at, value: r.value, text: r.text)
+            ]
+        },
+        first: rows.firstOrNull?.at,
+        last: rows.lastOrNull?.at,
+      );
+    }
+
+    return SessionSamples.join(want, [
+      if (legacy.isNotEmpty) part(legacy),
+      for (final rows in bySegment.values) part(rows),
+    ]);
+  }
+
+  @override
   void putMetrics(int session, Map<String, double> metrics,
-          {required int version}) =>
-      _metrics[session] = Map.of(metrics);
+      {required int version}) {
+    _metrics[session] = Map.of(metrics);
+    _pending.remove(session);
+  }
 
   @override
   Map<String, double> metrics(int session) => Map.of(_metrics[session] ?? {});
@@ -202,6 +418,14 @@ class MemoryLogStore implements LogStore {
           .where((g) =>
               (scope == null || scope == g.scope) &&
               (simulated == null || g.scope.simulated == simulated))
+          .toList();
+
+  @override
+  List<SessionRecord> historySessions(HistoryScope scope) =>
+      sessions(SessionTypes.charge, sim: scope.simulated, limit: 2147483647)
+          .where((s) => scope.simulated
+              ? scope.pack == mainPack
+              : epochOfSession(s.id!).historyKey == scope.pack)
           .toList();
 
   @override
@@ -303,6 +527,73 @@ class MemoryLogStore implements LogStore {
         sessions: _sessions.length,
         signals: _samples.map((s) => s.key).toSet().length
       );
+
+  final _epochs = <PackEpoch>[PackEpoch.first];
+
+  @override
+  PackEpoch currentPack() => _epochs.last;
+
+  @override
+  List<PackEpoch> packEpochs() => List.unmodifiable(_epochs);
+
+  @override
+  PackEpoch epochOfSession(int sessionId) {
+    final seq = _sessionEpoch[sessionId];
+    if (seq == null) throw ArgumentError('No session $sessionId');
+    return _epochs.firstWhere((e) => e.seq == seq);
+  }
+
+  @override
+  bool fillPackCalibration(Map<String, Object?> calibration) {
+    if (_epochs.last.calibration != null) return false;
+    _epochs[_epochs.length - 1] =
+        _epochs.last.copyWith(calibration: Map.unmodifiable(calibration));
+    return true;
+  }
+
+  int _leaseGen = 0;
+
+  @override
+  LogLease lease() => LogLease(++_leaseGen, currentPack().seq, null);
+
+  @override
+  void checkLease(LogLease lease) {
+    if (lease.gen != _leaseGen) throw StaleLease(lease, _leaseGen);
+  }
+
+  @override
+  T writeUnder<T>(LogLease lease, T Function() write) {
+    checkLease(lease);
+    return write();
+  }
+
+  /// A log in memory keeps no setup: changes that need the log file wait
+  /// for it.
+  @override
+  CommittedSetup? committedSetup() => null;
+
+  @override
+  SetupReceipt? preflightSetup(SetupRequest request) =>
+      throw const SetupBlocked('the log file is not available');
+
+  @override
+  SetupReceipt commitSetup(SetupRequest request, SetupClassifier classify) =>
+      throw const SetupBlocked('the log file is not available');
+
+  final _packState = <String, String?>{};
+  final _cartState = <String, String?>{};
+
+  @override
+  Map<String, String?> packState() => Map.of(_packState);
+
+  @override
+  void putPackState(Map<String, String?> values) => _packState.addAll(values);
+
+  @override
+  Map<String, String?> cartState() => Map.of(_cartState);
+
+  @override
+  void putCartState(Map<String, String?> values) => _cartState.addAll(values);
 
   @override
   void close() {}

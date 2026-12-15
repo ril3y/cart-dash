@@ -126,10 +126,17 @@ class TripAnalyzer implements SessionAnalyzer {
     final volts = nums(Keys.batteryVoltage);
     // Draw positive, regen negative, for the sums below.
     final amps = [
-      for (final p in nums(Keys.batteryCurrent))
-        SamplePoint(p.at, value: -p.value!),
+      for (final p in nums(Keys.batteryCurrent)) p.withValue(-p.value!),
     ];
     final speed = nums(Keys.speedMph);
+    // Each part of the session (a run, a clock era) on its own: nothing is
+    // held from one into the next. [to]: where the part ends.
+    final ends = partEnds(samples, end);
+    List<R> perPart<R>(Map<String, List<SamplePoint>> series,
+            R Function(Map<String, List<SamplePoint>> part, DateTime to) f) =>
+        [
+          for (final e in byPart(series).entries) f(e.value, ends[e.key] ?? end)
+        ];
     final soc = nums(Keys.batterySocPct);
     final m = <String, double>{
       TripMetrics.durationS:
@@ -146,7 +153,9 @@ class TripAnalyzer implements SessionAnalyzer {
 
     if (speed.isNotEmpty) {
       m[TripMetrics.maxMph] = speed.map((p) => p.value!.abs()).reduce(math.max);
-      final moving = movingSeconds(speed, end);
+      final moving =
+          perPart({'s': speed}, (p, to) => movingSeconds(p['s']!, to))
+              .fold(0.0, (a, b) => a + b);
       m[TripMetrics.movingS] = moving;
       if (miles != null && moving >= 60) {
         m[TripMetrics.avgMph] = miles / (moving / 3600);
@@ -164,7 +173,14 @@ class TripAnalyzer implements SessionAnalyzer {
       );
     }
     if (amps.isNotEmpty && volts.isNotEmpty) {
-      final e = energy(volts, amps, end);
+      final es = perPart(
+          {'v': volts, 'a': amps}, (p, to) => energy(p['v']!, p['a']!, to));
+      final e = (
+        whOut: es.fold(0.0, (a, x) => a + x.whOut),
+        whRegen: es.fold(0.0, (a, x) => a + x.whRegen),
+        ahOut: es.fold(0.0, (a, x) => a + x.ahOut),
+        ahRegen: es.fold(0.0, (a, x) => a + x.ahRegen),
+      );
       m[TripMetrics.whOut] = e.whOut;
       m[TripMetrics.whRegen] = e.whRegen;
       m[TripMetrics.whNet] = e.whOut - e.whRegen;
@@ -173,7 +189,9 @@ class TripAnalyzer implements SessionAnalyzer {
       if (miles != null && miles >= 0.1) {
         m[TripMetrics.whPerMi] = (e.whOut - e.whRegen) / miles;
       }
-      final pairs = paired(volts, amps);
+      final pairsByPart =
+          perPart({'v': volts, 'a': amps}, (p, _) => paired(p['v']!, p['a']!));
+      final pairs = [for (final l in pairsByPart) ...l];
       final load = [
         for (final (_, v, a) in pairs)
           if (a >= loadAmps) v,
@@ -187,7 +205,7 @@ class TripAnalyzer implements SessionAnalyzer {
         m[TripMetrics.vRestStart] = rest.first;
         m[TripMetrics.vRestEnd] = rest.last;
       }
-      final r = resistance(pairs);
+      final r = resistanceOf(pairsByPart);
       if (r != null) {
         m[TripMetrics.rPackMohm] = r.ohms * 1000;
         m[TripMetrics.rSteps] = r.steps.toDouble();
@@ -301,8 +319,26 @@ class TripAnalyzer implements SessionAnalyzer {
   /// other (its trend), not with a datasheet.
   ({double ohms, int steps})? resistance(
     List<(DateTime, double, double)> pairs,
+  ) =>
+      resistanceOf([pairs]);
+
+  /// [resistance] over several parts' pairs: steps are taken within a part,
+  /// the median over all of them.
+  ({double ohms, int steps})? resistanceOf(
+    List<List<(DateTime, double, double)>> parts,
   ) {
     final rs = <double>[];
+    for (final pairs in parts) {
+      _steps(pairs, rs);
+    }
+    if (rs.length < minSteps) return null;
+    rs.sort();
+    final n = rs.length;
+    final med = n.isOdd ? rs[n ~/ 2] : (rs[n ~/ 2 - 1] + rs[n ~/ 2]) / 2;
+    return (ohms: med, steps: n);
+  }
+
+  void _steps(List<(DateTime, double, double)> pairs, List<double> rs) {
     for (var i = 1; i < pairs.length; i++) {
       final (t0, v0, a0) = pairs[i - 1];
       final (t1, v1, a1) = pairs[i];
@@ -312,11 +348,6 @@ class TripAnalyzer implements SessionAnalyzer {
       final r = -(v1 - v0) / di;
       if (r >= 0.005 && r <= 1.0) rs.add(r);
     }
-    if (rs.length < minSteps) return null;
-    rs.sort();
-    final n = rs.length;
-    final med = n.isOdd ? rs[n ~/ 2] : (rs[n ~/ 2 - 1] + rs[n ~/ 2]) / 2;
-    return (ohms: med, steps: n);
   }
 }
 

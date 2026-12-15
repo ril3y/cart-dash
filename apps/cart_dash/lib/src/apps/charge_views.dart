@@ -213,10 +213,11 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
     final now = dash.now();
     final open = log.currentCharge;
     if (open != null) {
+      final a = log.aligned(open, now: now);
       return SessionChart(
-        session: open,
+        session: a,
         samples: {for (final k in ChartSpec.charge.keys) k: log.live(k)},
-        end: now,
+        end: a.lastSeenAt,
         live: true,
         window: window,
         zoomable: true,
@@ -229,12 +230,13 @@ class _LiveChargeChartState extends State<LiveChargeChart> {
         now.difference(last.session.endedAt ?? now) <
             const Duration(hours: 12)) {
       final s = last.session;
+      final a = log.aligned(s);
       return Stack(children: [
         Positioned.fill(
           child: SessionChart(
-              session: s,
+              session: a,
               samples: log.samplesFor(s),
-              end: s.endedAt ?? s.lastSeenAt,
+              end: a.endedAt ?? a.lastSeenAt,
               window: window,
               zoomable: true,
               viewEpoch: viewEpoch),
@@ -407,8 +409,8 @@ class ChargeHistoryList extends StatelessWidget {
             final device = linked[e.session.id];
             final s = e.session;
             final open = s.isOpen;
-            final dur = durationText(
-                (open ? now : s.endedAt!).difference(s.startedAt).inMinutes);
+            final dur =
+                durationText(dash.sessionLog.elapsed(s, now: now).inMinutes);
             final ah = open ? dash.bus.number(Keys.batteryChargeAh) : e.ahIn;
             return InkWell(
               key: Key('charging.history.$i'),
@@ -652,7 +654,7 @@ class ChargeDetailView extends StatelessWidget {
     ];
     final soc0 = m[ChargeMetrics.socStart], soc1 = m[ChargeMetrics.socEnd];
     final facts = <(String, String?, Color?)>[
-      ('Duration', _hm(end.difference(s.startedAt).inSeconds.toDouble()), null),
+      ('Duration', _hm(log.elapsed(s, now: now).inSeconds.toDouble()), null),
       ('Put in', fixed(chargeAhIn(m), 1)?.let((v) => '$v Ah'), p.charge),
       (
         'Energy',
@@ -702,9 +704,9 @@ class ChargeDetailView extends StatelessWidget {
       SizedBox(
         height: 250,
         child: SessionChart(
-            session: s,
+            session: log.aligned(s, now: now),
             samples: log.samplesFor(s),
-            end: end,
+            end: log.aligned(s, now: now).let((a) => a.endedAt ?? a.lastSeenAt),
             live: open,
             zoomable: true,
             emptyText: 'No curve recorded for this charge'),

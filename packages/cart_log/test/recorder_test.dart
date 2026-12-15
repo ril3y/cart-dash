@@ -61,7 +61,9 @@ void main() {
       put({Keys.batterySocPct: 98.0}, 50);
       rec.tick(at(50));
       end();
-      for (var s = 61; s <= 90; s++) {
+      // On from the last tick end() made (a tick back in time is the
+      // clock set back).
+      for (var s = 71; s <= 100; s++) {
         rec.tick(at(s));
       }
       rec.flush();

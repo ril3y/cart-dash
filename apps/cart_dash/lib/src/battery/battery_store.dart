@@ -1,32 +1,44 @@
 import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
-import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:cart_log/cart_log.dart';
 
-/// The battery estimate kept between runs in the app's preferences
-/// (`battery.estimate.v1`). Only the real cart's estimate is kept: a
-/// simulated drive must never move the owner's pack.
-class PrefsBatteryStore implements BatteryEstimateStore {
-  PrefsBatteryStore(this._prefs);
+/// The battery estimator and the charger's counter have different lifetimes:
+/// a new charger can keep the pack estimate but must establish its own counter.
+class LogBatteryStore implements BatteryCheckpointStore {
+  LogBatteryStore(this.writer);
 
-  static const key = 'battery.estimate.v1';
+  final LeasedLogStore writer;
 
-  final SharedPreferencesAsync _prefs;
-
-  @override
-  Future<Map<String, Object?>?> read() async {
-    final s = await _prefs.getString(key);
-    if (s == null) return null;
-    try {
-      return (jsonDecode(s) as Map).cast<String, Object?>();
-    } on Object catch (e) {
-      debugPrint('battery: saved estimate unreadable ($e); starting over');
-      return null;
-    }
+  static Map<String, String?> encode(Map<String, Object?> state) {
+    final estimate = Map.of(state);
+    final baseline = {
+      for (final key in ['chargerAh', 'chargeAhSource'])
+        if (estimate.containsKey(key)) key: estimate.remove(key),
+    };
+    return {
+      'estimate': jsonEncode(estimate),
+      'chargeBaseline': baseline.isEmpty ? null : jsonEncode(baseline),
+    };
   }
 
   @override
-  Future<void> write(Map<String, Object?> state) =>
-      _prefs.setString(key, jsonEncode(state));
+  Future<Map<String, Object?>?> read() async {
+    final saved = writer.packState();
+    final raw = saved['estimate'];
+    if (raw == null) return null;
+    return {
+      ...jsonDecode(raw) as Map<String, dynamic>,
+      if (saved['chargeBaseline'] case final baseline?)
+        ...jsonDecode(baseline) as Map<String, dynamic>,
+    };
+  }
+
+  @override
+  Future<void> write(Map<String, Object?> state) async =>
+      writeCheckpoint(state);
+
+  @override
+  void writeCheckpoint(Map<String, Object?> state) =>
+      writer.putPackState(encode(state));
 }

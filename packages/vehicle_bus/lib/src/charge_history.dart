@@ -261,3 +261,18 @@ abstract interface class ChargeHistorySource {
   /// an empty one.
   Future<HistoryBatch> read(String? cursor, {int max = 50});
 }
+
+/// An empty baseline and a final synchronous check that the source still
+/// owns the same idle snapshot. Check immediately before committing its
+/// cursor: the link can change while the result is being delivered.
+typedef HistoryBaseline = ({HistoryBatch batch, bool Function() stillCurrent});
+
+/// Optional capability for a device whose retained records can be fenced
+/// off when the pack or charger binding changes. Ordinary first discovery
+/// still uses [ChargeHistorySource.read] with a null cursor.
+abstract interface class CutoverHistorySource implements ChargeHistorySource {
+  /// Exclude all records through a stable boundary. A successful batch has
+  /// baseline coverage, no records and no more pages. If the source cannot
+  /// establish the boundary now, throw so the same binding retries later.
+  Future<HistoryBaseline> baselineAfterCutover();
+}

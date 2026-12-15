@@ -24,6 +24,7 @@ export 'package:vehicle_bus/vehicle_bus.dart';
 
 export 'src/battery_estimate.dart'
     show
+        BatteryCheckpointStore,
         BatteryEstimateStore,
         BatteryEstimator,
         PackChemistry,

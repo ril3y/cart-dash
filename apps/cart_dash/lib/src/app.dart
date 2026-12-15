@@ -94,8 +94,34 @@ class DashApp extends StatelessWidget {
                     );
                     return frame ? HeadUnitFrame(child: screen) : screen;
                   },
-                  home: const Material(
-                      type: MaterialType.transparency, child: ShellScaffold()),
+                  home: Material(
+                    type: MaterialType.transparency,
+                    child: switch (controller.storageIssue) {
+                      final reason? => Column(children: [
+                          Material(
+                            color: palette.surfaceHigh,
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 4),
+                                child: Tooltip(
+                                  message: reason,
+                                  child: Text(
+                                    'History is not being saved. Using the bundled cart setup. $reason',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: palette.warn),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const Expanded(child: ShellScaffold()),
+                        ]),
+                      null => const ShellScaffold(),
+                    },
+                  ),
                 );
               },
             ),

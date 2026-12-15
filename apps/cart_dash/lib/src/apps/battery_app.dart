@@ -325,6 +325,7 @@ class _LogWateringRowState extends State<_LogWateringRow> {
         onPressed: () async {
           final backend = dash.backend;
           final view = widget.view;
+          final recordWatering = dash.settings.wateringForCurrentPack();
           final ok = await showDialog<bool>(
             context: context,
             builder: (c) => AlertDialog(
@@ -348,7 +349,7 @@ class _LogWateringRowState extends State<_LogWateringRow> {
                 identical(backend, dash.backend) &&
                 _sameDay(d, displayClock.wall(dash.now())) &&
                 _sameDay(d, displayClock.wall(view.at));
-            dash.settings.logWatering(WateringLog(d,
+            recordWatering(WateringLog(d,
                 chargeCount:
                     verifiedToday ? view.observedLifetimeCharges : null));
             setState(() => _date = null);

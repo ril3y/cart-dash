@@ -25,7 +25,7 @@ const Duration kStoppedFor = Duration(seconds: 1);
 /// last numbers; the odometer and key-on hours stay, dimmed. The raw
 /// signal stays under `[]`.
 class BusModel extends ChangeNotifier {
-  BusModel(this.bus, {double hz = 10}) {
+  BusModel(this.bus, {double hz = 10, this.controllerSocFallback = true}) {
     _values.addAll(bus.snapshot());
     _controller = controllerState(_get);
     lights.value = _values[Keys.bodyLights]?.asBool;
@@ -163,8 +163,15 @@ class BusModel extends ChangeNotifier {
     if (b != null && !stale(Keys.batterySocPct) && socBacked) {
       return DisplaySoc(b, false);
     }
+    // An unknown chemistry: the controller's percentage assumes one, so it
+    // never stands in (it stays in the Controller app's own readings).
+    if (!controllerSocFallback) return const DisplaySoc(null, false);
     return DisplaySoc(number(Keys.packSocPct), stale(Keys.packSocPct));
   }
+
+  /// Whether the controller's pack SOC may stand in for a missing
+  /// `battery.soc_pct` (false when the pack chemistry is unknown).
+  final bool controllerSocFallback;
 
   /// `battery.soc_pct` has a live source behind it: a BMS or shunt, or an
   /// estimate something is feeding: the controller (live), a device

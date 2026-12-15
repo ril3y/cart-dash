@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cart_ble/cart_ble.dart';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
@@ -7,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../bus_model.dart';
 import '../dash_controller.dart';
+import '../setup/apply_result.dart';
+import '../setup/charger_selection.dart';
 import '../shell/pane.dart';
 
 /// How the charger link reads in one line, and whether it is a problem.
@@ -136,6 +136,8 @@ class ChargerConnectionView extends StatefulWidget {
 
 class _ChargerConnectionViewState extends State<ChargerConnectionView> {
   bool _showAll = false;
+  bool _choosing = false;
+  String? _selectionError;
 
   @override
   Widget build(BuildContext context) {
@@ -193,12 +195,22 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
         if (!d.isCharger) d
     ];
 
-    void choose(NearbyDevice d) {
-      ble.choose(d);
-      if (released) {
-        unawaited(backend.setChargerReleased(false));
-      } else {
-        backend.retryCharger();
+    Future<void> choose(NearbyDevice? d) async {
+      if (_choosing) return;
+      setState(() {
+        _choosing = true;
+        _selectionError = null;
+      });
+      try {
+        final result = await dash.selectCharger(d);
+        if (mounted && result.status != SetupApplyStatus.applied) {
+          setState(() =>
+              _selectionError = result.reason ?? 'Charger selection failed.');
+        }
+      } on Object catch (e) {
+        if (mounted) setState(() => _selectionError = e.toString());
+      } finally {
+        if (mounted) setState(() => _choosing = false);
       }
     }
 
@@ -217,6 +229,10 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
           ].join(' · '),
           key: const Key('connection.detail'),
           style: t.caption),
+      if (_selectionError case final error?)
+        Text(error,
+            key: const Key('connection.selectionError'),
+            style: t.small.copyWith(color: p.warn)),
       if (ble.note != null && ble.note != s.text) ...[
         const SizedBox(height: 6),
         Text(ble.note!,
@@ -258,7 +274,7 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
         if (ble.chosenId != null)
           OutlinedButton.icon(
             key: const Key('connection.forget'),
-            onPressed: ble.forget,
+            onPressed: _choosing ? null : () => choose(null),
             icon: const Icon(Icons.delete_outline_rounded),
             label: const Text('Forget charger'),
           ),

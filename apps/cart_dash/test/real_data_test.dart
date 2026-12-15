@@ -3,6 +3,7 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/log/legacy_state.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -77,16 +78,15 @@ void main() {
     await tester.pump();
   });
 
-  test('the old mixed trip.v1 is dropped on load', () async {
+  test('the old mixed trip.v1 is excluded from adoption', () async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     final prefs = SharedPreferencesAsync();
     await prefs.setString('trip.v1', '{"v":1,"total":{"km":415.0}}');
-    final t = await TripTracker.load(prefs, _cfg);
-    addTearDown(t.dispose);
-    expect(await prefs.getString('trip.v1'), isNull);
-    expect(t.meter.drive.miles, 0);
-    expect(t.meter.sinceCharge.miles, 0);
+    final legacy = await readLegacyState(prefs, _cfg);
+    expect(legacy.cart, isEmpty);
+    expect(legacy.pack, isEmpty);
+    expect(legacy.odometerKm, isNull);
   });
 
   testWidgets('the title is the cart name, BINTELLI by default',

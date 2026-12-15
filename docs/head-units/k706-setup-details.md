@@ -262,7 +262,7 @@ On Linux, or with another JDK install, point `JAVA_HOME` at any JDK 21 (on macOS
 - **Never uninstall.** Always update with `adb install -r`. Uninstalling (or `pm clear`) throws away
   three things:
   - the adb-only grants (step 5);
-  - the app's data: charge and trip history in `cart_log.db`, the chosen charger, the Home layout,
+  - the app's data: charge and trip history, pack checkpoints in `cart_log2.db` (older builds use `cart_log.db`), the chosen charger, the Home layout,
     and settings;
   - Cart Dash as Home (step 7): the stock fallback launcher takes over, and step 7 must be redone.
 - **Play Protect** blocks the first install ("Unsafe app blocked … built for an older version of

@@ -84,6 +84,6 @@ class LegacyPackMap {
     final v = p.value;
     if (v == null) return p;
     final draw = invertPackCurrent ? -v : v;
-    return SamplePoint(p.at, value: -draw, text: p.text);
+    return p.withValue(-draw);
   }
 }

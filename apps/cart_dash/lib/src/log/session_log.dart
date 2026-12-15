@@ -74,19 +74,22 @@ class SessionLog extends ChangeNotifier {
   /// record the pack model, signed once at the source).
   SessionLog(this.store,
       {DateTime Function()? clock,
-      List<SessionDetector>? detectors,
+      List<SessionDetector> Function(LeasedLogStore)? detectorsFor,
       bool invertPackCurrent = false,
       bool Function()? clockConfirmed})
-      : _now = clock ?? DateTime.now,
-        legacy = LegacyPackMap(invertPackCurrent: invertPackCurrent) {
+      : _detectorsFor = detectorsFor,
+        _clockConfirmed = clockConfirmed,
+        _now = clock ?? DateTime.now,
+        legacy = LegacyPackMap(invertPackCurrent: invertPackCurrent),
+        writer = LeasedLogStore(store) {
     tripAnalyzer = TripAnalyzer(legacy: legacy);
-    recorder = Recorder(store,
+    recorder = Recorder(writer,
         // Charges record whether the dash's clock was confirmed while they
         // ran: device history is matched only to those.
-        detectors: detectors ??
+        detectors: detectorsFor?.call(writer) ??
             [
-              ChargeDetector(store, clockConfirmed: clockConfirmed),
-              TripDetector(store)
+              ChargeDetector(writer, clockConfirmed: clockConfirmed),
+              TripDetector(writer)
             ],
         analyzers: [ChargeAnalyzer(legacy: legacy), tripAnalyzer],
         clock: _now,
@@ -100,12 +103,30 @@ class SessionLog extends ChangeNotifier {
       SessionLog(MemoryLogStore(),
           clock: clock, invertPackCurrent: invertPackCurrent);
 
+  final List<SessionDetector> Function(LeasedLogStore)? _detectorsFor;
+  final bool Function()? _clockConfirmed;
+
+  /// A fresh set of writers on this file after a setup commit. The caller
+  /// attaches the replacement to its backend and disposes the old log with
+  /// closeStore: false.
+  SessionLog replacement({bool? invertPackCurrent}) => SessionLog(store,
+      clock: _now,
+      detectorsFor: _detectorsFor,
+      clockConfirmed: _clockConfirmed,
+      invertPackCurrent: invertPackCurrent ?? legacy.invertPackCurrent)
+    ..tripKeepMeters = tripKeepMeters;
+
   late final TripAnalyzer tripAnalyzer;
 
   /// Reads sessions recorded before `battery.*`.
   final LegacyPackMap legacy;
 
   final LogStore store;
+
+  /// What this log's recorder, detectors and history reader write
+  /// through: one lease, ended by a setup commit that starts a pack epoch
+  /// or projection (after which they write nothing and a new log is made).
+  final LeasedLogStore writer;
   final DateTime Function() _now;
   late final Recorder recorder;
   late final StreamSubscription<RecorderChange> _sub;
@@ -149,7 +170,7 @@ class SessionLog extends ChangeNotifier {
     _historySources = List.of(sources);
     if (sources.isEmpty) return;
     final sync = _history =
-        HistorySync(store, _historySources, log: (m) => debugPrint(m));
+        HistorySync(writer, _historySources, log: (m) => debugPrint(m));
     _historySub = sync.changes.listen((_) {
       if (!_disposed) notifyListeners();
     });
@@ -182,18 +203,27 @@ class SessionLog extends ChangeNotifier {
     }
   }
 
+  /// Best-effort catch-up on the current binding before a pack replacement.
+  /// The caller can still offer replacement after a timeout or a read error.
+  Future<HistoryPullResult> syncChargerHistoryNow(
+      {Duration timeout = const Duration(seconds: 10)}) async {
+    if (_disposed) return HistoryPullResult.retired;
+    final sync = _history ??=
+        HistorySync(writer, _historySources, log: (m) => debugPrint(m));
+    return sync.syncNow(_now, timeout: timeout);
+  }
+
   /// Each live source reports its own most recent attempt. A successful
   /// empty page is a sync; waiting for a connection or a retry is not.
   Iterable<({String? device, HistorySyncStatus? status})>
       get historyStatus sync* {
     for (final s in _historySources) {
       if (s.simulated) continue;
-      final device = s.device;
+      final sync = _history;
+      final scope = sync?.scopeFor(s);
       yield (
-        device: device,
-        status: device == null
-            ? null
-            : _history?.status((device: device, pack: s.pack, simulated: false))
+        device: s.device,
+        status: scope == null ? null : sync!.status(scope)
       );
     }
   }
@@ -432,12 +462,43 @@ class SessionLog extends ChangeNotifier {
       {ChartSpec spec = chart, Iterable<String>? keys}) {
     try {
       final load = LegacyPackMap.withSources(s.type, keys ?? spec.keys);
-      return legacy.resolve(
-          s.type, store.samples(load, s.startedAt, s.endedAt ?? _now()));
+      return legacy.resolve(s.type, store.sessionSamples(s, load).byKey);
     } on Object catch (e) {
       debugPrint('cart_log: samples failed: $e');
       return null;
     }
+  }
+
+  /// Shifts of closed sessions (fixed once closed).
+  final _shifts = <int, Duration>{};
+
+  /// [s] on its readings' timeline ([SessionSamples]): when the clock went
+  /// back while it was open, its end moved forward as its readings were,
+  /// so charts end after their last point. An open session ends at [now].
+  /// Clock labels keep the observed wall times; this is for charts and
+  /// elapsed time.
+  SessionRecord aligned(SessionRecord s, {DateTime? now}) {
+    final at = s.isOpen ? s.copyWith(lastSeenAt: now ?? _now()) : s;
+    final id = s.id;
+    if (id == null) return at;
+    var shift = s.isOpen ? null : _shifts[id];
+    if (shift == null) {
+      try {
+        shift = store.sessionSamples(s, const []).shift;
+      } on Object catch (e) {
+        debugPrint('cart_log: timeline of session $id failed: $e');
+        shift = Duration.zero;
+      }
+      if (!s.isOpen) _shifts[id] = shift;
+    }
+    return SessionSamples(const {}, shift: shift).align(at);
+  }
+
+  /// How long [s] ran (so far, at [now], when open): on its readings'
+  /// timeline, so never negative after a clock set back.
+  Duration elapsed(SessionRecord s, {DateTime? now}) {
+    final a = aligned(s, now: now);
+    return (a.endedAt ?? a.lastSeenAt).difference(a.startedAt);
   }
 
   /// Summary of an open session so far (detail view of the running one).
@@ -445,21 +506,31 @@ class SessionLog extends ChangeNotifier {
     final a = recorder.analyzers[s.type];
     if (a == null) return const {};
     try {
-      return a.summarize(s.copyWith(lastSeenAt: _now()),
-          store.samples(a.inputs, s.startedAt, _now()));
+      final series = store.sessionSamples(s, a.inputs);
+      return a.summarize(
+          series.align(s.copyWith(lastSeenAt: _now())), series.byKey);
     } on Object catch (e) {
       debugPrint('cart_log: summary of session ${s.id} failed: $e');
       return const {};
     }
   }
 
+  /// Writes what the recorder holds now. Call it in the same synchronous
+  /// step as a setup commit: its samples belong to the lease the commit
+  /// ends.
+  void flushForSetupCommit() => recorder.flushForCommit();
+
+  /// Stops this log's writers. [closeStore]: false when a new log takes
+  /// over the same store (a setup commit), so only the last owner closes
+  /// the file.
   @override
-  void dispose() {
+  void dispose({bool closeStore = true}) {
     _disposed = true;
     _stopHistory();
     _lifecycle?.dispose();
     unawaited(_sub.cancel());
     recorder.dispose();
+    if (closeStore) store.close();
     super.dispose();
   }
 }
@@ -477,6 +548,10 @@ class _LiveSeries {
   /// The session the samples belong to; -1 = reload on the next read.
   int? _id;
 
+  /// How far the store moved the session's current part on its timeline
+  /// (the clock went back while it was open): new rows move with it.
+  Duration _shift = Duration.zero;
+
   void reset() => _id = -1;
 
   List<SamplePoint> read(String key, SessionRecord? open, LogStore store,
@@ -489,11 +564,13 @@ class _LiveSeries {
   void _sync(SessionRecord? open, LogStore store, DateTime Function() now) {
     if (open?.id == _id) return;
     _by.clear();
+    _shift = Duration.zero;
     _id = open?.id;
     if (open == null) return;
     try {
-      _by.addAll(store.samples(
-          keys, open.startedAt, now().add(const Duration(minutes: 1))));
+      final series = store.sessionSamples(open, keys);
+      _by.addAll(series.byKey);
+      _shift = series.shift;
     } on Object catch (e) {
       debugPrint('cart_log: live load failed: $e');
     }
@@ -503,7 +580,19 @@ class _LiveSeries {
     if (open == null || open.id != _id) return;
     for (final r in rows) {
       if (!keys.contains(r.key)) continue;
-      (_by[r.key] ??= []).add(SamplePoint(r.at, value: r.value, text: r.text));
+      // Tagged rows belong to the sessions named.
+      if (r.sessions.isNotEmpty && !r.sessions.contains(open.id)) continue;
+      final list = _by[r.key] ??= [];
+      final at = r.at.add(_shift);
+      // The clock went back: the store lays the parts end to end; load
+      // its timeline again instead of appending backwards (the rows are
+      // written before they are announced).
+      if (list.isNotEmpty &&
+          at.isBefore(list.last.at.subtract(const Duration(seconds: 1)))) {
+        _id = -1;
+        return;
+      }
+      list.add(SamplePoint(at, value: r.value, text: r.text));
     }
   }
 }

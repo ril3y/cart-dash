@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cart_log/cart_log.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
 import '../bus_model.dart';
@@ -44,7 +44,7 @@ TripSample tripSampleFrom(BusModel bus, CartProfile profile, DateTime at) {
 }
 
 /// Feeds the [TripMeter] from the dash's [BusModel] every [sampleEvery]
-/// and keeps it in shared_preferences (`trip.v2`): at most every
+/// and checkpoints it in the session log: at most every
 /// [saveEvery], at once after a reset, and on dispose. Display/accounting
 /// only.
 ///
@@ -53,16 +53,11 @@ TripSample tripSampleFrom(BusModel bus, CartProfile profile, DateTime at) {
 /// which the meter would see as a gap. The model's latest values are held
 /// until they change or the bus marks them stale.
 class TripTracker extends ChangeNotifier {
-  TripTracker._(this._prefs, this.meter, this._now, this.saveEvery);
+  TripTracker._(this._writer, this.meter, this._now, this.saveEvery);
 
   static const Duration sampleEvery = Duration(milliseconds: 100);
 
-  /// v2 (2026-10-18): only real cart data. v1 mixed simulator and real
-  /// samples (258 simulated miles), so it is dropped, not migrated.
-  static const key = 'trip.v2';
-  static const _droppedKeys = ['trip.v1'];
-
-  final SharedPreferencesAsync? _prefs;
+  final LeasedLogStore? _writer;
   final TripMeter meter;
   final DateTime Function() _now;
   final Duration saveEvery;
@@ -79,26 +74,51 @@ class TripTracker extends ChangeNotifier {
       TripTracker._(null, meter ?? TripMeter(config), clock ?? DateTime.now,
           Duration.zero);
 
-  static Future<TripTracker> load(
-      SharedPreferencesAsync prefs, TripConfig config,
+  /// Cart totals and the current drive survive a pack replacement.
+  /// Each remaining field belongs to the active projection. An absent field
+  /// is explicitly cleared on save (for instance after a charge reset).
+  static const cartKeys = {'total', 'drive', 'lastDataAt'};
+  static const packKeys = {
+    'sinceCharge',
+    'lastSoc',
+    'completionTaken',
+    'whPerMile',
+    'learnedMiles',
+    'chargeSeen',
+    'chargeInferred',
+  };
+
+  static Map<String, String?> encodeFields(
+          Map<String, Object?> snapshot, Set<String> keys) =>
+      {
+        for (final key in keys)
+          key: snapshot[key] == null ? null : jsonEncode(snapshot[key])
+      };
+
+  static TripTracker load(LeasedLogStore writer, TripConfig config,
       {DateTime Function()? clock,
-      Duration saveEvery = const Duration(seconds: 30)}) async {
-    var meter = TripMeter(config, startedAt: (clock ?? DateTime.now)());
-    for (final k in _droppedKeys) {
-      await prefs.remove(k);
+      Duration saveEvery = const Duration(seconds: 30)}) {
+    final now = clock ?? DateTime.now;
+    final cart = writer.cartState(), pack = writer.packState();
+    final seed = TripMeter(config, startedAt: now()).toJson();
+    final total = cart['total'];
+    if (total != null) {
+      final totals = jsonDecode(total) as Map<String, dynamic>;
+      seed['total'] = totals;
+      // A new trip starts at the existing odometer and energy counters.
+      final base = {'startedAt': now().toIso8601String(), 'base': totals};
+      seed['drive'] = base;
+      seed['sinceCharge'] = base;
     }
-    final raw = await prefs.getString(key);
-    if (raw != null) {
-      try {
-        meter = TripMeter.fromJson(
-            config, (jsonDecode(raw) as Map).cast<String, Object?>());
-      } on Object catch (e) {
-        debugPrint('trip: ignoring unreadable $key: $e');
-      }
+    for (final key in cartKeys) {
+      if (cart[key] case final raw?) seed[key] = jsonDecode(raw);
     }
-    final t = TripTracker._(prefs, meter, clock ?? DateTime.now, saveEvery);
-    t._savedResets = meter.resets;
-    return t;
+    for (final key in packKeys) {
+      if (pack[key] case final raw?) seed[key] = jsonDecode(raw);
+    }
+    final meter = TripMeter.fromJson(config, seed);
+    return TripTracker._(writer, meter, now, saveEvery)
+      .._savedResets = meter.resets;
   }
 
   /// Follows [bus] (again after a source switch).
@@ -139,13 +159,39 @@ class TripTracker extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateConfig(CartProfile profile) {
+    meter.config = tripConfigFor(profile);
+    if (_bus != null) _profile = profile;
+  }
+
+  /// Apply needs to see a failed write before it can change generations.
+  void checkpointForSetup() {
+    final writer = _writer;
+    if (writer != null) writer.checkLease(writer.held);
+    _checkpoint();
+  }
+
   Future<void> save() async {
+    try {
+      _checkpoint();
+    } on StaleLease {
+      _timer?.cancel();
+      _timer = null;
+      _dirty = false;
+    }
+  }
+
+  void _checkpoint() {
     _savedAt = _now();
     _savedResets = meter.resets;
-    final p = _prefs;
-    if (p == null || !_dirty) return;
+    final writer = _writer;
+    if (writer == null || !_dirty) return;
+    final snapshot = meter.toJson();
+    writer.writeUnder(writer.held, () {
+      writer.putCartState(encodeFields(snapshot, cartKeys));
+      writer.putPackState(encodeFields(snapshot, packKeys));
+    });
     _dirty = false;
-    await p.setString(key, jsonEncode(meter.toJson()));
   }
 
   @override

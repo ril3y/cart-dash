@@ -28,14 +28,18 @@ export 'src/extras.dart';
 export 'src/history.dart'
     show
         HistoryScope,
+        RetiredHistoryBinding,
         StoredCharge,
         HistoryGap,
         HistoryDisposition,
         clockCorrectionFor;
 export 'src/history_sync.dart';
+export 'src/lease.dart';
 export 'src/legacy.dart';
 export 'src/model.dart';
+export 'src/pack_epoch.dart' show PackEpoch, PackEpochReason;
 export 'src/recorder.dart';
+export 'src/setup_commit.dart';
 export 'src/store.dart';
 export 'src/trip_detector.dart';
 export 'src/trip_summary.dart';

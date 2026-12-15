@@ -123,14 +123,32 @@ BatteryHealthView evaluateBatteryHealth({
   PackModel pack = const PackModel(),
   WateringPolicy policy = const WateringPolicy(),
 }) {
+  final total = totalCharges ??
+      history.fold<int>(0, (m, r) => r.chargeId > m ? r.chargeId : m);
   final chemistry = switch (pack.chemistry) {
     PackChemistry.flooded => Chemistry.flooded,
     PackChemistry.agm => Chemistry.agm,
     PackChemistry.gel => Chemistry.gel,
     PackChemistry.lithium => Chemistry.lithium,
+    // No checkup, watering or equalize advice without the chemistry: every
+    // rule behind them depends on it.
+    PackChemistry.unknown => null,
   };
-  final total = totalCharges ??
-      history.fold<int>(0, (m, r) => r.chargeId > m ? r.chargeId : m);
+  if (chemistry == null) {
+    return BatteryHealthView(
+      grade: null,
+      gradeLabel: 'Pack chemistry not set',
+      findings: const [],
+      needs: const ['The pack chemistry (Settings › Cart setup)'],
+      wateringLine: 'Unknown chemistry: no watering advice',
+      wateringOverdue: false,
+      equalizeLine: 'Unknown chemistry: no equalize advice',
+      cycles: const [],
+      totalCharges: total,
+      source: source,
+      at: now,
+    );
+  }
   final events = [
     for (final w in watering)
       MaintenanceEvent(

@@ -37,6 +37,18 @@ modular yet. Last checked against code: 2026-12-14, `feature/live-data`.
 - Not everything is bus data: weather and tide caches, message bodies,
   session and charge history live in their own stores.
 
+### Pack state and log files
+
+The session log (`cart_log2.db`) also keeps the battery estimate, trip totals,
+and watering records. A supported older `cart_log.db` seeds this file once.
+The same migration adopts the older build’s compatible preferences. When
+creating a fresh log, only the odometer can be adopted from those preferences.
+Restoring a consistent database backup restores the checkpoints with its history.
+
+An older build continues using its own file and preferences. Trips or maintenance
+recorded while running that build stay there after upgrading again. Preserve the
+older file for manual export if those records are needed.
+
 ## Sources and source modes
 
 Each hardware source has a mode, chosen per build or in Settings › Data

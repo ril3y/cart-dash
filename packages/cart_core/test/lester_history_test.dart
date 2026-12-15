@@ -66,6 +66,8 @@ class FakeLink implements LesterHistoryLink {
   @override
   bool ready = true;
   @override
+  int connectionGeneration = 0;
+  @override
   String? serial = 'SN1';
   @override
   bool? charging = false;
@@ -241,6 +243,56 @@ void main() {
       await expectLater(
           h.read(base.nextCursor), throwsA(isA<TimeoutException>()));
     });
+  });
+
+  group('new pack or charger binding', () {
+    test(
+        'exclude the entire idle head, including the charge in progress '
+        'at first connection', () async {
+      use([rec(1), rec(2)]);
+      link.charging = true;
+      await expectLater(h.baselineAfterCutover(), throwsStateError);
+      link
+        ..charging = false
+        ..chargesEnded += 1;
+      final base = await h.baselineAfterCutover();
+      expect(base.batch.coverage, HistoryCoverage.baseline);
+      expect(base.batch.records, isEmpty);
+      expect(base.batch.more, isFalse);
+      expect(base.stillCurrent(), isTrue);
+      link.add([rec(3)]);
+      final page = await h.read(base.batch.nextCursor);
+      expect(page.records.map((r) => r.recordId), ['e0-3']);
+    });
+
+    test('empty ring moving during its baseline retries at the raw total',
+        () async {
+      use([]);
+      link.afterTotal = () => link.add([rec(1)]);
+      await expectLater(h.baselineAfterCutover(), throwsStateError);
+      final base = await h.baselineAfterCutover();
+      expect(cursorOf(base.batch.nextCursor)['n'], 1);
+    });
+
+    for (final change in <String, void Function(FakeLink)>{
+      'charge starts': (l) => l.charging = true,
+      'charge starts and ends': (l) => l.chargesEnded++,
+      'device changes': (l) => l.serial = 'SN2',
+      'same serial reconnects': (l) => l.connectionGeneration++,
+      'device disconnects': (l) => l.ready = false,
+    }.entries) {
+      test('${change.key} during the baseline or before commit', () async {
+        use([rec(1), rec(2)]);
+        final earlier = await h.baselineAfterCutover();
+        link.afterRecord = () => change.value(link);
+        await expectLater(h.baselineAfterCutover(), throwsStateError);
+        expect(earlier.stillCurrent(), isFalse);
+        link
+          ..charging = false
+          ..ready = true;
+        expect((await h.baselineAfterCutover()).stillCurrent(), isTrue);
+      });
+    }
   });
 
   group('baseline then new charges', () {

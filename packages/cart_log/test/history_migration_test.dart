@@ -6,6 +6,8 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'fixtures/schema_v4.dart';
+
 void main() {
   const source = (device: 'bms-A', pack: mainPack, simulated: false);
   final end = DateTime.utc(2026, 12, 14, 10, 20, 3, 0, 217);
@@ -30,6 +32,7 @@ void main() {
     store.putMetrics(session.id!, {ChargeMetrics.socEnd: 93}, version: 2);
     store.close();
     final v2 = sqlite3.open(path);
+    downgradeToV4(v2);
     // Remove all v3 objects to recreate the installed v2 schema.
     v2.execute('DROP TRIGGER unlink_charge_history');
     v2.execute('DROP TABLE history_cursors');
@@ -195,6 +198,7 @@ void main() {
     store.close();
     // As v3 left it: a "missed" verdict, no clock evidence tables.
     final v3 = sqlite3.open(path);
+    downgradeToV4(v3);
     v3.execute("UPDATE history_records SET disposition = 'missed'");
     v3.execute('DROP TABLE history_clock_checks');
     v3.userVersion = 3;

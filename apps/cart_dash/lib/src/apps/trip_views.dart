@@ -316,14 +316,15 @@ class _LiveTripChartState extends State<LiveTripChart> {
     if (_builtFor == key && _built != null) return _built!;
     _builtFor = key;
     final spec = _spec(_chart);
+    final a = log.aligned(open, now: now);
     return _built = SessionChart(
       chartKey: const Key('trips.chart'),
       spec: spec,
       colors: tripLineColor,
       minWindow: const Duration(minutes: 10),
-      session: open,
+      session: a,
       samples: {for (final k in spec.keys) k: log.liveTrip(k)},
-      end: now,
+      end: a.lastSeenAt,
       live: true,
       window: _window,
       emptyText: empty,
@@ -344,14 +345,15 @@ class _LiveTripChartState extends State<LiveTripChart> {
     // A failed read is not cached: it is tried again shortly.
     _builtFor = samples == null ? null : key;
     if (samples == null) _retrySoon();
+    final a = log.aligned(s, now: now);
     return _built = SessionChart(
       chartKey: const Key('trips.chart'),
       spec: _spec(_chart),
       colors: tripLineColor,
       minWindow: const Duration(minutes: 10),
-      session: s,
+      session: a,
       samples: samples ?? const {},
-      end: s.endedAt ?? now,
+      end: a.endedAt ?? a.lastSeenAt,
       window: _window,
       emptyText: samples == null
           ? "Could not read this trip's readings"
@@ -591,9 +593,8 @@ class TripHistoryList extends StatelessWidget {
                         final e = list[i];
                         final s = e.session;
                         final open = s.isOpen;
-                        final dur = durationText((open ? now : s.endedAt!)
-                            .difference(s.startedAt)
-                            .inMinutes);
+                        final dur = durationText(
+                            dash.sessionLog.elapsed(s, now: now).inMinutes);
                         final mi = e.miles;
                         final w = e.whPerMile;
                         return InkWell(
@@ -719,7 +720,7 @@ class _TripDetailViewState extends State<TripDetailView> {
       ),
       (
         'Duration',
-        durationText(end.difference(s.startedAt).inSeconds / 60),
+        durationText(dash.sessionLog.elapsed(s, now: now).inSeconds / 60),
         null,
         const {},
         'Drive'
@@ -832,14 +833,15 @@ class _TripDetailViewState extends State<TripDetailView> {
       ChartWindowPicker(
           window: _window, onChanged: (w) => setState(() => _window = w)),
     ]);
+    final aligned = dash.sessionLog.aligned(s, now: now);
     final chart = SessionChart(
         chartKey: const Key('trips.chart'),
         spec: spec,
         colors: tripLineColor,
         minWindow: const Duration(minutes: 10),
-        session: s,
+        session: aligned,
         samples: _samples,
-        end: end,
+        end: aligned.endedAt ?? aligned.lastSeenAt,
         live: open,
         window: _window,
         emptyText: 'Nothing recorded for this chart');

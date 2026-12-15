@@ -170,13 +170,28 @@ class TripDistance {
 
   /// Feeds stored samples (odometer and lat/lon, oldest first); lat and
   /// lon are recorded separately, each held until its next sample.
+  ///
+  /// Each part of a session (a run, a clock era) counts on its own: what
+  /// happened between parts is not known, so no step spans two.
   void addSamples(Map<String, List<SamplePoint>> samples) {
-    for (final p in samples[Keys.ctrlOdometerKm] ?? const <SamplePoint>[]) {
-      if (p.value != null) odometer(p.value!, p.at);
+    for (final part in byPart(samples).values) {
+      breakPath();
+      for (final p in part[Keys.ctrlOdometerKm] ?? const <SamplePoint>[]) {
+        if (p.value != null) odometer(p.value!, p.at);
+      }
+      for (final (at, lat, lon) in pairLatLon(part)) {
+        position(lat, lon, at);
+      }
     }
-    for (final (at, lat, lon) in pairLatLon(samples)) {
-      position(lat, lon, at);
-    }
+  }
+
+  /// The next reading starts a new path: no distance from the last one.
+  void breakPath() {
+    _odo = null;
+    _odoAt = null;
+    _lat = null;
+    _lon = null;
+    _posAt = null;
   }
 }
 
@@ -441,10 +456,8 @@ class TripDetector implements SessionDetector {
 
   /// The distance of [s] from its stored samples.
   TripDistance _stored(SessionRecord s) => TripDistance()
-    ..addSamples(store.samples(
-        const [Keys.ctrlOdometerKm, Keys.gpsLat, Keys.gpsLon],
-        s.startedAt,
-        s.endedAt ?? s.lastSeenAt));
+    ..addSamples(store.sessionSamples(
+        s, const [Keys.ctrlOdometerKm, Keys.gpsLat, Keys.gpsLon]).byKey);
 
   void _load(bool sim, List<SessionEvent> events) {
     final other = _current;

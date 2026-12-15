@@ -138,6 +138,7 @@ class PackSpec {
   const PackSpec({
     this.chemistry = PackChemistry.flooded,
     this.nominalV = 48,
+    this.seriesCells,
     this.ratedAh = 220,
     this.usableFraction = .5,
     this.defaultWhPerMile = 150,
@@ -163,11 +164,13 @@ class PackSpec {
   PackModel model({bool invertCurrent = false}) => PackModel(
       chemistry: chemistry,
       nominalV: nominalV,
+      seriesCells: seriesCells,
       ratedAh: ratedAh,
       usableFraction: usableFraction,
       invertCurrent: invertCurrent);
 
   final double nominalV;
+  final int? seriesCells;
 
   /// Rated capacity (20 h rate).
   final double ratedAh;

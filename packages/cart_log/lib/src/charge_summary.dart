@@ -104,6 +104,19 @@ class ChargeAnalyzer implements SessionAnalyzer {
     final ac = nums(ChargerExtras.acVolts);
     final temp = nums(Keys.batteryTempC);
     final soc = nums(Keys.batterySocPct);
+    // Each part of the session (a run, a clock era) on its own: nothing is
+    // held from one into the next.
+    final ends = partEnds(samples, end);
+    ({double area, double covered}) across(
+        List<SamplePoint> a, List<SamplePoint>? b) {
+      var area = 0.0, covered = 0.0;
+      for (final p in byPart({'a': a, if (b != null) 'b': b}).values) {
+        final i = integrate(p['a']!, b == null ? null : (p['b'] ?? const []));
+        area += i.area;
+        covered += i.covered;
+      }
+      return (area: area, covered: covered);
+    }
 
     final m = <String, double>{
       ChargeMetrics.durationS:
@@ -117,12 +130,12 @@ class ChargeAnalyzer implements SessionAnalyzer {
     if (amps.isNotEmpty) {
       m[ChargeMetrics.peakA] =
           amps.map((p) => p.value!).reduce((a, b) => a > b ? a : b);
-      final i = integrate(amps, null);
+      final i = across(amps, null);
       m[ChargeMetrics.ahIntegrated] = i.area / 3600;
       m[ChargeMetrics.coveredS] = i.covered;
     }
     if (amps.isNotEmpty && volts.isNotEmpty) {
-      m[ChargeMetrics.whIn] = integrate(amps, volts).area / 3600;
+      m[ChargeMetrics.whIn] = across(amps, volts).area / 3600;
     }
     if (volts.isNotEmpty) {
       // The voltage while current last flowed, not the resting voltage
@@ -158,8 +171,11 @@ class ChargeAnalyzer implements SessionAnalyzer {
       for (final p in samples[Keys.batteryStage] ?? const <SamplePoint>[])
         if (!p.at.isAfter(end)) p
     ];
-    for (final e in stageTimes(stages, end).entries) {
-      m[ChargeMetrics.stageS(e.key)] = e.value;
+    for (final e in byPart({'s': stages}).entries) {
+      for (final t in stageTimes(e.value['s']!, ends[e.key] ?? end).entries) {
+        final name = ChargeMetrics.stageS(t.key);
+        m[name] = (m[name] ?? 0) + t.value;
+      }
     }
     return m;
   }

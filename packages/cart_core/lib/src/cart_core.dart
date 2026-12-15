@@ -770,6 +770,9 @@ class CartCore {
   /// Reconnect to the charger now instead of after the backoff.
   void retryCharger() => _charger.retryNow();
 
+  /// Save pack state under the current writer before changing setup.
+  void checkpointBattery() => _battery?.checkpoint();
+
   /// Stops every source and waits until the controller loop has ended. Safe
   /// at any moment, including while the controller link is still opening
   /// or connecting: the loop re-checks after each await, the source's stop

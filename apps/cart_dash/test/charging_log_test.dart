@@ -1,12 +1,15 @@
 // Charging › Now (live chart) and History, in the real pane (~960 px full
 // width, ~608 px beside the stage), and the recorder running from the
 // DashController.
+import 'dart:io';
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/charge_views.dart';
 import 'package:cart_dash/src/apps/charging_app.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_log/cart_log.dart';
+import 'package:cart_log/sqlite.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +19,33 @@ import 'helpers.dart';
 void main() {
   setUp(() => kChargeHistoryImport = true);
   tearDown(() => kChargeHistoryImport = false);
+
+  testWidgets('history status follows the charger binding after replacement',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('history_binding');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = openCartLog(dir.path).store;
+    for (final kind in [
+      SetupCommitKind.initialize,
+      SetupCommitKind.replacePack
+    ]) {
+      store.commitSetup(
+          SetupRequest(
+              opId: kind.name,
+              kind: kind,
+              baseRev: store.committedSetup()?.rev ?? 0,
+              setup: const {}),
+          (_, __, ___) => const SetupEffect());
+    }
+    final log = SessionLog(store, clock: () => kNow);
+    // This provider cannot establish a new binding's baseline. Its failure
+    // must still appear in the pane under the current device.
+    log.attach(VehicleBus(), history: [_FakeHistory([])]);
+    await log.tickHistory();
+    final failed = log.historyStatus.single.status?.failed;
+    log.dispose();
+    expect(failed, isTrue);
+  });
 
   testWidgets(
       'full screen (focus, stopped): the figures beside the live chart; beside the '

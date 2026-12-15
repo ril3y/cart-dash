@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
-import 'package:cart_log/cart_log.dart' show kTripKeepMeters;
+import 'package:cart_log/cart_log.dart' show LeasedLogStore, kTripKeepMeters;
 import 'package:cart_ui/cart_ui.dart' show ThemePack, ThemeRegistry;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
@@ -93,6 +93,10 @@ class DashSettings extends ChangeNotifier {
 
   /// The saved sources predate the relay box (no `relay` in the file).
   bool _relayUnsaved = false;
+  LeasedLogStore? _wateringWriter;
+  // Preserve the older build's copy when editing unrelated preferences.
+  // Only the initial log migration interprets these rows.
+  Object? _legacyWatering;
   List<WateringLog> _watering = const [];
   String? _chargerId;
   String? _chargerName;
@@ -427,9 +431,39 @@ class DashSettings extends ChangeNotifier {
     _changed();
   }
 
+  /// Attach the active pack's maintenance records on startup or cutover.
+  void attachWatering(LeasedLogStore writer) {
+    final raw = writer.packState()['watering'];
+    final rows = raw == null
+        ? const <Map<String, Object?>>[]
+        : (jsonDecode(raw) as List).cast<Map<String, Object?>>();
+    _watering = [
+      for (final row in rows)
+        WateringLog(DateTime.parse(row['at'] as String),
+            chargeCount: row['chargeCount'] as int?),
+    ];
+    _wateringWriter = writer;
+    notifyListeners();
+  }
+
+  /// The confirmation dialog can outlive the pack it was opened for.
+  void Function(WateringLog) wateringForCurrentPack() {
+    final writer = _wateringWriter;
+    return (entry) {
+      if (identical(writer, _wateringWriter)) logWatering(entry);
+    };
+  }
+
   void logWatering(WateringLog w) {
-    _watering = [..._watering, w]..sort((a, b) => a.at.compareTo(b.at));
-    _changed();
+    final rows = [..._watering, w]..sort((a, b) => a.at.compareTo(b.at));
+    _wateringWriter?.putPackState({
+      'watering': jsonEncode([
+        for (final row in rows)
+          {'at': row.at.toIso8601String(), 'chargeCount': row.chargeCount},
+      ]),
+    });
+    _watering = rows;
+    notifyListeners();
   }
 
   void _changed() {
@@ -440,6 +474,7 @@ class DashSettings extends ChangeNotifier {
 
   Map<String, Object?> _toJson() => {
         'theme': _theme.name,
+        if (_legacyWatering != null) 'watering': _legacyWatering,
         if (_themePack != ThemePack.classic.id) 'themePack': _themePack,
         if (_cartColor != null) 'cartColor': hexColor(_cartColor!),
         if (_infoSide != null) 'infoSide': _infoSide!.name,
@@ -475,13 +510,10 @@ class DashSettings extends ChangeNotifier {
           'chargerNotice': {
             'acceptedAt': _chargerNoticeAcceptedAt!.toIso8601String()
           },
-        'watering': [
-          for (final w in _watering)
-            {'at': w.at.toIso8601String(), 'chargeCount': w.chargeCount}
-        ],
       };
 
   void _fromJson(Map<String, dynamic> j) {
+    _legacyWatering = j['watering'];
     _theme = ThemeChoice.values.asNameMap()[j['theme']] ?? ThemeChoice.auto;
     _themePack = j['themePack'] as String? ?? ThemePack.classic.id;
     final c = j['cartColor'] as String?;
@@ -543,10 +575,5 @@ class DashSettings extends ChangeNotifier {
     final notice = j['chargerNotice'] as Map<String, dynamic>?;
     _chargerNoticeAcceptedAt =
         DateTime.tryParse(notice?['acceptedAt'] as String? ?? '');
-    _watering = [
-      for (final w in (j['watering'] as List?) ?? const [])
-        WateringLog(DateTime.parse((w as Map)['at'] as String),
-            chargeCount: w['chargeCount'] as int?),
-    ];
   }
 }

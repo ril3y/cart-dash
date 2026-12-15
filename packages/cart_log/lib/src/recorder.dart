@@ -5,6 +5,7 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 import 'charge_summary.dart';
 import 'detector.dart';
 import 'model.dart';
+import 'setup_commit.dart';
 import 'store.dart';
 import 'trip_detector.dart';
 import 'trip_summary.dart';
@@ -65,6 +66,25 @@ class Recorder {
   Timer? _timer;
   bool _started = false;
   bool _disposed = false;
+
+  /// Its lease ended (a setup commit, or a newer recorder took over):
+  /// it writes nothing more, for good.
+  bool get retired => _retired;
+  bool _retired = false;
+
+  /// True (after retiring) when [e] says this recorder's lease ended.
+  bool _retireOn(Object e) {
+    if (e is! StaleLease) return false;
+    if (!_retired) {
+      _retired = true;
+      _timer?.cancel();
+      _timer = null;
+      _buffer.clear();
+      _log('recorder: retired ($e)');
+    }
+    return true;
+  }
+
   final _lastAt = <String, DateTime>{};
   final _lastValue = <String, Object?>{};
   final _registered = <String>{};
@@ -77,6 +97,11 @@ class Recorder {
   final _notBefore = <String, DateTime>{};
   static const _holdMax = 40;
   DateTime? _flushedAt;
+
+  /// The previous tick's time: a later tick before it by more than
+  /// [clockBackTolerance] is the dash clock set back.
+  DateTime? _tickAt;
+  static const clockBackTolerance = Duration(seconds: 1);
   final _changes = StreamController<RecorderChange>.broadcast(sync: true);
 
   /// Samples written and session events, as they happen.
@@ -98,6 +123,7 @@ class Recorder {
       final now = _now();
       final events = [for (final d in detectors) ...d.start(now)];
       _handle(events, now);
+      finishPending();
     }
     _timer ??= Timer.periodic(tickEvery, (_) => tick());
   }
@@ -106,9 +132,14 @@ class Recorder {
   /// store error is logged; recording must never take the dash down).
   void tick([DateTime? at]) {
     final bus = _bus;
-    if (bus == null || _disposed) return;
+    if (bus == null || _disposed || _retired) return;
     final now = at ?? _now();
     try {
+      final prev = _tickAt;
+      _tickAt = now;
+      if (prev != null && now.isBefore(prev.subtract(clockBackTolerance))) {
+        _clockWentBack(prev, now);
+      }
       final events = <SessionEvent>[];
       for (final d in detectors) {
         events.addAll(d.update(bus.latest, now));
@@ -119,7 +150,7 @@ class Recorder {
         if (e is SessionOpened || e is SessionResumed) _forget(e.session);
         if (e is SessionClosed) _closeOut(e.session);
       }
-      _sample(bus);
+      _sample(bus, now);
       if (events.any((e) => e is! SessionUpdated)) {
         flush(now);
       } else if (_flushedAt == null ||
@@ -128,8 +159,61 @@ class Recorder {
       }
       _handle(events, now);
     } on Object catch (e, st) {
-      _log('recorder: $e\n$st');
+      if (!_retireOn(e)) _log('recorder: $e\n$st');
     }
+  }
+
+  /// The dash clock went back from [before] to [now]: what was taken
+  /// before is written now, as taken by [before] (in the old segment), with
+  /// each open session's last held reading; then the sampler starts over,
+  /// so readings with times before the old ones are taken again.
+  void _clockWentBack(DateTime before, DateTime now) {
+    _log('recorder: the clock went back from $before to $now');
+    final rows = [..._buffer, ..._terminal()];
+    _buffer.clear();
+    _held.clear();
+    _lastAt.clear();
+    _lastValue.clear();
+    _notBefore.clear();
+    _flushedAt = now;
+    if (rows.isEmpty) return;
+    try {
+      store.addSamples(rows, acquiredAt: before);
+    } on Object catch (e) {
+      if (!_retireOn(e)) {
+        _log('recorder: dropped ${rows.length} samples at a clock change: $e');
+      }
+      return;
+    }
+    if (!_changes.isClosed) _changes.add(RecorderChange(samples: rows));
+  }
+
+  /// For each open session, the last reading the sampler held back for
+  /// each of its keys (as [_closeOut] picks at a close).
+  List<SampleRow> _terminal() {
+    final out = <SampleRow>[];
+    final used = <String>{};
+    for (final d in detectors) {
+      final s = d.current;
+      if (s == null) continue;
+      for (final k in d.signals) {
+        final held = _held[k];
+        if (held == null || used.contains(k)) continue;
+        final last = _lastAt[k];
+        SampleRow? pick;
+        for (final r in held) {
+          if (!r.at.isAfter(s.lastSeenAt) &&
+              (last == null || r.at.isAfter(last))) {
+            pick = r;
+          }
+        }
+        if (pick != null) {
+          out.add(pick);
+          used.add(k);
+        }
+      }
+    }
+    return out;
   }
 
   /// A closing session's last values: slow signals (Ah, SOC) change less
@@ -165,15 +249,25 @@ class Recorder {
     }
   }
 
-  void _sample(VehicleBus bus) {
-    final keys = <String>{
-      for (final d in detectors)
-        if (d.current != null) ...d.signals
-    };
-    for (final k in keys) {
+  void _sample(VehicleBus bus, DateTime now) {
+    // Each key, with the open sessions recording it: they own its rows.
+    final owners = <String, List<int>>{};
+    for (final d in detectors) {
+      final c = d.current;
+      if (c == null) continue;
+      for (final k in d.signals) {
+        final list = owners.putIfAbsent(k, () => []);
+        if (c.id != null) list.add(c.id!);
+      }
+    }
+    for (final k in owners.keys) {
       final s = bus.latest(k);
       if (s == null || !s.isFresh) continue;
-      var row = _row(s);
+      // Stamped after now: from before the clock was set back (a device
+      // not polled since). Not this era's reading; its time would also
+      // hold back the newer ones.
+      if (s.timestamp.isAfter(now.add(clockBackTolerance))) continue;
+      var row = _row(s)?.owned(owners[k]!);
       if (row == null) continue;
       // A value read just before the session opened is its first value: it
       // is stamped at the start so the session's time range holds it.
@@ -182,7 +276,8 @@ class Recorder {
         // A retained event (no maxAge: an outcome, a final SOC) belongs to
         // its own time, an earlier session's: not this one's first value.
         if (Keys.spec(k)?.maxAge == null) continue;
-        row = SampleRow(k, floor, value: row.value, text: row.text);
+        row = SampleRow(k, floor,
+            value: row.value, text: row.text, sessions: row.sessions);
       }
       final hint = Keys.spec(k)?.record ?? defaultHint;
       final lastAt = _lastAt[k];
@@ -224,13 +319,13 @@ class Recorder {
   /// Writes buffered samples now (one transaction).
   void flush([DateTime? at]) {
     _flushedAt = at ?? _now();
-    if (_buffer.isEmpty) return;
+    if (_buffer.isEmpty || _retired) return;
     final rows = List.of(_buffer);
     _buffer.clear();
     try {
-      store.addSamples(rows);
+      store.addSamples(rows, acquiredAt: _flushedAt);
     } on Object catch (e) {
-      _log('recorder: dropped ${rows.length} samples: $e');
+      if (!_retireOn(e)) _log('recorder: dropped ${rows.length} samples: $e');
       return;
     }
     if (!_changes.isClosed) _changes.add(RecorderChange(samples: rows));
@@ -245,19 +340,89 @@ class Recorder {
     if (!_changes.isClosed) _changes.add(RecorderChange(events: events));
   }
 
+  /// Summarizes the sessions the store has queued as closed and not yet
+  /// summarized ([LogStore.pendingSummaries]): one a setup commit closed
+  /// without this recorder seeing it, or whose summary a crash or an ended
+  /// lease cut short. A summary that fails stays queued for the next
+  /// start; a failing one does not hold up the others.
+  void finishPending() {
+    if (_retired) return;
+    final List<int> pending;
+    try {
+      pending = store.pendingSummaries();
+    } on Object catch (e) {
+      _log('recorder: pending summaries: $e');
+      return;
+    }
+    for (final id in pending) {
+      if (_retired) return;
+      try {
+        final s = store.session(id);
+        if (s == null || s.isOpen || analyzers[s.type] == null) {
+          store.dropPendingSummary(id);
+          continue;
+        }
+        summarize(s);
+      } on Object catch (e) {
+        if (!_retireOn(e)) _log('recorder: pending summary $id: $e');
+      }
+    }
+  }
+
   /// Runs [s]'s analyzer over its stored samples and stores the metrics.
   Map<String, double>? summarize(SessionRecord s) {
     final a = analyzers[s.type];
     final id = s.id;
     if (a == null || id == null) return null;
     try {
-      final m = a.summarize(
-          s, store.samples(a.inputs, s.startedAt, s.endedAt ?? s.lastSeenAt));
+      final series = store.sessionSamples(s, a.inputs);
+      final m = a.summarize(series.align(s), series.byKey);
       store.putMetrics(id, m, version: a.version);
       return m;
     } on Object catch (e) {
-      _log('recorder: summary of $s failed: $e');
+      if (!_retireOn(e)) _log('recorder: summary of $s failed: $e');
       return null;
+    }
+  }
+
+  /// Before a setup commit, in the same synchronous step: writes the
+  /// buffered samples, plus for each open session the last reading the
+  /// sampler held back (as when a session closes), then the sessions'
+  /// last-seen times. A session the commit closes then ends at the last
+  /// moment recorded with every reading it saw.
+  ///
+  /// Strict, unlike [flush]: nothing is let go until it is written, and a
+  /// failure (an ended lease included) is thrown, so the caller does not
+  /// commit. A retry writes the same rows once.
+  void flushForCommit() {
+    if (_disposed || _retired) {
+      throw StateError('recorder: no longer writing (retired or disposed)');
+    }
+    final terminal = _terminal();
+    final rows = [..._buffer, ...terminal];
+    try {
+      if (rows.isNotEmpty) store.addSamples(rows, acquiredAt: _now());
+    } on Object catch (e) {
+      _retireOn(e);
+      rethrow;
+    }
+    _buffer.removeRange(0, rows.length - terminal.length);
+    for (final r in terminal) {
+      _held.remove(r.key);
+      _lastAt[r.key] = r.at;
+      _lastValue[r.key] = r.value ?? r.text;
+    }
+    _flushedAt = _now();
+    try {
+      for (final d in detectors) {
+        d.persist();
+      }
+    } on Object catch (e) {
+      _retireOn(e);
+      rethrow;
+    }
+    if (rows.isNotEmpty && !_changes.isClosed) {
+      _changes.add(RecorderChange(samples: rows));
     }
   }
 
@@ -270,7 +435,8 @@ class Recorder {
   }
 
   /// Flushes, saves the open sessions' last-seen times, and closes the
-  /// store. Open sessions stay open: the next run resumes them.
+  /// store it was given (a [LeasedLogStore] closes nothing: its owner
+  /// closes the file). Open sessions stay open: the next run resumes them.
   void dispose() {
     if (_disposed) return;
     _timer?.cancel();

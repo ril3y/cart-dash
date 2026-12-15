@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:cart_ble/cart_ble.dart' show ChargerBle;
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_log/cart_log.dart';
+import 'package:cart_setup/cart_setup.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_source/media_source.dart';
 
@@ -21,6 +23,8 @@ import 'lighting/darkness.dart';
 import 'lighting/lighting_auto_settings.dart';
 import 'lighting/lighting_automation.dart';
 import 'lighting/sensing.dart';
+import 'log/cart_setup_defaults.dart';
+import 'log/pack_state_carry.dart';
 import 'log/session_log.dart';
 import 'map/location_trail.dart';
 import 'map/map_tiles.dart';
@@ -33,6 +37,9 @@ import 'messages/message_speech.dart';
 import 'registry.dart';
 import 'relay/relay_store.dart';
 import 'settings.dart';
+import 'setup/apply_result.dart';
+import 'setup/setup_compatibility.dart';
+import 'setup/setup_profile.dart';
 import 'sky/sky_context.dart';
 import 'time/clock_check.dart';
 import 'time/wall_clock.dart';
@@ -45,6 +52,10 @@ import 'wifi/wifi_source.dart';
 /// Builds an UNSTARTED backend; the controller starts it once the previous
 /// one has stopped.
 typedef BackendFactory = DashBackend Function(SourceConfig config);
+
+/// Builds an unstarted backend for the supplied pack model and writer.
+typedef SetupBackendFactory = DashBackend Function(
+    SourceConfig config, CartProfile profile, SessionLog log);
 
 /// Import charges the cart's devices recorded themselves (the charger's
 /// own history). On since 2026-12-15 (owner): each read also measures the
@@ -81,7 +92,7 @@ class DashController extends ChangeNotifier {
     required DashBackend backend,
     required this.settings,
     required this.registry,
-    required this.profile,
+    required CartProfile profile,
     this.headUnit,
     this.volumeLimit,
     this.sound,
@@ -112,10 +123,16 @@ class DashController extends ChangeNotifier {
     MessageSpeech? speech,
     this.homeKey,
     this.backendFactory,
+    this.setupBackendFactory,
+    this.setupCompatibility = packSetupCompatibility,
+    this.storageIssue,
+    CartSetup? activeSetup,
     DateTime Function()? clock,
     String? initialApp,
     String? initialSettingsPage,
-  })  : _backend = backend,
+  })  : _profile = profile,
+        _activeSetup = activeSetup,
+        _backend = backend,
         _commands = backend.claimChargerCommands(),
         _accessories = backend.claimAccessoryCommands(),
         _mesh = backend.claimMeshMessages(),
@@ -129,7 +146,8 @@ class DashController extends ChangeNotifier {
         _darkness = darkness,
         messageSettings = messageSettings ?? MessageSettings.memory(),
         speech = speech ?? const NoMessageSpeech(),
-        _bus = BusModel(backend.bus),
+        _bus = BusModel(backend.bus,
+            controllerSocFallback: profile.battery.chemistry.isKnown),
         _media = media ?? SimMediaSource(),
         _simMedia = simMedia,
         _albumArt = albumArt,
@@ -148,7 +166,7 @@ class DashController extends ChangeNotifier {
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock),
         _simTrip = simTrip,
         faultLog = faultLog ?? FaultLog.memory(clock: clock),
-        sessionLog = sessionLog ??
+        _sessionLog = sessionLog ??
             SessionLog.memory(
               clock: clock,
               invertPackCurrent: profile.invertPackCurrent,
@@ -278,7 +296,18 @@ class DashController extends ChangeNotifier {
 
   final DashSettings settings;
   final AppRegistry registry;
-  final CartProfile profile;
+  CartProfile _profile;
+  CartProfile get profile => _profile;
+  final SetupBackendFactory? setupBackendFactory;
+  final String? Function(CartSetup current, CartSetup candidate)
+      setupCompatibility;
+
+  /// Why this run uses temporary history and the bundled cart setup.
+  final String? storageIssue;
+  CartSetup? _activeSetup;
+  CartSetup? get activeSetup => _activeSetup;
+  int get setupRevision => sessionLog.store.committedSetup()?.rev ?? 0;
+  bool _applyingSetup = false;
   final BackendFactory? backendFactory;
 
   /// The head unit Cart Dash detected at start-up (null in tests that don't
@@ -297,7 +326,7 @@ class DashController extends ChangeNotifier {
   final MediaSource _media;
   final MediaSource? _simMedia;
   final AlbumArtService? _albumArt;
-  final TripTracker _trip;
+  TripTracker _trip;
   final WifiSource? _wifi;
   final WifiSource? _simWifi;
 
@@ -311,7 +340,8 @@ class DashController extends ChangeNotifier {
 
   /// Charge and trip sessions and their curves (cart_log): recorded from
   /// the bus for the app's lifetime, shown on Charging and Trips.
-  final SessionLog sessionLog;
+  SessionLog _sessionLog;
+  SessionLog get sessionLog => _sessionLog;
 
   /// Map › Offline maps: downloaded areas and their tiles.
   final OfflineMaps offlineMaps;
@@ -649,13 +679,215 @@ class DashController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Commits a validated local draft. The preflight is read-only; the store
+  /// checks the same receipt and revision again inside the commit.
+  Future<SetupApplyResult> applyCartSetup(
+      SetupCommitKind kind, CartSetup candidate,
+      {required String opId, required int baseRev}) async {
+    if (storageIssue != null) {
+      return const SetupApplyResult(SetupApplyStatus.blocked,
+          reason:
+              'Storage unavailable. Restart Cart Dash when storage is available.');
+    }
+    final request = SetupRequest(
+        opId: opId,
+        kind: kind,
+        baseRev: baseRev,
+        setup: candidate.toJson(),
+        calibration: setupCalibration(candidate),
+        wallAt: now(),
+        wallTrusted: clockCheck.confirmed);
+    if (_disposed || _applyingSetup || _switching) {
+      return const SetupApplyResult(SetupApplyStatus.blocked,
+          reason: 'Another operation is in progress.');
+    }
+    final oldLog = sessionLog;
+    final store = oldLog.store;
+    SetupReceipt? committed;
+    SessionLog? nextLog;
+    TripTracker? nextTrip;
+    _applyingSetup = true;
+    try {
+      final replay = store.preflightSetup(request);
+      if (replay != null) {
+        return SetupApplyResult(
+            _restartRequired
+                ? SetupApplyStatus.restartRequired
+                : SetupApplyStatus.applied,
+            receipt: replay);
+      }
+      if (_restartRequired || sourcesDisconnected) {
+        throw const SetupBlocked(
+            'Reconnect data sources before changing the setup.');
+      }
+      final current = _activeSetup;
+      if (current == null || kind == SetupCommitKind.initialize) {
+        throw const SetupBlocked('The current cart setup is unavailable.');
+      }
+      final effect = classifyPackSetup(kind, current.toJson(), request.setup);
+      final incompatible = setupCompatibility(current, candidate);
+      if (incompatible != null) throw SetupBlocked(incompatible);
+      _requireStationary();
+      final nextProfile = cartProfileForSetup(profile, candidate);
+      if ((kind == SetupCommitKind.replacePack ||
+              effect.startsEpoch ||
+              effect.reprojects) &&
+          setupBackendFactory == null) {
+        throw const SetupBlocked(
+            'This backend cannot activate a new pack setup.');
+      }
+      // Synchronous checkpoints: no bus callback or trip tick can run
+      // between the motion check, estimator checkpoint and commit.
+      oldLog.flushForSetupCommit();
+      _trip.checkpointForSetup();
+      _backend.checkpointBattery();
+      final receipt = store.writeUnder(oldLog.writer.held,
+          () => store.commitSetup(request, classifyPackSetup));
+      committed = receipt;
+      if (receipt.replayed) {
+        return SetupApplyResult(SetupApplyStatus.applied, receipt: receipt);
+      }
+      if (receipt.projection == oldLog.writer.held.projection &&
+          receipt.epochSeq == oldLog.writer.held.epochSeq) {
+        _profile = nextProfile;
+        _activeSetup = candidate;
+        if (current.charger.bleName != candidate.charger.bleName) {
+          await chargerBle?.activateCommittedTarget(
+              candidate.charger.bleId, candidate.charger.bleName);
+        }
+        _trip.updateConfig(profile);
+        _simTrip?.updateConfig(profile);
+      } else {
+        nextLog = oldLog.replacement();
+        if (nextLog.writer.held.projection != receipt.projection ||
+            nextLog.writer.held.epochSeq != receipt.epochSeq) {
+          throw StateError(
+              'The committed setup changed again before activation.');
+        }
+        nextTrip = TripTracker.load(nextLog.writer, tripConfigFor(nextProfile),
+            clock: now);
+        await _switchSources(_backend.config, replacement: (
+          log: nextLog,
+          trip: nextTrip,
+          profile: nextProfile,
+          setup: candidate
+        ));
+        if (_disposed ||
+            sourcesDisconnected ||
+            _sourceError != null ||
+            !identical(sessionLog, nextLog)) {
+          throw StateError(
+              _sourceError ?? 'Runtime replacement was interrupted.');
+        }
+      }
+      return SetupApplyResult(SetupApplyStatus.applied, receipt: receipt);
+    } on Object catch (e) {
+      if (committed != null) {
+        // Finish shutdown before finally releases the replacement resources.
+        // ignore: unnecessary_await_in_return
+        return await _setupActivationFailed(committed, e);
+      }
+      return switch (e) {
+        SetupConflict() =>
+          SetupApplyResult(SetupApplyStatus.stale, reason: e.toString()),
+        OpIdReused() =>
+          SetupApplyResult(SetupApplyStatus.blocked, reason: e.toString()),
+        SetupBlocked() =>
+          SetupApplyResult(SetupApplyStatus.blocked, reason: e.reason),
+        _ => SetupApplyResult(SetupApplyStatus.failed, reason: e.toString()),
+      };
+    } finally {
+      if (nextLog != null && !identical(sessionLog, nextLog)) {
+        nextTrip?.dispose();
+        nextLog.dispose(closeStore: false);
+      }
+      _applyingSetup = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<SetupApplyResult> _setupActivationFailed(
+      SetupReceipt receipt, Object e) async {
+    _restartRequired = true;
+    _disconnectedTarget = _backend.config;
+    _sourceError = 'Setup saved. Restart to activate it. $e';
+    if (!_disposed) {
+      lightingAuto.cancelPendingTick();
+      messageAlerts.attach(null);
+      if (!_backendStopped && !_oldStopUncertain) {
+        try {
+          await (_stopping = _backend.dispose());
+          _backendStopped = true;
+        } on Object catch (stopError) {
+          _sourceError = '$_sourceError Shutdown failed: $stopError';
+        } finally {
+          _stopping = null;
+        }
+      }
+    }
+    return SetupApplyResult(SetupApplyStatus.restartRequired,
+        receipt: receipt, reason: _sourceError);
+  }
+
+  void _requireStationary() {
+    final bus = _backend.bus;
+    final speed = bus.latest(Keys.speedMph);
+    final unit = headUnit, config = _backend.config;
+    final liveCart = unit != null &&
+        (unit.expectsLiveController ||
+            unit.expectsLiveCharger ||
+            config.excar != SourceMode.sim ||
+            config.charger != SourceMode.sim ||
+            config.relay == RelayMode.live);
+    final at = now();
+    bool current(Signal? s) {
+      if (s == null ||
+          s.isStale ||
+          (liveCart && s.quality != SignalQuality.live)) {
+        return false;
+      }
+      final age = at.difference(s.timestamp), limit = Keys.spec(s.key)?.maxAge;
+      return !age.isNegative && (limit == null || age <= limit);
+    }
+
+    final gps = bus.latest(Keys.gpsSpeedMph);
+    final mph = current(speed) ? speed?.asDouble : null;
+    final gpsMph = current(gps) ? gps?.asDouble?.abs() ?? 0 : 0;
+    // Walking-speed GPS can be noise while parked. During a live trip,
+    // even that much movement keeps its recorder and backend in place.
+    final gpsMoving = gpsMph > kMovingAboveMph ||
+        (gpsMph > 0 &&
+            sessionLog.store.openSession(SessionTypes.trip, sim: false) !=
+                null);
+    if ((mph != null && (_bus.moving || mph.abs() > 0)) || gpsMoving) {
+      throw const SetupBlocked('Park the cart before changing its setup.');
+    }
+    final state = bus.latest(Keys.batteryState);
+    if (mph == 0 || (current(state) && state?.value == 'charging')) {
+      return;
+    }
+    throw const SetupBlocked(
+        'Waiting for a parked speed reading or charging status.');
+  }
+
   /// Replaces the backend after its predecessor releases the hardware. A
   /// failure before shutdown leaves the current source usable. A failure
   /// after shutdown shows the disconnected screen until an explicit retry.
   Future<void> applySources(SourceConfig config) async {
+    if (_applyingSetup) return;
+    await _switchSources(config);
+  }
+
+  Future<void> _switchSources(SourceConfig config,
+      {({
+        SessionLog log,
+        TripTracker trip,
+        CartProfile profile,
+        CartSetup setup
+      })? replacement}) async {
     if (_switching || _disposed || _restartRequired) return;
     final make = backendFactory;
-    if (make == null) {
+    if (make == null && setupBackendFactory == null) {
       _sourceError = 'Source switching is not available here';
       notifyListeners();
       return;
@@ -672,7 +904,10 @@ class DashController extends ChangeNotifier {
         _cleanupSource = null;
       }
       if (_disposed) return;
-      final next = candidate = make(config);
+      final nextProfile = replacement?.profile ?? profile;
+      final next = candidate = setupBackendFactory?.call(
+              config, nextProfile, replacement?.log ?? sessionLog) ??
+          make!(config);
       final old = _backend, oldBus = _bus, oldTrip = trip;
       final commands = next.claimChargerCommands();
       final accessories = next.claimAccessoryCommands();
@@ -702,13 +937,29 @@ class DashController extends ChangeNotifier {
         await next.dispose();
         return;
       }
+      if (replacement != null) {
+        await chargerBle?.activateCommittedTarget(
+            replacement.setup.charger.bleId, replacement.setup.charger.bleName);
+      }
       if (_releasedBeforeStop) await next.setChargerReleased(true);
       if (_disposed) {
         await next.dispose();
         return;
       }
       next.start();
-      final nextBus = BusModel(next.bus);
+      final nextBus = BusModel(next.bus,
+          controllerSocFallback: nextProfile.battery.chemistry.isKnown);
+      if (replacement != null) {
+        final previousTrip = _trip;
+        final previousLog = sessionLog;
+        _profile = nextProfile;
+        _activeSetup = replacement.setup;
+        _sessionLog = replacement.log;
+        _trip = replacement.trip;
+        _simTrip?.updateConfig(profile);
+        previousTrip.dispose();
+        previousLog.dispose(closeStore: false);
+      }
       _backend = next;
       _backendStopped = false;
       _bus = nextBus;
@@ -720,16 +971,17 @@ class DashController extends ChangeNotifier {
       _admin = admin;
       _driveModes = modes;
       _followRelay(next);
-      if (!identical(oldTrip, trip)) oldTrip.detach();
+      if (replacement == null && !identical(oldTrip, trip)) oldTrip.detach();
       _attachRecorders(next);
       _attachViews();
+      if (replacement != null) settings.attachWatering(sessionLog.writer);
       // All dependents adopted the running backend. A later preference
       // write failure is a settings error; its sources remain usable.
       candidate = null;
       shutdownBegan = false;
       _sourceError = null;
       _disconnectedTarget = null;
-      settings.sources = config;
+      if (replacement == null) settings.sources = config;
     } on Object catch (e) {
       if (shutdownBegan) {
         _disconnectedTarget = config;
@@ -775,7 +1027,7 @@ class DashController extends ChangeNotifier {
     homeLayout.dispose();
     faultLog.dispose();
     // Flushes samples and saves the open charge's last-seen time.
-    sessionLog.dispose();
+    sessionLog.dispose(closeStore: false);
     controllerStore.dispose();
     powerMonitor.dispose();
     _trip.dispose();
@@ -801,10 +1053,16 @@ class DashController extends ChangeNotifier {
     _simWifi?.dispose();
     _simMedia?.dispose();
     _albumArt?.dispose();
-    if (!_backendStopped && !_oldStopUncertain && _stopping == null) {
-      unawaited(_backend.dispose());
-    }
-    unawaited(_cleanupSource?.dispose());
+    // The estimator checkpoints during backend shutdown, after the trip and
+    // recorder stop. Keep the leased database open through that final write.
+    final stopping = <Future<void>>[
+      if (_stopping case final alreadyStopping?)
+        alreadyStopping
+      else if (!_backendStopped && !_oldStopUncertain)
+        _backend.dispose(),
+      if (_cleanupSource case final cleanup?) cleanup.dispose(),
+    ];
+    unawaited(Future.wait(stopping).whenComplete(sessionLog.store.close));
     super.dispose();
   }
 }

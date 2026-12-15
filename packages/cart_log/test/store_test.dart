@@ -6,6 +6,8 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'fixtures/schema_v4.dart';
+
 final t0 = DateTime(2026, 10, 26, 20);
 DateTime at(int s) => t0.add(Duration(seconds: s));
 
@@ -125,6 +127,7 @@ void main() {
         lastSeenAt: at(20)));
     store.close();
     final v1 = sqlite3.open(path);
+    downgradeToV4(v1);
     v1.execute('DROP TRIGGER unlink_charge_history');
     for (final table in [
       'history_gaps',

@@ -1,12 +1,21 @@
 /// One recorded value of one bus key. Numbers and flags (1/0) go in
 /// [value], text (e.g. the charge stage) in [text].
 class SampleRow {
-  const SampleRow(this.key, this.at, {this.value, this.text});
+  const SampleRow(this.key, this.at,
+      {this.value, this.text, this.sessions = const []});
 
   final String key;
   final DateTime at;
   final double? value;
   final String? text;
+
+  /// The sessions open (and recording this key) when the reading was
+  /// taken: the store bounds each session's readings by them
+  /// ([LogStore.sessionSamples]). Empty for a reading no session owns.
+  final List<int> sessions;
+
+  SampleRow owned(List<int> by) =>
+      SampleRow(key, at, value: value, text: text, sessions: by);
 
   @override
   String toString() =>
@@ -15,10 +24,57 @@ class SampleRow {
 
 /// One point of a series read back from the store.
 class SamplePoint {
-  const SamplePoint(this.at, {this.value, this.text});
+  const SamplePoint(this.at, {this.value, this.text, this.part = 0});
   final DateTime at;
   final double? value;
   final String? text;
+
+  /// Which part of its session the reading is from (a run of the app in
+  /// one clock era; see `SessionSamples`). Analyzers integrate within a
+  /// part: nothing held is carried from one part into the next.
+  final int part;
+
+  SamplePoint withValue(double? v) =>
+      SamplePoint(at, value: v, text: text, part: part);
+}
+
+/// [samples] split by [SamplePoint.part], in part order. One entry when
+/// all are from one part (the usual case).
+Map<int, Map<String, List<SamplePoint>>> byPart(
+    Map<String, List<SamplePoint>> samples) {
+  final parts = <int>{
+    for (final l in samples.values)
+      for (final p in l) p.part
+  }.toList()
+    ..sort();
+  if (parts.length <= 1) return {parts.firstOrNull ?? 0: samples};
+  return {
+    for (final n in parts)
+      n: {
+        for (final e in samples.entries)
+          e.key: [
+            for (final p in e.value)
+              if (p.part == n) p
+          ]
+      }
+  };
+}
+
+/// Where each part of [samples] ends: the last at [sessionEnd], the others
+/// at their latest reading of any key.
+Map<int, DateTime> partEnds(
+    Map<String, List<SamplePoint>> samples, DateTime sessionEnd) {
+  final ends = <int, DateTime>{};
+  for (final l in samples.values) {
+    for (final p in l) {
+      final e = ends[p.part];
+      if (e == null || p.at.isAfter(e)) ends[p.part] = p.at;
+    }
+  }
+  if (ends.isEmpty) return {0: sessionEnd};
+  final last = ends.keys.reduce((a, b) => a > b ? a : b);
+  ends[last] = sessionEnd;
+  return ends;
 }
 
 /// Session types. A detector owns one type.
@@ -57,6 +113,11 @@ abstract final class EndReasons {
   /// charger plugged in). A key-powered controller just goes quiet at key
   /// off, which ends the trip as [lost] once it cannot be a blip.
   static const keyOff = 'key_off';
+
+  /// A trip ended by a pack or calibration change committed while it was
+  /// open (no trip spans two calibrations); the next movement starts a
+  /// new one.
+  static const setupChanged = 'setup_changed';
 }
 
 /// A time span of one type (a charge, a trip) with its summary
