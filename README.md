@@ -7,6 +7,11 @@ lighting, trips, charge history, mesh messages, maps, weather, tides and
 mini apps. Themes are a first-class feature: drop a theme file on the head
 unit, restart the app, and it shows up in the picker.
 
+![Cart Dash on the K706 head unit in the owner's cart: Synthwave theme, 100% charge, tides and now playing](docs/photos/dash_closeup.jpg)
+
+*In the cart: the K706 head unit in the dash, Synthwave theme, parked at
+100 %.*
+
 ![Cart Dash while driving: 25 mph, 88% charge, 31 miles of range](apps/cart_dash/test/goldens/home_moving_night.png)
 
 *Driving, Classic theme at night. This picture is a golden test image
@@ -73,6 +78,8 @@ Start at the [docs index](docs/README.md). The main entry points:
 | See what is open and what landed | [Still to do](docs/still-to-do.md) |
 
 ## Hardware
+
+![The head unit mounted in the dash of the owner's Bintelli, beside the steering column](docs/photos/dash_in_cart.jpg)
 
 It is built and tested on one cart, and today it only supports that cart's
 parts:
