@@ -11,6 +11,10 @@
 # summary at the end. See docs/quality/README.md.
 set -o pipefail
 
+# The pixel goldens (tides, clocks, dates) were drawn in this zone; CI
+# runners default to UTC, which shifts every local time on screen.
+export TZ=America/New_York
+
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
