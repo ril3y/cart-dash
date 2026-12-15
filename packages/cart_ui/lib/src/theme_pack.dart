@@ -3,15 +3,99 @@ import 'package:flutter/material.dart';
 import 'cart_art.dart';
 import 'island_scene.dart';
 import 'stage.dart';
+import 'synthwave_scene.dart';
 import 'tokens.dart';
 
-/// What is behind the cart on the stage.
-enum StageScene {
-  /// The wireframe ground grid (Classic).
-  grid,
+/// What a theme draws behind the dash: one entry of the scene library. A
+/// theme names its scene by [id] (in Dart, or in a theme file, see
+/// docs/themes.md); a new kind of scene is code, added here.
+@immutable
+abstract class StageScene {
+  const StageScene();
+
+  /// Stable id, used by theme files (`grid`, `island`, `synthwave`).
+  String get id;
+
+  /// Lit by the real sun and moon: the shell then passes a [SceneLight]
+  /// and rebuilds as the sky changes. Other scenes get none.
+  bool get followsSky => false;
+
+  /// The scene filling its box. [frame] puts the cart; [wide] says it is
+  /// behind the whole screen; [animate] false draws it still (previews).
+  Widget build(BuildContext context,
+      {SceneLight? light,
+      required SceneFrame frame,
+      required bool wide,
+      required bool animate});
+
+  /// The wireframe ground grid under a plain sky (Classic).
+  static const StageScene grid = _GridScene();
 
   /// Sky, sea and sand lit by the sun ([IslandScene]).
-  island,
+  static const StageScene island = _IslandStage();
+
+  /// Neon grid, striped sun and wireframe mountains ([SynthwaveScene]).
+  static const StageScene synthwave = _SynthwaveStage();
+
+  /// Every scene a theme can name.
+  static const List<StageScene> library = [grid, island, synthwave];
+
+  /// The scene with [id], or null.
+  static StageScene? byId(String id) {
+    for (final s in library) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  @override
+  String toString() => 'StageScene.$id';
+}
+
+class _GridScene extends StageScene {
+  const _GridScene();
+  @override
+  String get id => 'grid';
+  @override
+  Widget build(BuildContext context,
+          {SceneLight? light,
+          required SceneFrame frame,
+          required bool wide,
+          required bool animate}) =>
+      GroundGrid(
+          horizon: frame.classicHorizon, focusX: frame.focusX, wide: wide);
+}
+
+class _IslandStage extends StageScene {
+  const _IslandStage();
+  @override
+  String get id => 'island';
+  @override
+  bool get followsSky => true;
+  @override
+  Widget build(BuildContext context,
+          {SceneLight? light,
+          required SceneFrame frame,
+          required bool wide,
+          required bool animate}) =>
+      IslandScene(
+        light: light ?? SceneLight.fallback(night: context.palette.isNight),
+        frame: frame,
+        animate: animate,
+      );
+}
+
+class _SynthwaveStage extends StageScene {
+  const _SynthwaveStage();
+  @override
+  String get id => 'synthwave';
+  @override
+  Widget build(BuildContext context,
+          {SceneLight? light,
+          required SceneFrame frame,
+          required bool wide,
+          required bool animate}) =>
+      SynthwaveScene(frame: frame, wide: wide, animate: animate);
 }
 
 /// The light a scene draws: plain values the app takes from its sun and
@@ -214,11 +298,12 @@ class ThemePack {
     moon: Color(0xFFF1EEE4),
   );
 
-  static const List<ThemePack> all = [classic, island];
+  /// The themes compiled in. More come from theme files ([ThemeRegistry],
+  /// docs/themes.md).
+  static const List<ThemePack> builtIn = [classic, island];
 
-  /// The pack with [id]; Classic for null or an unknown id.
-  static ThemePack byId(String? id) =>
-      all.firstWhere((t) => t.id == id, orElse: () => classic);
+  @override
+  String toString() => 'ThemePack($id)';
 }
 
 /// The theme's scene for the theme in scope: Classic's [GroundGrid] under
@@ -241,18 +326,8 @@ class StageBackdrop extends StatelessWidget {
   final bool animate;
 
   @override
-  Widget build(BuildContext context) => switch (context.themePack.scene) {
-        StageScene.grid => GroundGrid(
-            horizon: frame.classicHorizon,
-            focusX: frame.focusX,
-            wide: wide,
-          ),
-        StageScene.island => IslandScene(
-            light: light ?? SceneLight.fallback(night: context.palette.isNight),
-            frame: frame,
-            animate: animate,
-          ),
-      };
+  Widget build(BuildContext context) => context.themePack.scene
+      .build(context, light: light, frame: frame, wide: wide, animate: animate);
 }
 
 /// How see-through the cards floating over the theme scene are: enough

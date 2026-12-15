@@ -27,6 +27,7 @@ Words that mean something specific in this repo.
 | **Mesh** | The LoRa radio network the relay box joins (BattleMesh); Messages uses it. |
 | **Built-in app** | An app compiled into the dash: an `AppEntry` in `apps/cart_dash/lib/src/registry.dart`. |
 | **Mini app** | An app as data (manifest plus a Remote Flutter Widgets UI) loaded at run time; read-only (`docs/mini-apps.md`). |
+| **Theme** | How the dash looks: a day and a night palette and a scene behind the cart (`ThemePack`). Built in (Classic, Island) or a theme file (Synthwave); every theme meets contrast rules (`docs/themes.md`). |
 | **Session** | A stretch of time `cart_log` records, such as one charge or one trip, with samples and a summary. |
 | **Charge history** | The charger's own list of past charges, read from the device and imported into `cart_log` (on since 2026-12-15, `kChargeHistoryImport`). A record is matched to a dash session only when a clock check covers it; otherwise it stays unresolved. |
 | **Clock check** | Comparing a device's or the dash's clock with the head unit's hardware clock, so times from different clocks can be compared. |

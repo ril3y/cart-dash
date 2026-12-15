@@ -25,6 +25,7 @@ class CartPalette {
     required this.shadow,
     this.sun = const Color(0xFFF6B73C),
     this.moon = const Color(0xFFECE8DC),
+    this.glow = 0,
   });
 
   final Brightness brightness;
@@ -75,7 +76,21 @@ class CartPalette {
   /// The lit part of the moon.
   final Color moon;
 
+  /// Neon glow on the still hero figures (the charge % on the arch, big
+  /// pane numbers), 0 (none, the default) to 1. A theme's effect, not a
+  /// colour: it costs a blurred text shadow, so only a few large figures
+  /// that rarely change carry it.
+  final double glow;
+
   bool get isNight => brightness == Brightness.dark;
+
+  /// The glow under a hero figure drawn in [c]: none when [glow] is 0.
+  List<Shadow>? glowFor(Color c) => glow <= 0
+      ? null
+      : [
+          Shadow(color: c.withValues(alpha: .55 * glow), blurRadius: 18),
+          Shadow(color: accent.withValues(alpha: .45 * glow), blurRadius: 36),
+        ];
 
   static const day = CartPalette(
     brightness: Brightness.light,
@@ -143,12 +158,15 @@ class CartType {
         fontFeatures: tabular,
       );
 
-  /// The speed inside the arch (~130 px).
+  /// The speed inside the arch (~130 px). It does not glow: it changes
+  /// several times a second, and a blurred shadow on it is unmeasured on
+  /// the head unit. Still hero figures add [CartPalette.glowFor].
   TextStyle get speed =>
       _t(132, FontWeight.w800, p.text, height: 1.0, spacing: -3);
 
-  /// Big pane numbers (battery grade).
-  TextStyle get numberXL => _t(64, FontWeight.w700, p.text, height: 1.0);
+  /// Big pane numbers (battery grade). Glows when the theme does.
+  TextStyle get numberXL => _t(64, FontWeight.w700, p.text, height: 1.0)
+      .copyWith(shadows: p.glowFor(p.text));
 
   /// The SOC on the arch, stage readouts.
   TextStyle get numberL => _t(28, FontWeight.w700, p.text, height: 1.1);

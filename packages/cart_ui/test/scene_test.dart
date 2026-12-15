@@ -131,7 +131,7 @@ void main() {
       return (_extremes(data, 640, 1), _extremes(data, 640, 12));
     }
 
-    for (final pack in ThemePack.all) {
+    for (final pack in ThemePack.builtIn) {
       for (final night in [false, true]) {
         test('${pack.name} ${night ? 'night' : 'day'} palette', () async {
           final p = pack.palette(night: night);

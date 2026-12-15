@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_log/cart_log.dart' show kTripKeepMeters;
-import 'package:cart_ui/cart_ui.dart' show ThemePack;
+import 'package:cart_ui/cart_ui.dart' show ThemePack, ThemeRegistry;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -71,7 +71,12 @@ const double kTripKeepMin = 80.4672, kTripKeepMax = 1609.344;
 /// Owner settings, persisted with shared_preferences (`settings.v1`).
 class DashSettings extends ChangeNotifier {
   DashSettings._(this._prefs, this.defaultColor,
-      [this.defaultInfoSide = InfoSide.left]);
+      [this.defaultInfoSide = InfoSide.left, ThemeRegistry? themes])
+      : themes = themes ?? ThemeRegistry();
+
+  /// The themes there are to pick from: built in, then theme files
+  /// (docs/themes.md).
+  final ThemeRegistry themes;
 
   static const key = 'settings.v1';
 
@@ -133,11 +138,12 @@ class DashSettings extends ChangeNotifier {
       double tripKeepMeters = kTripKeepMeters,
       SoundProfile? sound,
       InfoSide defaultInfoSide = InfoSide.left,
-      InfoSide? infoSide}) {
-    return DashSettings._(null, defaultColor, defaultInfoSide)
+      InfoSide? infoSide,
+      ThemeRegistry? themes}) {
+    return DashSettings._(null, defaultColor, defaultInfoSide, themes)
       .._infoSide = infoSide
       .._theme = theme
-      .._themePack = ThemePack.byId(themePack).id
+      .._themePack = themePack
       .._cartColor = cartColor
       .._sources = sources
       .._watering = watering
@@ -159,8 +165,9 @@ class DashSettings extends ChangeNotifier {
 
   static Future<DashSettings> load(SharedPreferencesAsync prefs,
       {required Color defaultColor,
-      InfoSide defaultInfoSide = InfoSide.left}) async {
-    final s = DashSettings._(prefs, defaultColor, defaultInfoSide);
+      InfoSide defaultInfoSide = InfoSide.left,
+      ThemeRegistry? themes}) async {
+    final s = DashSettings._(prefs, defaultColor, defaultInfoSide, themes);
     final raw = await prefs.getString(key);
     if (raw != null) {
       try {
@@ -174,9 +181,10 @@ class DashSettings extends ChangeNotifier {
 
   ThemeChoice get theme => _theme;
 
-  /// The look (Settings › Display › Theme): Classic (default) or Island.
-  /// An unknown saved id falls back to Classic.
-  ThemePack get themePack => ThemePack.byId(_themePack);
+  /// The look (Settings › Display › Theme), one of [themes]. An id with no
+  /// theme (a theme file removed or refused) shows Classic but is kept, so
+  /// the theme comes back when its file does.
+  ThemePack get themePack => themes.byId(_themePack);
   set themePack(ThemePack t) {
     _themePack = t.id;
     _changed();
@@ -475,7 +483,7 @@ class DashSettings extends ChangeNotifier {
 
   void _fromJson(Map<String, dynamic> j) {
     _theme = ThemeChoice.values.asNameMap()[j['theme']] ?? ThemeChoice.auto;
-    _themePack = ThemePack.byId(j['themePack'] as String?).id;
+    _themePack = j['themePack'] as String? ?? ThemePack.classic.id;
     final c = j['cartColor'] as String?;
     if (c != null) _cartColor = parseHexColor(c);
     if (j['infoSide'] case final String side) _infoSide = InfoSide.parse(side);

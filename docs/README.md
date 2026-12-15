@@ -10,6 +10,9 @@ Start here. Pick the row that matches what you are doing.
 | Change code here (person or coding agent) | `AGENTS.md` |
 | Find a bus key, a scope, a package or a build flag | `docs/reference/` |
 | Write a drop-in mini app | `docs/mini-apps.md` |
+| Change how the dash looks, or add a theme | `docs/themes.md` |
+| See every screen on the real dash | `docs/tour.md` |
+| See what changed in a session, as a checklist | `docs/whats-new/` |
 | See what is open and what landed | `docs/still-to-do.md` |
 | Set up a K706 head unit | `docs/head-units/k706-setup-guide.md` |
 | Learn how the owner's cart is wired | `docs/carts/owner-cart.md` |

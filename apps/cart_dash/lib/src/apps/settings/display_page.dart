@@ -41,6 +41,15 @@ class _DisplaySection extends StatelessWidget {
         sub: 'Each theme has a day and a night look',
         child: _ThemePicker(),
       ),
+      // Theme files that did not load, and why (docs/themes.md).
+      for (final MapEntry(key: file, value: why) in s.themes.refused.entries)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+              key: Key('settings.themeRefused.$file'),
+              'Theme file $file not loaded: ${why.join('; ')}',
+              style: context.type.small.copyWith(color: p.warn)),
+        ),
       _Row(
         label: 'Day and night',
         sub: 'Auto: night with the headlights on, or from dusk to dawn '
@@ -192,48 +201,55 @@ class _ThemePicker extends StatelessWidget {
       builder: (context, _) {
         final light = sceneLightFor(dash.sky.sky, dash.sky.moon);
         final night = p.isNight;
-        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final (i, pack) in ThemePack.all.indexed) ...[
-            if (i > 0) const SizedBox(width: 16),
-            Expanded(
-              child: Semantics(
-                label: '${pack.name} theme',
-                selected: s.themePack == pack,
-                button: true,
-                child: GestureDetector(
-                  key: Key('settings.themePack.${pack.id}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => s.themePack = pack,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      borderRadius:
-                          BorderRadius.circular(CartMetrics.tileRadius),
-                      border: Border.all(
-                          color: s.themePack == pack
-                              ? p.accent
-                              : Colors.transparent,
-                          width: 3),
-                    ),
-                    child: ClipRRect(
-                      borderRadius:
-                          BorderRadius.circular(CartMetrics.tileRadius - 5),
-                      child: CartTheme(
-                        palette: pack.palette(night: night),
-                        pack: pack,
-                        child: _Swatch(
-                            pack: pack,
-                            night: night,
-                            light: light,
-                            cartColor: s.cartColor),
+        final themes = s.themes.all;
+        // A grid: two across beside the stage, three in the wide pane, as
+        // many rows as there are themes.
+        return LayoutBuilder(builder: (context, box) {
+          const gap = 16.0;
+          final cols = (box.maxWidth / 340).floor().clamp(2, 4);
+          final w = (box.maxWidth - gap * (cols - 1)) / cols;
+          return Wrap(spacing: gap, runSpacing: gap, children: [
+            for (final pack in themes)
+              SizedBox(
+                width: w,
+                child: Semantics(
+                  label: '${pack.name} theme',
+                  selected: s.themePack == pack,
+                  button: true,
+                  child: GestureDetector(
+                    key: Key('settings.themePack.${pack.id}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => s.themePack = pack,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        borderRadius:
+                            BorderRadius.circular(CartMetrics.tileRadius),
+                        border: Border.all(
+                            color: s.themePack == pack
+                                ? p.accent
+                                : Colors.transparent,
+                            width: 3),
+                      ),
+                      child: ClipRRect(
+                        borderRadius:
+                            BorderRadius.circular(CartMetrics.tileRadius - 5),
+                        child: CartTheme(
+                          palette: pack.palette(night: night),
+                          pack: pack,
+                          child: _Swatch(
+                              pack: pack,
+                              night: night,
+                              light: light,
+                              cartColor: s.cartColor),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
-        ]);
+          ]);
+        });
       },
     );
   }

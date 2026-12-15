@@ -6,6 +6,7 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart' show tcpBridgeConnector;
 import 'package:cart_log/sqlite.dart';
 import 'package:cart_mesh/cart_mesh.dart' show usbMeshConnector;
+import 'package:cart_ui/cart_ui.dart' show ThemeRegistry;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -46,6 +47,7 @@ import 'src/relay/relay_store.dart';
 import 'src/settings.dart';
 import 'src/sky/sky_context.dart';
 import 'src/system/home_key.dart';
+import 'src/themes/theme_loader.dart';
 import 'src/tides/tide_service.dart';
 import 'src/time/clock_check.dart';
 import 'src/trip/trip_tracker.dart';
@@ -82,8 +84,28 @@ Future<void> main() async {
   final profile =
       CartProfile.parse(await rootBundle.loadString(CartProfile.assetPath));
   final prefs = SharedPreferencesAsync();
+  // Themes: the built-in ones, then theme files (docs/themes.md).
+  final themes = ThemeRegistry();
+  await loadThemeFiles(themes,
+      assets: () async =>
+          (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets(),
+      loadAsset: rootBundle.loadString,
+      // Dropped-in theme files. On Android, the app's own folder on shared
+      // storage (Android/data/<package>/files/themes): the app reads it
+      // with no storage permission, and adb push reaches it. Elsewhere, the
+      // app's support folder.
+      dropIn: kIsWeb
+          ? null
+          : () async {
+              final base = Platform.isAndroid
+                  ? await getExternalStorageDirectory()
+                  : await getApplicationSupportDirectory();
+              return base == null ? null : Directory('${base.path}/themes');
+            });
   final settings = await DashSettings.load(prefs,
-      defaultColor: profile.defaultColor, defaultInfoSide: profile.infoSide);
+      defaultColor: profile.defaultColor,
+      defaultInfoSide: profile.infoSide,
+      themes: themes);
   // Discovered drop-in mini-apps register as AppEntrys alongside the
   // built-ins, so they appear in the Apps grid and can be enabled/ordered
   // like any other app (built-ins stay locked; mini-apps are user-toggleable).
