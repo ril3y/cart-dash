@@ -15,6 +15,7 @@ class TripSample {
     this.socPct,
     this.charging,
     this.pluggedIn,
+    this.chargeCompletedAt,
   });
 
   final DateTime at;
@@ -41,6 +42,11 @@ class TripSample {
   /// unplug the charger's BLE goes quiet and its last values go stale.
   final bool? charging;
   final bool? pluggedIn;
+
+  /// When the latest charge ended `complete` (`battery.charge_outcome`,
+  /// from the device that ran it); null when the latest charge did not, or
+  /// none was seen.
+  final DateTime? chargeCompletedAt;
 }
 
 /// Pack and range numbers from the cart profile (`battery` in
@@ -98,9 +104,23 @@ class TripTotals {
     this.whOut = 0,
     this.whIn = 0,
     this.movingSeconds = 0,
+    this.meteredKm = 0,
+    this.meteredWh = 0,
+    this.unknownKm = 0,
   });
 
   double km, ahOut, ahIn, whOut, whIn, movingSeconds;
+
+  /// Distance over which energy was measured too (speed and pack volts and
+  /// amps all fresh), and the net Wh over that same distance: Wh/mi comes
+  /// from these two only, so a stretch without pack data neither adds free
+  /// miles nor uncounted energy.
+  double meteredKm, meteredWh;
+
+  /// Distance from before metered distance was kept (a meter saved by an
+  /// older build): whether its energy was measured is unknown, so it is in
+  /// neither the metered nor the unmetered share.
+  double unknownKm;
 
   TripTotals copy() => TripTotals(
       km: km,
@@ -108,7 +128,10 @@ class TripTotals {
       ahIn: ahIn,
       whOut: whOut,
       whIn: whIn,
-      movingSeconds: movingSeconds);
+      movingSeconds: movingSeconds,
+      meteredKm: meteredKm,
+      meteredWh: meteredWh,
+      unknownKm: unknownKm);
 
   Map<String, Object?> toJson() => {
         'km': km,
@@ -117,7 +140,14 @@ class TripTotals {
         'whOut': whOut,
         'whIn': whIn,
         'movingSeconds': movingSeconds,
+        'meteredKm': meteredKm,
+        'meteredWh': meteredWh,
+        'unknownKm': unknownKm,
       };
+
+  /// Saved before metered distance was kept ([legacy]): all its distance
+  /// is of unknown coverage, none of it metered.
+  static bool legacy(Map<String, Object?> j) => !j.containsKey('meteredKm');
 
   factory TripTotals.fromJson(Map<String, Object?> j) {
     double d(String k) => (j[k] as num?)?.toDouble() ?? 0;
@@ -127,7 +157,10 @@ class TripTotals {
         ahIn: d('ahIn'),
         whOut: d('whOut'),
         whIn: d('whIn'),
-        movingSeconds: d('movingSeconds'));
+        movingSeconds: d('movingSeconds'),
+        meteredKm: d('meteredKm'),
+        meteredWh: d('meteredWh'),
+        unknownKm: legacy(j) ? d('km') : d('unknownKm'));
   }
 }
 
@@ -152,8 +185,26 @@ class Trip {
   Duration get movingTime =>
       Duration(seconds: (_n.movingSeconds - _b.movingSeconds).round());
 
-  /// Per mile (net of regen); null under 0.1 mi, where it means nothing.
-  double? get whPerMile => miles < 0.1 ? null : whNet / miles;
+  /// Miles over which energy was measured as well.
+  double get meteredMiles =>
+      math.max(0, (_n.meteredKm - _b.meteredKm) / _kmPerMile);
+
+  /// Miles from before metered distance was kept (coverage unknown).
+  double get unknownMiles =>
+      math.max(0, (_n.unknownKm - _b.unknownKm) / _kmPerMile);
+
+  /// Share of the distance with energy measured (0..1), over the miles
+  /// whose coverage is known; null under 0.1 such miles. Below 1, the
+  /// energy totals miss the unmeasured stretches.
+  double? get energyCoverage {
+    final known = miles - unknownMiles;
+    return known < 0.1 ? null : (meteredMiles / known).clamp(0.0, 1.0);
+  }
+
+  /// Per mile (net of regen), over the metered distance only; null under
+  /// 0.1 metered mi, where it means nothing.
+  double? get whPerMile =>
+      meteredMiles < 0.1 ? null : (_n.meteredWh - _b.meteredWh) / meteredMiles;
   double? get ahPerMile => miles < 0.1 ? null : ahNet / miles;
 
   /// Share of the energy drawn that regen put back, in %.
@@ -192,15 +243,22 @@ class Trip {
 /// plausibility range, and anything while the charger reports charging or
 /// AC present (charging energy is not trip energy).
 ///
+/// **Wh/mi and range.** Only from distance and energy measured over the
+/// same intervals (speed, pack volts and pack amps all fresh): miles driven
+/// while the pack data is missing are counted as distance but neither
+/// lower the Wh/mi nor feed the recent Wh/mi, so they cannot inflate the
+/// range (2026-12-14: 1 metered mile then 4 without pack data took it from
+/// 20 to 98 mi). [Trip.energyCoverage] says how much of a trip was metered.
+///
 /// **Resets.** "This drive" starts over after [TripConfig.keyOffReset]
 /// without controller data (key off), on [resetDrive], and when a charge
-/// completes. "Since charge" starts over when a charge completes: the
-/// charger reported charging and then not charging, having reached
-/// [TripConfig.fullSocPct]; or, when the dash was off during the charge,
-/// the first SOC after a key-off gap is >= [TripConfig.fullSocPct] and at
-/// least [TripConfig.socJumpPct] above the last SOC before it. (The bus has
-/// no "charge complete" phase: `charger.phase` is -1 idle or the stage
-/// index.) Partial charges do not reset anything.
+/// completes. "Since charge" starts over when a charge completes: its
+/// device says so ([TripSample.chargeCompletedAt], the shared charge
+/// outcome, each once); or, when the dash was off during the charge and
+/// saw none of it, the first SOC after a key-off gap is >=
+/// [TripConfig.fullSocPct] and at least [TripConfig.socJumpPct] above the
+/// last SOC before it (the one inference left, for want of any charge
+/// evidence). Partial and interrupted charges do not reset anything.
 class TripMeter {
   TripMeter(this.config, {DateTime? startedAt}) {
     final t = startedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -216,12 +274,23 @@ class TripMeter {
   double? _odoKm;
   DateTime? _odoAt;
 
-  /// Speed-estimated km since the last odometer step.
-  double _sinceStepKm = 0;
-  bool _charging = false;
-  double _chargeSocMax = 0;
+  /// Speed-estimated km since the last odometer step, and the part of it
+  /// with energy measured (an odometer step's correction is shared out in
+  /// that proportion).
+  double _sinceStepKm = 0, _sinceStepMeteredKm = 0;
+  DateTime? _completionTaken;
+
+  /// What a restored meter had already counted up to (its last data): a
+  /// completion at or before it is history, already in the totals.
+  DateTime? _restoredThrough;
   double? _lastSoc;
   bool _checkSocJump = false;
+
+  /// The key-off gap the SOC-jump check is for (last data before it), and
+  /// the gap an inferred charge was placed in: a device completion inside
+  /// it, arriving after the inference, confirms that same charge.
+  DateTime? _gapFrom;
+  (DateTime, DateTime)? _inferredGap;
 
   // Recent Wh/mi: a plain average over the first window, then an
   // exponential one (by distance), updated every 0.1 mi.
@@ -234,6 +303,11 @@ class TripMeter {
   /// True once a completed charge has restarted "Since charge" (false on a
   /// fresh meter, whose since-charge start is only the first run).
   bool get chargeSeen => _chargeSeen;
+
+  /// The last "Since charge" reset was inferred (an SOC jump after the
+  /// dash was off), not a charge its device reported complete.
+  bool get chargeInferred => _chargeInferred;
+  bool _chargeInferred = false;
 
   Trip get drive => _drive;
   Trip get sinceCharge => _charge;
@@ -266,8 +340,9 @@ class TripMeter {
     _resets++;
   }
 
-  void _chargeCompleted(DateTime at) {
+  void _chargeCompleted(DateTime at, {bool inferred = false}) {
     _chargeSeen = true;
+    _chargeInferred = inferred;
     _charge = Trip(startedAt: at, now: total, base: total.copy());
     resetDrive(at);
   }
@@ -287,21 +362,45 @@ class TripMeter {
       if (last != null && s.at.difference(last) > c.keyOffReset) {
         resetDrive(s.at);
         _checkSocJump = true;
+        _gapFrom = last;
       }
       _lastDataAt = s.at;
     }
 
-    // Charges.
+    // Charges: a completed one, as its device reported it.
     final soc = s.socPct;
-    if (s.charging ?? false) {
-      _charging = true;
-      _chargeSocMax = math.max(_chargeSocMax, soc ?? 0);
-    } else if (s.charging == false && _charging) {
-      _charging = false;
-      if (math.max(_chargeSocMax, soc ?? 0) >= c.fullSocPct) {
-        _chargeCompleted(s.at);
+    final done = s.chargeCompletedAt;
+    if (done != null) {
+      // Each once, and never one from before "Since charge" began (a saved
+      // meter from before completions were kept has only that boundary).
+      final taken = _completionTaken;
+      final through = _restoredThrough;
+      final fresh = (taken == null || done.isAfter(taken)) &&
+          done.isAfter(_charge.startedAt) &&
+          (through == null || done.isAfter(through));
+      final gap = _inferredGap;
+      final confirms = _chargeInferred &&
+          gap != null &&
+          done.isAfter(gap.$1) &&
+          !done.isAfter(gap.$2) &&
+          (taken == null || done.isAfter(taken));
+      if (confirms) {
+        // The device's word for the charge inferred at wake: same charge,
+        // now confirmed; miles since wake stay counted.
+        _completionTaken = done;
+        _chargeInferred = false;
+        _inferredGap = null;
+        _charge = Trip(startedAt: done, now: total, base: _charge._b);
+        _resets++;
+      } else if (fresh) {
+        _completionTaken = done;
+        _inferredGap = null;
+        _chargeCompleted(done);
+        // The device's word settles this charge: no SOC-jump inference
+        // from the SOC before it (now or after a later unplug).
+        _checkSocJump = false;
+        _lastSoc = null;
       }
-      _chargeSocMax = 0;
     }
     final excluded = (s.charging ?? false) || (s.pluggedIn ?? false);
     if (soc != null && !excluded) {
@@ -311,7 +410,9 @@ class TripMeter {
         if (before != null &&
             soc >= c.fullSocPct &&
             soc - before >= c.socJumpPct) {
-          _chargeCompleted(s.at);
+          _chargeCompleted(s.at, inferred: true);
+          final from = _gapFrom;
+          if (from != null) _inferredGap = (from, s.at);
         }
       }
       _lastSoc = soc;
@@ -319,17 +420,34 @@ class TripMeter {
 
     if (!gapOk || excluded) {
       _sinceStepKm = 0;
+      _sinceStepMeteredKm = 0;
       _odoKm = null;
     }
     if (excluded) return;
-    final kmBefore = total.km;
+
+    // Energy over this interval, when it can be measured.
+    final v = s.packVolts, a = s.packAmps;
+    final metered = gapOk &&
+        v != null &&
+        a != null &&
+        v > 0 &&
+        v < 100 &&
+        a >= c.minAmps &&
+        a <= c.maxAmps;
+    final mph = s.speedMph;
+    // Both distance and energy known: what Wh/mi and the range learn from.
+    final paired = metered && mph != null;
+    var meteredKm = 0.0;
 
     // Distance: speed between odometer steps ...
-    final mph = s.speedMph;
     if (gapOk && mph != null) {
       final km = mph.abs() * _kmPerMile * dt / 3600;
       total.km += km;
       _sinceStepKm += km;
+      if (paired) {
+        _sinceStepMeteredKm += km;
+        meteredKm += km;
+      }
       if (mph.abs() >= 1.0) total.movingSeconds += dt;
     }
     // ... and each odometer step in place of the speed estimate.
@@ -340,28 +458,28 @@ class TripMeter {
         _odoKm = odo;
         _odoAt = s.at;
         _sinceStepKm = 0;
+        _sinceStepMeteredKm = 0;
       } else if (odo != anchor) {
         final step = odo - anchor;
         final hours = s.at.difference(anchorAt).inMicroseconds / 3.6e9;
         if (step > 0 && step <= c.maxKmh * hours + 0.25) {
-          total.km += step - _sinceStepKm;
+          final fix = step - _sinceStepKm;
+          total.km += fix;
+          // Metered in the same share as the speed estimate it corrects.
+          if (_sinceStepKm > 0) {
+            meteredKm += fix * (_sinceStepMeteredKm / _sinceStepKm);
+          }
         }
         _sinceStepKm = 0;
+        _sinceStepMeteredKm = 0;
         _odoKm = odo;
         _odoAt = s.at;
       }
     }
 
     // Energy.
-    final v = s.packVolts, a = s.packAmps;
     var wh = 0.0;
-    if (gapOk &&
-        v != null &&
-        a != null &&
-        v > 0 &&
-        v < 100 &&
-        a >= c.minAmps &&
-        a <= c.maxAmps) {
+    if (metered) {
       final ah = a * dt / 3600;
       wh = v * ah;
       if (a >= 0) {
@@ -373,9 +491,16 @@ class TripMeter {
       }
     }
 
-    // Recent Wh/mi, every 0.1 mi.
-    _pendingWh += wh;
-    _pendingKm += total.km - kmBefore;
+    // Metered distance and its energy; the recent Wh/mi, every 0.1 metered
+    // mi (a stretch without pack data is not learned from: the basis stays
+    // what it was).
+    // Never more than the distance itself (a share of a correction is at
+    // most the correction).
+    total.meteredKm = (total.meteredKm + meteredKm)
+        .clamp(0.0, math.max(0.0, total.km - total.unknownKm));
+    if (paired) total.meteredWh += wh;
+    _pendingWh += paired ? wh : 0;
+    _pendingKm += meteredKm;
     if (_pendingKm >= 0.1 * _kmPerMile) {
       final mi = _pendingKm / _kmPerMile;
       _learnedMiles += mi;
@@ -397,25 +522,30 @@ class TripMeter {
         'sinceCharge': _charge.toJson(),
         if (_lastDataAt != null) 'lastDataAt': _lastDataAt!.toIso8601String(),
         if (_lastSoc != null) 'lastSoc': _lastSoc,
-        'charging': _charging,
-        'chargeSocMax': _chargeSocMax,
+        if (_completionTaken != null)
+          'completionTaken': _completionTaken!.toIso8601String(),
         if (_whPerMile != null) 'whPerMile': _whPerMile,
         'learnedMiles': _learnedMiles,
         'chargeSeen': _chargeSeen,
+        'chargeInferred': _chargeInferred,
       };
 
   /// Restores a saved meter. The odometer anchor and the last sample time
   /// are not restored: the first samples after a restart re-anchor.
   factory TripMeter.fromJson(TripConfig config, Map<String, Object?> j) {
     final m = TripMeter(config);
-    final t = TripTotals.fromJson((j['total'] as Map).cast());
+    final rawTotal = (j['total'] as Map).cast<String, Object?>();
+    final t = TripTotals.fromJson(rawTotal);
     m.total
       ..km = t.km
       ..ahOut = t.ahOut
       ..ahIn = t.ahIn
       ..whOut = t.whOut
       ..whIn = t.whIn
-      ..movingSeconds = t.movingSeconds;
+      ..movingSeconds = t.movingSeconds
+      ..meteredKm = t.meteredKm
+      ..meteredWh = t.meteredWh
+      ..unknownKm = t.unknownKm;
     Trip trip(Object? raw) {
       final r = (raw as Map).cast<String, Object?>();
       return Trip(
@@ -429,11 +559,18 @@ class TripMeter {
     final last = j['lastDataAt'] as String?;
     m._lastDataAt = last == null ? null : DateTime.parse(last);
     m._lastSoc = (j['lastSoc'] as num?)?.toDouble();
-    m._charging = j['charging'] as bool? ?? false;
-    m._chargeSocMax = (j['chargeSocMax'] as num?)?.toDouble() ?? 0;
-    m._whPerMile = (j['whPerMile'] as num?)?.toDouble();
-    m._learnedMiles = (j['learnedMiles'] as num?)?.toDouble() ?? 0;
+    m._restoredThrough = m._lastDataAt;
+    final taken = j['completionTaken'] as String?;
+    m._completionTaken = taken == null ? null : DateTime.tryParse(taken);
+    // An older build learned from miles without pack data too (2026-12-14):
+    // its Wh/mi cannot be trusted, so the range starts again from the
+    // profile default until metered miles qualify.
+    if (!TripTotals.legacy(rawTotal)) {
+      m._whPerMile = (j['whPerMile'] as num?)?.toDouble();
+      m._learnedMiles = (j['learnedMiles'] as num?)?.toDouble() ?? 0;
+    }
     m._chargeSeen = j['chargeSeen'] as bool? ?? false;
+    m._chargeInferred = j['chargeInferred'] as bool? ?? false;
     return m;
   }
 }
