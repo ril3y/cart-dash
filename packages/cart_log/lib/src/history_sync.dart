@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'history.dart';
+import 'lease.dart';
 import 'model.dart';
 import 'setup_commit.dart';
 import 'store.dart';
@@ -42,10 +43,26 @@ class _Connection {
 class HistorySync {
   HistorySync(this.store, this.sources,
       {this.maxPagesPerTick = 4, this.pageSize = 50, this.log})
-      : assert(maxPagesPerTick > 0),
+      : _binding = store.currentPack().historyKey,
+        assert(maxPagesPerTick > 0),
         assert(pageSize > 0);
 
   final LogStore store;
+  final String _binding;
+
+  /// Durable history scope for this reader's binding. Sources describe a
+  /// physical pack slot; the store supplies the installed binding's key.
+  HistoryScope? scopeFor(ChargeHistorySource source) {
+    final device = source.device;
+    if (device == null) return null;
+    return (
+      device: device,
+      pack:
+          !source.simulated && source.pack == mainPack ? _binding : source.pack,
+      simulated: source.simulated,
+    );
+  }
+
   final Iterable<ChargeHistorySource> sources;
   final int maxPagesPerTick;
   final int pageSize;
@@ -64,7 +81,7 @@ class HistorySync {
   bool _retired = false;
 
   bool _retireOn(Object e) {
-    if (e is! StaleLease) return false;
+    if (e is! StaleLease && e is! RetiredHistoryBinding) return false;
     if (!_retired) {
       _retired = true;
       log?.call('history: retired ($e)');
@@ -99,6 +116,17 @@ class HistorySync {
 
   Future<void> tick(DateTime now) async {
     if (_disposed || _retired) return;
+    try {
+      if (store case final LeasedLogStore leased) {
+        leased.checkLease(leased.held);
+      }
+      if (_binding != store.currentPack().historyKey) {
+        throw RetiredHistoryBinding(_binding);
+      }
+    } on Object catch (error) {
+      if (!_retireOn(error)) log?.call('history writer check: $error');
+      return;
+    }
     final previousTick = _lastTick;
     _lastTick = now;
     if (previousTick != null && now.isBefore(previousTick)) {
@@ -108,12 +136,11 @@ class HistorySync {
     }
 
     _reconcilePending();
+    if (_retired) return;
     final ready = <HistoryScope, ChargeHistorySource>{};
     for (final source in sources) {
-      final device = source.device;
-      if (device != null && source.ready) {
-        final origin =
-            (device: device, pack: source.pack, simulated: source.simulated);
+      final origin = scopeFor(source);
+      if (origin != null && source.ready) {
         ready.putIfAbsent(origin, () => source);
       }
     }
@@ -171,9 +198,7 @@ class HistorySync {
         !_retired &&
         identical(_connections[origin], connection) &&
         source.ready &&
-        source.device == origin.device &&
-        source.pack == origin.pack &&
-        source.simulated == origin.simulated;
+        scopeFor(source) == origin;
   }
 
   Future<void> _read(
@@ -182,7 +207,29 @@ class HistorySync {
       for (var page = 0; page < maxPagesPerTick; page++) {
         if (!_current(origin, connection)) return;
         final cursor = store.historyCursor(origin);
-        final batch = await connection.source.read(cursor, max: pageSize);
+        final source = connection.source;
+        final needsBaseline = !origin.simulated &&
+            origin.pack == _binding &&
+            _binding != mainPack &&
+            cursor == null;
+        final HistoryBatch batch;
+        if (needsBaseline) {
+          if (source is! CutoverHistorySource) {
+            throw UnsupportedError(
+                'Device cannot baseline history after a cutover');
+          }
+          final baseline = await source.baselineAfterCutover();
+          batch = baseline.batch;
+          if (batch.coverage != HistoryCoverage.baseline ||
+              batch.records.isNotEmpty ||
+              batch.more ||
+              !baseline.stillCurrent()) {
+            throw StateError(
+                'Device history baseline is incomplete or changed');
+          }
+        } else {
+          batch = await source.read(cursor, max: pageSize);
+        }
         // A source can disconnect or change identity while its read is in flight.
         if (!_current(origin, connection)) return;
         if (batch.more && batch.nextCursor == cursor) {

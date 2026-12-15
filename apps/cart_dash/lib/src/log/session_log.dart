@@ -194,12 +194,11 @@ class SessionLog extends ChangeNotifier {
       get historyStatus sync* {
     for (final s in _historySources) {
       if (s.simulated) continue;
-      final device = s.device;
+      final sync = _history;
+      final scope = sync?.scopeFor(s);
       yield (
-        device: device,
-        status: device == null
-            ? null
-            : _history?.status((device: device, pack: s.pack, simulated: false))
+        device: s.device,
+        status: scope == null ? null : sync!.status(scope)
       );
     }
   }

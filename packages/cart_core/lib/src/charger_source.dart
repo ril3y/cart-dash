@@ -108,6 +108,10 @@ class ChargerBusSource implements ChargerCommandLink, LesterHistoryLink {
   // at low priority behind the status poll.
 
   @override
+  int get connectionGeneration => _connectionGeneration;
+  int _connectionGeneration = 0;
+
+  @override
   String? get serial => _session.info?.serialNumber;
 
   @override
@@ -185,6 +189,7 @@ class ChargerBusSource implements ChargerCommandLink, LesterHistoryLink {
     if (_released) return;
     // A status from before this connection says nothing about now.
     if (s.phase != SessionPhase.ready || !_wasReady) _charging = null;
+    if (s.phase == SessionPhase.ready && !_wasReady) _connectionGeneration++;
     _wasReady = s.phase == SessionPhase.ready;
     _put(Keys.chargerLink, s.phase.name);
     if (s.phase == SessionPhase.reconnecting) {

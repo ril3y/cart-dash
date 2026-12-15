@@ -63,6 +63,7 @@ class SetupEffect {
     this.reprojects = false,
     this.signChanged = false,
     this.carry = const {},
+    this.transformCartState,
   });
 
   /// The change names, for the record (`SetupChange` names).
@@ -84,6 +85,12 @@ class SetupEffect {
   /// `pack_state` names copied into the new generation (e.g. learned
   /// Wh/mi on a replacement): the classifier decides, knowing the kind.
   final Set<String> carry;
+
+  /// When a projection changes, returns the cart-wide fields to replace.
+  /// The log archives each old value under the outgoing projection and
+  /// writes the replacements in the setup transaction.
+  final Map<String, String?> Function(Map<String, String?> saved)?
+      transformCartState;
 
   bool get startsEpoch => recalibrates || rebinds;
 }

@@ -18,6 +18,7 @@ void downgradeToV4(Database db) {
     'setup_log',
     'pack_state',
     'cart_state',
+    'cart_state_archive',
     'pending_summaries',
     'meta',
     'segments',

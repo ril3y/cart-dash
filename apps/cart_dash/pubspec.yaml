@@ -22,6 +22,8 @@ dependencies:
   # and the opaque MeshConnector.
   cart_mesh:
     path: ../../packages/cart_mesh
+  cart_setup:
+    path: ../../packages/cart_setup
   # USB serial ports (the relay box, the controller cable): the Dart side of
   # the app's own cartdash/usb channel (android/.../UsbChannel.kt), which
   # replaced usb_serial/felHR85 (unbounded USB transfers hung the app).

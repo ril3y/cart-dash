@@ -68,6 +68,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  cart_setup:
+    dependency: "direct main"
+    description:
+      path: "../../packages/cart_setup"
+      relative: true
+    source: path
+    version: "0.1.0"
   cart_ui:
     dependency: "direct main"
     description:

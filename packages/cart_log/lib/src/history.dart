@@ -9,6 +9,14 @@ import 'store.dart';
 /// Cursors, replay identities and evidence are local to one device and pack.
 typedef HistoryScope = ({String device, String pack, bool simulated});
 
+/// A reader still holds a binding the cart has since replaced.
+class RetiredHistoryBinding implements Exception {
+  const RetiredHistoryBinding(this.key);
+  final String key;
+  @override
+  String toString() => 'Charge history binding $key has ended';
+}
+
 enum HistoryDisposition { missed, linked, partial, pending, unresolved }
 
 class StoredCharge {
@@ -161,11 +169,22 @@ bool clockCheckIsNew(DeviceClockCheck? last, DeviceClockCheck check) =>
 List<StoredCharge> planHistory(LogStore store, HistoryScope scope,
     List<StoredCharge> existing, List<StoredCharge> additions) {
   final all = [...existing, ...additions];
-  // Live session rows currently refer to the cart's single configured pack.
-  final sessions = scope.pack == mainPack
-      ? store.sessions(SessionTypes.charge,
-          sim: scope.simulated, limit: 2147483647)
-      : const <SessionRecord>[];
+  // The key belongs to a physical installation and charger binding.
+  // Calibration epochs keep that key; simulated data has its own scope.
+  final epochs = store.packEpochs();
+  final owner = epochs.where((e) => e.historyKey == scope.pack).firstOrNull;
+  final knownPack = scope.simulated ? scope.pack == mainPack : owner != null;
+  final sessions = knownPack ? store.historySessions(scope) : <SessionRecord>[];
+  final successor = owner == null || scope.simulated
+      ? null
+      : epochs
+          .where((e) => e.seq > owner.seq && e.owner != owner.owner)
+          .firstOrNull;
+  // A verified cutover can disprove a device date. Unverified wall time
+  // never establishes ownership: the cursor barrier and session epochs do.
+  final lower =
+      !scope.simulated && (owner?.wallTrusted ?? false) ? owner?.wallAt : null;
+  final upper = (successor?.wallTrusted ?? false) ? successor?.wallAt : null;
   final checks = store.clockChecks(scope);
   // The newest real time a check of each era has seen.
   final newestReal = <String?, DateTime>{};
@@ -220,6 +239,10 @@ List<StoredCharge> planHistory(LogStore store, HistoryScope scope,
     if (seen == null || end.isAfter(seen.add(slack))) continue;
     realTimes[record.recordId] = (end, slack);
     final start = end.subtract(record.duration ?? Duration.zero);
+    if ((lower != null && start.subtract(fix.uncertainty).isBefore(lower)) ||
+        (upper != null && !end.add(fix.uncertainty).isBefore(upper))) {
+      continue;
+    }
     if (unconfirmedMayBe(start, end, slack)) blocked.add(record.recordId);
     final near = <SessionRecord>[];
     for (final s in confirmed) {
@@ -244,7 +267,7 @@ List<StoredCharge> planHistory(LogStore store, HistoryScope scope,
     if (blocked.contains(row.charge.recordId)) {
       // An unconfirmed session could be this charge: neither missed nor
       // linked to another.
-    } else if (near != null && near.isEmpty && scope.pack == mainPack) {
+    } else if (near != null && near.isEmpty && knownPack) {
       disposition = HistoryDisposition.missed;
     } else if (near != null && near.any((s) => s.isOpen)) {
       disposition = HistoryDisposition.pending;

@@ -28,6 +28,7 @@ export 'src/extras.dart';
 export 'src/history.dart'
     show
         HistoryScope,
+        RetiredHistoryBinding,
         StoredCharge,
         HistoryGap,
         HistoryDisposition,

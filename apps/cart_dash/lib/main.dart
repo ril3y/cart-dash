@@ -32,6 +32,7 @@ import 'src/head_unit/audio/sound_sync.dart';
 import 'src/head_unit/resolver.dart';
 import 'src/lighting/lighting_auto_settings.dart';
 import 'src/lighting/sensing.dart';
+import 'src/log/legacy_state.dart';
 import 'src/log/session_log.dart';
 import 'src/map/map_tiles.dart';
 import 'src/map/offline/offline_maps.dart';
@@ -114,7 +115,6 @@ Future<void> main() async {
       await AppRegistry.load(prefs, [...builtInApps(), ...miniApps]);
   final homeLayout =
       await HomeLayout.load(prefs, registry, defaultHomeLayout());
-  final trip = await TripTracker.load(prefs, tripConfigFor(profile));
   final faultLog = await FaultLog.load(prefs);
   final controllerStore = await ControllerStore.load(prefs);
   // Control Center: Cart Dash's own notifications (a saved ring).
@@ -166,7 +166,11 @@ Future<void> main() async {
     // kept in memory. Its own file (cart_log2.db), made from the older
     // builds' cart_log.db on the first start and never shared with them.
     try {
-      final opened = openCartLog(support);
+      final legacy = await File('$support/$cartLogFile').exists()
+          ? null
+          : await readLegacyState(prefs, tripConfigFor(profile));
+      final opened = openCartLog(support,
+          readLegacy: () => legacy ?? const LegacyLogState());
       if (opened.note != null) debugPrint('cart_log: ${opened.note}');
       sessionLog = SessionLog(opened.store,
           invertPackCurrent: profile.invertPackCurrent,
@@ -181,6 +185,11 @@ Future<void> main() async {
       debugPrint('messages: no database ($e); history in memory');
     }
   }
+
+  final log = sessionLog ??
+      SessionLog.memory(invertPackCurrent: profile.invertPackCurrent);
+  final trip = TripTracker.load(log.writer, tripConfigFor(profile));
+  settings.attachWatering(log.writer);
 
   // Album art for the phone's music: opt-in online lookup (Settings ›
   // Media), covers cached under app support. Only with the unit's own media.
@@ -242,7 +251,7 @@ Future<void> main() async {
       chargerNoticeAccepted: () => settings.chargerNoticeAccepted,
       pack: profile.battery.model(invertCurrent: profile.invertPackCurrent),
       batteryMonitor: profile.battery.monitor.running,
-      batteryStore: PrefsBatteryStore(prefs),
+      batteryStore: LogBatteryStore(log.writer),
       mesh: usbMeshConnector,
       relayStore: relayStore,
       // The owner's headlight input on real controller data; the simulator
@@ -297,7 +306,7 @@ Future<void> main() async {
     phoneBluetooth: unit.phoneBluetooth(),
     simWifi: SimWifiSource(),
     faultLog: faultLog,
-    sessionLog: sessionLog,
+    sessionLog: log,
     offlineMaps: offlineMaps,
     controllerStore: controllerStore,
     backendFactory: make,

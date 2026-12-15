@@ -145,6 +145,10 @@ abstract interface class LogStore {
   List<HistoryGap> historyGaps({HistoryScope? scope, bool? simulated});
   List<HistoryScope> pendingHistoryScopes();
 
+  /// Charge sessions under this physical installation and charger binding.
+  /// Calibration epochs keep their binding. Simulated streams stay separate.
+  List<SessionRecord> historySessions(HistoryScope scope);
+
   /// Compare the expected cursor and commit records, links, coverage and
   /// the next cursor together. A replay or stale reader returns false.
   bool applyHistoryBatch(HistoryScope scope, String? expectedCursor,
@@ -182,6 +186,10 @@ abstract interface class LogStore {
   /// Runs [write] in one transaction with a check that [lease] is still
   /// current; throws [StaleLease] (writing nothing) when it is not.
   T writeUnder<T>(LogLease lease, T Function() write);
+
+  /// Check before starting an asynchronous read. Its later write must
+  /// still use [writeUnder] to close the race with a setup commit.
+  void checkLease(LogLease lease);
 
   /// The committed setup, or null before the first commit.
   CommittedSetup? committedSetup();
@@ -408,6 +416,14 @@ class MemoryLogStore implements LogStore {
           .toList();
 
   @override
+  List<SessionRecord> historySessions(HistoryScope scope) =>
+      sessions(SessionTypes.charge, sim: scope.simulated, limit: 2147483647)
+          .where((s) => scope.simulated
+              ? scope.pack == mainPack
+              : epochOfSession(s.id!).historyKey == scope.pack)
+          .toList();
+
+  @override
   List<HistoryScope> pendingHistoryScopes() => {
         for (final r in _history.values)
           if (r.disposition == HistoryDisposition.pending) r.scope
@@ -536,8 +552,13 @@ class MemoryLogStore implements LogStore {
   LogLease lease() => LogLease(++_leaseGen, currentPack().seq, null);
 
   @override
-  T writeUnder<T>(LogLease lease, T Function() write) {
+  void checkLease(LogLease lease) {
     if (lease.gen != _leaseGen) throw StaleLease(lease, _leaseGen);
+  }
+
+  @override
+  T writeUnder<T>(LogLease lease, T Function() write) {
+    checkLease(lease);
     return write();
   }
 

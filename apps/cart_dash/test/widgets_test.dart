@@ -18,6 +18,7 @@ import 'package:cart_dash/src/shell/driving_hud.dart';
 import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
+import 'package:cart_log/cart_log.dart' show LeasedLogStore, MemoryLogStore;
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -491,6 +492,8 @@ void main() {
       s.theme = ThemeChoice.night;
       s.cartColor = const Color(0xFFC6262E);
       s.sources = const SourceConfig(scenario: SimScenario.charging);
+      final packWriter = LeasedLogStore(MemoryLogStore());
+      s.attachWatering(packWriter);
       s.logWatering(WateringLog(DateTime(2026, 10, 1), chargeCount: 20));
       await Future<void>.delayed(Duration.zero);
 
@@ -504,6 +507,7 @@ void main() {
       expect(s2.theme, ThemeChoice.night);
       expect(s2.cartColor.toARGB32(), 0xFFC6262E);
       expect(s2.sources!.scenario, SimScenario.charging);
+      s2.attachWatering(packWriter);
       expect(s2.watering.single.chargeCount, 20);
     });
   });
@@ -1204,16 +1208,13 @@ void main() {
 
     testWidgets(
         'the tracker integrates the live bus and '
-        'saves to shared_preferences', (tester) async {
-      SharedPreferencesAsyncPlatform.instance =
-          InMemorySharedPreferencesAsync.empty();
-      final prefs = SharedPreferencesAsync();
+        'saves to the log', (tester) async {
+      final writer = LeasedLogStore(MemoryLogStore());
       var now = kNow;
       DateTime clock() => now;
       final profile = loadProfile();
-      final trip = await tester.runAsync(() => TripTracker.load(
-          prefs, tripConfigFor(profile),
-          clock: clock, saveEvery: const Duration(seconds: 5)));
+      final trip = TripTracker.load(writer, tripConfigFor(profile),
+          clock: clock, saveEvery: const Duration(seconds: 5));
       final b = FakeBackend(values: cruising());
       final c = DashController(
         backend: b,
@@ -1234,14 +1235,15 @@ void main() {
         });
         await tester.pump(const Duration(milliseconds: 100));
       }
-      final d = trip!.meter.drive;
+      final d = trip.meter.drive;
       expect(d.miles, closeTo(25 * 20 / 3600, .01));
       expect(d.whOut, closeTo(47.9 * 133.6 * 20 / 3600, 2));
       expect(d.whIn, 0);
       await tester.runAsync(trip.save);
-      final back = await tester.runAsync(
-          () => TripTracker.load(prefs, tripConfigFor(profile), clock: clock));
-      expect(back!.meter.drive.whOut, closeTo(d.whOut, 1e-6));
+      final back =
+          TripTracker.load(writer, tripConfigFor(profile), clock: clock);
+      addTearDown(back.dispose);
+      expect(back.meter.drive.whOut, closeTo(d.whOut, 1e-6));
       c.dispose();
     });
   });

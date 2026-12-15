@@ -5,6 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'history.dart';
+import 'legacy_log_state.dart';
 import 'model.dart';
 import 'pack_epoch.dart';
 import 'setup_commit.dart';
@@ -21,10 +22,13 @@ import 'store.dart';
 /// older than N days to one per minute (session metrics are kept forever),
 /// e.g. on start-up while no session is open.
 class SqliteLogStore implements LogStore {
-  SqliteLogStore._(this._db, {bool staging = false, DateTime Function()? clock})
+  SqliteLogStore._(this._db,
+      {bool staging = false,
+      DateTime Function()? clock,
+      LegacyLogState? legacy})
       : _clock = clock ?? DateTime.now {
     try {
-      _migrate(staging: staging);
+      _migrate(staging: staging, legacy: legacy);
     } on Object {
       _db.dispose();
       rethrow;
@@ -39,8 +43,8 @@ class SqliteLogStore implements LogStore {
 
   /// Migrates a staging copy (rollback journal, so the file is complete
   /// on its own when closed: no WAL to publish alongside it).
-  factory SqliteLogStore.staging(String path) =>
-      SqliteLogStore._(sqlite3.open(path), staging: true);
+  factory SqliteLogStore.staging(String path, {LegacyLogState? legacy}) =>
+      SqliteLogStore._(sqlite3.open(path), staging: true, legacy: legacy);
 
   /// A throwaway in-memory database (tests).
   factory SqliteLogStore.memory({DateTime Function()? clock}) =>
@@ -66,7 +70,7 @@ class SqliteLogStore implements LogStore {
   final _signalIds = <String, int>{};
   bool _closed = false;
 
-  void _migrate({bool staging = false}) {
+  void _migrate({bool staging = false, LegacyLogState? legacy}) {
     final v = _db.userVersion;
     // A file from a newer build is never migrated down or written.
     if (v > schemaVersion) throw LogTooNewException(v, schemaVersion);
@@ -226,7 +230,7 @@ class SqliteLogStore implements LogStore {
     if (v < 5) {
       _db.execute('BEGIN IMMEDIATE');
       try {
-        _migrateTo5(fresh: v == 0);
+        _migrateTo5(fresh: v == 0, legacy: legacy);
         _db.userVersion = 5;
         _db.execute('COMMIT');
       } on Object {
@@ -239,7 +243,7 @@ class SqliteLogStore implements LogStore {
   /// The separate log file. Everything already recorded is the first
   /// epoch and segment 1 (read by time, as before: its ambiguity is kept,
   /// not hidden).
-  void _migrateTo5({required bool fresh}) {
+  void _migrateTo5({required bool fresh, LegacyLogState? legacy}) {
     void add(String table, String column, String decl) {
       final have = {
         for (final r in _db.select('PRAGMA table_info($table)'))
@@ -338,6 +342,10 @@ class SqliteLogStore implements LogStore {
     _db.execute('''
       CREATE TABLE IF NOT EXISTS cart_state(
         name TEXT PRIMARY KEY, value TEXT, saved_us INTEGER)''');
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS cart_state_archive(
+        gen TEXT NOT NULL, name TEXT NOT NULL, value TEXT,
+        saved_us INTEGER, PRIMARY KEY(gen, name))''');
     // Closed sessions waiting for their summary.
     _db.execute('''
       CREATE TABLE IF NOT EXISTS pending_summaries(
@@ -346,6 +354,25 @@ class SqliteLogStore implements LogStore {
         queued_us INTEGER NOT NULL)''');
     _db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('origin', ?)",
         [fresh ? 'fresh' : 'migrated']);
+    // The first generation is live even before anyone opens Cart setup.
+    // initialize records this same projection; it must not discard a trip
+    // or estimate already saved under the bundled configuration.
+    _db.execute("INSERT INTO meta(key, value) VALUES('initial_projection', ?)",
+        [_token()]);
+    _db.execute("INSERT INTO meta(key, value) VALUES('legacy_adoption', ?)",
+        [fresh ? 'odometer-only' : 'migrated']);
+    if (legacy == null) return;
+    if (fresh) {
+      final km = legacy.odometerKm;
+      if (km != null && km.isFinite && km >= 0) {
+        putCartState({
+          'total': jsonEncode({'km': km})
+        });
+      }
+    } else {
+      putPackState(legacy.pack);
+      putCartState(legacy.cart);
+    }
   }
 
   int _signal(String key) {
@@ -857,6 +884,32 @@ class SqliteLogStore implements LogStore {
   }
 
   @override
+  List<SessionRecord> historySessions(HistoryScope scope) {
+    if (scope.simulated) {
+      return scope.pack == mainPack
+          ? sessions(SessionTypes.charge, sim: true, limit: 2147483647)
+          : [];
+    }
+    return _db
+        .select(
+            'SELECT s.* FROM sessions s JOIN pack_epochs e ON e.seq = s.epoch_seq '
+            'WHERE s.type = ? AND s.sim = 0 AND e.history_key = ?',
+            [SessionTypes.charge, scope.pack])
+        .map(_row)
+        .toList();
+  }
+
+  bool _retired(HistoryScope scope) =>
+      !scope.simulated &&
+      scope.pack != currentPack().historyKey &&
+      _db.select('SELECT 1 FROM pack_epochs WHERE history_key = ? LIMIT 1',
+          [scope.pack]).isNotEmpty;
+
+  void _requireActive(HistoryScope scope) {
+    if (_retired(scope)) throw RetiredHistoryBinding(scope.pack);
+  }
+
+  @override
   List<HistoryScope> pendingHistoryScopes() => _db
       .select('SELECT DISTINCT device, pack, sim FROM history_records '
           "WHERE disposition = 'pending'")
@@ -904,6 +957,16 @@ class SqliteLogStore implements LogStore {
   bool applyHistoryBatch(HistoryScope scope, String? expectedCursor,
           HistoryBatch batch, DateTime now) =>
       _historyWrite(() {
+        _requireActive(scope);
+        if (!scope.simulated &&
+            scope.pack != mainPack &&
+            scope.pack == currentPack().historyKey &&
+            expectedCursor == null &&
+            (batch.coverage != HistoryCoverage.baseline ||
+                batch.more ||
+                batch.records.isNotEmpty)) {
+          throw StateError('A new binding requires an empty baseline');
+        }
         if (historyCursor(scope) != expectedCursor ||
             expectedCursor == batch.nextCursor) {
           return false;
@@ -972,6 +1035,7 @@ class SqliteLogStore implements LogStore {
   @override
   bool addClockCheck(HistoryScope scope, DeviceClockCheck check) =>
       _historyWrite(() {
+        _requireActive(scope);
         if (!clockCheckIsNew(clockChecks(scope).lastOrNull, check)) {
           return false;
         }
@@ -1003,12 +1067,28 @@ class SqliteLogStore implements LogStore {
 
   @override
   bool reconcileHistory(HistoryScope scope) => _historyWrite(() {
-        final changes =
-            planHistory(this, scope, historyRecords(scope: scope), []);
-        for (final entry in changes) {
-          _saveHistory(entry);
+        _requireActive(scope);
+        return _reconcile(scope);
+      });
+
+  bool _reconcile(HistoryScope scope) {
+    final changes = planHistory(this, scope, historyRecords(scope: scope), []);
+    for (final entry in changes) {
+      _saveHistory(entry);
+    }
+    return changes.isNotEmpty;
+  }
+
+  /// A repair can only reclassify existing evidence for this one retired
+  /// scope. It shares the current writer generation without replacing it.
+  RetiredHistoryMaintenance maintenanceLease(HistoryScope scope) => _tx(() {
+        if (!_retired(scope)) {
+          throw StateError('Maintenance requires a retired history binding');
         }
-        return changes.isNotEmpty;
+        final lease = LogLease(
+            _leaseGen(), currentPack().seq, committedSetup()?.projection);
+        return RetiredHistoryMaintenance._(
+            () => writeUnder(lease, () => _reconcile(scope)));
       });
 
   @override
@@ -1084,14 +1164,18 @@ class SqliteLogStore implements LogStore {
   @override
   LogLease lease() => _tx(() {
         _bumpLease();
-        return LogLease(
-            _leaseGen(), currentPack().seq, committedSetup()?.projection);
+        return LogLease(_leaseGen(), currentPack().seq, _projection());
       });
 
   @override
+  void checkLease(LogLease lease) {
+    final now = _leaseGen();
+    if (now != lease.gen) throw StaleLease(lease, now);
+  }
+
+  @override
   T writeUnder<T>(LogLease lease, T Function() write) => _tx(() {
-        final now = _leaseGen();
-        if (now != lease.gen) throw StaleLease(lease, now);
+        checkLease(lease);
         return write();
       });
 
@@ -1204,22 +1288,41 @@ class SqliteLogStore implements LogStore {
                 request.wallTrusted ? 1 : 0,
               ]);
           epoch = currentPack();
+          if (rebind) {
+            // The old scope and its final, verified upper bound both exist
+            // inside this transaction, before any other writer sees retirement.
+            final scopes = _db.select(
+                'SELECT DISTINCT device, pack, sim FROM history_records '
+                'WHERE pack = ? AND sim = 0',
+                [before.historyKey]);
+            for (final row in scopes) {
+              _reconcile(_scope(row));
+            }
+          }
         } else if (request.calibration != null) {
           fillPackCalibration(request.calibration!);
         }
-        final previous = committed?.projection;
-        final projection = previous == null || newEpoch || effect.reprojects
-            ? _token()
-            : previous;
-        if (previous != null &&
-            projection != previous &&
-            effect.carry.isNotEmpty) {
+        final previous = committed?.projection ?? _projection();
+        final projection =
+            !initial && (newEpoch || effect.reprojects) ? _token() : previous;
+        if (projection != previous && effect.carry.isNotEmpty) {
           final names = effect.carry.toList();
           _db.execute(
               'INSERT OR REPLACE INTO pack_state(gen, name, value, saved_us) '
               'SELECT ?, name, value, saved_us FROM pack_state WHERE gen = ? '
               'AND name IN (${List.filled(names.length, '?').join(', ')})',
               [projection, previous, ...names]);
+        }
+        final transform = effect.transformCartState;
+        if (transform != null && projection != previous) {
+          final updates = transform(cartState());
+          for (final name in updates.keys) {
+            _db.execute(
+                'INSERT INTO cart_state_archive(gen, name, value, saved_us) '
+                'SELECT ?, name, value, saved_us FROM cart_state WHERE name = ?',
+                [previous, name]);
+          }
+          putCartState(updates);
         }
         _db.execute(
             'INSERT INTO setup_log(op_id, kind, request, base_rev, setup, '
@@ -1260,10 +1363,15 @@ class SqliteLogStore implements LogStore {
 
   // ---- saved state ---------------------------------------------------
 
+  String _projection() => _db
+      .select(
+          'SELECT coalesce((SELECT projection FROM setup_log ORDER BY rev DESC LIMIT 1), '
+          "(SELECT value FROM meta WHERE key = 'initial_projection')) AS gen")
+      .first['gen'] as String;
+
   @override
   Map<String, String?> packState() {
-    final gen = committedSetup()?.projection;
-    if (gen == null) return const {};
+    final gen = _projection();
     return {
       for (final r in _db
           .select('SELECT name, value FROM pack_state WHERE gen = ?', [gen]))
@@ -1273,10 +1381,7 @@ class SqliteLogStore implements LogStore {
 
   @override
   void putPackState(Map<String, String?> values) => _tx(() {
-        final gen = committedSetup()?.projection;
-        if (gen == null) {
-          throw const SetupBlocked('no setup committed yet');
-        }
+        final gen = _projection();
         for (final e in values.entries) {
           _db.execute(
               'INSERT OR REPLACE INTO pack_state(gen, name, value, saved_us) '
@@ -1380,4 +1485,11 @@ class LogTooNewException implements Exception {
   @override
   String toString() =>
       'Log schema $version is newer than this build reads ($supported)';
+}
+
+/// Narrow authority to re-plan an archived scope until the writer generation changes.
+class RetiredHistoryMaintenance {
+  const RetiredHistoryMaintenance._(this._repair);
+  final bool Function() _repair;
+  bool reconcile() => _repair();
 }

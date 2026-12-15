@@ -23,6 +23,7 @@ import 'dart:io';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import 'legacy_log_state.dart';
 import 'sqlite_store.dart';
 
 /// The log file this build owns.
@@ -53,6 +54,7 @@ const _required = [
   'setup_log',
   'pack_state',
   'cart_state',
+  'cart_state_archive',
   'pending_summaries',
 ];
 
@@ -108,11 +110,13 @@ const defaultBusyWait = Duration(seconds: 5);
 /// SQLite transaction on `<name>.init` (SQLite's own locks, which it
 /// shares between connections in one process as well as across them). A
 /// staging file left by a crash is discarded and redone. Any failure
-/// before the rename leaves no published file and throws.
+/// before the rename leaves no published file and throws. [readLegacy] is
+/// called only when creating the file, under that same creator lock.
 OpenedLog openCartLog(String dir,
     {String name = cartLogFile,
     String legacy = legacyLogFile,
     DateTime Function()? clock,
+    LegacyLogState Function()? readLegacy,
     Duration busyWait = defaultBusyWait}) {
   final path = '$dir/$name';
   final wait = busyWait.inMilliseconds;
@@ -125,7 +129,7 @@ OpenedLog openCartLog(String dir,
       if (File(path).existsSync()) {
         return OpenedLog(_openPublished(path, clock, wait), LogOrigin.existing);
       }
-      return _create(path, '$dir/$legacy', legacy, clock, wait);
+      return _create(path, '$dir/$legacy', legacy, clock, wait, readLegacy);
     } finally {
       guard.execute('ROLLBACK');
     }
@@ -134,8 +138,13 @@ OpenedLog openCartLog(String dir,
   }
 }
 
-OpenedLog _create(String path, String source, String legacyName,
-    DateTime Function()? clock, int wait) {
+OpenedLog _create(
+    String path,
+    String source,
+    String legacyName,
+    DateTime Function()? clock,
+    int wait,
+    LegacyLogState Function()? readLegacy) {
   final staging = '$path.staging';
   _remove(staging);
   var origin = LogOrigin.fresh;
@@ -154,7 +163,7 @@ OpenedLog _create(String path, String source, String legacyName,
           note = '$legacyName is not a readable log ($reason); not imported';
       }
     }
-    SqliteLogStore.staging(staging).close();
+    SqliteLogStore.staging(staging, legacy: readLegacy?.call()).close();
     _verifyStaged(staging, wait);
     _sync(staging);
     File(staging).renameSync(path);
@@ -210,6 +219,12 @@ String? _checkLog(String path, int wait) {
     }
     if (db.select("SELECT 1 FROM meta WHERE key = 'origin'").isEmpty) {
       return 'no origin';
+    }
+    for (final key in ['legacy_adoption', 'initial_projection']) {
+      if (db.select('SELECT 1 FROM meta WHERE key = ? AND value IS NOT NULL',
+          [key]).isEmpty) {
+        return 'missing $key';
+      }
     }
     return null;
   }, onUnreadable: (reason) => 'unreadable ($reason)');

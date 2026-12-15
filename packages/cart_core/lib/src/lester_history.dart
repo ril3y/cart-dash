@@ -12,6 +12,9 @@ abstract interface class LesterHistoryLink {
   /// Connected and identified, not released to another app.
   bool get ready;
 
+  /// Changes when a new connection becomes ready, even for the same serial.
+  int get connectionGeneration;
+
   /// The charger's serial number; null until identified.
   String? get serial;
 
@@ -61,7 +64,7 @@ abstract interface class LesterHistoryLink {
 ///   known to be right ([trustedNow]), all within one stable snapshot.
 ///   That pairing goes out as [HistoryBatch.clockCheck]; records keep the
 ///   charger's own times.
-class LesterChargeHistory implements ChargeHistorySource {
+class LesterChargeHistory implements CutoverHistorySource {
   LesterChargeHistory(this._link,
       {DateTime? Function()? trustedNow, this.pack = mainPack})
       : _trustedNow = trustedNow ?? _never;
@@ -109,6 +112,39 @@ class LesterChargeHistory implements ChargeHistorySource {
   /// final (it was held back while running).
   @override
   int get revision => _link.chargesEnded;
+
+  @override
+  Future<HistoryBaseline> baselineAfterCutover() async {
+    final dev = device;
+    final connection = _link.connectionGeneration;
+    final ended = _link.chargesEnded;
+    bool stillCurrent() =>
+        dev != null &&
+        _link.ready &&
+        device == dev &&
+        _link.connectionGeneration == connection &&
+        _link.charging == false &&
+        _link.chargesEnded == ended;
+    if (!stillCurrent()) _moved();
+
+    // Exclude the raw head. A record already running at cutover belongs
+    // before the boundary, so only take it once the link is stably idle.
+    final total = await _link.totalCycles();
+    if (total < 0) throw FormatException('cycle count $total');
+    final id = total == 0 ? null : (await _link.record(0)).chargeId;
+    if (id != null && id != (total & 0xFFFF)) _moved();
+    final cursor = _Cursor(0, total, id);
+    final clockCheck = await _clockCheck(cursor);
+    if (await _link.totalCycles() != total || !stillCurrent()) _moved();
+    return (
+      batch: HistoryBatch(
+          records: const [],
+          nextCursor: cursor.encode(),
+          coverage: HistoryCoverage.baseline,
+          clockCheck: clockCheck),
+      stillCurrent: stillCurrent,
+    );
+  }
 
   @override
   Future<HistoryBatch> read(String? cursor, {int max = 50}) async {

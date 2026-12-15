@@ -4,8 +4,11 @@ import 'dart:convert';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/info_side.dart';
+import 'package:cart_dash/src/log/legacy_state.dart';
 import 'package:cart_dash/src/settings.dart';
-import 'package:cart_log/cart_log.dart' show kTripKeepMeters;
+import 'package:cart_dash/src/trip/trip_tracker.dart';
+import 'package:cart_log/cart_log.dart'
+    show LeasedLogStore, MemoryLogStore, kTripKeepMeters;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +31,13 @@ void main() {
   Future<DashSettings> loadRaw(Object json) async {
     await prefs.setString(DashSettings.key, jsonEncode(json));
     return load();
+  }
+
+  Future<void> adoptWatering(DashSettings settings) async {
+    final legacy = await readLegacyState(
+        prefs, const TripConfig(usableWh: 5000, defaultWhPerMile: 100));
+    final writer = LeasedLogStore(MemoryLogStore())..putPackState(legacy.pack);
+    settings.attachWatering(writer);
   }
 
   test('the zone choice and brightness by the sun survive a restart', () async {
@@ -173,6 +183,8 @@ void main() {
         {'at': '2026-10-15T10:00:00.000Z'},
       ],
     });
+    expect(w.watering, isEmpty);
+    await adoptWatering(w);
     expect(w.watering, hasLength(2));
     expect(w.watering.first.chargeCount, 12);
     expect(w.watering.last.chargeCount, isNull);
@@ -227,6 +239,7 @@ void main() {
     expect(s.theme, ThemeChoice.night);
     expect(s.topBar, ['pack.soc']);
     expect(s.chargerId, 'AA:BB');
+    await adoptWatering(s);
     expect(s.watering, hasLength(1));
   });
 }

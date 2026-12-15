@@ -135,6 +135,10 @@ class LeasedLogStore implements LogStore {
       inner.historyGaps(scope: scope, simulated: simulated);
 
   @override
+  List<SessionRecord> historySessions(HistoryScope scope) =>
+      inner.historySessions(scope);
+
+  @override
   List<HistoryScope> pendingHistoryScopes() => inner.pendingHistoryScopes();
 
   @override
@@ -166,6 +170,9 @@ class LeasedLogStore implements LogStore {
   @override
   LogLease lease() =>
       throw UnsupportedError('Take a new lease from the store itself');
+
+  @override
+  void checkLease(LogLease lease) => inner.checkLease(lease);
 
   @override
   T writeUnder<T>(LogLease lease, T Function() write) =>

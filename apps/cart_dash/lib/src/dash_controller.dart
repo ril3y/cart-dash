@@ -777,7 +777,7 @@ class DashController extends ChangeNotifier {
     homeLayout.dispose();
     faultLog.dispose();
     // Flushes samples and saves the open charge's last-seen time.
-    sessionLog.dispose();
+    sessionLog.dispose(closeStore: false);
     controllerStore.dispose();
     powerMonitor.dispose();
     _trip.dispose();
@@ -803,10 +803,16 @@ class DashController extends ChangeNotifier {
     _simWifi?.dispose();
     _simMedia?.dispose();
     _albumArt?.dispose();
-    if (!_backendStopped && !_oldStopUncertain && _stopping == null) {
-      unawaited(_backend.dispose());
-    }
-    unawaited(_cleanupSource?.dispose());
+    // The estimator checkpoints during backend shutdown, after the trip and
+    // recorder stop. Keep the leased database open through that final write.
+    final stopping = <Future<void>>[
+      if (_stopping case final alreadyStopping?)
+        alreadyStopping
+      else if (!_backendStopped && !_oldStopUncertain)
+        _backend.dispose(),
+      if (_cleanupSource case final cleanup?) cleanup.dispose(),
+    ];
+    unawaited(Future.wait(stopping).whenComplete(sessionLog.store.close));
     super.dispose();
   }
 }
