@@ -44,6 +44,13 @@ Iterable<File> _dartFiles(String dir) => Directory(dir)
 const _commandFile = 'lib/src/charger_source.dart';
 const _commandPath = ['withClient', 'startCharge', 'stopCharge'];
 
+/// The one history read path (read-only): one more `withClient`, in the
+/// marked region of [_commandFile], calling only these client reads.
+const _readPath = ['withClient'];
+const _historyReads = {'getStatusInt', 'historyRecord'};
+const _readStart = '// ---- history read path';
+const _readEnd = '// ---- end of the history read path';
+
 void main() {
   test(
       'the only charger writes are Start and Stop, once each, in '
@@ -67,10 +74,31 @@ void main() {
       }
     }
     expect(hits, isEmpty, reason: hits.join('\n'));
-    expect(allowed..sort(), [..._commandPath]..sort());
+    expect(allowed..sort(), [..._commandPath, ..._readPath]..sort());
     final src = File(_commandFile).readAsStringSync();
     expect(src, isNot(contains('equalize()')),
         reason: 'Equalize is not a dash command');
+  });
+
+  test('the history read path is read-only: only the cycle count and records',
+      () {
+    final src = File(_commandFile).readAsStringSync();
+    final start = src.indexOf(_readStart), end = src.indexOf(_readEnd);
+    expect(start, greaterThan(0));
+    expect(end, greaterThan(start));
+    expect(src.indexOf(_readStart, start + 1), -1, reason: 'one region');
+    final region = src.substring(start, end);
+    expect(RegExp(r'\.withClient\s*\(').allMatches(region), hasLength(1));
+    expect(region, contains('lowPriority: true'));
+    // Every call on the client inside the region is a known read.
+    final calls = {
+      for (final m in RegExp(r'\bc\.(\w+)\s*\(').allMatches(region)) m[1]!
+    };
+    expect(calls, _historyReads);
+    expect(region, contains('StatusField.totalChargeCycles'));
+    // And outside it, the only withClient is the command path's.
+    final outside = src.substring(0, start) + src.substring(end);
+    expect(RegExp(r'\.withClient\s*\(').allMatches(outside), hasLength(1));
   });
 
   test('the session is created without clock sync on connect', () {

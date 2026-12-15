@@ -117,10 +117,10 @@ void main() {
   });
 
   // The K706 again (22:19 → 22:27): the unit went down mid-charge and came
-  // back as the charger was finishing: first a resting pulse (the stored
-  // session closes as complete), then the last charging pulse of the same
-  // charge. One charge, one session.
-  test('restart into a finishing charge: the last pulse reopens the session',
+  // back as the charger was finishing: first a resting pulse, then the
+  // last charging pulse of the same charge. One charge, one session, and
+  // no "complete" in between (it would post a false notice).
+  test('restart into a finishing charge: a resting pulse does not close it',
       () {
     step(0, charging(minutes: 0));
     step(600, charging(minutes: 10));
@@ -128,9 +128,7 @@ void main() {
     final id = d.current!.id;
     final d2 = ChargeDetector(store);
     bus.set(idle(), at(1200));
-    final closed =
-        (major(d2.update(bus.call, at(1200))).single as SessionClosed).session;
-    expect(closed.endReason, EndReasons.complete);
+    expect(major(d2.update(bus.call, at(1200))), isEmpty);
     bus.set(charging(minutes: 20), at(1210));
     final e = major(d2.update(bus.call, at(1210)));
     expect(e.single, isA<SessionResumed>());
@@ -143,7 +141,7 @@ void main() {
   test('a completed charge is not reopened by a countless new one', () {
     step(0, charging(minutes: 0));
     step(600, charging(minutes: 10));
-    step(900, idle());
+    step(900, {...idle(), Keys.batteryChargeOutcome: 'complete'});
     step(920);
     expect(d.current, isNull);
     final e = step(1200, charging());
@@ -158,11 +156,95 @@ void main() {
     step(100, charging(minutes: 2));
     expect(step(200, idle()), isEmpty, reason: 'debounce');
     expect(step(210), isEmpty);
-    final e = step(216);
+    final e = step(216, {Keys.batteryChargeOutcome: 'complete'});
     final closed = (e.single as SessionClosed).session;
     expect(closed.endedAt, at(200));
     expect(closed.endReason, EndReasons.complete);
     expect(d.current, isNull);
+  });
+
+  test('a device that ends before the state goes resting: ended at its end',
+      () {
+    // The Lester: idle and its outcome at 1260 s, the pack model still
+    // "charging" until 1270 s.
+    step(0, idle());
+    step(1, charging(minutes: 0));
+    step(1200, charging(minutes: 20));
+    expect(step(1260, {Keys.batteryChargeOutcome: 'complete'}), isEmpty);
+    expect(step(1270, idle()), isEmpty, reason: 'debounce');
+    final closed = (step(1286).single as SessionClosed).session;
+    expect(closed.endedAt, at(1260));
+    expect(closed.endReason, EndReasons.complete);
+  });
+
+  for (final entry in {
+    'interrupted': EndReasons.interrupted,
+    'fault': EndReasons.fault,
+    'unknown': EndReasons.stopped,
+    null: EndReasons.stopped,
+  }.entries) {
+    test('BMS-only stop records the observed outcome ${entry.key}', () {
+      step(0, {Keys.batteryState: 'charging'});
+      step(60, {Keys.batteryState: 'resting'});
+      final closed = step(76, {Keys.batteryChargeOutcome: entry.key}).single
+          as SessionClosed;
+      expect(closed.session.endReason, entry.value);
+    });
+  }
+
+  test('resting through topping resumes on restart and waits for idle', () {
+    step(0, charging());
+    d.persist();
+    d = ChargeDetector(store);
+    final events = step(30, {...idle(), Keys.batteryChargePhase: 'topping'});
+    expect(events.single, isA<SessionResumed>());
+    expect(step(60, {Keys.batteryChargePhase: 'topping'}), isEmpty);
+    expect(step(70, {Keys.batteryChargePhase: 'idle'}), isEmpty);
+    final closed = step(86, {Keys.batteryChargeOutcome: 'complete'}).single
+        as SessionClosed;
+    expect(closed.session.endedAt, at(70));
+    expect(closed.session.endReason, EndReasons.complete);
+  });
+
+  test('a stale, prior or future outcome cannot complete this session', () {
+    for (final instant in [0, 60, 200]) {
+      store = MemoryLogStore();
+      d = ChargeDetector(store);
+      bus.values.clear();
+      step(30, charging());
+      step(70, idle());
+      bus.set({Keys.batteryChargeOutcome: 'complete'}, at(instant));
+      if (instant == 60) {
+        bus.values.update(Keys.batteryChargeOutcome, (s) => s.toStale());
+      }
+      final event = step(90).single as SessionClosed;
+      expect(event.session.endReason, EndReasons.stopped);
+    }
+  });
+
+  test(
+      'phase-only topping holds a charge until the phase expires and the link is lost',
+      () {
+    step(0, charging());
+    bus.values.clear();
+    expect(step(50, {Keys.batteryChargePhase: 'topping'}), isEmpty);
+    expect(d.current!.lastSeenAt, at(50));
+    expect(step(100), isEmpty);
+    final closed = step(400).single as SessionClosed;
+    expect(closed.session.endReason, EndReasons.lost);
+  });
+
+  test('a backward time step across a restart cannot resume the future episode',
+      () {
+    step(300, charging());
+    d.persist();
+    final id = d.current!.id;
+    d = ChargeDetector(store);
+    final events = step(60, charging());
+    expect(events.whereType<SessionResumed>(), isEmpty);
+    expect(events.whereType<SessionClosed>().single.session.endReason,
+        EndReasons.lost);
+    expect(d.current!.id, isNot(id));
   });
 
   test('a single odd not-charging reading does not split the charge', () {
@@ -239,11 +321,101 @@ void main() {
     d.persist();
     final d2 = ChargeDetector(store);
     bus.set(idle(), at(900));
+    expect(major(d2.update(bus.call, at(900))), isEmpty,
+        reason: 'debounced like any close');
+    bus.set(idle(), at(916));
     final closed =
-        (major(d2.update(bus.call, at(900))).single as SessionClosed).session;
+        (major(d2.update(bus.call, at(916))).single as SessionClosed).session;
     expect(closed.endedAt, at(600));
-    expect(closed.endReason, EndReasons.complete);
+    expect(closed.endReason, EndReasons.stopped);
     expect(d2.current, isNull);
+  });
+
+  test('restart mid-charge: an idle status before the charger speaks waits',
+      () {
+    step(0, charging(minutes: 0));
+    step(60, charging(minutes: 1));
+    d.persist();
+    final id = d.current!.id;
+    final d2 = ChargeDetector(store);
+    // The controller is up first: the pack model says resting, and there
+    // is no plug state at all yet (2026-12-14, a reinstall mid-bulk).
+    bus.values.clear();
+    bus.set({Keys.batteryState: 'resting'}, at(90));
+    expect(major(d2.update(bus.call, at(90))), isEmpty);
+    expect(d2.current!.id, id, reason: 'not closed as complete');
+    bus.set({Keys.batteryState: 'resting'}, at(110));
+    expect(major(d2.update(bus.call, at(110))), isEmpty);
+    // The charger connects: still charging, the same charge.
+    bus.set(charging(minutes: 2), at(120));
+    final e = major(d2.update(bus.call, at(120)));
+    expect(e.single, isA<SessionResumed>());
+    expect(d2.current!.id, id);
+    expect(store.sessions(SessionTypes.charge, sim: false), hasLength(1));
+  });
+
+  test('restart: no charger within the grace closes it as lost, not complete',
+      () {
+    step(0, charging(minutes: 0));
+    step(60, charging(minutes: 1));
+    d.persist();
+    final d2 = ChargeDetector(store);
+    bus.values.clear();
+    bus.set({Keys.batteryState: 'resting'}, at(90));
+    expect(major(d2.update(bus.call, at(90))), isEmpty);
+    bus.set({Keys.batteryState: 'resting'}, at(90 + 121));
+    final closed =
+        (major(d2.update(bus.call, at(90 + 121))).single as SessionClosed)
+            .session;
+    expect(closed.endReason, EndReasons.lost);
+    expect(closed.endedAt, at(60));
+  });
+
+  test('restart wait runs out even when the status goes stale', () {
+    step(0, charging(minutes: 0));
+    step(60, charging(minutes: 1));
+    d.persist();
+    final d2 = ChargeDetector(store);
+    bus.values.clear();
+    bus.set({Keys.batteryState: 'resting'}, at(90));
+    expect(major(d2.update(bus.call, at(90))), isEmpty);
+    bus.staleAll();
+    expect(major(d2.update(bus.call, at(150))), isEmpty);
+    final closed =
+        (major(d2.update(bus.call, at(90 + 600))).single as SessionClosed)
+            .session;
+    expect(closed.endReason, EndReasons.lost);
+    expect(closed.endedAt, at(60));
+  });
+
+  test('no fresh status at all after a restart: the stored one ends lost', () {
+    step(0, charging(minutes: 0));
+    step(60, charging(minutes: 1));
+    d.persist();
+    final d2 = ChargeDetector(store);
+    expect(d2.start(at(90)), isEmpty, reason: 'recent: may resume');
+    bus.values.clear();
+    expect(major(d2.update(bus.call, at(100))), isEmpty);
+    final closed =
+        (major(d2.update(bus.call, at(100 + 121))).single as SessionClosed)
+            .session;
+    expect(closed.endReason, EndReasons.lost);
+    expect(closed.endedAt, at(60));
+    expect(store.openSession(SessionTypes.charge, sim: false), isNull);
+    // The charge shows up later after all: the same session again.
+    bus.set(charging(minutes: 5), at(300));
+    expect(major(d2.update(bus.call, at(300))).single, isA<SessionResumed>());
+  });
+
+  test('restart: the charger unplugged closes it at once', () {
+    step(0, charging(minutes: 0));
+    step(60, charging(minutes: 1));
+    d.persist();
+    final d2 = ChargeDetector(store);
+    bus.set(idle(ac: false), at(90));
+    final closed =
+        (major(d2.update(bus.call, at(90))).single as SessionClosed).session;
+    expect(closed.endReason, EndReasons.unplugged);
   });
 
   test('restart into a different charge closes the old and opens a new one',

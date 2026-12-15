@@ -96,7 +96,7 @@ class ChargeAnalyzer implements SessionAnalyzer {
     final end = session.endedAt ?? session.lastSeenAt;
     List<SamplePoint> nums(String k) => [
           for (final p in samples[k] ?? const <SamplePoint>[])
-            if (p.value != null) p
+            if (p.value != null && !p.at.isAfter(end)) p
         ];
     final volts = nums(Keys.batteryVoltage);
     final amps = nums(Keys.batteryCurrent);
@@ -146,9 +146,19 @@ class ChargeAnalyzer implements SessionAnalyzer {
     }
     final s0 = session.startSoc;
     if (s0 != null) m[ChargeMetrics.socStart] = s0;
-    if (soc.isNotEmpty) m[ChargeMetrics.socEnd] = soc.last.value!;
-    for (final e
-        in stageTimes(samples[Keys.batteryStage] ?? const [], end).entries) {
+    // The SOC its device's outcome left (kept with the outcome); else the
+    // last SOC in the charge.
+    final endSoc = session.endSoc;
+    if (endSoc != null) {
+      m[ChargeMetrics.socEnd] = endSoc;
+    } else if (soc.isNotEmpty) {
+      m[ChargeMetrics.socEnd] = soc.last.value!;
+    }
+    final stages = [
+      for (final p in samples[Keys.batteryStage] ?? const <SamplePoint>[])
+        if (!p.at.isAfter(end)) p
+    ];
+    for (final e in stageTimes(stages, end).entries) {
       m[ChargeMetrics.stageS(e.key)] = e.value;
     }
     return m;

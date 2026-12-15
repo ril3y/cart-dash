@@ -65,11 +65,15 @@ export 'src/fault_views.dart'
 export 'src/gps.dart';
 export 'src/launch_capture.dart';
 export 'src/lights.dart';
-export 'src/pack_adapters.dart' show ChargerPackAdapter, ControllerPackAdapter;
+export 'src/pack_adapters.dart' show ControllerPackAdapter, LesterPackAdapter;
 export 'src/pack_fusion.dart'
     show
+        ChargeOutcome,
+        ChargePhase,
+        MeasurementPoint,
         PackAdapter,
         PackBusRead,
+        PackField,
         PackFusion,
         PackReading,
         PackRole,

@@ -1,5 +1,9 @@
-import 'package:sqlite3/sqlite3.dart';
+import 'dart:convert';
 
+import 'package:sqlite3/sqlite3.dart';
+import 'package:vehicle_bus/vehicle_bus.dart';
+
+import 'history.dart';
 import 'model.dart';
 import 'store.dart';
 
@@ -25,7 +29,7 @@ class SqliteLogStore implements LogStore {
   /// A throwaway in-memory database (tests).
   factory SqliteLogStore.memory() => SqliteLogStore._(sqlite3.openInMemory());
 
-  static const schemaVersion = 1;
+  static const schemaVersion = 3;
 
   final Database _db;
   final _signalIds = <String, int>{};
@@ -75,7 +79,77 @@ class SqliteLogStore implements LogStore {
           version INTEGER NOT NULL,
           PRIMARY KEY(session, name))''');
       _db.execute('COMMIT');
-      _db.userVersion = schemaVersion;
+      _db.userVersion = 1;
+    }
+    if (v < 2) {
+      _db.execute('BEGIN');
+      try {
+        _db.execute('''
+          CREATE TABLE IF NOT EXISTS charge_outcomes(
+          sim INTEGER NOT NULL, outcome_us INTEGER NOT NULL,
+          session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+          PRIMARY KEY(sim, outcome_us))''');
+        // The outcome the session's current close owns, and the SOC it
+        // left (cleared when the session is reopened; the claims above
+        // stay, against replays).
+        final have = {
+          for (final r in _db.select('PRAGMA table_info(sessions)'))
+            r['name'] as String
+        };
+        for (final (name, type) in [
+          ('outcome_us', 'INTEGER'),
+          ('end_soc', 'REAL'),
+        ]) {
+          if (!have.contains(name)) {
+            _db.execute('ALTER TABLE sessions ADD COLUMN $name $type');
+          }
+        }
+        _db.userVersion = 2;
+        _db.execute('COMMIT');
+      } on Object {
+        _db.execute('ROLLBACK');
+        rethrow;
+      }
+    }
+    if (v < 3) {
+      _db.execute('BEGIN IMMEDIATE');
+      try {
+        _db.execute('''
+          CREATE TABLE IF NOT EXISTS history_cursors(
+            device TEXT NOT NULL, pack TEXT NOT NULL, sim INTEGER NOT NULL,
+            cursor TEXT NOT NULL, ignored INTEGER NOT NULL,
+            PRIMARY KEY(device, pack, sim))''');
+        _db.execute('''
+          CREATE TABLE IF NOT EXISTS history_records(
+            device TEXT NOT NULL, pack TEXT NOT NULL, sim INTEGER NOT NULL,
+            record_id TEXT NOT NULL, device_order INTEGER, outcome TEXT NOT NULL,
+            ended_us INTEGER, ended_utc INTEGER, time_kind TEXT NOT NULL, duration_us INTEGER,
+            amp_hours REAL, ah_kind TEXT NOT NULL, start_volts REAL, end_volts REAL,
+            reason TEXT, raw_json TEXT NOT NULL, imported_us INTEGER NOT NULL,
+            imported_utc INTEGER NOT NULL,
+            coverage TEXT NOT NULL, disposition TEXT NOT NULL,
+            session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+            PRIMARY KEY(device, pack, sim, record_id))''');
+        _db.execute('''
+          CREATE INDEX IF NOT EXISTS history_pending
+          ON history_records(device, pack, sim) WHERE disposition = 'pending' ''');
+        _db.execute('''
+          CREATE TABLE IF NOT EXISTS history_gaps(
+            device TEXT NOT NULL, pack TEXT NOT NULL, sim INTEGER NOT NULL,
+            found_us INTEGER NOT NULL, found_utc INTEGER NOT NULL, after_cursor TEXT, after_record_id TEXT)''');
+        _db.execute('''
+          CREATE TRIGGER IF NOT EXISTS unlink_charge_history
+          BEFORE DELETE ON sessions
+          BEGIN
+            UPDATE history_records SET disposition = 'unresolved', session_id = NULL
+            WHERE session_id = OLD.id;
+          END''');
+        _db.userVersion = 3;
+        _db.execute('COMMIT');
+      } on Object {
+        _db.execute('ROLLBACK');
+        rethrow;
+      }
     }
   }
 
@@ -132,14 +206,16 @@ class SqliteLogStore implements LogStore {
         _ms(s.endedAt),
         s.endReason,
         s.startSoc,
+        s.outcomeAt?.microsecondsSinceEpoch,
+        s.endSoc,
       ];
 
   @override
   SessionRecord insertSession(SessionRecord s) {
     _db.execute(
         'INSERT INTO sessions(type, sim, source, started_at, start_known, '
-        'last_seen_at, ended_at, end_reason, start_soc) '
-        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'last_seen_at, ended_at, end_reason, start_soc, outcome_us, end_soc) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         _cols(s));
     return s.copyWith(id: _db.lastInsertRowId);
   }
@@ -150,8 +226,36 @@ class SqliteLogStore implements LogStore {
     _db.execute(
         'UPDATE sessions SET type = ?, sim = ?, source = ?, started_at = ?, '
         'start_known = ?, last_seen_at = ?, ended_at = ?, end_reason = ?, '
-        'start_soc = ? WHERE id = ?',
+        'start_soc = ?, outcome_us = ?, end_soc = ? WHERE id = ?',
         [..._cols(s), s.id]);
+  }
+
+  @override
+  SessionRecord closeWithOutcome(SessionRecord closed, DateTime outcomeAt,
+      {double? endSoc}) {
+    final key = [closed.sim ? 1 : 0, outcomeAt.microsecondsSinceEpoch];
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      _db.execute(
+          'INSERT OR IGNORE INTO charge_outcomes '
+          '(sim, outcome_us, session) VALUES (?, ?, ?)',
+          [...key, closed.id]);
+      final owner = _db
+          .select(
+              'SELECT session FROM charge_outcomes '
+              'WHERE sim = ? AND outcome_us = ?',
+              key)
+          .single['session'];
+      final result = owner == closed.id
+          ? closed.copyWith(outcomeAt: outcomeAt, endSoc: endSoc)
+          : closed.copyWith(endReason: EndReasons.stopped);
+      updateSession(result);
+      _db.execute('COMMIT');
+      return result;
+    } on Object {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
   }
 
   @override
@@ -172,6 +276,11 @@ class SqliteLogStore implements LogStore {
         endedAt: _t(r['ended_at']),
         endReason: r['end_reason'] as String?,
         startSoc: (r['start_soc'] as num?)?.toDouble(),
+        outcomeAt: switch (r['outcome_us']) {
+          final int us => DateTime.fromMicrosecondsSinceEpoch(us),
+          _ => null,
+        },
+        endSoc: (r['end_soc'] as num?)?.toDouble(),
       );
 
   @override
@@ -255,6 +364,215 @@ class SqliteLogStore implements LogStore {
             'SELECT name, value FROM metrics WHERE session = ?', [session]))
           r['name'] as String: (r['value'] as num).toDouble()
       };
+
+  static const _historyWhere = 'device = ? AND pack = ? AND sim = ?';
+  static List<Object> _scopeArgs(HistoryScope scope) =>
+      [scope.device, scope.pack, scope.simulated ? 1 : 0];
+  static HistoryScope _scope(Row row) => (
+        device: row['device'] as String,
+        pack: row['pack'] as String,
+        simulated: row['sim'] == 1
+      );
+  static DateTime _historyTime(Row row, String field) =>
+      DateTime.fromMicrosecondsSinceEpoch(row['${field}_us'] as int,
+          isUtc: row['${field}_utc'] == 1);
+
+  @override
+  String? historyCursor(HistoryScope scope) => _db
+      .select('SELECT cursor FROM history_cursors WHERE $_historyWhere',
+          _scopeArgs(scope))
+      .firstOrNull?['cursor'] as String?;
+
+  @override
+  int historyIgnored(HistoryScope scope) =>
+      _db
+          .select('SELECT ignored FROM history_cursors WHERE $_historyWhere',
+              _scopeArgs(scope))
+          .firstOrNull?['ignored'] as int? ??
+      0;
+
+  ResultSet _historyQuery(String table, HistoryScope? scope, bool? simulated) {
+    if (scope != null) {
+      return _db.select(
+          'SELECT * FROM $table WHERE $_historyWhere ORDER BY rowid DESC',
+          _scopeArgs(scope));
+    }
+    if (simulated != null) {
+      return _db.select(
+          'SELECT * FROM $table WHERE sim = ? ORDER BY rowid DESC',
+          [simulated ? 1 : 0]);
+    }
+    return _db.select('SELECT * FROM $table ORDER BY rowid DESC');
+  }
+
+  static StoredCharge _historyRecord(Row row) {
+    final scope = _scope(row);
+    final record = PastCharge(
+        device: scope.device,
+        recordId: row['record_id'] as String,
+        order: row['device_order'] as int?,
+        outcome: row['outcome'] as String,
+        endedAt: row['ended_us'] == null ? null : _historyTime(row, 'ended'),
+        time: HistoryTime.values.byName(row['time_kind'] as String),
+        duration: row['duration_us'] == null
+            ? null
+            : Duration(microseconds: row['duration_us'] as int),
+        ampHours: (row['amp_hours'] as num?)?.toDouble(),
+        ah: HistoryAh.values.byName(row['ah_kind'] as String),
+        startVolts: (row['start_volts'] as num?)?.toDouble(),
+        endVolts: (row['end_volts'] as num?)?.toDouble(),
+        reason: row['reason'] as String?,
+        raw: jsonDecode(row['raw_json'] as String) as Map<String, dynamic>);
+    return StoredCharge(
+        scope: scope,
+        charge: record,
+        importedAt: _historyTime(row, 'imported'),
+        coverage: HistoryCoverage.values.byName(row['coverage'] as String),
+        disposition:
+            HistoryDisposition.values.byName(row['disposition'] as String),
+        sessionId: row['session_id'] as int?);
+  }
+
+  @override
+  List<StoredCharge> historyRecords({HistoryScope? scope, bool? simulated}) {
+    if (scope != null && simulated != null && simulated != scope.simulated) {
+      return [];
+    }
+    return sortedHistory(
+        _historyQuery('history_records', scope, simulated).map(_historyRecord));
+  }
+
+  @override
+  List<HistoryGap> historyGaps({HistoryScope? scope, bool? simulated}) {
+    if (scope != null && simulated != null && simulated != scope.simulated) {
+      return [];
+    }
+    return [
+      for (final row in _historyQuery('history_gaps', scope, simulated))
+        HistoryGap(
+            scope: _scope(row),
+            detectedAt: _historyTime(row, 'found'),
+            afterCursor: row['after_cursor'] as String?,
+            afterRecordId: row['after_record_id'] as String?)
+    ];
+  }
+
+  @override
+  List<HistoryScope> pendingHistoryScopes() => _db
+      .select('SELECT DISTINCT device, pack, sim FROM history_records '
+          "WHERE disposition = 'pending'")
+      .map(_scope)
+      .toList();
+
+  void _saveHistory(StoredCharge entry) {
+    final r = entry.charge;
+    _db.execute(
+        '''
+      INSERT INTO history_records(device, pack, sim, record_id, device_order,
+        outcome, ended_us, ended_utc, time_kind, duration_us, amp_hours, ah_kind, start_volts,
+        end_volts, reason, raw_json, imported_us, imported_utc, coverage, disposition, session_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(device, pack, sim, record_id) DO UPDATE SET
+        disposition = excluded.disposition, session_id = excluded.session_id''',
+        [
+          ..._scopeArgs(entry.scope),
+          r.recordId,
+          r.order,
+          r.outcome,
+          r.endedAt?.microsecondsSinceEpoch,
+          (r.endedAt?.isUtc ?? false) ? 1 : 0,
+          r.time.name,
+          r.duration?.inMicroseconds,
+          r.ampHours,
+          r.ah.name,
+          r.startVolts,
+          r.endVolts,
+          r.reason,
+          jsonEncode(r.raw),
+          entry.importedAt.microsecondsSinceEpoch,
+          entry.importedAt.isUtc ? 1 : 0,
+          entry.coverage.name,
+          entry.disposition.name,
+          entry.sessionId
+        ]);
+  }
+
+  T _historyWrite<T>(T Function() action) {
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      final result = action();
+      _db.execute('COMMIT');
+      return result;
+    } on Object {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  @override
+  bool applyHistoryBatch(HistoryScope scope, String? expectedCursor,
+          HistoryBatch batch, DateTime now) =>
+      _historyWrite(() {
+        if (historyCursor(scope) != expectedCursor ||
+            expectedCursor == batch.nextCursor) {
+          return false;
+        }
+        final existing = historyRecords(scope: scope);
+        final ids = {for (final entry in existing) entry.charge.recordId};
+        final additions = <StoredCharge>[];
+        for (final charge in batch.records) {
+          if (charge.device != scope.device) {
+            throw ArgumentError(
+                'History from ${charge.device} in ${scope.device} batch');
+          }
+          if (ids.add(charge.recordId)) {
+            additions.add(StoredCharge(
+                scope: scope,
+                charge: charge,
+                importedAt: now,
+                coverage: batch.coverage,
+                disposition: HistoryDisposition.unresolved));
+          }
+        }
+        if (batch.coverage == HistoryCoverage.gap) {
+          final prior = _db
+              .select(
+                  'SELECT record_id FROM history_records WHERE '
+                  '$_historyWhere ORDER BY rowid DESC LIMIT 1',
+                  _scopeArgs(scope))
+              .firstOrNull;
+          _db.execute(
+              'INSERT INTO history_gaps(device, pack, sim, found_us, found_utc, '
+              'after_cursor, after_record_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              [
+                ..._scopeArgs(scope),
+                now.microsecondsSinceEpoch,
+                now.isUtc ? 1 : 0,
+                expectedCursor,
+                prior?['record_id']
+              ]);
+        }
+        for (final entry in planHistory(this, scope, existing, additions)) {
+          _saveHistory(entry);
+        }
+        _db.execute('''
+      INSERT INTO history_cursors(device, pack, sim, cursor, ignored)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(device, pack, sim) DO UPDATE SET
+        cursor = excluded.cursor, ignored = history_cursors.ignored + excluded.ignored''',
+            [..._scopeArgs(scope), batch.nextCursor, batch.ignored]);
+        return true;
+      });
+
+  @override
+  bool reconcileHistory(HistoryScope scope) => _historyWrite(() {
+        final changes =
+            planHistory(this, scope, historyRecords(scope: scope), []);
+        for (final entry in changes) {
+          _saveHistory(entry);
+        }
+        return changes.isNotEmpty;
+      });
 
   @override
   ({int samples, int sessions, int signals}) counts() {

@@ -42,6 +42,17 @@ double _sec(DateTime t) => t.millisecondsSinceEpoch / 1000;
 /// Binds [ChartSpec] signals of one session to a [TimeSeriesChart]: for a
 /// charge, volts (blue, left) and amps (green, right) with stage bands;
 /// other specs pass their own [colors] (a trip's draw amps are not green).
+
+/// How a charge ended, as a suffix for its history row ('' for a normal
+/// end): what its device reported, never a guess from a percentage.
+String endNote(String? reason) => switch (reason) {
+      EndReasons.lost => ' · link lost',
+      EndReasons.interrupted => ' · interrupted',
+      EndReasons.fault => ' · charger fault',
+      EndReasons.unplugged => ' · unplugged',
+      _ => '',
+    };
+
 class SessionChart extends StatelessWidget {
   const SessionChart({
     super.key,
@@ -323,8 +334,22 @@ class ChargeHistoryList extends StatelessWidget {
       listenable: dash.sessionLog,
       builder: (context, _) {
         final now = dash.now();
-        final list = dash.sessionLog.charges(sim: chargesSim(dash));
-        if (list.isEmpty) {
+        final sim = chargesSim(dash);
+        final list = dash.sessionLog.charges(sim: sim);
+        // Charges the cart's devices recorded while the dash was off (live
+        // only; none in a demo).
+        final past =
+            sim ? const <StoredCharge>[] : dash.sessionLog.pastCharges();
+        final gaps = sim ? const <HistoryGap>[] : dash.sessionLog.historyGaps();
+        // Newest first; equal times keep each list's own order (a device's
+        // undated records share the time the dash learned of them).
+        final indexed = <Object>[...list, ...past, ...gaps].indexed.toList()
+          ..sort((a, b) {
+            final byTime = _when(b.$2).compareTo(_when(a.$2));
+            return byTime != 0 ? byTime : a.$1.compareTo(b.$1);
+          });
+        final items = [for (final (_, item) in indexed) item];
+        if (items.isEmpty) {
           return Padding(
             padding: const EdgeInsets.only(top: 40),
             child: Text(
@@ -338,10 +363,14 @@ class ChargeHistoryList extends StatelessWidget {
         return ListView.separated(
           key: const Key('charging.history'),
           padding: EdgeInsets.zero,
-          itemCount: list.length,
+          itemCount: items.length,
           separatorBuilder: (_, __) => Divider(height: 1, color: p.line),
           itemBuilder: (context, i) {
-            final e = list[i];
+            final item = items[i];
+            if (item is StoredCharge) return _PastChargeRow(item, index: i);
+            if (item is HistoryGap) return _GapRow(item, index: i);
+            final e = item as ChargeEntry;
+            final device = dash.sessionLog.deviceRecordFor(e.session.id);
             final s = e.session;
             final open = s.isOpen;
             final dur = durationText(
@@ -375,7 +404,8 @@ class ChargeHistoryList extends StatelessWidget {
                         Text(
                             open
                                 ? 'Charging now · ${dur ?? '—'}'
-                                : '${dur ?? '—'}${s.endReason == EndReasons.lost ? ' · link lost' : ''}',
+                                : '${dur ?? '—'}${endNote(s.endReason)}'
+                                    '${deviceNote(s, device)}',
                             maxLines: 1,
                             style: t.small
                                 .copyWith(color: open ? p.charge : p.textDim)),
@@ -403,6 +433,151 @@ class ChargeHistoryList extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// When a history item happened, for ordering: a recorded charge's start;
+/// an imported one's start by its device's clock when trusted, else when
+/// the dash learned of it.
+DateTime _when(Object item) => switch (item) {
+      ChargeEntry(:final session) => session.startedAt,
+      HistoryGap(:final detectedAt) => detectedAt,
+      StoredCharge(:final charge, :final importedAt) =>
+        charge.time == HistoryTime.device && charge.endedAt != null
+            ? charge.endedAt!.subtract(charge.duration ?? Duration.zero)
+            : importedAt,
+      _ => DateTime(0),
+    };
+
+/// What a device's own record adds to a charge the dash recorded: its
+/// outcome, when the dash's end was not observed (link lost, stopped) or
+/// the dash saw only part of it.
+String deviceNote(SessionRecord s, StoredCharge? device) {
+  if (device == null) return '';
+  final unobserved = s.endReason == EndReasons.lost ||
+      s.endReason == EndReasons.stopped ||
+      device.disposition == HistoryDisposition.partial;
+  if (!unobserved) return '';
+  return ' · charger says ${switch (device.charge.outcome) {
+    'complete' => 'complete',
+    'interrupted' => 'interrupted',
+    'fault' => 'fault',
+    _ => 'ended',
+  }}';
+}
+
+/// How an imported charge ended, for its row.
+String pastChargeNote(String outcome) => switch (outcome) {
+      'complete' => ' · complete',
+      'interrupted' => ' · interrupted',
+      'fault' => ' · charger fault',
+      _ => ' · end unknown',
+    };
+
+/// A charge a device recorded itself (the dash was off): no curve, so no
+/// detail page.
+class _PastChargeRow extends StatelessWidget {
+  const _PastChargeRow(this.row, {required this.index});
+  final StoredCharge row;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final dash = context.dash;
+    final p = context.palette;
+    final t = context.type;
+    final c = row.charge;
+    final number = c.order == null ? '' : ' · charge #${c.order}';
+    final end = c.endedAt;
+    final title = switch (c.time) {
+      HistoryTime.device when end != null =>
+        chargeDateText(end.subtract(c.duration ?? Duration.zero), dash.now()),
+      HistoryTime.disagrees => 'Date unsure$number',
+      _ => 'Time unknown$number',
+    };
+    final dur = durationText(c.duration?.inMinutes);
+    final ah = c.ampHours;
+    return SizedBox(
+      key: Key('charging.history.$index'),
+      height: 76,
+      child: Row(children: [
+        Container(
+          width: 6,
+          height: 44,
+          decoration: BoxDecoration(
+            border: Border.all(color: p.charge.withValues(alpha: .5)),
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  key: Key('charging.history.$index.title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.body.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                  '${dur ?? '—'}${pastChargeNote(c.outcome)} · from charger '
+                  'history'
+                  '${row.disposition == HistoryDisposition.unresolved ? ', unmatched' : ''}',
+                  key: Key('charging.history.$index.note'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.small.copyWith(color: p.textDim)),
+            ],
+          ),
+        ),
+        Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+                ah == null
+                    ? '— Ah'
+                    : '${c.ah == HistoryAh.derived ? '~' : ''}'
+                        '${fixed(ah, 1)} Ah',
+                style: t.numberM.copyWith(color: p.charge)),
+            Text(c.endVolts == null ? '' : 'ended ${fixed(c.endVolts, 1)} V',
+                style: t.caption),
+          ],
+        ),
+        const SizedBox(width: 30),
+      ]),
+    );
+  }
+}
+
+/// Where the charger's own log lost charges (it was reset or overwritten
+/// before the dash read it): charges before this may be missing.
+class _GapRow extends StatelessWidget {
+  const _GapRow(this.gap, {required this.index});
+  final HistoryGap gap;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.type;
+    final p = context.palette;
+    return SizedBox(
+      key: Key('charging.history.$index'),
+      height: 44,
+      child: Row(children: [
+        Icon(Icons.more_vert_rounded, color: p.textFaint),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+              "Charger's log has a gap here: some earlier charges were not "
+              'kept',
+              key: Key('charging.history.$index.gap'),
+              maxLines: 2,
+              style: t.caption),
+        ),
+      ]),
     );
   }
 }
@@ -475,7 +650,8 @@ class ChargeDetailView extends StatelessWidget {
               ? 'Charging now'
               : '${displayClock.time(s.startedAt)} – ${displayClock.time(end)}'
                   '${s.startKnown ? '' : ' (start first seen)'}'
-                  '${s.endReason == EndReasons.lost ? ' · link lost at the end' : ''}',
+                  '${s.endReason == EndReasons.lost ? ' · link lost at the end' : endNote(s.endReason)}'
+                  '${deviceNote(s, log.deviceRecordFor(s.id))}',
           style: t.small.copyWith(color: open ? p.charge : p.textDim)),
       const SizedBox(height: 10),
       SizedBox(

@@ -159,11 +159,18 @@ abstract interface class BatteryEstimateStore {
 ///   counter, or the charge current counted by the pack model), times the
 ///   chemistry's charge efficiency, capped at 99 % until the charge is
 ///   known to be done.
-/// - Full: a measured SOC of 100; a stage that is past the charge
-///   (`equalize`, `balance`) or a device's own 100 % while plugged in; or,
-///   for a charge with no stages at all, the taper: the charge current at
-///   or under the chemistry's `taperC` × rated Ah while the voltage is at
-///   its `taperCellVolts`, for [taperHold].
+/// - Full: a measured SOC of 100; a charge seen on this plug-in that its
+///   device says ended `complete` (`battery.charge_outcome`) with the pack
+///   seen at the chemistry's `taperCellVolts` within [absorbedWithin] of
+///   the end, while topping (or charging, from a device without phases):
+///   the device's algorithm finishing is not by itself a full pack; or,
+///   on a cart with no device that can report charge phases
+///   ([phaseCapable] false), the taper: the charge current at or
+///   under the chemistry's `taperC` × rated Ah while the voltage is at its
+///   `taperCellVolts`, for [taperHold]. No device name or stage name is
+///   read here. A device's own estimated SOC is never "full" by itself
+///   (a charger said 100 at plug-in and through bulk on an 82 % pack,
+///   2026-12-14), so a 100 neither seeds nor fills.
 /// - Rest voltage (lead-acid): after [restAfter] off, at under [restAmps],
 ///   not charging, and not within [surfaceCharge] of a full charge, the
 ///   first voltage that is plausible (within 30 % of nominal) and holds
@@ -198,6 +205,8 @@ class BatteryEstimator {
     this.bdiWait = const Duration(seconds: 30),
     this.bdiFrozenAh = .5,
     this.taperHold = const Duration(minutes: 5),
+    this.absorbedWithin = const Duration(minutes: 30),
+    this.phaseCapable = false,
     this.saveEvery = const Duration(seconds: 30),
     this.publishEvery = const Duration(seconds: 5),
     this.maxSaveAge = const Duration(days: 14),
@@ -218,12 +227,20 @@ class BatteryEstimator {
       publishEvery,
       restSettle,
       bdiWait,
-      taperHold;
+      taperHold,
+      absorbedWithin;
+
+  /// A device on this cart can report charge phases (it will say when its
+  /// charge is done), so the taper rule is off even while it is silent.
+  final bool phaseCapable;
   final Duration maxSaveAge;
   final double restAmps, restSpread, bdiFrozenAh;
 
   static const source = 'battery.estimate';
-  static const storeVersion = 1;
+
+  /// 2: since 2026-12-14. A version-1 "full" or "charger" anchor may be
+  /// the charger's false 100 %; it is restored as `unverified`.
+  static const storeVersion = 2;
 
   final VehicleBus _bus;
   final BusWriter _writer;
@@ -254,11 +271,17 @@ class BatteryEstimator {
   bool _bdiFrozen = false;
   DateTime? _savedAt;
 
-  // The charge Ah counter's source (a new source is a new baseline), a
-  // stage seen during this charge, and since when the charge has tapered.
+  // The charge Ah counter's source (a new source is a new baseline), and
+  // since when the charge has tapered.
   String? _chargeAhSource;
-  bool _stagedCharge = false;
   DateTime? _taperSince;
+
+  // This plug-in: a charge was seen, when the pack was last seen at the
+  // absorption voltage while topping, and the time of the last charge
+  // outcome taken (each is taken once).
+  bool _chargedThisPlug = false;
+  DateTime? _absorbedAt;
+  DateTime? _outcomeTaken;
 
   /// The current estimate (null until seeded).
   double? get soc => _soc;
@@ -270,7 +293,7 @@ class BatteryEstimator {
     Keys.batteryVoltage,
     Keys.batteryState,
     Keys.batteryPlugged,
-    Keys.batteryStage,
+    Keys.batteryChargeOutcome,
     Keys.batteryChargeAh,
     Keys.batteryDeviceSocPct,
   ];
@@ -337,22 +360,20 @@ class BatteryEstimator {
     if (!s.isFresh) return;
     switch (s.key) {
       case Keys.batteryVoltage:
+        _checkAbsorbed(s);
         _onVolts(s);
       case Keys.batteryDeviceSocPct:
         _onDeviceSoc(s);
-      case Keys.batteryStage:
-        final stage = s.value;
-        if (stage != null && stage != 'idle' && _charging) {
-          _stagedCharge = true;
-        }
-        if ((stage == 'equalize' || stage == 'balance') && _plugged) {
-          _full(s.timestamp);
-        }
+      case Keys.batteryChargeOutcome:
+        _onOutcome(s);
       case Keys.batteryState:
-        if (s.value != 'charging') {
-          _stagedCharge = false;
+        if (s.value == 'charging') {
+          _chargedThisPlug = true;
+        } else {
           _taperSince = null;
         }
+      case Keys.batteryPlugged:
+        if (s.value == false) _resetPlug();
       case Keys.batteryChargeAh:
         _onChargeAh(s);
     }
@@ -383,16 +404,62 @@ class BatteryEstimator {
       _onBdi(v);
       return;
     }
-    _seed(v, role ?? 'charger');
-    if (v >= 100 && _plugged) _full(s.timestamp);
+    // A 100 never seeds and never fills: it is the charger's leftover
+    // figure (it says 100 at plug-in and through bulk), not the pack.
+    if (v < 100) _seed(v, role ?? 'charger');
+  }
+
+  /// A charge outcome (each one once, by its time): `complete`, after a
+  /// charge seen on this plug-in that took the pack to the chemistry's
+  /// absorption voltage, is a full charge. Anything else leaves the
+  /// counted estimate as it is.
+  void _onOutcome(Signal s) {
+    if (s.value == null) return;
+    final taken = _outcomeTaken;
+    if (taken != null && !s.timestamp.isAfter(taken)) return;
+    _outcomeTaken = s.timestamp;
+    final absorbed = _absorbedAt;
+    final reached = absorbed != null &&
+        !absorbed.isAfter(s.timestamp) &&
+        s.timestamp.difference(absorbed) <= absorbedWithin;
+    final full =
+        s.value == 'complete' && _plugged && _chargedThisPlug && reached;
+    _resetPlug();
+    if (full) _full(s.timestamp);
+    // The charge's final SOC, tied to its outcome (later readings, a
+    // drive away or a rest correction, are not the charge's).
+    final soc = _soc;
+    if (soc != null) {
+      _writer.put(Keys.batteryChargeEndSocPct, (soc * 10).round() / 10,
+          quality: quality, source: source, at: s.timestamp);
+    }
+  }
+
+  void _resetPlug() {
+    _chargedThisPlug = false;
+    _absorbedAt = null;
+  }
+
+  /// A fresh voltage at the chemistry's absorption level, measured while
+  /// this charge was topping (or charging, when no phase is reported).
+  void _checkAbsorbed(Signal s) {
+    final v = s.asDouble;
+    if (v == null || !_charging) return;
+    final phase = _text(Keys.batteryChargePhase);
+    if (phase != null && phase != 'topping') return;
+    if (v < pack.chemistry.taperCellVolts * pack.cells) return;
+    if (_now().difference(s.timestamp) > maxGap) return;
+    _absorbedAt = s.timestamp;
   }
 
   /// The role of a measured SOC passed through (null: the estimate).
   String? _measured;
 
-  /// Full by taper, for a charge no device gives stages for.
+  /// Full by taper, for a charge no device reports phases for (one that
+  /// does says when its charge is over).
   void _checkTaper(DateTime now) {
-    if (!_charging || _stagedCharge || _soc == null || _soc! >= 100) {
+    final phased = phaseCapable || _text(Keys.batteryChargePhase) != null;
+    if (!_charging || phased || _soc == null || _soc! >= 100) {
       _taperSince = null;
       return;
     }
@@ -419,6 +486,10 @@ class BatteryEstimator {
   void _countAmps() {
     final now = _now(), from = _countedTo, a = _amps;
     _checkTaper(now);
+    // A steady voltage sends no event, but its time moves on each reading:
+    // look at the latest on every tick (a silent sensor's does not move).
+    final v = _bus.latest(Keys.batteryVoltage);
+    if (v != null && v.isFresh) _checkAbsorbed(v);
     // The charger counts while it charges; the controller's current then
     // is only its own idle draw.
     _countedTo = a == null || _charging ? null : now;
@@ -512,8 +583,10 @@ class BatteryEstimator {
     _restFirst = null;
     final target = pack.dashFromTrue(restVoltsToTruePct(v / pack.cells));
     final soc = _soc;
-    // A BDI seed is a guess; the rest voltage replaces it.
-    _soc = soc == null || _anchor == 'controller' ? target : (soc + target) / 2;
+    // A BDI seed is a guess, and an unverified one may be wrong: the rest
+    // voltage replaces them.
+    final replace = _anchor == 'controller' || _anchor == 'unverified';
+    _soc = soc == null || replace ? target : (soc + target) / 2;
     _anchor = 'rest_voltage';
     _dirty = true;
     _publish();
@@ -557,9 +630,9 @@ class BatteryEstimator {
   void _publish() {
     final soc = _soc;
     if (soc == null) return;
-    final at = _now();
+    final when = _now();
     void put(String k, Object? v) =>
-        _writer.put(k, v, quality: quality, source: source, at: at);
+        _writer.put(k, v, quality: quality, source: source, at: when);
     put(Keys.batterySocPct, (soc * 10).round() / 10);
     put(Keys.batterySocSource, _measured ?? 'estimate');
     put(Keys.batterySocAnchor, _anchor);
@@ -575,7 +648,8 @@ class BatteryEstimator {
     } on Object {
       return;
     }
-    if (m == null || m['v'] != storeVersion) return;
+    final version = m?['v'];
+    if (m == null || (version != storeVersion && version != 1)) return;
     final at = DateTime.tryParse('${m['at']}');
     final soc = (m['soc'] as num?)?.toDouble();
     if (at == null || soc == null) return;
@@ -590,11 +664,20 @@ class BatteryEstimator {
         lostPctRated / 100 * pack.ratedAh;
     _anchor = m['anchor'] as String?;
     _lastFull = lastFull;
+    // Saved before 2026-12-14: a "full" (or a charger seed) may be the
+    // charger's false 100 %. Unverified: no surface-charge hold, and the
+    // next rest voltage replaces it instead of averaging with it.
+    if (version == 1 && (_anchor == 'full' || _anchor == 'charger')) {
+      _anchor = 'unverified';
+      _lastFull = null;
+      _dirty = true;
+    }
     _chargerAh = (m['chargerAh'] as num?)?.toDouble();
     _chargeAhSource = m['chargeAhSource'] as String?;
+    final full = _lastFull;
     _restCheck = off >= restAfter &&
-        (lastFull == null || now.difference(lastFull) >= surfaceCharge);
-    _dirty = days > 0;
+        (full == null || now.difference(full) >= surfaceCharge);
+    _dirty = _dirty || days > 0;
   }
 
   Future<void> _save() async {

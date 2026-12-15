@@ -48,6 +48,263 @@ void main() {
     }
   }
 
+  group('a completed charge keeps its final SOC (Codex probes, 12-14)', () {
+    // As the dash's estimate does when it takes an outcome: its SOC then,
+    // stamped with the outcome's time.
+    Map<String, Object?> outcome(String o, double soc) =>
+        {Keys.batteryChargeOutcome: o, Keys.batteryChargeEndSocPct: soc};
+
+    (SessionRecord, Map<String, double>) closeAfter(void Function() end) {
+      put({Keys.batteryState: 'resting'}, 0);
+      rec.tick(at(0));
+      charge(1, 50);
+      put({Keys.batterySocPct: 98.0}, 50);
+      rec.tick(at(50));
+      end();
+      for (var s = 61; s <= 90; s++) {
+        rec.tick(at(s));
+      }
+      rec.flush();
+      final closed = store.sessions(SessionTypes.charge, sim: false).first;
+      expect(closed.isOpen, isFalse);
+      expect(closed.endReason, EndReasons.complete);
+      return (closed, store.metrics(closed.id!));
+    }
+
+    test('99 % and the end at the same time, then 100 % from the estimate', () {
+      final (s, m) = closeAfter(() {
+        put({Keys.batterySocPct: 99.0, Keys.batteryState: 'resting'}, 60);
+        put(outcome('complete', 100), 60);
+        rec.tick(at(60));
+        put({Keys.batterySocPct: 100.0}, 60.3);
+        rec.tick(at(60.3));
+      });
+      expect(s.endedAt, at(60));
+      expect(m[ChargeMetrics.socEnd], 100);
+    });
+
+    test('99 % at 59 s, idle at 60 s, complete and 100 % at 65 s', () {
+      final (s, m) = closeAfter(() {
+        put({Keys.batterySocPct: 99.0}, 59);
+        rec.tick(at(59));
+        put({Keys.batteryState: 'resting'}, 60);
+        rec.tick(at(60));
+        put({...outcome('complete', 100), Keys.batterySocPct: 100.0}, 65);
+        rec.tick(at(65));
+      });
+      expect(s.endedAt, at(60));
+      expect(m[ChargeMetrics.socEnd], 100);
+    });
+
+    test('a drive away after the end is not the charge (stage, temp, SOC)', () {
+      final (s, m) = closeAfter(() {
+        put({Keys.batteryStage: 'finish', Keys.batteryTempC: 25.0}, 50);
+        rec.tick(at(50));
+        put({Keys.batteryTempC: 25.4, Keys.batterySocPct: 99.0}, 59);
+        rec.tick(at(59));
+        put({Keys.batteryState: 'resting', ...outcome('complete', 100)}, 60);
+        rec.tick(at(60));
+        put({
+          Keys.batteryStage: 'idle',
+          Keys.batterySocPct: 100.0,
+          Keys.batteryTempC: 25.5,
+        }, 65);
+        rec.tick(at(65));
+        put({Keys.batteryState: 'discharging', Keys.batterySocPct: 97.0}, 70);
+        rec.tick(at(70));
+      });
+      expect(s.endedAt, at(60));
+      expect(m[ChargeMetrics.socEnd], 100);
+      expect(m[ChargeMetrics.tempCEnd], 25.4);
+      expect(m[ChargeMetrics.tempCMax], 25.4);
+      final staged = m.entries
+          .where((e) => e.key.startsWith(ChargeMetrics.stagePrefix))
+          .fold(0.0, (a, e) => a + e.value);
+      expect(staged, closeTo(60, 1), reason: 'stages end at the end');
+    });
+
+    test("the next charge does not inherit the last one's final SOC", () {
+      put({Keys.batteryState: 'resting'}, 0);
+      rec.tick(at(0));
+      charge(1, 50);
+      put({Keys.batterySocPct: 93.0}, 59);
+      rec.tick(at(59));
+      put({Keys.batteryState: 'resting', ...outcome('complete', 93)}, 61);
+      for (var s = 61; s <= 90; s++) {
+        rec.tick(at(s));
+      }
+      // A new charge (past the resume gap) at 80 %, its outcome cleared;
+      // it stops with none.
+      put({Keys.batteryChargeOutcome: null, Keys.batterySocPct: 80.0}, 2000);
+      charge(2000, 2050);
+      put({Keys.batterySocPct: 84.0}, 2050);
+      rec.tick(at(2050));
+      put({Keys.batteryState: 'resting'}, 2060);
+      for (var s = 2060; s <= 2080; s++) {
+        rec.tick(at(s));
+      }
+      rec.flush();
+      final all = store.sessions(SessionTypes.charge, sim: false);
+      expect(all, hasLength(2));
+      final [first, second] = [...all]..sort((a, b) => a.id!.compareTo(b.id!));
+      expect(store.metrics(first.id!)[ChargeMetrics.socEnd], 93);
+      expect(second.endReason, EndReasons.stopped);
+      expect(store.metrics(second.id!)[ChargeMetrics.socEnd], 84);
+    });
+
+    test('an outcome first seen on the closing tick keeps its SOC', () {
+      put({Keys.batteryState: 'resting'}, 0);
+      rec.tick(at(0));
+      put({Keys.batterySocPct: 88.0}, 1);
+      charge(1, 50);
+      put({Keys.batteryState: 'resting'}, 60);
+      for (var s = 60; s <= 74; s++) {
+        rec.tick(at(s));
+      }
+      // Published between ticks; the close (debounce over) comes on the
+      // same tick that first sees it.
+      put(outcome('complete', 93), 75);
+      rec.tick(at(76));
+      rec.flush();
+      final closed = store.sessions(SessionTypes.charge, sim: false).first;
+      expect(closed.isOpen, isFalse);
+      expect(closed.endReason, EndReasons.complete);
+      expect(store.metrics(closed.id!)[ChargeMetrics.socEnd], 93);
+    });
+
+    // Codex's SQLite probes (12-14, 21:58): 88 % at the start, idle at
+    // 60 s, then complete with a final 93 %.
+    SessionRecord probe(DateTime outcomeAt, DateTime closeTick,
+        {bool tickWhileIdle = true}) {
+      put({Keys.batteryState: 'resting'}, 0);
+      rec.tick(at(0));
+      put({Keys.batterySocPct: 88.0}, 1);
+      charge(1, 50);
+      put({Keys.batteryState: 'resting'}, 60);
+      rec.tick(at(60));
+      if (tickWhileIdle) {
+        for (var s = 61; s <= 74; s++) {
+          rec.tick(at(s));
+        }
+      }
+      for (final e in outcome('complete', 93).entries) {
+        w.put(e.key, e.value,
+            quality: SignalQuality.live, source: 'charger.live', at: outcomeAt);
+      }
+      rec.tick(closeTick);
+      rec.flush();
+      final closed = store.latestSession(SessionTypes.charge, sim: false)!;
+      expect(closed.isOpen, isFalse);
+      expect(closed.endReason, EndReasons.complete);
+      return closed;
+    }
+
+    test('an outcome at a fractional time keeps its SOC through storage', () {
+      final s = probe(at(75).add(const Duration(microseconds: 417)), at(76));
+      expect(store.metrics(s.id!)[ChargeMetrics.socEnd], 93);
+    });
+
+    test('a reloaded session recomputes the same final SOC', () {
+      final s = probe(at(75), at(76));
+      expect(store.metrics(s.id!)[ChargeMetrics.socEnd], 93);
+      final again = store.latestSession(SessionTypes.charge, sim: false)!;
+      expect(again.outcomeAt, at(75));
+      expect(again.endSoc, 93);
+      expect(rec.summarize(again)![ChargeMetrics.socEnd], 93);
+      expect(store.metrics(s.id!)[ChargeMetrics.socEnd], 93);
+    });
+
+    test('an outcome long after the end (a late tick) keeps its SOC', () {
+      final s = probe(at(105), at(106), tickWhileIdle: false);
+      expect(store.metrics(s.id!)[ChargeMetrics.socEnd], 93);
+    });
+
+    test('a resumed charge: one history row, its new final SOC, stable', () {
+      void putAt(Map<String, Object?> v, DateTime t,
+          {SignalQuality q = SignalQuality.live}) {
+        for (final e in v.entries) {
+          w.put(e.key, e.value, quality: q, source: 'charger.live', at: t);
+        }
+      }
+
+      void charging(int from, int to, int startedAt) {
+        for (var s = from; s <= to; s++) {
+          put({
+            Keys.batteryState: 'charging',
+            Keys.batteryPlugged: true,
+            Keys.batteryCurrent: 10.0,
+            Keys.batteryVoltage: 52.0,
+            Keys.batteryChargeMinutes: (s - startedAt) ~/ 60,
+          }, s);
+          rec.tick(at(s));
+        }
+      }
+
+      put({Keys.batteryState: 'resting'}, 0);
+      rec.tick(at(0));
+      put({Keys.batterySocPct: 85.0}, 1);
+      charging(1, 59, 0);
+      putAt({Keys.batteryState: 'resting', ...outcome('interrupted', 90)},
+          at(60));
+      for (var s = 60; s <= 80; s++) {
+        rec.tick(at(s));
+      }
+      // The same charge (its counter at 2 min) again: reopened.
+      charging(120, 179, 0);
+      final reopened = store.latestSession(SessionTypes.charge, sim: false)!;
+      expect(reopened.isOpen, isTrue);
+      expect(reopened.endSoc, isNull, reason: 'cleared on reopen');
+      putAt(
+          {Keys.batteryState: 'resting', ...outcome('complete', 95)}, at(180));
+      for (var s = 180; s <= 200; s++) {
+        rec.tick(at(s));
+      }
+      rec.flush();
+      final all = store.sessions(SessionTypes.charge, sim: false);
+      expect(all, hasLength(1));
+      final one = all.single;
+      expect(one.endReason, EndReasons.complete);
+      expect(one.endSoc, 95);
+      expect(store.metrics(one.id!)[ChargeMetrics.socEnd], 95);
+      expect(rec.summarize(store.session(one.id!)!)![ChargeMetrics.socEnd], 95);
+    });
+
+    test("a final SOC from the other origin (sim) is not a live charge's", () {
+      put({Keys.batteryState: 'resting'}, 0);
+      rec.tick(at(0));
+      put({Keys.batterySocPct: 88.0}, 1);
+      charge(1, 50);
+      put({Keys.batteryState: 'resting'}, 60);
+      for (var s = 60; s <= 74; s++) {
+        rec.tick(at(s));
+      }
+      final t = at(75).add(const Duration(microseconds: 417));
+      w.put(Keys.batteryChargeOutcome, 'complete',
+          quality: SignalQuality.live, source: 'charger.live', at: t);
+      w.put(Keys.batteryChargeEndSocPct, 93.0,
+          quality: SignalQuality.sim, source: 'charger.sim', at: t);
+      rec.tick(at(76));
+      rec.flush();
+      final closed = store.latestSession(SessionTypes.charge, sim: false)!;
+      expect(closed.endReason, EndReasons.complete);
+      expect(closed.endSoc, isNull);
+      expect(store.metrics(closed.id!)[ChargeMetrics.socEnd], 88);
+    });
+
+    test('a charge a device ended below 100 % keeps its own final SOC', () {
+      final (_, m) = closeAfter(() {
+        put({Keys.batterySocPct: 93.0}, 59);
+        rec.tick(at(59));
+        put({Keys.batteryState: 'resting', ...outcome('complete', 93)}, 60);
+        rec.tick(at(60));
+        // A rest correction just after: not the charge's end.
+        put({Keys.batterySocPct: 97.0}, 66);
+        rec.tick(at(66));
+      });
+      expect(m[ChargeMetrics.socEnd], 93);
+    });
+  });
+
   test('records nothing while no session is open', () {
     put({Keys.batteryState: 'resting', Keys.batteryVoltage: 52.0}, 0);
     for (var s = 0; s < 20; s++) {
@@ -121,7 +378,7 @@ void main() {
       rec.tick(at(s));
     }
     final closed = store.sessions(SessionTypes.charge, sim: false).single;
-    expect(closed.endReason, EndReasons.complete);
+    expect(closed.endReason, EndReasons.stopped);
     final m = store.metrics(closed.id!);
     expect(m[ChargeMetrics.ahIntegrated], closeTo(10 * 595 / 3600, 0.05));
     expect(m[ChargeMetrics.ahCharger], closeTo(10 * 600 / 3600, 0.05));

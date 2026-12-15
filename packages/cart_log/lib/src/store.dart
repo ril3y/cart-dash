@@ -1,3 +1,8 @@
+import 'dart:convert';
+
+import 'package:vehicle_bus/vehicle_bus.dart';
+
+import 'history.dart';
 import 'model.dart';
 
 /// Where samples, sessions and metrics live. Synchronous: SQLite through
@@ -17,6 +22,11 @@ abstract interface class LogStore {
   /// Inserts [s] and returns it with its id.
   SessionRecord insertSession(SessionRecord s);
   void updateSession(SessionRecord s);
+
+  /// Closes the session and claims its terminal observation atomically. A
+  /// replay already claimed by another session only establishes a stop.
+  SessionRecord closeWithOutcome(SessionRecord closed, DateTime outcomeAt,
+      {double? endSoc});
 
   /// Removes a session and its metrics (a trip too short to keep). Its
   /// samples stay: they are a time span of shared signals, not owned rows.
@@ -42,6 +52,18 @@ abstract interface class LogStore {
       {required int version});
   Map<String, double> metrics(int session);
 
+  String? historyCursor(HistoryScope scope);
+  int historyIgnored(HistoryScope scope);
+  List<StoredCharge> historyRecords({HistoryScope? scope, bool? simulated});
+  List<HistoryGap> historyGaps({HistoryScope? scope, bool? simulated});
+  List<HistoryScope> pendingHistoryScopes();
+
+  /// Compare the expected cursor and commit records, links, coverage and
+  /// the next cursor together. A replay or stale reader returns false.
+  bool applyHistoryBatch(HistoryScope scope, String? expectedCursor,
+      HistoryBatch batch, DateTime now);
+  bool reconcileHistory(HistoryScope scope);
+
   /// Row counts (diagnostics).
   ({int samples, int sessions, int signals}) counts();
 
@@ -52,6 +74,7 @@ abstract interface class LogStore {
 class MemoryLogStore implements LogStore {
   final _samples = <SampleRow>[];
   final _sessions = <int, SessionRecord>{};
+  final _outcomes = <(bool, int), int>{};
   final _metrics = <int, Map<String, double>>{};
   int _nextId = 1;
   final units = <String, String?>{};
@@ -74,8 +97,23 @@ class MemoryLogStore implements LogStore {
   void updateSession(SessionRecord s) => _sessions[s.id!] = s;
 
   @override
+  SessionRecord closeWithOutcome(SessionRecord closed, DateTime outcomeAt,
+      {double? endSoc}) {
+    final key = (closed.sim, outcomeAt.microsecondsSinceEpoch);
+    final owner = _outcomes.putIfAbsent(key, () => closed.id!);
+    final result = owner == closed.id
+        ? closed.copyWith(outcomeAt: outcomeAt, endSoc: endSoc)
+        : closed.copyWith(endReason: EndReasons.stopped);
+    updateSession(result);
+    return result;
+  }
+
+  @override
   void deleteSession(int id) {
     _sessions.remove(id);
+    _history.updateAll((_, r) =>
+        r.sessionId == id ? r.classified(HistoryDisposition.unresolved) : r);
+    _outcomes.removeWhere((_, owner) => owner == id);
     _metrics.remove(id);
   }
 
@@ -133,6 +171,107 @@ class MemoryLogStore implements LogStore {
 
   @override
   Map<String, double> metrics(int session) => Map.of(_metrics[session] ?? {});
+
+  final _history = <(HistoryScope, String), StoredCharge>{};
+  final _cursors = <HistoryScope, String>{};
+  final _ignored = <HistoryScope, int>{};
+  final _gaps = <HistoryGap>[];
+
+  @override
+  String? historyCursor(HistoryScope scope) => _cursors[scope];
+
+  @override
+  int historyIgnored(HistoryScope scope) => _ignored[scope] ?? 0;
+
+  @override
+  List<StoredCharge> historyRecords({HistoryScope? scope, bool? simulated}) =>
+      sortedHistory(_history.values.toList().reversed.where((r) =>
+          (scope == null || scope == r.scope) &&
+          (simulated == null || r.scope.simulated == simulated)));
+
+  @override
+  List<HistoryGap> historyGaps({HistoryScope? scope, bool? simulated}) =>
+      _gaps.reversed
+          .where((g) =>
+              (scope == null || scope == g.scope) &&
+              (simulated == null || g.scope.simulated == simulated))
+          .toList();
+
+  @override
+  List<HistoryScope> pendingHistoryScopes() => {
+        for (final r in _history.values)
+          if (r.disposition == HistoryDisposition.pending) r.scope
+      }.toList();
+
+  @override
+  bool applyHistoryBatch(HistoryScope scope, String? expectedCursor,
+      HistoryBatch batch, DateTime now) {
+    if (_cursors[scope] != expectedCursor ||
+        expectedCursor == batch.nextCursor) {
+      return false;
+    }
+    final existing = historyRecords(scope: scope);
+    final seen = {for (final r in existing) r.charge.recordId};
+    final additions = <StoredCharge>[];
+    for (final c in batch.records) {
+      if (c.device != scope.device) {
+        throw ArgumentError('Unexpected history device ${c.device}');
+      }
+      if (!seen.add(c.recordId)) continue;
+      // Validate and snapshot the raw JSON before mutating any store state.
+      final raw = jsonDecode(jsonEncode(c.raw),
+          reviver: (_, value) => switch (value) {
+                final Map<String, dynamic> m =>
+                  Map<String, Object?>.unmodifiable(m),
+                final List<dynamic> l => List<Object?>.unmodifiable(l),
+                _ => value,
+              }) as Map<String, Object?>;
+      final charge = PastCharge(
+          device: c.device,
+          recordId: c.recordId,
+          order: c.order,
+          outcome: c.outcome,
+          endedAt: c.endedAt,
+          time: c.time,
+          duration: c.duration,
+          ampHours: c.ampHours,
+          ah: c.ah,
+          startVolts: c.startVolts,
+          endVolts: c.endVolts,
+          reason: c.reason,
+          raw: raw);
+      additions.add(StoredCharge(
+          scope: scope,
+          charge: charge,
+          importedAt: now,
+          coverage: batch.coverage,
+          disposition: HistoryDisposition.unresolved));
+    }
+    final changes = planHistory(this, scope, existing, additions);
+    if (batch.coverage == HistoryCoverage.gap) {
+      final prior = _history.values.where((r) => r.scope == scope).lastOrNull;
+      _gaps.add(HistoryGap(
+          scope: scope,
+          detectedAt: now,
+          afterCursor: expectedCursor,
+          afterRecordId: prior?.charge.recordId));
+    }
+    for (final row in changes) {
+      _history[(scope, row.charge.recordId)] = row;
+    }
+    _cursors[scope] = batch.nextCursor;
+    _ignored[scope] = historyIgnored(scope) + batch.ignored;
+    return true;
+  }
+
+  @override
+  bool reconcileHistory(HistoryScope scope) {
+    final changes = planHistory(this, scope, historyRecords(scope: scope), []);
+    for (final row in changes) {
+      _history[(scope, row.charge.recordId)] = row;
+    }
+    return changes.isNotEmpty;
+  }
 
   @override
   ({int samples, int sessions, int signals}) counts() => (

@@ -60,15 +60,14 @@ abstract interface class SessionDetector {
 /// charge: a charger, a BMS, a shunt, or a controller that measures the
 /// current going in.
 ///
-/// - **Opens** when `battery.state` is (fresh) `charging` and a charger is
-///   not reported unplugged (`battery.plugged` false). Started at the
+/// - **Opens** on fresh charging state or a charging/topping phase unless
+///   the charger is reported unplugged (`battery.plugged` false). Started at the
 ///   device's own count when the head unit arrives mid-charge
 ///   (`battery.charge_minutes`: start = now − minutes, as charger-kit's
 ///   `ChargeCycle`), else when first seen.
-/// - **Closes** once it is not charging any more: complete, or unplugged
-///   when `battery.plugged` says so, after [closeDebounce] so one odd
-///   reading doesn't end a charge; the end is when it was first seen not
-///   charging.
+/// - **Closes** after [closeDebounce] at the first inactive observation.
+///   AC loss takes precedence. Otherwise the terminal outcome determines
+///   the reason, with [EndReasons.stopped] when the outcome is unknown.
 /// - **Link lost** (no fresh state, e.g. a BLE blip, or the charger losing
 ///   power when unplugged): the session stays open for [lostGrace],
 ///   then closes at the last time it was seen (`lost`). If the same charge
@@ -80,7 +79,16 @@ abstract interface class SessionDetector {
 ///   first fresh status when it is still charging, it was last seen
 ///   within [resumeGap] and the device's implied start agrees within
 ///   [startTolerance]; otherwise it is closed where it was last seen and, if
-///   charging, a new one opens.
+///   charging, a new one opens. A first status that is not charging closes
+///   it at once only when the charger says unplugged. Plugged in but idle
+///   (between finishing pulses?) waits [closeDebounce] for an outcome; no
+///   plug state at all (the controller is up before the charger's BLE, and
+///   says idle) waits [restartGrace] for the charger, then `lost`. Charging
+///   meanwhile resumes it, so no false "complete" is ever posted
+///   (2026-12-14: a reinstall mid-bulk logged a 1-minute "complete"
+///   charge). The wait runs out even if the status goes quiet, and a
+///   session left open with no fresh status at all since start-up is
+///   closed as `lost` after [restartGrace].
 /// - A charge whose implied start jumps later than the open one's (a new
 ///   charge began while the head unit was away) replaces it. One whose
 ///   count says it began earlier than the open one by more than
@@ -98,6 +106,7 @@ class ChargeDetector implements SessionDetector {
     this.lostGrace = const Duration(minutes: 5),
     this.resumeGap = const Duration(minutes: 30),
     this.startTolerance = const Duration(minutes: 5),
+    this.restartGrace = const Duration(minutes: 2),
     this.saveEvery = const Duration(seconds: 30),
   });
 
@@ -106,6 +115,10 @@ class ChargeDetector implements SessionDetector {
   final Duration lostGrace;
   final Duration resumeGap;
   final Duration startTolerance;
+
+  /// After a restart, how long a session left open waits for a charger's
+  /// plug state before a not-charging status may close it.
+  final Duration restartGrace;
 
   /// How often the open session's last-seen time is written.
   final Duration saveEvery;
@@ -120,6 +133,8 @@ class ChargeDetector implements SessionDetector {
         Keys.batteryState,
         Keys.batteryPlugged,
         Keys.batteryStage,
+        Keys.batteryChargePhase,
+        Keys.batteryChargeOutcome,
         Keys.batteryChargeAh,
         Keys.batterySocPct,
         Keys.batteryTempC,
@@ -128,6 +143,9 @@ class ChargeDetector implements SessionDetector {
 
   SessionRecord? _current;
 
+  /// The latest `battery.charge_end_soc_pct`, read with the outcome.
+  Signal? _terminal;
+
   /// Which store rows (sim or real) were loaded; null = none yet.
   bool? _loadedSim;
 
@@ -135,11 +153,18 @@ class ChargeDetector implements SessionDetector {
   /// check.
   bool _check = false;
 
+  /// A session left open by the last run, waiting (since then) for the
+  /// charger to say whether it is still charging.
+  DateTime? _restartWaitSince;
+  String? _restartWaitKind;
+
+  /// Since when no fresh status has come at all (start-up).
+  DateTime? _quietSince;
+
   /// A fresh "not charging" was seen since start-up, so a charge that
   /// starts now is seen from its real start.
   bool _sawIdle = false;
   DateTime? _pendingSince;
-  String? _pendingReason;
   DateTime? _savedAt;
 
   @override
@@ -170,14 +195,51 @@ class ChargeDetector implements SessionDetector {
   @override
   List<SessionEvent> update(BusRead read, DateTime now) {
     final events = <SessionEvent>[];
-    final c = read(Keys.batteryState);
-    final fresh = c != null && c.isFresh && c.asString != null;
-    if (!fresh) {
+    final state = read(Keys.batteryState);
+    final plugSig = read(Keys.batteryPlugged);
+    final phase = read(Keys.batteryChargePhase);
+    final phaseAge = phase == null ? null : now.difference(phase.timestamp);
+    final freshPhase = phase != null &&
+        phase.isFresh &&
+        phaseAge != null &&
+        !phaseAge.isNegative &&
+        phaseAge <= Keys.spec(Keys.batteryChargePhase)!.maxAge!;
+    final runningPhase =
+        freshPhase && (phase.value == 'charging' || phase.value == 'topping');
+    final c = state != null && state.isFresh && state.asString != null
+        ? state
+        : freshPhase
+            ? phase
+            : plugSig != null && plugSig.isFresh && plugSig.asBool == false
+                ? plugSig
+                : null;
+    if (c == null) {
       final open = _current;
       if (open != null &&
           !_check &&
           now.difference(open.lastSeenAt) > lostGrace) {
         _close(open.lastSeenAt, EndReasons.lost, events);
+      } else if (open != null && _check) {
+        // A restart wait still runs out when the status goes quiet.
+        final since = _restartWaitSince;
+        if (since != null && now.difference(since) >= restartGrace) {
+          _close(open.lastSeenAt, EndReasons.lost, events);
+        }
+      } else if (_loadedSim == null) {
+        // No fresh status at all since start-up: a session the last run
+        // left open is not left open for good. Lost, at last seen (a
+        // charge that shows up again within resumeGap is reopened).
+        final since = _quietSince ??= now;
+        if (now.difference(since) >= restartGrace) {
+          for (final sim in [false, true]) {
+            final stored = store.openSession(type, sim: sim);
+            if (stored == null) continue;
+            final closed = stored.copyWith(
+                endedAt: stored.lastSeenAt, endReason: EndReasons.lost);
+            store.updateSession(closed);
+            events.add(SessionClosed(closed));
+          }
+        }
       }
       return events;
     }
@@ -189,24 +251,78 @@ class ChargeDetector implements SessionDetector {
       return s != null && s.isFresh ? s.asDouble : null;
     }
 
-    final plugSig = read(Keys.batteryPlugged);
-    final ac = plugSig != null && plugSig.isFresh ? plugSig.asBool : null;
-    final charging = c.value == 'charging';
-    final active = charging && (ac ?? true);
+    final ac = plugSig != null &&
+            plugSig.isFresh &&
+            (plugSig.quality == SignalQuality.sim) == sim
+        ? plugSig.asBool
+        : null;
+    final charging = state == c && c.value == 'charging';
+    final samePhase = freshPhase && (phase.quality == SignalQuality.sim) == sim;
+    final observed = read(Keys.batteryChargeOutcome);
+    _terminal = read(Keys.batteryChargeEndSocPct);
+    final openStart = _current?.startedAt;
+    final outcome = observed != null &&
+            observed.isFresh &&
+            (observed.quality == SignalQuality.sim) == sim &&
+            openStart != null &&
+            !observed.timestamp.isBefore(openStart) &&
+            !observed.timestamp.isAfter(now) &&
+            const {'complete', 'interrupted', 'fault', 'unknown'}
+                .contains(observed.value)
+        ? observed
+        : null;
+    // Post-charge maintenance can follow a terminal event. Without an
+    // outcome it holds an existing episode through a quiet current sample.
+    final maintaining = samePhase && phase.value == 'maintaining';
+    final active = (ac ?? true) &&
+        (charging ||
+            (samePhase && runningPhase) ||
+            (maintaining && _current != null && outcome == null));
     final minutes = sim ? null : freshNum(Keys.batteryChargeMinutes);
     final implied = active && minutes != null && minutes >= 0
         ? now.subtract(Duration(seconds: (minutes * 60).round()))
         : null;
-    final endReason = ac == false ? EndReasons.unplugged : EndReasons.complete;
+    final endReason = ac == false
+        ? EndReasons.unplugged
+        : switch (outcome?.value) {
+            'complete' => EndReasons.complete,
+            'interrupted' => EndReasons.interrupted,
+            'fault' => EndReasons.fault,
+            _ => EndReasons.stopped,
+          };
 
     // A session left open by the last run: same charge, or over?
     var open = _current;
+    if (open != null && _check && !active && (ac ?? true)) {
+      // Not yet evidence the charge is over. No plug state at all (the
+      // controller is up before the charger's BLE, saying idle): wait
+      // restartGrace for the charger, then lost. A charger saying plugged
+      // in but not charging may be between finishing pulses: the usual
+      // closeDebounce, then use the available terminal evidence. Either way it ends where it was last
+      // seen, and charging in the meantime resumes it.
+      final missing = ac == null && outcome == null;
+      final kind = missing ? 'no charger' : 'idle';
+      if (_restartWaitKind != kind || now.isBefore(_restartWaitSince!)) {
+        _restartWaitKind = kind;
+        _restartWaitSince = now;
+      }
+      final wait = missing ? restartGrace : closeDebounce;
+      if (now.difference(_restartWaitSince!) >= wait) {
+        _close(open.lastSeenAt, missing ? EndReasons.lost : endReason, events,
+            outcomeAt: outcome?.timestamp);
+      }
+      return events;
+    }
     if (open != null && _check) {
       _check = false;
+      _restartWaitSince = null;
+      _restartWaitKind = null;
       if (!active) {
+        // The charger says unplugged: over at once.
         _close(open.lastSeenAt, endReason, events);
         open = null;
-      } else if (now.difference(open.lastSeenAt) <= resumeGap &&
+      } else if (!now.isBefore(open.lastSeenAt) &&
+          now.difference(open.lastSeenAt) <= resumeGap &&
           _sameStart(open, implied)) {
         events.add(SessionResumed(open));
       } else {
@@ -227,6 +343,7 @@ class ChargeDetector implements SessionDetector {
       if (last != null &&
           !last.isOpen &&
           (last.endReason == EndReasons.lost || implied != null) &&
+          !now.isBefore(last.lastSeenAt) &&
           now.difference(last.lastSeenAt) <= resumeGap &&
           _sameStart(last, implied)) {
         _current = last.copyWith(reopen: true, lastSeenAt: now);
@@ -253,15 +370,25 @@ class ChargeDetector implements SessionDetector {
     }
 
     if (!active) {
-      _pendingSince ??= now;
-      _pendingReason = endReason;
+      if (_pendingSince == null || now.isBefore(_pendingSince!)) {
+        _pendingSince = now;
+      }
       if (now.difference(_pendingSince!) >= closeDebounce) {
-        _close(_pendingSince!, _pendingReason!, events);
+        // Ended at the earlier of: when its device says it did (the
+        // outcome's time), and when it was first seen not charging.
+        final outcomeAt = ac == false ? null : outcome?.timestamp;
+        final pending = _pendingSince!;
+        _close(
+            outcomeAt != null && outcomeAt.isBefore(pending)
+                ? outcomeAt
+                : pending,
+            endReason,
+            events,
+            outcomeAt: outcomeAt);
       }
       return events;
     }
     _pendingSince = null;
-    _pendingReason = null;
 
     if (implied != null &&
         open.startKnown &&
@@ -314,15 +441,31 @@ class ChargeDetector implements SessionDetector {
     _check = _current != null;
   }
 
-  void _close(DateTime end, String reason, List<SessionEvent> events) {
+  void _close(DateTime end, String reason, List<SessionEvent> events,
+      {DateTime? outcomeAt}) {
     final open = _current!;
     final at = end.isBefore(open.startedAt) ? open.startedAt : end;
-    final closed = open.copyWith(endedAt: at, endReason: reason);
-    store.updateSession(closed);
+    var closed = open.copyWith(endedAt: at, endReason: reason);
+    if (outcomeAt == null) {
+      store.updateSession(closed);
+    } else {
+      // The dash's SOC as this outcome left it: from the same origin (live
+      // or sim) and published with exactly the outcome's time (in memory:
+      // to the microsecond).
+      final t = _terminal;
+      closed = store.closeWithOutcome(closed, outcomeAt,
+          endSoc: t != null &&
+                  t.isFresh &&
+                  (t.quality == SignalQuality.sim) == closed.sim &&
+                  t.timestamp.isAtSameMomentAs(outcomeAt)
+              ? t.asDouble
+              : null);
+    }
     _current = null;
     _pendingSince = null;
-    _pendingReason = null;
     _check = false;
+    _restartWaitSince = null;
+    _restartWaitKind = null;
     events.add(SessionClosed(closed));
   }
 }

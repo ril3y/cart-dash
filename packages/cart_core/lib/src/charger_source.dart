@@ -5,6 +5,7 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'charger_command_link.dart';
 import 'confirmed_intent.dart';
+import 'lester_history.dart';
 import 'source_mode.dart';
 
 /// Dash label for a charger status: `idle`, `bulk`, `absorb`, `finish`,
@@ -28,7 +29,7 @@ String chargerStage(ChargerStatus s) {
 /// `ClockSyncPolicy`) and sends a charger command only from [send], which
 /// only `ChargerCommandGate` calls (live mode, after a confirmed intent and
 /// every gate check). This is cart_core's one charger write path.
-class ChargerBusSource implements ChargerCommandLink {
+class ChargerBusSource implements ChargerCommandLink, LesterHistoryLink {
   ChargerBusSource({
     required ChargerTransport transport,
     required BusWriter writer,
@@ -90,6 +91,8 @@ class ChargerBusSource implements ChargerCommandLink {
   Future<void> release() async {
     if (_released) return;
     _released = true;
+    _charging = null;
+    _wasReady = false;
     if (!_started) return;
     await _session.stop();
     _writer.markStale(namespace: Namespace.charger);
@@ -99,6 +102,41 @@ class ChargerBusSource implements ChargerCommandLink {
 
   @override
   bool get ready => !_released && _session.state.isReady;
+
+  // ---- history read path (read-only; checked by no_command_surface_test)
+  // LesterHistoryLink: the cycle count and history records, nothing else,
+  // at low priority behind the status poll.
+
+  @override
+  String? get serial => _session.info?.serialNumber;
+
+  @override
+  bool? get charging => _charging;
+
+  @override
+  int get chargesEnded => _chargesEnded;
+
+  /// Charging, by a status read on the current connection (null: none yet).
+  bool? _charging;
+  bool _wasReady = false;
+  int _chargesEnded = 0;
+
+  @override
+  double? get maxChargeAmps => _session.info?.maxCurrent?.toDouble();
+
+  @override
+  Future<int> totalCycles() =>
+      _history((c) => c.getStatusInt(StatusField.totalChargeCycles));
+
+  @override
+  Future<HistoryRecord> record(int index) =>
+      _history((c) => c.historyRecord(index));
+
+  Future<T> _history<T>(Future<T> Function(ChargerClient c) read) {
+    if (_released) return Future.error(StateError('charger released'));
+    return _session.withClient(read, lowPriority: true);
+  }
+  // ---- end of the history read path
 
   /// The one charger write path: Start → `startCharge`, Stop →
   /// `stopCharge`, through the session (throws when not connected) and the
@@ -137,6 +175,9 @@ class ChargerBusSource implements ChargerCommandLink {
 
   void _onState(SessionState s) {
     if (_released) return;
+    // A status from before this connection says nothing about now.
+    if (s.phase != SessionPhase.ready || !_wasReady) _charging = null;
+    _wasReady = s.phase == SessionPhase.ready;
     _put(Keys.chargerLink, s.phase.name);
     if (s.phase == SessionPhase.reconnecting) {
       _writer.markStale(source: source);
@@ -145,6 +186,8 @@ class ChargerBusSource implements ChargerCommandLink {
 
   void _onStatus(ChargerStatus s) {
     if (_released) return;
+    if ((_charging ?? false) && !s.charging) _chargesEnded++;
+    _charging = s.charging;
     final at = _now();
     _put(Keys.chargerCharging, s.charging, at: at);
     _put(Keys.chargerPhase, s.chargePhase, at: at);

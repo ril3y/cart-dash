@@ -48,8 +48,8 @@ void main() {
       expect(chargeCountdownLine('absorb', 175, soc: 99.6), 'Topping off',
           reason: 'shows as 100 %');
       expect(chargeCountdownLine('balance', 175, soc: 100), 'Balancing');
-      expect(chargeCountdownLine('absorb', 175, soc: 99),
-          startsWith('Full in '));
+      expect(
+          chargeCountdownLine('absorb', 175, soc: 99), startsWith('Full in '));
     });
 
     test('stage word: capitalised, empty stays empty', () {

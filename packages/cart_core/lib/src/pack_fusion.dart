@@ -14,6 +14,47 @@ enum PackRole { bms, shunt, charger, controller }
 /// voltage curve or a count (a charger, the controller's BDI).
 enum SocKind { measured, estimated }
 
+/// Where a device measures the pack: at its terminals (a BMS, a shunt), at
+/// a charger's output, or at a controller's input. Accessories and cabling
+/// sit between them, so a current at one is not the pack's at another.
+enum MeasurementPoint { packTerminals, chargerOutput, controllerInput, unknown }
+
+/// What phase a charge is in, in words that fit any charger or BMS. The
+/// device's own stage name goes in [PackReading.stage], for display only.
+enum ChargePhase {
+  idle,
+
+  /// The main charge (bulk, constant current).
+  charging,
+
+  /// Absorption or finishing (constant voltage, pulses, top balancing).
+  topping,
+
+  /// After a completed charge: float, equalize, balance.
+  maintaining,
+}
+
+/// How a charge ended, by the device that ran it. [complete] means the
+/// device's own algorithm finished; whether the pack is full is the
+/// estimate's call, from the chemistry.
+enum ChargeOutcome { complete, interrupted, fault, unknown }
+
+/// The fields a [PackReading] can carry: what an adapter [PackAdapter.
+/// supports] (whether or not it is connected now) and the time of each.
+enum PackField {
+  voltage,
+  current,
+  charging,
+  plugged,
+  stage,
+  phase,
+  outcome,
+  chargeAh,
+  chargeMinutes,
+  soc,
+  temp,
+}
+
 /// One device's view of the pack, in the dash's units and its one sign
 /// convention (docs/specs/2026-10-27-pack-data-model.md). Every field is
 /// optional: absent means the device does not say, never zero.
@@ -33,10 +74,34 @@ class PackReading {
     this.socKind = SocKind.estimated,
     this.tempsC = const [],
     this.cellsV = const [],
+    this.phase,
+    this.outcome,
+    this.outcomeAt,
+    this.packId = mainPack,
+    this.point = MeasurementPoint.unknown,
+    this.fieldAt = const {},
   });
+
+  /// The one traction pack a cart has today. Readings for another pack
+  /// are ignored until aggregation is designed.
+  static const mainPack = 'main';
 
   /// When it was measured (the newest input behind it).
   final DateTime at;
+
+  /// When each field was measured, where it differs from [at] (a device
+  /// whose values arrive separately): a voltage update must not make an
+  /// older current look new.
+  final Map<PackField, DateTime> fieldAt;
+
+  /// When [field] was measured.
+  DateTime timeOf(PackField field) => fieldAt[field] ?? at;
+
+  /// Which pack this is ([mainPack]).
+  final String packId;
+
+  /// Where the device measures it.
+  final MeasurementPoint point;
 
   /// The bus source of the device (`excar.live`, `charger.sim`, `bms.jbd`):
   /// provenance for every fused value.
@@ -57,9 +122,17 @@ class PackReading {
   /// A charger is connected.
   final bool? plugged;
 
-  /// Charge stage (`bulk`, `absorb`, `finish`, `equalize`, `balance`,
-  /// `idle`, ...).
+  /// The device's own name for its charge stage: for display and
+  /// diagnostics only, never for decisions (use [phase], [outcome]).
   final String? stage;
+
+  /// The charge phase, in device-neutral terms.
+  final ChargePhase? phase;
+
+  /// How the last charge on this plug-in ended, and when ([outcomeAt]).
+  /// Null while one runs, or when the device cannot tell.
+  final ChargeOutcome? outcome;
+  final DateTime? outcomeAt;
 
   /// Ah into the pack this charge, by the device's own counter.
   final double? chargeAh;
@@ -80,6 +153,10 @@ class PackReading {
 abstract interface class PackAdapter {
   PackRole get role;
 
+  /// The fields this device can report, connected or not (what a cart
+  /// with it is capable of; [read] says what it has now).
+  Set<PackField> get supports;
+
   /// The bus keys [read] looks at (the fusion re-runs when they change).
   List<String> get inputs;
 
@@ -96,10 +173,34 @@ abstract interface class PackAdapter {
 /// package): the driver [push]es readings, the fusion takes the newest one
 /// that is no older than [maxAge].
 class PushedPackAdapter implements PackAdapter {
-  PushedPackAdapter(this.role, {this.maxAge = const Duration(seconds: 10)});
+  PushedPackAdapter(this.role,
+      {Set<PackField>? supports, this.maxAge = const Duration(seconds: 10)})
+      : supports = supports ?? _typical[role]!;
+
+  /// What a device of each kind usually reports; a driver that reports
+  /// more (or less) says so.
+  static const _typical = {
+    PackRole.bms: {
+      PackField.voltage,
+      PackField.current,
+      PackField.soc,
+      PackField.temp,
+    },
+    PackRole.shunt: {PackField.voltage, PackField.current, PackField.soc},
+    PackRole.charger: {
+      PackField.voltage,
+      PackField.current,
+      PackField.charging,
+      PackField.plugged,
+    },
+    PackRole.controller: {PackField.voltage, PackField.current},
+  };
 
   @override
   final PackRole role;
+
+  @override
+  final Set<PackField> supports;
   final Duration maxAge;
   PackReading? _last;
 
@@ -135,9 +236,15 @@ class PushedPackAdapter implements PackAdapter {
             current: r.current,
             plugged: r.plugged,
             stage: r.stage,
+            phase: r.phase,
+            outcome: r.outcome,
+            outcomeAt: r.outcomeAt,
             chargeAh: r.chargeAh,
             chargeMinutes: r.chargeMinutes,
-            tempsC: r.tempsC);
+            tempsC: r.tempsC,
+            packId: r.packId,
+            point: r.point,
+            fieldAt: r.fieldAt);
   }
 }
 
@@ -217,6 +324,14 @@ class PackFusion {
   List<PackReading> _stale = const [];
   String? _state;
   DateTime? _overSince, _underSince, _countedTo;
+
+  /// When the current `charging` state began (a charge episode, whatever
+  /// device sees it).
+  DateTime? _chargingSince;
+
+  /// The latest time a charge was seen running (an active phase, or the
+  /// start of a `charging` state). Never goes back.
+  DateTime? _episodeAt;
   double _countedAh = 0;
 
   /// The latest reading of each device kind (diagnostics, tests).
@@ -259,7 +374,7 @@ class PackFusion {
     final ranked = <(int, PackRole, PackReading)>[];
     for (final a in adapters) {
       final r = a.read(_bus.latest, now);
-      if (r == null) continue;
+      if (r == null || r.packId != PackReading.mainPack) continue;
       _readings[a.role] = r;
       ranked.add((_rank(a.role, r), a.role, r));
     }
@@ -269,7 +384,8 @@ class PackFusion {
       for (final a in [
         ...adapters
       ]..sort((x, y) => (ranks[y.role] ?? 0).compareTo(ranks[x.role] ?? 0)))
-        if (a.lastKnown(_bus.latest) case final r?) r
+        if (a.lastKnown(_bus.latest) case final r?)
+          if (r.packId == PackReading.mainPack) r
     ];
     _stale = stale;
 
@@ -287,6 +403,7 @@ class PackFusion {
     _put(Keys.batteryCurrent, amps);
     _put(Keys.batteryPlugged, pick((r) => r.plugged));
     _put(Keys.batteryStage, pick((r) => r.stage));
+    _put(Keys.batteryChargePhase, pick((r) => r.phase?.name));
     _put(Keys.batteryChargeMinutes, pick((r) => r.chargeMinutes));
     _put(
         Keys.batteryTempC,
@@ -295,6 +412,7 @@ class PackFusion {
             : r.tempsC.reduce((a, b) => a > b ? a : b)));
 
     _decideState(amps, pick((r) => r.charging), now);
+    _putOutcome(ranked);
     final counter = pick((r) => r.chargeAh);
     if (counter != null) {
       _put(Keys.batteryChargeAh, counter);
@@ -337,6 +455,7 @@ class PackFusion {
           Keys.batteryCurrent => r.current,
           Keys.batteryPlugged => r.plugged,
           Keys.batteryStage => r.stage,
+          Keys.batteryChargePhase => r.phase?.name,
           Keys.batteryChargeAh => r.chargeAh,
           Keys.batteryChargeMinutes => r.chargeMinutes,
           Keys.batteryTempC =>
@@ -369,7 +488,7 @@ class PackFusion {
       if (_overSince != null &&
           countFrom != null &&
           a > 0 &&
-          now.difference(r.at) <= maxStep) {
+          now.difference(r.timeOf(PackField.current)) <= maxStep) {
         final dt = now.difference(countFrom);
         if (dt > Duration.zero && dt <= maxStep) {
           _countedAh += a * dt.inMicroseconds / Duration.microsecondsPerHour;
@@ -425,9 +544,17 @@ class PackFusion {
       _put(Keys.batteryState, null);
       return;
     }
+    if (next == PackStates.charging && was != PackStates.charging) {
+      _chargingSince =
+          from.timeOf(amps != null ? PackField.current : PackField.charging);
+    } else if (next != PackStates.charging) {
+      _chargingSince = null;
+    }
     _state = next;
     _writer.put(Keys.batteryState, next,
-        quality: from.quality, source: from.source, at: from.at);
+        quality: from.quality,
+        source: from.source,
+        at: from.timeOf(amps != null ? PackField.current : PackField.charging));
   }
 
   /// Publishes [v] with its device's source, quality and time. With no
@@ -440,8 +567,11 @@ class PackFusion {
       final old = _lastKnown(key);
       if (old != null) {
         final (r, value) = old;
+        final field = _fields[key];
         _writer.put(key, value,
-            quality: SignalQuality.stale, source: r.source, at: r.at);
+            quality: SignalQuality.stale,
+            source: r.source,
+            at: field == null ? r.at : r.timeOf(field));
       } else if (last != null && (last.isFresh || last.value != null)) {
         _writer.publish(Signal(
             key: key,
@@ -454,6 +584,77 @@ class PackFusion {
       return;
     }
     final (r, value) = v;
-    _writer.put(key, value, quality: r.quality, source: r.source, at: r.at);
+    final field = _fields[key];
+    _writer.put(key, value,
+        quality: r.quality,
+        source: r.source,
+        at: field == null ? r.at : r.timeOf(field));
   }
+
+  /// `battery.charge_outcome`: how the latest charge episode ended, or
+  /// null while one runs (or one ran and no device said how it ended).
+  /// The episode boundary is the latest time a device reported an active
+  /// phase (charging, topping) or `battery.state` turned `charging` (a
+  /// device with no phases: a BMS, a shunt); it is kept through idle and
+  /// source loss. Only an outcome after it counts: the newest any device
+  /// reports, at the time the charge ended; a past event, it is kept when
+  /// its device goes quiet. `maintaining` comes after a charge and never
+  /// holds an outcome back.
+  void _putOutcome(List<(int, PackRole, PackReading)> ranked) {
+    // The latest sign of a charge running, kept through idle and source
+    // loss: an outcome from before it belongs to an earlier charge.
+    PackReading? runner;
+    void seen(DateTime at, PackReading? r) {
+      final e = _episodeAt;
+      if (e == null || at.isAfter(e)) {
+        _episodeAt = at;
+        runner = r ?? runner;
+      }
+    }
+
+    for (final (_, _, r) in ranked) {
+      final p = r.phase;
+      if (p == ChargePhase.charging || p == ChargePhase.topping) {
+        seen(r.timeOf(PackField.phase), r);
+      }
+    }
+    final since = _chargingSince;
+    if (since != null) seen(since, null);
+    final boundary = _episodeAt;
+
+    PackReading? best;
+    for (final (_, _, r) in ranked) {
+      final at = r.outcomeAt;
+      if (r.outcome == null || at == null) continue;
+      if (boundary != null && !at.isAfter(boundary)) continue;
+      if (best == null || at.isAfter(best.outcomeAt!)) best = r;
+    }
+    if (best != null) {
+      _writer.put(Keys.batteryChargeOutcome, best.outcome!.name,
+          quality: best.quality, source: best.source, at: best.outcomeAt!);
+      return;
+    }
+    final last = _bus.latest(Keys.batteryChargeOutcome);
+    if (boundary == null || last == null || last.value == null) return;
+    if (last.timestamp.isAfter(boundary)) return;
+    final r = runner ?? ranked.firstOrNull?.$3;
+    _writer.put(Keys.batteryChargeOutcome, null,
+        quality: r?.quality ?? last.quality,
+        source: r?.source ?? last.source,
+        at: boundary);
+  }
+
+  static const _fields = {
+    Keys.batteryVoltage: PackField.voltage,
+    Keys.batteryCurrent: PackField.current,
+    Keys.batteryPlugged: PackField.plugged,
+    Keys.batteryStage: PackField.stage,
+    Keys.batteryChargePhase: PackField.phase,
+    Keys.batteryChargeAh: PackField.chargeAh,
+    Keys.batteryChargeMinutes: PackField.chargeMinutes,
+    Keys.batteryTempC: PackField.temp,
+    Keys.batteryDeviceSocPct: PackField.soc,
+    Keys.batteryDeviceSocKind: PackField.soc,
+    Keys.batteryDeviceSocRole: PackField.soc,
+  };
 }

@@ -87,12 +87,109 @@ class SessionLog extends ChangeNotifier {
 
   AppLifecycleListener? _lifecycle;
 
-  /// Follows [bus] (again after a source switch). Also saves when the app
-  /// is hidden or paused (the OS may kill it without a dispose).
-  void attach(VehicleBus bus) {
+  /// Follows [bus] (again after a source switch), and imports the charges
+  /// [history]'s devices recorded while the dash was off. Also saves when
+  /// the app is hidden or paused (the OS may kill it without a dispose).
+  void attach(VehicleBus bus, {List<ChargeHistorySource> history = const []}) {
     recorder.attach(bus);
     _lifecycle ??=
         AppLifecycleListener(onHide: save, onPause: save, onDetach: save);
+    _attachHistory(history);
+  }
+
+  /// How often the history import looks for a newly connected device.
+  static const historyEvery = Duration(seconds: 5);
+
+  HistorySync? _history;
+  StreamSubscription<void>? _historySub;
+  Timer? _historyTimer;
+  List<ChargeHistorySource> _historySources = const [];
+
+  void _attachHistory(List<ChargeHistorySource> sources) {
+    if (_sameSources(sources)) return;
+    _stopHistory();
+    _historySources = List.of(sources);
+    if (sources.isEmpty) return;
+    final sync = _history =
+        HistorySync(store, _historySources, log: (m) => debugPrint(m));
+    _historySub = sync.changes.listen((_) {
+      if (!_disposed) notifyListeners();
+    });
+    _historyTimer = Timer.periodic(historyEvery, (_) => tickHistory());
+  }
+
+  bool _sameSources(List<ChargeHistorySource> s) =>
+      s.length == _historySources.length &&
+      [for (var i = 0; i < s.length; i++) identical(s[i], _historySources[i])]
+          .every((x) => x);
+
+  void _stopHistory() {
+    _historyTimer?.cancel();
+    _historyTimer = null;
+    unawaited(_historySub?.cancel());
+    _historySub = null;
+    final h = _history;
+    _history = null;
+    if (h != null) unawaited(h.dispose());
+  }
+
+  /// One history import step (the timer's; tests call it directly).
+  Future<void> tickHistory() async {
+    final h = _history;
+    if (h == null || _disposed) return;
+    try {
+      await h.tick(_now());
+    } on Object catch (e) {
+      debugPrint('cart_log: history import failed: $e');
+    }
+  }
+
+  /// What a device's own history says about charge [sessionId] (the dash
+  /// recorded it too): linked (the same charge) or partial (the dash saw
+  /// part of it). Null when none.
+  StoredCharge? deviceRecordFor(int? sessionId) {
+    if (sessionId == null) return null;
+    try {
+      for (final r in store.historyRecords(simulated: false)) {
+        if (r.sessionId == sessionId &&
+            (r.disposition == HistoryDisposition.linked ||
+                r.disposition == HistoryDisposition.partial)) {
+          return r;
+        }
+      }
+    } on Object catch (e) {
+      debugPrint('cart_log: history read failed: $e');
+    }
+    return null;
+  }
+
+  /// Where a device's history lost records (reset, overwritten), newest
+  /// first, live only.
+  List<HistoryGap> historyGaps() {
+    try {
+      return store.historyGaps(simulated: false);
+    } on Object catch (e) {
+      debugPrint('cart_log: history read failed: $e');
+      return const [];
+    }
+  }
+
+  /// Charges the cart's devices recorded themselves (newest first), live
+  /// only: missed ones, and unresolved ones (could not be matched for
+  /// sure). Linked or partial ones belong to a charge the dash recorded and
+  /// are not shown again; pending ones wait for the open charge to end.
+  List<StoredCharge> pastCharges() {
+    try {
+      return [
+        for (final r in store.historyRecords(simulated: false))
+          if (r.disposition == HistoryDisposition.missed ||
+              r.disposition == HistoryDisposition.unresolved)
+            r
+      ];
+    } on Object catch (e) {
+      debugPrint('cart_log: history read failed: $e');
+      return const [];
+    }
   }
 
   /// Writes buffered samples and the open sessions' last-seen times.
@@ -247,6 +344,7 @@ class SessionLog extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _stopHistory();
     _lifecycle?.dispose();
     unawaited(_sub.cancel());
     recorder.dispose();

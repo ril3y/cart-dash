@@ -42,6 +42,11 @@ abstract class DashBackend {
   Stream<RelayStatus> get relayStatusChanges;
 
   Future<BatteryHealthView> batteryHealth({List<WateringLog> watering});
+
+  /// Devices on this cart that keep their own history of charges (read
+  /// only; empty when none does). The log imports what they recorded while
+  /// the dash was off.
+  List<ChargeHistorySource> get historySources;
   Future<FaultCatalog> faultCatalog();
   Future<FaultHistoryView> readFaultHistory();
 
@@ -233,6 +238,9 @@ class CoreBackend implements DashBackend {
   Future<BatteryHealthView> batteryHealth(
           {List<WateringLog> watering = const []}) =>
       _core.batteryHealth(watering: watering);
+
+  @override
+  List<ChargeHistorySource> get historySources => _core.historySources;
 
   @override
   Future<FaultCatalog> faultCatalog() => _core.faultCatalog();

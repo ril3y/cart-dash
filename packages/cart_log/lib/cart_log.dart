@@ -25,6 +25,9 @@ export 'src/charge_summary.dart';
 export 'src/chart_spec.dart';
 export 'src/detector.dart';
 export 'src/extras.dart';
+export 'src/history.dart'
+    show HistoryScope, StoredCharge, HistoryGap, HistoryDisposition;
+export 'src/history_sync.dart';
 export 'src/legacy.dart';
 export 'src/model.dart';
 export 'src/recorder.dart';
