@@ -55,6 +55,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  cart_setup:
+    dependency: "direct main"
+    description:
+      path: "../cart_setup"
+      relative: true
+    source: path
+    version: "0.1.0"
   charger_health:
     dependency: "direct main"
     description:

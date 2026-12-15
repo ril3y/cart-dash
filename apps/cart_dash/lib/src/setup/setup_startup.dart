@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:cart_core/cart_core.dart' show RelayMode, SourceConfig;
+import 'package:cart_core/cart_core.dart' show SourceConfig;
 import 'package:cart_log/cart_log.dart';
 import 'package:cart_log/sqlite.dart';
 import 'package:cart_setup/cart_setup.dart';
@@ -54,13 +54,7 @@ Future<CartStartup> prepareCartStartup({
     final durable = store;
     return durable.duringStartup<CartStartup>(() {
       final setup = loadCartSetup(durable, bundled, settings);
-      var supported = setupFromLegacy(bundled, settings).setup;
-      if (sources.relay != RelayMode.live) {
-        // Only live mode opens a physical relay. Either installation can
-        // run with relays disabled or with simulated relay data.
-        supported = supported.copyWith(relayBox: setup.relayBox);
-      }
-      final reason = packSetupCompatibility(supported, setup);
+      final reason = setupCompositionIssue(setup);
       if (reason != null) throw SetupBlocked(reason);
       final profile = cartProfileForSetup(bundledProfile, setup);
       final sign = durable.packEpochs().first.calibration?['currentSign'];

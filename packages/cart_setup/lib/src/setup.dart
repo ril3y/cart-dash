@@ -177,7 +177,7 @@ sealed class CableChoice {
   Map<String, Object?> toJson();
 
   static CableChoice fromJson(Object? j, String path) {
-    final m = _map(j, path, const {'match', 'vid', 'pid', 'product'});
+    final m = _map(j, path, const {'match', 'vid', 'pid', 'product', 'serial'});
     return switch (m['match']) {
       'auto' => m.length == 1
           ? const AutoCable()
@@ -188,6 +188,8 @@ sealed class CableChoice {
           product: m['product'] == null
               ? null
               : _string(m['product'], '$path.product'),
+          serial:
+              m['serial'] == null ? null : _string(m['serial'], '$path.serial'),
         ),
       _ => throw SetupFormatException('$path.match', 'expected auto or usb'),
     };
@@ -205,14 +207,15 @@ class AutoCable extends CableChoice {
   int get hashCode => 0;
 }
 
-/// A USB device by VID:PID (and product name, when Android showed it). A
-/// match, not an identity: two identical adapters are ambiguous, and the
-/// link opens neither.
+/// Matches VID:PID and any saved USB product and serial descriptors. Two
+/// indistinguishable adapters are ambiguous and the link opens neither.
 class UsbCable extends CableChoice {
-  const UsbCable({required this.vid, required this.pid, this.product});
+  const UsbCable(
+      {required this.vid, required this.pid, this.product, this.serial});
   final int vid;
   final int pid;
   final String? product;
+  final String? serial;
 
   @override
   Map<String, Object?> toJson() => {
@@ -220,6 +223,7 @@ class UsbCable extends CableChoice {
         'vid': vid,
         'pid': pid,
         if (product != null) 'product': product,
+        if (serial != null) 'serial': serial,
       };
 
   @override
@@ -227,13 +231,15 @@ class UsbCable extends CableChoice {
       other is UsbCable &&
       other.vid == vid &&
       other.pid == pid &&
-      other.product == product;
+      other.product == product &&
+      other.serial == serial;
   @override
-  int get hashCode => Object.hash(vid, pid, product);
+  int get hashCode => Object.hash(vid, pid, product, serial);
 
   @override
   String toString() => '${_hex(vid)}:${_hex(pid)}'
-      '${product == null ? '' : ' "$product"'}';
+      '${product == null ? '' : ' "$product"'}'
+      '${serial == null ? '' : ' (serial $serial)'}';
 }
 
 class ControllerSetup {

@@ -450,10 +450,9 @@ abstract final class Keys {
         description: 'Headlights on (head unit ILL input)'),
     const KeySpec(bodyAcc, ValueKind.boolean,
         record: _eventRec,
-        description: 'Key on, as the head unit sees its ACC input. The '
-            "trip detector's fallback when the controller gives no key "
-            'state; not published yet (the QF ACC_ON/ACC_OFF broadcasts are '
-            'not wired to the bus)'),
+        description: 'Key on from the head unit ACC input when its wiring '
+            'follows the cart key. The trip detector uses this when the '
+            'controller gives no key state.'),
     const KeySpec(gpsFix, ValueKind.boolean,
         description: 'The receiver has a position fix. Published on each '
             'change, so its timestamp is when the fix came or went'),

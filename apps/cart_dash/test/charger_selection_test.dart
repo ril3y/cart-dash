@@ -93,7 +93,7 @@ void main() {
         activeSetup: setup,
         initialApp: 'builtin.charging',
         sessionLog: SessionLog(store, clock: () => kNow),
-        setupBackendFactory: (_, profile, log) =>
+        setupBackendFactory: (_, profile, log, candidate) =>
             _Backend(onStarting: () => starts.add(ble.chosenId)));
   });
   tearDown(() async {

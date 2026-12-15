@@ -1,10 +1,11 @@
 import 'package:cart_core/cart_core.dart'
-    show LightsInput, LocationSource, SerialConnector;
+    show AccInput, LightsInput, LocationSource, SerialConnector;
+import 'package:cart_setup/cart_setup.dart';
 import 'package:flutter/services.dart';
 import 'package:media_source/media_source.dart';
 
 import '../../bluetooth/phone_bluetooth.dart';
-import '../../controller/usb_serial_link.dart' show usbSerialConnector;
+import '../../controller/usb_serial_link.dart' show usbSerialConnectorFor;
 import '../../head_unit_frame.dart' show kHeadUnitSize;
 import '../../map/android_location.dart';
 import '../../wifi/android_wifi.dart';
@@ -13,6 +14,7 @@ import '../audio/head_unit_audio.dart';
 import '../audio/qf_audio.dart';
 import '../head_unit.dart';
 import 'android_system.dart';
+import 'qf/qf_acc.dart';
 import 'qf/qf_headlight.dart';
 import 'qf/qf_media.dart';
 import 'qf/qf_phone_bluetooth.dart';
@@ -104,7 +106,10 @@ class QfHeadUnit extends HeadUnit with AndroidSystem {
 
   /// The FTDI cable on the unit's USB host port.
   @override
-  SerialConnector? controllerTransport() => usbSerialConnector;
+  SerialConnector? controllerTransport(
+          [CableChoice match = const AutoCable(),
+          void Function(String?)? onSelectionIssue]) =>
+      usbSerialConnectorFor(match, onSelectionIssue: onSelectionIssue);
 
   @override
   LocationSource Function()? locationSourceFactory() =>
@@ -113,6 +118,9 @@ class QfHeadUnit extends HeadUnit with AndroidSystem {
   /// The ILL wire, as the firmware reports it.
   @override
   LightsInput? headlightInput() => QfHeadlightInput();
+
+  @override
+  AccInput? accInput() => QfAccInput();
 
   /// One reader for the external module, shared by the media source (for
   /// the connected phone's name) and Settings › Bluetooth.

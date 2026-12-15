@@ -15,6 +15,8 @@ dependencies:
   # The relay box's BM2 console client (a driver package).
   bm2_client:
     path: ../bm2_client
+  cart_setup:
+    path: ../cart_setup
   excar_driver:
     path: ../excar_driver
   excar_protocol:

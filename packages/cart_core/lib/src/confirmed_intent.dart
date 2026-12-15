@@ -162,6 +162,7 @@ class ChargerCommandGate {
       {required this.mode,
       required VehicleBus bus,
       required bool Function() chargerReleased,
+      this.unavailableReason,
       bool Function()? noticeAccepted,
       ChargerCommandLink? link,
       this.verifyTimeout = const Duration(seconds: 30),
@@ -183,6 +184,8 @@ class ChargerCommandGate {
   /// Charger Link's start rule: below this the charger sees no battery.
   static const minBatteryVolts = 12.0;
 
+  /// A charger that cannot run never accepts an intent (including in sim).
+  final String? unavailableReason;
   final SourceMode mode;
   final VehicleBus _bus;
   final bool Function() _released;
@@ -209,6 +212,7 @@ class ChargerCommandGate {
   /// (>= [minBatteryVolts]); Stop only while charging. Charger values must
   /// be fresh (a stale value means the link is not giving us the state).
   String? blockedReason(ChargerCommand command) {
+    if (unavailableReason != null) return unavailableReason;
     final speed = _bus.latest(Keys.speedMph)?.asDouble;
     // Reverse is negative: any non-zero magnitude counts as moving.
     if (speed != null && speed.abs() > 0) return 'cart is moving';

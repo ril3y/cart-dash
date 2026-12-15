@@ -116,6 +116,7 @@ void main() {
       // The relay box: live on the cart, never the sim.
       expect(unit.defaultSources.relay, RelayMode.live);
       expect(unit.controllerTransport(), isNotNull);
+      expect(unit.accInput(), isNotNull);
       expect(unit.locationSourceFactory(), isNotNull);
       expect(QfHeadUnit.gpsRerequestAfter, const Duration(seconds: 10));
     });
@@ -125,6 +126,7 @@ void main() {
       expect(unit.defaultSources.excar, SourceMode.sim);
       expect(unit.defaultSources.charger, SourceMode.sim);
       expect(unit.defaultSources.relay, RelayMode.off);
+      expect(unit.accInput(), isNull);
       expect(unit.mediaSource(), isNull);
       expect(unit.volume(), isNull);
       expect(unit.wifi(), isNull);

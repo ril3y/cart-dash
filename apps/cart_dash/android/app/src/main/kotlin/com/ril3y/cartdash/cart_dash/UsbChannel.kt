@@ -198,12 +198,16 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
         } catch (_: SecurityException) {
             null
         }
+        val serial = visibleUsbSerial(
+            hasPermission = { manager.hasPermission(d) },
+            readSerial = { d.serialNumber },
+        )
         // Interface classes need no permission (the product name does): they
         // tell the relay box from the ESP32-S3 ROM loader (which adds a
         // vendor-class JTAG interface) before the permission is granted.
         val classes = (0 until d.interfaceCount).map { d.getInterface(it).interfaceClass }
         mapOf("id" to d.deviceId, "vid" to d.vendorId, "pid" to d.productId,
-            "product" to product, "classes" to classes)
+            "product" to product, "serial" to serial, "classes" to classes)
     }
 
     private fun open(id: Int, kind: String, controlMs: Int, result: MethodChannel.Result) {

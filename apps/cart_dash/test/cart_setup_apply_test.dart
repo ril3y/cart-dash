@@ -62,7 +62,7 @@ class _Log extends SessionLog {
 }
 
 class _Backend extends FakeBackend {
-  _Backend(this.battery)
+  _Backend(this.battery, {super.compositionIssues})
       : super(
             config: const SourceConfig(excar: SourceMode.live),
             values: {Keys.speedMph: 0.0}) {
@@ -92,6 +92,9 @@ void main() {
   late DashSettings settings;
   late bool failFactory;
   late int builds;
+  late DateTime observedNow;
+  late bool disposed;
+  late List<CartSetup> builtSetups;
   setUp(() {
     dir = Directory.systemTemp.createTempSync('dash_setup_apply');
     path = '${dir.path}/cart.db';
@@ -110,23 +113,30 @@ void main() {
         TripTracker.load(log.writer, tripConfigFor(profile), clock: () => kNow);
     failFactory = false;
     builds = 0;
+    observedNow = kNow;
+    disposed = false;
+    builtSetups = [];
     dash = DashController(
         backend: backend,
         settings: settings,
         registry: AppRegistry.memory(builtInApps()),
         profile: profile,
-        clock: () => kNow,
+        clock: () => observedNow,
         activeSetup: setup,
         trip: trip,
         sessionLog: log,
-        setupBackendFactory: (config, profile, next) {
+        setupBackendFactory: (config, profile, next, candidate) {
           builds++;
+          builtSetups.add(candidate);
           if (failFactory) throw StateError('injected activation failure');
-          return _Backend(LogBatteryStore(next.writer));
+          return _Backend(LogBatteryStore(next.writer),
+              compositionIssues: candidate.charger.kind == ChargerKind.external
+                  ? ['Other charger has no driver']
+                  : const []);
         });
   });
   tearDown(() async {
-    dash.dispose();
+    if (!disposed) dash.dispose();
     await Future<void>.delayed(Duration.zero);
     dir.deleteSync(recursive: true);
   });
@@ -140,6 +150,24 @@ void main() {
           String op = 'apply',
           int rev = 1}) =>
       dash.applyCartSetup(kind, c, opId: op, baseRev: rev);
+
+  test('changing only ACC wiring activates the new input on Apply', () async {
+    final result = await apply(setup.copyWith(accWiring: AccWiring.followsKey));
+    expect(result.status, SetupApplyStatus.applied);
+    expect(builtSetups.single.accWiring, AccWiring.followsKey);
+    expect(store.currentPack().install, 1);
+  });
+
+  test('pinning a controller cable rebuilds with its exact match', () async {
+    const match = UsbCable(vid: 0x0403, pid: 0x6001, product: 'Workshop');
+    final result = await apply(setup.copyWith(
+        controller: ControllerSetup.excar(
+            pack: 'main', driver: setup.controller.driver, cable: match)));
+    expect(result.status, SetupApplyStatus.applied);
+    expect(builtSetups.single.controller.cable, match);
+    expect(dash.activeSetup!.controller.cable, match);
+    expect(store.currentPack().install, 1);
+  });
 
   test(
       'cosmetic Apply keeps all current consumers; replay, stale drafts and op collisions do no checkpointing',
@@ -206,6 +234,172 @@ void main() {
     expect(dash.trip.meter.recentWhPerMile, 83);
     expect(await (dash.backend as _Backend).battery.read(), isNull);
     expect(backend.checkpoints, 1);
+  });
+
+  test('changing a charger to None and back rebuilds on the new bindings',
+      () async {
+    final without = setup.copyWith(charger: const ChargerSetup.none());
+    expect((await apply(without)).status, SetupApplyStatus.applied);
+    expect(builtSetups.single.charger.kind, ChargerKind.none);
+    expect(store.currentPack().binding, 2);
+    expect((await apply(setup, rev: 2, op: 'restore')).status,
+        SetupApplyStatus.applied);
+    expect(builtSetups.last.charger.kind, ChargerKind.lester);
+    expect(store.currentPack().binding, 3);
+    expect(dash.activeSetup!.charger.kind, ChargerKind.lester);
+  });
+
+  test('a relay edit rebuilds its runtime without changing the pack epoch',
+      () async {
+    final relay = setup.relayBox == RelayBoxKind.none
+        ? RelayBoxKind.battlemesh
+        : RelayBoxKind.none;
+    final changed = setup.copyWith(relayBox: relay);
+    final oldEpoch = store.currentPack().seq;
+    expect((await apply(changed)).status, SetupApplyStatus.applied);
+    expect(builtSetups.single.relayBox, relay);
+    expect(store.currentPack().seq, oldEpoch);
+    await dash.applySources(const SourceConfig(relay: RelayMode.sim));
+    expect(builtSetups.last.relayBox, relay);
+    expect(builtSetups.length, 2);
+    expect(dash.activeSetup!.relayBox, relay);
+  });
+
+  Future<_Backend> removeController() async {
+    final without = setup.copyWith(controller: const ControllerSetup.none());
+    expect((await apply(without)).status, SetupApplyStatus.applied);
+    final next = dash.backend as _Backend;
+    next.put({Keys.speedMph: null, Keys.gpsFix: true},
+        quality: SignalQuality.live, at: observedNow, updatePack: false);
+    return next;
+  }
+
+  void gps(_Backend next, int second,
+      {double? speed = .3,
+      double east = 0,
+      int age = 0,
+      SignalQuality quality = SignalQuality.live}) {
+    observedNow = kNow.add(Duration(seconds: second));
+    // WGS84 longitude at the equator, offset in metres.
+    next.put(
+        {Keys.gpsLat: 0.0, Keys.gpsLon: east / 111195, Keys.gpsSpeedMph: speed},
+        quality: quality,
+        at: observedNow.subtract(Duration(seconds: age)),
+        updatePack: false);
+  }
+
+  Future<SetupApplyResult> refit() => apply(setup, rev: 2, op: 'refit');
+
+  testWidgets(
+      'fresh real GPS jitter allows a controller-free cart to refit after ten seconds',
+      (tester) async {
+    final next = await removeController();
+    dash.sessionLog.writer.insertSession(SessionRecord(
+        type: SessionTypes.trip,
+        sim: false,
+        startedAt: kNow,
+        lastSeenAt: kNow));
+    gps(next, 0);
+    expect((await refit()).status, SetupApplyStatus.blocked);
+    for (var t = 1; t <= 10; t++) {
+      gps(next, t, speed: [.1, .3, .5][t % 3], east: t.isEven ? 2.5 : -2.5);
+      await tester.pump(const Duration(seconds: 1));
+    }
+    final result = await refit();
+    expect(result.status, SetupApplyStatus.applied, reason: result.reason);
+    dash.dispose();
+    disposed = true;
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('identical real GPS fixes earn a window without repeated Apply',
+      (tester) async {
+    final next = await removeController();
+    for (var t = 0; t <= 10; t++) {
+      gps(next, t);
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect((await refit()).status, SetupApplyStatus.applied);
+    dash.dispose();
+    disposed = true;
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  test('GPS position jumping away and back breaks a parked window', () async {
+    final next = await removeController();
+    for (var t = 0; t <= 10; t++) {
+      gps(next, t, east: t == 4 || t == 5 ? 15 : 0);
+      expect((await refit()).status, SetupApplyStatus.blocked);
+    }
+  });
+
+  test(
+      'GPS slow roll below one mph, teleport and threshold crossing refuse refit',
+      () async {
+    final next = await removeController();
+    for (var t = 0; t < 12; t++) {
+      gps(next, t, speed: .8, east: t * .36);
+      expect((await refit()).status, SetupApplyStatus.blocked);
+    }
+    // Motion interrupts the history. The first nine seconds after it
+    // cannot prove a new stationary window.
+    for (var t = 12; t <= 21; t++) {
+      gps(next, t, speed: t == 12 ? 1 : 0, east: 3.96);
+      expect((await refit()).status, SetupApplyStatus.blocked);
+    }
+    gps(next, 22, east: 30);
+    expect((await refit()).status, SetupApplyStatus.blocked);
+    expect(store.committedSetup()!.rev, 2);
+  });
+
+  for (final invalid in [
+    'simulated',
+    'stale',
+    'future',
+    'loss',
+    'missing speed',
+    'silent gap'
+  ]) {
+    test('a $invalid GPS reading breaks the parking window', () async {
+      final next = await removeController();
+      for (var t = 0; t < 10; t++) {
+        gps(next, t);
+        expect((await refit()).status, SetupApplyStatus.blocked);
+      }
+      if (invalid == 'loss') {
+        next.put({Keys.gpsFix: false},
+            at: observedNow, quality: SignalQuality.live, updatePack: false);
+      } else {
+        gps(next, invalid == 'silent gap' ? 16 : 10,
+            speed: invalid == 'missing speed' ? null : .3,
+            age: invalid == 'stale'
+                ? 6
+                : invalid == 'future'
+                    ? -2
+                    : 0,
+            quality: invalid == 'simulated'
+                ? SignalQuality.sim
+                : SignalQuality.live);
+      }
+      expect((await refit()).status, SetupApplyStatus.blocked);
+      final restart = observedNow.add(const Duration(seconds: 1));
+      next.put({Keys.gpsFix: true},
+          at: restart, quality: SignalQuality.live, updatePack: false);
+      gps(next, restart.difference(kNow).inSeconds);
+      expect((await refit()).status, SetupApplyStatus.blocked);
+    });
+  }
+
+  test('an unsupported charger is saved and posts a notice until replaced',
+      () async {
+    final external = setup.copyWith(
+        charger: const ChargerSetup(kind: ChargerKind.external, pack: 'main'));
+    expect((await apply(external)).status, SetupApplyStatus.applied);
+    expect(dash.notices.byKey('setup.devices')!.body, contains('no driver'));
+    expect(dash.sourcesDisconnected, isFalse);
+    expect((await apply(setup, rev: 2, op: 'return')).status,
+        SetupApplyStatus.applied);
+    expect(dash.notices.byKey('setup.devices'), isNull);
   });
 
   test('a failed trip checkpoint aborts before the estimator or the commit',

@@ -83,6 +83,26 @@ void main() {
         [r'$.pack.id']);
   });
 
+  test('USB serial round-trips and changing only the serial changes the target',
+      () {
+    CartSetup setup(String? serial) => CartSetup(
+        pack: _pack,
+        controller: ControllerSetup.excar(
+            pack: 'main',
+            cable: UsbCable(
+                vid: 0x0403, pid: 0x6001, product: 'Bridge', serial: serial)));
+    final a = setup('A');
+    final pin = CartSetup.fromJson(a.toJson()).controller.cable as UsbCable;
+    expect(pin.serial, 'A');
+    expect(pin, a.controller.cable);
+    expect(pin.hashCode, a.controller.cable.hashCode);
+    expect(classifySetupChange(a, setup('B')), {SetupChange.controller});
+    final legacy = setup(null).controller.cable;
+    expect(legacy.toJson(),
+        {'match': 'usb', 'vid': 0x0403, 'pid': 0x6001, 'product': 'Bridge'});
+    expect(CableChoice.fromJson(legacy.toJson(), 'cable'), legacy);
+  });
+
   group('typed models that could not be saved are invalid', () {
     for (final v in [double.nan, double.infinity, double.negativeInfinity]) {
       test('rated Ah $v', () {
@@ -108,6 +128,14 @@ void main() {
 
   group('blank optional text is invalid, as it is on reload', () {
     final cases = <String, (CartSetup, String)>{
+      'USB serial': (
+        CartSetup(
+            pack: _pack,
+            controller: ControllerSetup.excar(
+                pack: 'main',
+                cable: const UsbCable(vid: 0x0403, pid: 0x6001, serial: ' '))),
+        r'$.controller.cable.serial'
+      ),
       'USB product': (
         CartSetup(
             pack: _pack,

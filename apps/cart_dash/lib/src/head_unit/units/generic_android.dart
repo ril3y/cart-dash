@@ -1,9 +1,10 @@
 import 'package:cart_core/cart_core.dart' show LocationSource, SerialConnector;
+import 'package:cart_setup/cart_setup.dart';
 import 'package:flutter/services.dart';
 
 import '../../bluetooth/android_phone_bluetooth.dart';
 import '../../bluetooth/phone_bluetooth.dart';
-import '../../controller/usb_serial_link.dart' show usbSerialConnector;
+import '../../controller/usb_serial_link.dart' show usbSerialConnectorFor;
 import '../../map/android_location.dart';
 import '../head_unit.dart';
 import 'android_system.dart';
@@ -34,7 +35,10 @@ class GenericAndroidHeadUnit extends HeadUnit with AndroidSystem {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
   @override
-  SerialConnector? controllerTransport() => usbSerialConnector;
+  SerialConnector? controllerTransport(
+          [CableChoice match = const AutoCable(),
+          void Function(String?)? onSelectionIssue]) =>
+      usbSerialConnectorFor(match, onSelectionIssue: onSelectionIssue);
 
   @override
   LocationSource Function()? locationSourceFactory() =>

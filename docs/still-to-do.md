@@ -57,9 +57,10 @@ Legend:
    (`packages/cart_core/lib/src/pack_fusion.dart`), the Lester adapter that turns the
    charger's stages into that contract, the estimator and the charge detector reading the
    contract instead of stage names (`packages/cart_log/lib/src/detector.dart`).
-   **Still open:** the full always-on publisher, the setup page, device apps, and adding a
-   new kind of device. Until slices 2–3 and 7 land, another cart's charger, battery monitor
-   or controller cannot be added without code changes in `cart_core`.
+   **Cart setup:** the saved setup now supplies pack calibration and selects
+   the installed controller, charger, monitor and relay. Absent and unsupported
+   devices leave the other roles running. The setup editor, full always-on
+   publisher, device apps and live drivers for new device families remain open.
 4. 📐 Docs: the index (`docs/README.md`), reference pages generated from the code
    (`docs/reference/`), architecture, safety, glossary and `AGENTS.md` are written (in review).
    Still to come: task guides, one per extension point as each slice creates it, and

@@ -13,13 +13,14 @@ import 'package:cart_core/serial_link.dart'
         TuningWriteLink,
         assertReadOnlyFrame,
         assertTuningWriteFrame;
+import 'package:cart_setup/cart_setup.dart'
+    show AutoCable, CableChoice, UsbCable;
 import 'package:cart_usb/cart_usb.dart';
 
+import 'controller_cables.dart';
 import 'controller_writes.dart';
 
-/// FTDI FT232 on the head unit (the cart's controller cable).
-const int kFtdiVendorId = 0x0403;
-const int kFtdiProductId = 0x6001;
+export 'controller_cables.dart' show kFtdiVendorId, kFtdiProductId;
 
 /// Thrown when the FTDI cable is missing, busy, or the user denies the
 /// Android USB permission dialog. Message is safe to show in the UI.
@@ -67,9 +68,11 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
     required Stream<Uint8List> inputStream,
     required Future<void> Function(Uint8List data) writeBytes,
     required Future<void> Function() closePort,
+    bool pinnedCable = false,
     this.writeTimeout = const Duration(seconds: 3),
     this.closeTimeout = const Duration(seconds: 3),
-  })  : _writeBytes = writeBytes,
+  })  : _pinnedCable = pinnedCable,
+        _writeBytes = writeBytes,
         _closePort = closePort {
     _sub = inputStream.listen(
       _rx.add,
@@ -78,29 +81,35 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
     );
   }
 
-  /// Opens the first FTDI cable matching [vendorId]/[productId]. Triggers the
-  /// Android USB permission dialog on first use; the owner may need to tap it
-  /// on the head unit. Throws [UsbSerialException] (device not present, port
-  /// busy, or permission denied) with a message safe to show.
+  /// Opens one supported controller cable. A pin includes its product name
+  /// when supplied. An ambiguous match stays disconnected.
   static Future<UsbSerialLink> connect({
-    int vendorId = kFtdiVendorId,
-    int productId = kFtdiProductId,
+    CableChoice? match,
+    void Function(String?)? onSelectionIssue,
+    int? vendorId,
+    int? productId,
     CartUsb? usb,
   }) async {
-    final host = usb ?? CartUsb.instance;
-    final hex = '${vendorId.toRadixString(16).padLeft(4, '0')}/'
-        '${productId.toRadixString(16).padLeft(4, '0')}';
-    final devices = await host.devices();
-    final match = devices
-        .where((d) => d.vid == vendorId && d.pid == productId)
-        .toList(growable: false);
-    if (match.isEmpty) {
-      throw UsbCableAbsentException(
-          'FTDI controller cable (VID/PID $hex) not found; is it plugged '
-          'into the head unit?');
+    if (match != null && (vendorId != null || productId != null)) {
+      throw ArgumentError('choose a cable match or a VID/PID');
     }
-    _opened.add((host, match.first.id));
-    final port = await host.open(match.first.id, UsbPortKind.ftdi);
+    final choice = match ??
+        (vendorId == null && productId == null
+            ? const AutoCable()
+            : UsbCable(
+                vid: vendorId ?? kFtdiVendorId,
+                pid: productId ?? kFtdiProductId));
+    final host = usb ?? CartUsb.instance;
+    final selected = selectControllerCable(await host.devices(), choice);
+    final device = selected.device;
+    onSelectionIssue?.call(device == null ? selected.message : null);
+    if (device == null) {
+      throw UsbCableAbsentException(selected.message);
+    }
+    final hex = '${device.vid.toRadixString(16).padLeft(4, '0')}/'
+        '${device.pid.toRadixString(16).padLeft(4, '0')}';
+    _opened.add((host, device.id));
+    final port = await host.open(device.id, UsbPortKind.ftdi);
     if (port == null) {
       // Null when the USB permission is denied or the port is already
       // claimed by another process.
@@ -110,6 +119,7 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
     }
     final link = UsbSerialLink.raw(
       inputStream: port.input,
+      pinnedCable: choice is UsbCable,
       writeBytes: port.write,
       closePort: port.close,
     );
@@ -134,6 +144,8 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
 
   /// One write: no answer in this = the cable (or controller) is hung.
   final Duration writeTimeout;
+
+  final bool _pinnedCable;
 
   /// [close] never waits longer than this.
   final Duration closeTimeout;
@@ -179,6 +191,9 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
   /// of its targets in `kTuningTargets` ([assertTuningWriteFrame]).
   @override
   Future<void> writeTuning(TuningWriteFrame f) async {
+    if (_pinnedCable) {
+      throw ExcarWriteUnavailable('a pinned controller cable is read-only');
+    }
     if (!kControllerWrites) {
       throw ExcarWriteUnavailable('this build is read-only');
     }
@@ -234,6 +249,14 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
 /// unanswered, no port unreleased), or the stop fails and is retried.
 const SerialConnector usbSerialConnector =
     SerialConnector(_openUsb, release: releaseUsbSerial);
+
+/// Creates the live link for the installed controller's cable selection.
+SerialConnector usbSerialConnectorFor(CableChoice match,
+        {CartUsb? usb, void Function(String?)? onSelectionIssue}) =>
+    SerialConnector(
+        () => UsbSerialLink.connect(
+            match: match, usb: usb, onSelectionIssue: onSelectionIssue),
+        release: releaseUsbSerial);
 
 /// The (host, device) pairs [UsbSerialLink.connect] has tried to open.
 final Set<(CartUsb, int)> _opened = {};

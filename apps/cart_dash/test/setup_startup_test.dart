@@ -169,8 +169,10 @@ void main() {
       (tester) async {
     const live = SourceConfig(excar: SourceMode.live);
     final first = await prepare(tester, () => start(sources: live));
-    final unsupported =
-        first.setup.copyWith(controller: const ControllerSetup.none());
+    final unsupported = first.setup.copyWith(
+        controller: ControllerSetup.excar(pack: 'main', driver: {
+      'inputs': {'brake_pedal': 'invalid'}
+    }));
     first.log.store.commitSetup(
         SetupRequest(
             opId: 'foreign',
@@ -237,7 +239,7 @@ void main() {
   });
 
   test(
-      'a live relay really requested on a setup without that hardware degrades without changing setup',
+      'an absent relay stays absent in live mode without discarding the durable log',
       () async {
     final first = await start();
     expect(first.setup.relayBox, RelayBoxKind.none);
@@ -245,14 +247,45 @@ void main() {
     final boot = await start(
         sources: const SourceConfig(relay: RelayMode.live),
         settings: const LegacySettings(relayMode: 'live'));
-    expect(boot.storageIssue, isNotNull);
-    expect(boot.log.store, isA<MemoryLogStore>());
+    expect(boot.storageIssue, isNull);
+    expect(boot.setup.relayBox, RelayBoxKind.none);
+    expect(boot.log.store, isA<SqliteLogStore>());
     boot.log.dispose();
     final again = await start();
     addTearDown(again.log.dispose);
     expect(again.storageIssue, isNull);
     expect(again.setup.relayBox, RelayBoxKind.none);
     expect(again.log.store.committedSetup()!.rev, 1);
+  });
+
+  test('a saved BMS-only cart retains its hardware declaration on startup',
+      () async {
+    final original = await start();
+    final setup = original.setup.copyWith(
+      controller: const ControllerSetup.none(),
+      charger: const ChargerSetup(kind: ChargerKind.bmsManaged, pack: 'main'),
+      monitor: const MonitorSetup(
+          kind: MonitorKind.bms, pack: 'main', driver: 'fixture', device: 'b1'),
+    );
+    original.log.store.commitSetup(
+        SetupRequest(
+            opId: 'bms',
+            kind: SetupCommitKind.edit,
+            baseRev: 1,
+            setup: setup.toJson()),
+        classifyPackSetup);
+    original.log.dispose();
+    final boot = await start(
+        sources: const SourceConfig(
+            charger: SourceMode.live, excar: SourceMode.live));
+    addTearDown(boot.log.dispose);
+    expect(boot.storageIssue, isNull);
+    expect(boot.log.store, isA<SqliteLogStore>());
+    expect(boot.setup.toJson(), setup.toJson());
+    expect(boot.profile.inputs, isNull);
+    expect(boot.profile.battery.monitor.kind, 'bms');
+    expect(boot.profile.battery.monitor.driver, 'fixture');
+    expect(boot.profile.battery.monitor.id, 'b1');
   });
 
   test(

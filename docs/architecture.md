@@ -1,7 +1,6 @@
 # Architecture
 
-How Cart Dash is put together today, honestly, including what is not
-modular yet. Last checked against code: 2026-12-14, `feature/live-data`.
+How the dash reads its devices, records data and issues commands. Updated 2026-12-15.
 
 ## The shape in one picture
 
@@ -51,10 +50,12 @@ older file for manual export if those records are needed.
 
 ## Sources and source modes
 
-Each hardware source has a mode, chosen per build or in Settings › Data
-sources (`packages/cart_core/lib/src/source_mode.dart`; flags in
-`docs/reference/dart-defines.md`). Not every mode works for every source in
-the app:
+The saved cart setup identifies the installed devices. Settings › Data sources
+and the build flags select how to run each fitted device. Selecting a live
+source for an absent device leaves that role idle. The read-only
+`DashBackend.devices` inventory reports each role as absent, unsupported,
+disconnected or ready. A fitted relay with its operating mode off appears
+disconnected. See [build-time options](reference/dart-defines.md).
 
 | Source | Modes the app runs | Notes |
 |---|---|---|
@@ -63,16 +64,19 @@ the app:
 | Relay box | `off`, `sim`, `live` | its own mode type |
 | GPS | `live` or simulated | a simulated loop only with the simulated controller |
 
-An unsupported combination makes the app fall back at start-up to a
-simulated controller and charger with no relay box (`SourceConfig()` in
-`apps/cart_dash/lib/main.dart`); a live GPS chosen on its own still runs.
-An unknown flag value stops the app.
+A device with an unsupported driver or operating mode stays idle. The dash
+posts a setup notice and continues running the other devices in their selected
+modes. If constructing the backend itself unexpectedly throws, startup posts
+a notice and retries with the configured controller in its selected mode,
+controller writes disabled, and the charger, monitor and relay omitted.
+An unrecognized source-mode flag still fails during flag parsing.
 
 | Source | Driver | `live` reaches it through |
 |---|---|---|
-| Controller | `excar_*` packages (Tercel, EXCAR protocol, read-only by default) | `SerialConnector` from the app: the FTDI cable via `packages/cart_usb` |
+| Controller | `excar_*` packages (Tercel, EXCAR protocol, read-only by default) | `SerialConnector` from the app: an automatically matched FT232 cable (0403:6001) or the setup’s pinned USB match via `packages/cart_usb`. A pinned match is read-only |
 | Charger | charger-kit's `lester_protocol` (a sibling repo, by relative path) | `ChargerConnector` from `packages/cart_ble` |
 | Relay box | `packages/bm2_client` (BattleMesh console) | `MeshConnector` from `packages/cart_mesh` |
+| Key input | head unit's ACC wire, when the saved setup says it follows the key | QF ACC property, refreshed on broadcasts and resume |
 | Lights input | head unit's ILL line | `HeadUnit.headlightInput()` |
 | GPS | head unit's receiver | `packages/location_source` |
 
@@ -126,25 +130,26 @@ app's own method channels in `apps/cart_dash/android/app/src/main/kotlin/`.
 
 ## Describing a cart
 
-`apps/cart_dash/assets/cart/cart_profile.json` holds what differs per cart
-as data: name and art, power-meter scale, pack size for range, map tiles,
-which controller variable carries each input, and the controller current
-sign. It does **not** yet choose the controller, charger or battery monitor:
-those are fixed in code.
+On first use, the bundled cart profile and existing connection settings seed
+a versioned `CartSetup` in the session database. The asset still supplies
+appearance, power-meter scale and map tiles. The saved setup supplies the pack
+calibration, installed devices, charger binding and EXCAR input map. An EXCAR
+with an empty input map uses the driver's vendor-default selection after
+identification. The Settings editor for changing the installed hardware is
+still planned.
 
-## What is not modular yet
+## Hardware support
 
-These are the honest limits; the modularity plan (slices 0–7, see
-`docs/still-to-do.md`) removes them one at a time.
-
-- **No controller interface.** `cart_core` talks to EXCAR directly; another
-  controller means new code in `cart_core`. The limit-reason thresholds in
-  `packages/vehicle_bus/lib/src/limit_reason.dart` are this controller's.
-- **No charger interface.** The Lester is the only charger, and "no
-  charger" is not a mode yet.
-- **No battery-monitor input.** `battery.*` is generic, but no BMS or shunt
-  driver feeds it yet.
-- **The relay box is the BattleMesh box only**, and the cart profile cannot
-  say whether a cart has one (`RELAY_SOURCE` does).
-- **`body.acc`** (accessory/key-on) is a registered key that nothing fills
-  yet; the trip detector reads it.
+- The controller can be EXCAR/Tercel or absent. A different controller family
+  needs a driver. The thresholds in `packages/vehicle_bus/lib/src/limit_reason.dart`
+  describe the EXCAR controller.
+- The Lester has the implemented charger driver. An absent charger provides no
+  charger commands or charger history source. External and BMS-managed charging
+  can be recorded in the setup and have no direct charger driver in this build.
+- A BMS or shunt can be bound to the pack. A pushed fixture exercises measured
+  readings through pack fusion. Live BMS and shunt transports are still planned.
+- The relay can be a BattleMesh box or absent. A fitted box can operate
+  in live, simulated or off mode.
+- On a QF head unit with confirmed key-following wiring, `body.acc` reports the
+  unit's ACC input. The trip detector uses it when the charger and controller
+  provide no key state. Other wiring choices leave the key unpublished.

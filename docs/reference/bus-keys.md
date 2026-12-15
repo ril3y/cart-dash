@@ -50,7 +50,7 @@ file fills every key in the namespace.
 | `pack` | `excar_source.dart` (the pack as the controller sees it) |
 | `charger` | `charger_source.dart` (the Lester charger) |
 | `ctrl` | `excar_source.dart`; `cart_core.dart` sets `ctrl.link` while it reconnects |
-| `body` | `lights.dart` (`body.lights`) |
+| `body` | `lights.dart` (`body.lights`) and `acc.dart` (`body.acc` on a key-following installation) |
 | `fault` | `excar_source.dart` |
 | `gps` | `gps.dart` (the head unit's receiver or the simulated loop) |
 | `battery` | `pack_fusion.dart` and `battery_estimate.dart` (one fused pack view from whatever measures it) |
@@ -132,7 +132,7 @@ file fills every key in the namespace.
 | Key | Type | Unit | Stale after | Logged in sessions | Log sampling | Native scopes | Meaning |
 |---|---|---|---|---|---|---|---|
 | `body.lights` | boolean |  | no age limit | none | default (every 5 s or on any change) | `vehicle.body.read` | Headlights on (head unit ILL input) |
-| `body.acc` | boolean |  | no age limit | none | every 1 min or on any change | `vehicle.body.read` | Key on, as the head unit sees its ACC input. The trip detector's fallback when the controller gives no key state; not published yet (the QF ACC_ON/ACC_OFF broadcasts are not wired to the bus) |
+| `body.acc` | boolean |  | no age limit | none | every 1 min or on any change | `vehicle.body.read` | Key on from the head unit ACC input when its wiring follows the cart key. The trip detector uses this when the controller gives no key state. |
 
 ### `fault.*`
 

@@ -18,6 +18,7 @@ class UsbDeviceInfo {
       required this.vid,
       required this.pid,
       this.product,
+      this.serial,
       this.interfaceClasses = const []});
   final int id;
   final int vid;
@@ -26,6 +27,9 @@ class UsbDeviceInfo {
   /// Null until the app has USB permission for the device (Android hides
   /// the strings before then); [interfaceClasses] are always known.
   final String? product;
+
+  /// USB device serial, when permitted and provided by the device.
+  final String? serial;
 
   /// Each interface's class, in order (2 CDC control, 10 CDC data, 255
   /// vendor).
@@ -155,6 +159,7 @@ class CartUsb {
               vid: vid,
               pid: pid,
               product: d['product'] as String?,
+              serial: d['serial'] as String?,
               interfaceClasses: [
                 for (final c in (d['classes'] as List?) ?? const [])
                   if (c is int) c,

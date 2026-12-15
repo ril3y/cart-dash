@@ -55,7 +55,7 @@ typedef BackendFactory = DashBackend Function(SourceConfig config);
 
 /// Builds an unstarted backend for the supplied pack model and writer.
 typedef SetupBackendFactory = DashBackend Function(
-    SourceConfig config, CartProfile profile, SessionLog log);
+    SourceConfig config, CartProfile profile, SessionLog log, CartSetup setup);
 
 /// Import charges the cart's devices recorded themselves (the charger's
 /// own history). On since 2026-12-15 (owner): each read also measures the
@@ -229,10 +229,47 @@ class DashController extends ChangeNotifier {
     sky.attach(_bus);
     weather.attach(_bus);
     _attachNotices(); // Control Center: notice producers.
+    _reportComposition();
+    _reportedAcc = _bus[Keys.bodyAcc];
+    _bus.addListener(_watchAccHealth);
     _bus.addListener(_watchPlug);
+    _parkedFixes.clear();
+    _gpsParkingTimer?.cancel();
+    if (_activeSetup?.controller.kind == ControllerKind.none) {
+      _bus.addListener(_observeParkedGps);
+      // Identical GPS readings refresh their timestamps without waking a
+      // bus subscriber. Sample those as well as changed positions.
+      _gpsParkingTimer = Timer.periodic(
+          const Duration(seconds: 1), (_) => _observeParkedGps());
+    }
     // Lighting's automations follow the bus (and the sun's position).
     _bus.addListener(_tickLighting);
     _tickLighting();
+  }
+
+  Signal? _reportedAcc;
+
+  void _watchAccHealth() {
+    final acc = _bus[Keys.bodyAcc];
+    if (identical(_reportedAcc, acc)) return;
+    _reportedAcc = acc;
+    _reportComposition();
+  }
+
+  void _reportComposition() {
+    const key = 'setup.devices';
+    final issues = _backend.compositionIssues;
+    if (issues.isEmpty) {
+      if (notices.byKey(key) != null) notices.removeKey(key);
+      return;
+    }
+    notices.post(
+        kind: 'setup',
+        severity: NoticeSeverity.attention,
+        title: 'Cart hardware unavailable',
+        body: issues.join('\n'),
+        dedupeKey: key,
+        sticky: true);
   }
 
   /// Lighting › Automatic.
@@ -449,6 +486,8 @@ class DashController extends ChangeNotifier {
 
   void _attachNotices() => _noticeProducers.attach(
         bus: _bus,
+        liveControllerCable: _backend.config.excar == SourceMode.live &&
+            _activeSetup?.controller.kind != ControllerKind.none,
         weather: weather,
         faultLog: faultLog,
         sessionLog: sessionLog,
@@ -729,7 +768,10 @@ class DashController extends ChangeNotifier {
       if (incompatible != null) throw SetupBlocked(incompatible);
       _requireStationary();
       final nextProfile = cartProfileForSetup(profile, candidate);
-      if ((kind == SetupCommitKind.replacePack ||
+      final rebuildDevices = classifySetupChange(current, candidate).any(
+          (change) => change.restartsLinks || change == SetupChange.accWiring);
+      if ((rebuildDevices ||
+              kind == SetupCommitKind.replacePack ||
               effect.startsEpoch ||
               effect.reprojects) &&
           setupBackendFactory == null) {
@@ -747,7 +789,8 @@ class DashController extends ChangeNotifier {
       if (receipt.replayed) {
         return SetupApplyResult(SetupApplyStatus.applied, receipt: receipt);
       }
-      if (receipt.projection == oldLog.writer.held.projection &&
+      if (!rebuildDevices &&
+          receipt.projection == oldLog.writer.held.projection &&
           receipt.epochSeq == oldLog.writer.held.epochSeq) {
         _profile = nextProfile;
         _activeSetup = candidate;
@@ -829,6 +872,76 @@ class DashController extends ChangeNotifier {
         receipt: receipt, reason: _sourceError);
   }
 
+  Timer? _gpsParkingTimer;
+  final _parkedFixes = <({DateTime at, double lat, double lon})>[];
+  static const _parkWindow = Duration(seconds: 10);
+
+  bool _observeParkedGps() {
+    final bus = _backend.bus, at = now();
+    final fix = bus.latest(Keys.gpsFix), lat = bus.latest(Keys.gpsLat);
+    final lon = bus.latest(Keys.gpsLon), speed = bus.latest(Keys.gpsSpeedMph);
+    final freshFor = Keys.spec(Keys.gpsSpeedMph)!.maxAge!;
+    final stamp = speed?.timestamp;
+    final y = lat?.asDouble, x = lon?.asDouble, mph = speed?.asDouble;
+    if (fix == null ||
+        fix.quality != SignalQuality.live ||
+        fix.value != true ||
+        fix.timestamp.isAfter(at) ||
+        stamp == null ||
+        stamp.isAfter(at) ||
+        at.difference(stamp) >= freshFor ||
+        lat?.quality != SignalQuality.live ||
+        lon?.quality != SignalQuality.live ||
+        speed?.quality != SignalQuality.live ||
+        lat?.timestamp != stamp ||
+        lon?.timestamp != stamp ||
+        lat?.source != fix.source ||
+        lon?.source != fix.source ||
+        speed?.source != fix.source ||
+        y == null ||
+        !y.isFinite ||
+        y.abs() > 90 ||
+        x == null ||
+        !x.isFinite ||
+        x.abs() > 180 ||
+        mph == null ||
+        !mph.isFinite ||
+        mph.abs() >= 1) {
+      _parkedFixes.clear();
+      return false;
+    }
+    // gps.fix is stamped when the receiver reacquires its fix. A loss and
+    // recovery between dashboard ticks still breaks the evidence window.
+    if (_parkedFixes.isNotEmpty &&
+        (fix.timestamp.isAfter(_parkedFixes.last.at) ||
+            stamp.isBefore(_parkedFixes.last.at) ||
+            stamp.difference(_parkedFixes.last.at) >= freshFor)) {
+      _parkedFixes.clear();
+    }
+    final cutoff = stamp.subtract(_parkWindow);
+    while (_parkedFixes.length >= 2 && !_parkedFixes[1].at.isAfter(cutoff)) {
+      _parkedFixes.removeAt(0);
+    }
+    if (_parkedFixes.any((p) => haversineM(p.lat, p.lon, y, x) > 10)) {
+      _parkedFixes.clear();
+    }
+    if (_parkedFixes.isEmpty || stamp != _parkedFixes.last.at) {
+      _parkedFixes.add((at: stamp, lat: y, lon: x));
+    }
+    final first = _parkedFixes.first;
+    if (stamp.difference(first.at) < _parkWindow) return false;
+    // A slow roll can fit inside the radius. Reject sustained directional
+    // travel; ordinary receiver jitter spends its distance moving back and forth.
+    final displacement = haversineM(first.lat, first.lon, y, x);
+    if (displacement < 2) return true;
+    var distance = 0.0;
+    for (var i = 1; i < _parkedFixes.length; i++) {
+      final a = _parkedFixes[i - 1], b = _parkedFixes[i];
+      distance += haversineM(a.lat, a.lon, b.lat, b.lon);
+    }
+    return displacement < .8 * distance;
+  }
+
   void _requireStationary() {
     final bus = _backend.bus;
     final speed = bus.latest(Keys.speedMph);
@@ -855,15 +968,20 @@ class DashController extends ChangeNotifier {
     final gpsMph = current(gps) ? gps?.asDouble?.abs() ?? 0 : 0;
     // Walking-speed GPS can be noise while parked. During a live trip,
     // even that much movement keeps its recorder and backend in place.
+    final noController = _activeSetup?.controller.kind == ControllerKind.none;
+    final parkedGps = noController && _observeParkedGps();
     final gpsMoving = gpsMph > kMovingAboveMph ||
-        (gpsMph > 0 &&
+        (!parkedGps &&
+            gpsMph > 0 &&
             sessionLog.store.openSession(SessionTypes.trip, sim: false) !=
                 null);
     if ((mph != null && (_bus.moving || mph.abs() > 0)) || gpsMoving) {
       throw const SetupBlocked('Park the cart before changing its setup.');
     }
     final state = bus.latest(Keys.batteryState);
-    if (mph == 0 || (current(state) && state?.value == 'charging')) {
+    if ((!noController && mph == 0) ||
+        parkedGps ||
+        (current(state) && state?.value == 'charging')) {
       return;
     }
     throw const SetupBlocked(
@@ -905,9 +1023,11 @@ class DashController extends ChangeNotifier {
       }
       if (_disposed) return;
       final nextProfile = replacement?.profile ?? profile;
-      final next = candidate = setupBackendFactory?.call(
-              config, nextProfile, replacement?.log ?? sessionLog) ??
-          make!(config);
+      final buildSetup = setupBackendFactory;
+      final next = candidate = buildSetup == null
+          ? make!(config)
+          : buildSetup(config, nextProfile, replacement?.log ?? sessionLog,
+              replacement?.setup ?? _activeSetup!);
       final old = _backend, oldBus = _bus, oldTrip = trip;
       final commands = next.claimChargerCommands();
       final accessories = next.claimAccessoryCommands();
@@ -1036,6 +1156,7 @@ class DashController extends ChangeNotifier {
     sky.dispose();
     weather.dispose();
     _noticeProducers.dispose();
+    _gpsParkingTimer?.cancel();
     _bus.removeListener(_tickLighting);
     sensedLights.settings.removeListener(notifyListeners);
     lightingAuto.dispose();
