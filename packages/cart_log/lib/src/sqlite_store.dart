@@ -275,16 +275,30 @@ class SqliteLogStore implements LogStore {
     add('sessions', 'epoch_seq', 'INTEGER NOT NULL DEFAULT 1');
     add('sessions', 'segment', 'INTEGER NOT NULL DEFAULT 1');
     add('samples', 'segment', 'INTEGER NOT NULL DEFAULT 1');
-    _db.execute('CREATE INDEX IF NOT EXISTS samples_segment_signal_t '
-        'ON samples(segment, signal, t)');
-    // Which part of which segment a session read (resumed sessions span
-    // segments). Migrated sessions have none: read by time in segment 1.
+    // The order readings were acquired in (meta 'sample_seq'), not their
+    // time: rowids are not kept by VACUUM, times go back with the clock.
+    // Migrated readings have none.
+    add('samples', 'seq', 'INTEGER');
+    // The sessions that own the reading (comma-separated ids; null: none).
+    add('samples', 'owners', 'TEXT');
+    _db.execute('CREATE INDEX IF NOT EXISTS samples_segment_signal_seq '
+        'ON samples(segment, signal, seq)');
+    // The readings each session acquired, per segment (a resumed session,
+    // or one across a clock set back, spans segments): seq bounds.
+    // Migrated sessions have none: read by time in segment 1.
     _db.execute('''
       CREATE TABLE IF NOT EXISTS session_segments(
         session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
         segment INTEGER NOT NULL REFERENCES segments(id),
-        from_t INTEGER NOT NULL, to_t INTEGER NOT NULL,
+        first_seq INTEGER NOT NULL, last_seq INTEGER NOT NULL,
+        first_t INTEGER NOT NULL, last_t INTEGER NOT NULL,
         PRIMARY KEY(session, segment))''');
+    // A migrated session's part in segment 1: its span as the old log left
+    // it (fixed now, before a resume moves its end), read by time.
+    _db.execute('INSERT OR IGNORE INTO session_segments(session, segment, '
+        'first_seq, last_seq, first_t, last_t) SELECT id, 1, 0, 0, '
+        'started_at, coalesce(ended_at, last_seen_at) FROM sessions '
+        'WHERE segment = 1');
     // Replay claims, owned by the installation and charger binding that
     // produced the outcome (a recalibration keeps both, so a retained
     // outcome stays claimed; another pack or charger is another owner).
@@ -353,23 +367,57 @@ class SqliteLogStore implements LogStore {
   }
 
   @override
-  void addSamples(List<SampleRow> rows) {
+  void addSamples(List<SampleRow> rows, {DateTime? acquiredAt}) {
     if (rows.isEmpty || _closed) return;
     // Resolve ids before the transaction (an insert may be needed).
     final ids = {for (final r in rows) r.key: _signal(r.key)};
     _tx(() {
       final st = _db.prepare('INSERT INTO samples(t, signal, value, text, '
-          'segment) VALUES(?, ?, ?, ?, ?)');
+          'segment, seq, owners) VALUES(?, ?, ?, ?, ?, ?, ?)');
       try {
-        final segment = _writeSegment();
-        for (final r in rows) {
+        final segment = _writeSegment(acquiredAt);
+        // Read and advanced in this transaction: shared by every handle.
+        final stored = _db
+            .select("SELECT value FROM meta WHERE key = 'sample_seq'")
+            .firstOrNull?['value'] as String?;
+        final base = stored == null ? 0 : int.parse(stored);
+        // Per owning session: seq and time bounds of its rows here.
+        final bounds = <int, (int, int, int, int)>{};
+        for (final (i, r) in rows.indexed) {
+          final seq = base + i + 1;
+          final t = r.at.millisecondsSinceEpoch;
           st.execute([
-            r.at.millisecondsSinceEpoch,
+            t,
             ids[r.key],
             r.value,
             r.text,
-            segment
+            segment,
+            seq,
+            r.sessions.isEmpty ? null : r.sessions.join(',')
           ]);
+          for (final s in r.sessions) {
+            final b = bounds[s];
+            bounds[s] = b == null
+                ? (seq, seq, t, t)
+                : (b.$1, seq, math.min(b.$3, t), math.max(b.$4, t));
+          }
+        }
+        _db.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES('sample_seq', ?)",
+            ['${base + rows.length}']);
+        for (final e in bounds.entries) {
+          // A session deleted meanwhile (a short trip) owns nothing.
+          final (fs, ls, ft, lt) = e.value;
+          _db.execute(
+              'INSERT INTO session_segments(session, segment, first_seq, '
+              'last_seq, first_t, last_t) SELECT ?, ?, ?, ?, ?, ? WHERE '
+              'EXISTS(SELECT 1 FROM sessions WHERE id = ?) '
+              'ON CONFLICT(session, segment) DO UPDATE SET '
+              'first_seq = min(first_seq, excluded.first_seq), '
+              'last_seq = max(last_seq, excluded.last_seq), '
+              'first_t = min(first_t, excluded.first_t), '
+              'last_t = max(last_t, excluded.last_t)',
+              [e.key, segment, fs, ls, ft, lt, e.key]);
         }
       } finally {
         st.dispose();
@@ -617,6 +665,81 @@ class SqliteLogStore implements LogStore {
     }
     return out;
   }
+
+  @override
+  SessionSamples sessionSamples(SessionRecord s, Iterable<String> keys) {
+    final want = keys.toSet();
+    final id = s.id;
+    if (id == null) return SessionSamples.join(want, const []);
+    final signals = {
+      for (final k in want)
+        k: _db.select(
+                'SELECT id FROM signals WHERE key = ?', [k]).firstOrNull?['id']
+            as int?
+    };
+    final parts = <SamplePart>[];
+    // Recorded before the new file: by time, in the migrated segment, over
+    // the span fixed at migration (the same whatever keys are read).
+    final legacy = _db.select(
+        'SELECT first_t, last_t FROM session_segments '
+        'WHERE session = ? AND segment = 1',
+        [id]).firstOrNull;
+    if (legacy != null) {
+      final from = legacy['first_t'] as int, to = legacy['last_t'] as int;
+      parts.add((
+        byKey: {
+          for (final e in signals.entries)
+            e.key: e.value == null
+                ? <SamplePoint>[]
+                : _db
+                    .select(
+                        'SELECT t, value, text FROM samples WHERE '
+                        'segment = 1 AND signal = ? AND t >= ? AND t <= ? '
+                        'ORDER BY t',
+                        [e.value, from, to])
+                    .map(_point)
+                    .toList()
+        },
+        first: _t(from),
+        last: _t(to),
+      ));
+    }
+    // Recorded here: the rows tagged with it, part by part.
+    final owner = '%,$id,%';
+    for (final p in _db.select(
+        'SELECT segment, first_seq, last_seq, first_t, last_t FROM '
+        'session_segments WHERE session = ? AND segment != 1 '
+        'ORDER BY first_seq',
+        [id])) {
+      parts.add((
+        byKey: {
+          for (final e in signals.entries)
+            e.key: e.value == null
+                ? <SamplePoint>[]
+                : _db
+                    .select(
+                        'SELECT t, value, text FROM samples WHERE '
+                        'segment = ? AND signal = ? AND seq BETWEEN ? AND ? '
+                        "AND (',' || owners || ',') LIKE ? ORDER BY t, seq",
+                        [
+                          p['segment'],
+                          e.value,
+                          p['first_seq'],
+                          p['last_seq'],
+                          owner
+                        ])
+                    .map(_point)
+                    .toList()
+        },
+        first: _t(p['first_t']),
+        last: _t(p['last_t']),
+      ));
+    }
+    return SessionSamples.join(want, parts);
+  }
+
+  static SamplePoint _point(Row r) => SamplePoint(_t(r['t'])!,
+      value: (r['value'] as num?)?.toDouble(), text: r['text'] as String?);
 
   @override
   void putMetrics(int session, Map<String, double> metrics,
@@ -1211,8 +1334,8 @@ class SqliteLogStore implements LogStore {
   /// store opened only to read starts none), or a new one when the dash
   /// clock has gone back since the last write, so no time range in a
   /// segment spans two clock eras.
-  int _writeSegment() {
-    final now = _clock().microsecondsSinceEpoch;
+  int _writeSegment([DateTime? acquiredAt]) {
+    final now = (acquiredAt ?? _clock()).microsecondsSinceEpoch;
     final last = _lastWriteUs;
     _lastWriteUs = now;
     final current = _segment;

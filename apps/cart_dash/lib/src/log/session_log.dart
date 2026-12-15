@@ -438,12 +438,43 @@ class SessionLog extends ChangeNotifier {
       {ChartSpec spec = chart, Iterable<String>? keys}) {
     try {
       final load = LegacyPackMap.withSources(s.type, keys ?? spec.keys);
-      return legacy.resolve(
-          s.type, store.samples(load, s.startedAt, s.endedAt ?? _now()));
+      return legacy.resolve(s.type, store.sessionSamples(s, load).byKey);
     } on Object catch (e) {
       debugPrint('cart_log: samples failed: $e');
       return null;
     }
+  }
+
+  /// Shifts of closed sessions (fixed once closed).
+  final _shifts = <int, Duration>{};
+
+  /// [s] on its readings' timeline ([SessionSamples]): when the clock went
+  /// back while it was open, its end moved forward as its readings were,
+  /// so charts end after their last point. An open session ends at [now].
+  /// Clock labels keep the observed wall times; this is for charts and
+  /// elapsed time.
+  SessionRecord aligned(SessionRecord s, {DateTime? now}) {
+    final at = s.isOpen ? s.copyWith(lastSeenAt: now ?? _now()) : s;
+    final id = s.id;
+    if (id == null) return at;
+    var shift = s.isOpen ? null : _shifts[id];
+    if (shift == null) {
+      try {
+        shift = store.sessionSamples(s, const []).shift;
+      } on Object catch (e) {
+        debugPrint('cart_log: timeline of session $id failed: $e');
+        shift = Duration.zero;
+      }
+      if (!s.isOpen) _shifts[id] = shift;
+    }
+    return SessionSamples(const {}, shift: shift).align(at);
+  }
+
+  /// How long [s] ran (so far, at [now], when open): on its readings'
+  /// timeline, so never negative after a clock set back.
+  Duration elapsed(SessionRecord s, {DateTime? now}) {
+    final a = aligned(s, now: now);
+    return (a.endedAt ?? a.lastSeenAt).difference(a.startedAt);
   }
 
   /// Summary of an open session so far (detail view of the running one).
@@ -451,8 +482,9 @@ class SessionLog extends ChangeNotifier {
     final a = recorder.analyzers[s.type];
     if (a == null) return const {};
     try {
-      return a.summarize(s.copyWith(lastSeenAt: _now()),
-          store.samples(a.inputs, s.startedAt, _now()));
+      final series = store.sessionSamples(s, a.inputs);
+      return a.summarize(
+          series.align(s.copyWith(lastSeenAt: _now())), series.byKey);
     } on Object catch (e) {
       debugPrint('cart_log: summary of session ${s.id} failed: $e');
       return const {};
@@ -492,6 +524,10 @@ class _LiveSeries {
   /// The session the samples belong to; -1 = reload on the next read.
   int? _id;
 
+  /// How far the store moved the session's current part on its timeline
+  /// (the clock went back while it was open): new rows move with it.
+  Duration _shift = Duration.zero;
+
   void reset() => _id = -1;
 
   List<SamplePoint> read(String key, SessionRecord? open, LogStore store,
@@ -504,11 +540,13 @@ class _LiveSeries {
   void _sync(SessionRecord? open, LogStore store, DateTime Function() now) {
     if (open?.id == _id) return;
     _by.clear();
+    _shift = Duration.zero;
     _id = open?.id;
     if (open == null) return;
     try {
-      _by.addAll(store.samples(
-          keys, open.startedAt, now().add(const Duration(minutes: 1))));
+      final series = store.sessionSamples(open, keys);
+      _by.addAll(series.byKey);
+      _shift = series.shift;
     } on Object catch (e) {
       debugPrint('cart_log: live load failed: $e');
     }
@@ -518,7 +556,19 @@ class _LiveSeries {
     if (open == null || open.id != _id) return;
     for (final r in rows) {
       if (!keys.contains(r.key)) continue;
-      (_by[r.key] ??= []).add(SamplePoint(r.at, value: r.value, text: r.text));
+      // Tagged rows belong to the sessions named.
+      if (r.sessions.isNotEmpty && !r.sessions.contains(open.id)) continue;
+      final list = _by[r.key] ??= [];
+      final at = r.at.add(_shift);
+      // The clock went back: the store lays the parts end to end; load
+      // its timeline again instead of appending backwards (the rows are
+      // written before they are announced).
+      if (list.isNotEmpty &&
+          at.isBefore(list.last.at.subtract(const Duration(seconds: 1)))) {
+        _id = -1;
+        return;
+      }
+      list.add(SamplePoint(at, value: r.value, text: r.text));
     }
   }
 }

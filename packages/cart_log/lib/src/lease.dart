@@ -23,7 +23,8 @@ class LeasedLogStore implements LogStore {
   // ---- leased writes -------------------------------------------------
 
   @override
-  void addSamples(List<SampleRow> rows) => _w(() => inner.addSamples(rows));
+  void addSamples(List<SampleRow> rows, {DateTime? acquiredAt}) =>
+      _w(() => inner.addSamples(rows, acquiredAt: acquiredAt));
 
   @override
   SessionRecord insertSession(SessionRecord s) =>
@@ -106,6 +107,10 @@ class LeasedLogStore implements LogStore {
   List<SessionRecord> sessions(String type,
           {required bool sim, int limit = 200}) =>
       inner.sessions(type, sim: sim, limit: limit);
+
+  @override
+  SessionSamples sessionSamples(SessionRecord s, Iterable<String> keys) =>
+      inner.sessionSamples(s, keys);
 
   @override
   Map<String, List<SamplePoint>> samples(

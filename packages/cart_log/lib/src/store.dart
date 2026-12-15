@@ -7,6 +7,70 @@ import 'model.dart';
 import 'pack_epoch.dart';
 import 'setup_commit.dart';
 
+/// One part of a session's readings: what it acquired in one segment (one
+/// run of the app, in one clock era), oldest first, and the times of its
+/// first and last reading of any key (null: none).
+typedef SamplePart = ({
+  Map<String, List<SamplePoint>> byKey,
+  DateTime? first,
+  DateTime? last,
+});
+
+/// A session's readings on one timeline, for display and for durations. A
+/// part whose readings start before the previous part's end (the clock was
+/// set back between them) is moved forward to follow it, 1 ms after, so
+/// the timeline never runs backwards; parts in order keep their own gaps.
+/// Each point keeps its part ([SamplePoint.part]): analyzers integrate
+/// within a part and add the parts, never holding a reading across.
+class SessionSamples {
+  const SessionSamples(this.byKey, {this.shift = Duration.zero});
+
+  /// Readings by key, oldest first on the joined timeline.
+  final Map<String, List<SamplePoint>> byKey;
+
+  /// How far the last part was moved (zero unless the clock went back
+  /// while the session was open): [align] moves the session's end with it.
+  final Duration shift;
+
+  List<SamplePoint> operator [](String key) => byKey[key] ?? const [];
+
+  /// [s] with its end times on this timeline (analyzers compare them with
+  /// the readings).
+  SessionRecord align(SessionRecord s) => shift == Duration.zero
+      ? s
+      : s.copyWith(
+          lastSeenAt: s.lastSeenAt.add(shift),
+          endedAt: s.endedAt?.add(shift),
+          outcomeAt: s.outcomeAt?.add(shift));
+
+  static SessionSamples join(Iterable<String> keys, List<SamplePart> parts) {
+    final out = {for (final k in keys) k: <SamplePoint>[]};
+    var shift = Duration.zero;
+    DateTime? end;
+    var index = 0;
+    for (final p in parts) {
+      final first = p.first, last = p.last;
+      if (first == null || last == null) continue;
+      var offset = Duration.zero;
+      if (end != null && first.isBefore(end)) {
+        offset = end.difference(first) + const Duration(milliseconds: 1);
+      }
+      for (final e in p.byKey.entries) {
+        out[e.key]?.addAll([
+          for (final q in e.value)
+            SamplePoint(q.at.add(offset),
+                value: q.value, text: q.text, part: index)
+        ]);
+      }
+      index++;
+      final moved = last.add(offset);
+      if (end == null || moved.isAfter(end)) end = moved;
+      shift = offset;
+    }
+    return SessionSamples(out, shift: shift);
+  }
+}
+
 /// Where samples, sessions and metrics live. Synchronous: SQLite through
 /// FFI is synchronous, writes are a few rows every few seconds, and a
 /// synchronous API keeps the recorder's ordering trivial.
@@ -18,8 +82,11 @@ abstract interface class LogStore {
   /// registry) the first time.
   void registerSignal(String key, {String? unit});
 
-  /// Appends samples in one transaction.
-  void addSamples(List<SampleRow> rows);
+  /// Appends samples in one transaction. [acquiredAt]: the dash time the
+  /// rows were taken by (default now). A time before the last write's by
+  /// more than a second (the clock set back) begins a new segment, so a
+  /// batch taken before a clock change is written in the old one.
+  void addSamples(List<SampleRow> rows, {DateTime? acquiredAt});
 
   /// Inserts [s] and returns it with its id.
   SessionRecord insertSession(SessionRecord s);
@@ -48,6 +115,15 @@ abstract interface class LogStore {
   /// Samples of [keys] in [from]..[to] (inclusive), oldest first.
   Map<String, List<SamplePoint>> samples(
       Iterable<String> keys, DateTime from, DateTime to);
+
+  /// The readings of [keys] that [s] recorded: those tagged with it when
+  /// they were acquired ([SampleRow.sessions]), never another session's,
+  /// whatever their wall times. A session resumed in a later run, or one
+  /// the clock went back during, reads each part in the order recorded,
+  /// laid end to end on one timeline ([SessionSamples]). A session from
+  /// the log before the new file (or a memory store's untagged fixture)
+  /// is read by time, as before.
+  SessionSamples sessionSamples(SessionRecord s, Iterable<String> keys);
 
   /// Replaces the session's metrics, and takes it off [pendingSummaries].
   void putMetrics(int session, Map<String, double> metrics,
@@ -129,6 +205,11 @@ abstract interface class LogStore {
 /// In memory (tests, goldens, and the fallback when no database opens).
 class MemoryLogStore implements LogStore {
   final _samples = <SampleRow>[];
+
+  /// The segment each of [_samples] was written in (as the file store).
+  final _rowSegment = <int>[];
+  int _segment = 1;
+  DateTime? _lastWrite;
   final _sessions = <int, SessionRecord>{};
   final _sessionEpoch = <int, int>{};
   final _outcomes = <(int, int, bool, int), int>{};
@@ -141,7 +222,18 @@ class MemoryLogStore implements LogStore {
       units.putIfAbsent(key, () => unit);
 
   @override
-  void addSamples(List<SampleRow> rows) => _samples.addAll(rows);
+  void addSamples(List<SampleRow> rows, {DateTime? acquiredAt}) {
+    if (rows.isEmpty) return;
+    final now = acquiredAt ?? DateTime.now();
+    final last = _lastWrite;
+    if (last != null &&
+        now.isBefore(last.subtract(const Duration(seconds: 1)))) {
+      _segment++;
+    }
+    _lastWrite = now;
+    _samples.addAll(rows);
+    _rowSegment.addAll(List.filled(rows.length, _segment));
+  }
 
   @override
   SessionRecord insertSession(SessionRecord s) {
@@ -241,6 +333,43 @@ class MemoryLogStore implements LogStore {
       out[r.key]!.add(SamplePoint(r.at, value: r.value, text: r.text));
     }
     return out;
+  }
+
+  @override
+  SessionSamples sessionSamples(SessionRecord s, Iterable<String> keys) {
+    final id = s.id;
+    final end = s.endedAt ?? s.lastSeenAt;
+    final want = keys.toSet();
+    // Untagged rows (fixtures, as a migrated log holds them) by time;
+    // tagged ones by owner, per segment, in the order written.
+    final legacy = <SampleRow>[];
+    final bySegment = <int, List<SampleRow>>{};
+    for (final (i, r) in _samples.indexed) {
+      if (r.sessions.isEmpty) {
+        if (!r.at.isBefore(s.startedAt) && !r.at.isAfter(end)) legacy.add(r);
+      } else if (id != null && r.sessions.contains(id)) {
+        bySegment.putIfAbsent(_rowSegment[i], () => []).add(r);
+      }
+    }
+    SamplePart part(List<SampleRow> rows) {
+      rows.sort((a, b) => a.at.compareTo(b.at));
+      return (
+        byKey: {
+          for (final k in want)
+            k: [
+              for (final r in rows)
+                if (r.key == k) SamplePoint(r.at, value: r.value, text: r.text)
+            ]
+        },
+        first: rows.firstOrNull?.at,
+        last: rows.lastOrNull?.at,
+      );
+    }
+
+    return SessionSamples.join(want, [
+      if (legacy.isNotEmpty) part(legacy),
+      for (final rows in bySegment.values) part(rows),
+    ]);
   }
 
   @override

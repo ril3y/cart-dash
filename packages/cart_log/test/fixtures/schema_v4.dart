@@ -18,13 +18,15 @@ void downgradeToV4(Database db) {
     'setup_log',
     'pack_state',
     'cart_state',
+    'pending_summaries',
     'meta',
     'segments',
     'pack_epochs',
   ]) {
     db.execute('DROP TABLE $t');
   }
-  db.execute('DROP INDEX samples_segment_signal_t');
+  db.execute('DROP INDEX samples_segment_signal_seq');
+  db.execute('ALTER TABLE samples DROP COLUMN seq');
   db.execute('ALTER TABLE samples DROP COLUMN segment');
   db.execute('ALTER TABLE sessions DROP COLUMN epoch_seq');
   db.execute('ALTER TABLE sessions DROP COLUMN segment');
