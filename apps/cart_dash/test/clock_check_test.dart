@@ -98,6 +98,45 @@ void main() {
       expect(c.now(), sys);
     });
 
+    test('confirmed: verified and within 30 s, stricter than ok', () {
+      expect(c.confirmed, isFalse, reason: 'no reading yet');
+      c.apply(reading(const Duration(seconds: 20)));
+      expect(c.confirmed, isTrue);
+      // Codex probe: 9 min behind is still "ok" (no notice) but not
+      // confirmed: history matching allows only about 4 min.
+      sys = real.subtract(const Duration(minutes: 9));
+      c.apply(reading(const Duration(minutes: -9)));
+      expect(c.quality, ClockQuality.ok);
+      expect(c.confirmed, isFalse);
+      sys = real;
+      c.apply(reading(Duration.zero));
+      expect(c.confirmed, isTrue);
+      // Codex probe: the system clock is set 3 days off right after a
+      // good reading: caught at once, not at the next poll.
+      sys = sys.add(const Duration(days: 3));
+      expect(c.confirmed, isFalse);
+      expect(c.verifiedNow()!.toUtc(), real,
+          reason: 'the hardware projection ignores the system clock');
+      sys = sys.subtract(const Duration(days: 3));
+      expect(c.confirmed, isTrue);
+      // Time passes on both: still confirmed, projection follows.
+      pass(const Duration(seconds: 50));
+      expect(c.confirmed, isTrue);
+      expect(c.verifiedNow()!.toUtc(), real.add(const Duration(seconds: 50)));
+      // No reading for longer than trustFor: not confirmed any more.
+      pass(c.trustFor);
+      expect(c.confirmed, isFalse);
+      expect(c.verifiedNow(), isNull);
+    });
+
+    test('verifiedNow while 9 min off and still "ok": the real time', () {
+      sys = real.subtract(const Duration(minutes: 9));
+      c.apply(reading(const Duration(minutes: -9)));
+      expect(c.quality, ClockQuality.ok);
+      expect(c.now(), sys, reason: 'the shown clock is the system one');
+      expect(c.verifiedNow()!.toUtc(), real);
+    });
+
     test('a failed read keeps the known correction', () {
       const behind = Duration(days: -2);
       sys = real.add(behind);

@@ -101,6 +101,8 @@ class HomeLayout extends ChangeNotifier {
   final AppRegistry _registry;
   List<Placement> _placements;
   final Set<String> _seen;
+  // An unreadable owner's document survives passive changes to the fallback.
+  bool _autoSave = true;
 
   /// Ids drawn at the last settle: they keep their cells over ones that
   /// just came back.
@@ -113,54 +115,61 @@ class HomeLayout extends ChangeNotifier {
 
   static Future<HomeLayout> load(SharedPreferencesAsync prefs,
       AppRegistry registry, List<Placement> defaults) async {
-    final raw = await prefs.getString(key);
-    if (raw != null) {
-      try {
-        final j = (jsonDecode(raw) as Map).cast<String, Object?>();
-        int n(Object? v, int d) => v is int ? v : d;
-        final placements = [
-          for (final r
-              in (j['placements'] as List).cast<Map<Object?, Object?>>())
-            Placement(r['widget'] as String,
-                page: max(0, n(r['page'], 0)),
-                col: n(r['col'], 0),
-                row: n(r['row'], 0),
-                span: GridSpan(n(r['cols'], 1).clamp(1, kHomeCols),
-                    n(r['rows'], 1).clamp(1, kHomeRows))),
-        ];
-        final l = HomeLayout._(prefs, registry, placements, _seenIn(j));
-        if (jsonEncode(l._toJson()) != raw) await l._save();
-        return l;
-      } on Object catch (e) {
-        debugPrint('home: ignoring unreadable $key: $e');
-      }
-    } else if (await prefs.getString(legacyKey) case final old?) {
-      try {
-        final j = (jsonDecode(old) as Map).cast<String, Object?>();
-        final l = HomeLayout._(
-            prefs,
-            registry,
-            migrate([
-              for (final r
-                  in (j['placements'] as List).cast<Map<Object?, Object?>>())
-                (id: r['widget'] as String, size: r['size'] as String?)
-            ], registry),
-            _seenIn(j));
-        await l._save();
-        return l;
-      } on Object catch (e) {
-        debugPrint('home: ignoring unreadable $legacyKey: $e');
-      }
+    final current = await prefs.getString(key);
+    final raw = current ?? await prefs.getString(legacyKey);
+    if (raw == null) {
+      final first = HomeLayout._(prefs, registry, defaults, _allIds(registry));
+      await first._save();
+      return first;
     }
-    // First run: the defaults, and every widget that exists now counts as
-    // seen. Saved at once so a later app's widgets show as New.
-    final l = HomeLayout._(prefs, registry, defaults, _allIds(registry));
-    await l._save();
-    return l;
-  }
 
-  static Set<String> _seenIn(Map<String, Object?> j) =>
-      {for (final s in (j['seen'] as List?) ?? const []) s as String};
+    HomeLayout fallback() =>
+        HomeLayout._(prefs, registry, defaults, _allIds(registry))
+          .._autoSave = false;
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      return fallback();
+    }
+    if (decoded is! Map || decoded['placements'] is! List) {
+      return fallback();
+    }
+    final stored = decoded['placements'] as List;
+    final ids = <String>{};
+    final rows = [
+      for (final row in stored)
+        if (row case {'widget': final String id}
+            when id.trim().isNotEmpty && ids.add(id))
+          row,
+    ];
+    if (rows.isEmpty && stored.isNotEmpty) {
+      return fallback();
+    }
+    int n(Object? v, int d) => v is int ? v : d;
+    final placements = current == null
+        ? migrate([
+            for (final r in rows)
+              (
+                id: r['widget'] as String,
+                size: r['size'] is String ? r['size'] as String : null
+              )
+          ], registry)
+        : [
+            for (final r in rows)
+              Placement(r['widget'] as String,
+                  page: max(0, n(r['page'], 0)),
+                  col: n(r['col'], 0),
+                  row: n(r['row'], 0),
+                  span: GridSpan(n(r['cols'], 1).clamp(1, kHomeCols),
+                      n(r['rows'], 1).clamp(1, kHomeRows))),
+          ];
+    final seen = decoded['seen'];
+    final layout = HomeLayout._(prefs, registry, placements,
+        seen is List ? seen.whereType<String>().toSet() : {});
+    if (current != jsonEncode(layout._toJson())) await layout._save();
+    return layout;
+  }
 
   /// `home.v1` was an ordered list of `{widget, size: small|wide}` drawn two
   /// to a row (a wide one alone, closing a half-filled row), three rows a
@@ -328,7 +337,8 @@ class HomeLayout extends ChangeNotifier {
     final all = _allIds(_registry);
     if (_seen.containsAll(all)) return;
     _seen.addAll(all);
-    _changed();
+    notifyListeners();
+    if (_autoSave) unawaited(_save());
   }
 
   /// Adds [id] at its default span in the first free cell of [page] (the
@@ -450,11 +460,12 @@ class HomeLayout extends ChangeNotifier {
   }
 
   void _registryChanged() {
-    if (_settle()) unawaited(_save());
+    if (_settle() && _autoSave) unawaited(_save());
     notifyListeners();
   }
 
   void _changed() {
+    _autoSave = true;
     _shown = {for (final i in _shownIndexes) _placements[i].widgetId};
     notifyListeners();
     unawaited(_save());

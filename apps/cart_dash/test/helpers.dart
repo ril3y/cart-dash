@@ -93,7 +93,7 @@ class FakeBackend implements DashBackend {
   int historyReads = 0;
 
   void put(Map<String, Object?> values,
-      {Set<String> stale = const {}, DateTime? at}) {
+      {Set<String> stale = const {}, DateTime? at, bool updatePack = true}) {
     for (final e in values.entries) {
       if (e.key == Keys.bodyLights) _lights = e.value == true;
       _w.publish(Signal(
@@ -106,7 +106,7 @@ class FakeBackend implements DashBackend {
         source: 'test',
       ));
     }
-    _pack.update(at ?? kNow);
+    if (updatePack) _pack.update(at ?? kNow);
   }
 
   @override
@@ -313,7 +313,7 @@ FaultHistoryView sampleHistory() => FaultHistoryView(
       ],
     );
 
-BatteryHealthView sampleHealth() => BatteryHealthView(
+BatteryHealthView sampleHealth({int? observedCount}) => BatteryHealthView(
       grade: 'C',
       gradeLabel: BatteryHealthView.labelFor('C'),
       findings: const [
@@ -343,6 +343,7 @@ BatteryHealthView sampleHealth() => BatteryHealthView(
               postCharge: i == 15),
       ],
       totalCharges: 30,
+      observedLifetimeCharges: observedCount,
       source: 'charger.sim (demo history)',
       at: kNow,
     );
@@ -1010,6 +1011,9 @@ class FakeMeshPort implements MeshMessagePort {
     final m = store.message(id)!;
     return send(m.conv, m.body);
   }
+
+  @override
+  Future<void> markHeard(int id) async => store.markMessageRead(id);
 
   @override
   Future<void> markRead(String conv, DateTime through) async {

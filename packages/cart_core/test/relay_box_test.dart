@@ -1089,6 +1089,52 @@ void main() {
       });
     });
 
+    test('heard: one row read, its record alone, others stay unread', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        r.node.receive(peer, 'a', dm: true);
+        r.node.receive(peer, 'b', dm: true);
+        r.node.receive(peer, 'c', dm: true);
+        fa.elapse(const Duration(seconds: 1));
+        final rows = inbound(r);
+        expect(
+            r.messages.unreadForHear(dm).map((m) => m.body), ['a', 'b', 'c']);
+        // Heard the middle one only (a tie or a skip before it).
+        r.run(r.mesh.markHeard(rows[1].id));
+        expect(r.node.commands.where((c) => c.startsWith('inbox read')),
+            ['inbox read 2']);
+        expect(r.value(Keys.meshUnread), 2);
+        expect(r.messages.unreadForHear(dm).map((m) => m.body), ['a', 'c']);
+        expect(r.messages.isUnread(rows[1]), isFalse);
+        // Again: nothing new.
+        r.run(r.mesh.markHeard(rows[1].id));
+        expect(r.node.commands.where((c) => c == 'inbox read 2'), hasLength(1));
+        // The whole-thread read still covers the rest.
+        r.run(r.mesh.markRead(dm, r.now()));
+        expect(r.value(Keys.meshUnread), 0);
+        expect(r.messages.unreadForHear(dm), isEmpty);
+        r.dispose();
+      });
+    });
+
+    test('heard: unknown broadcasters skipped, named ones kept in order', () {
+      fakeAsync((fa) {
+        final r = Rig(fa);
+        const stranger = '1122334455667788';
+        r.run(r.mesh.setPetname(peer, 'Maria'));
+        r.node.receive(stranger, 'who am i');
+        r.node.receive(peer, 'first');
+        r.node.receive(peer, 'second');
+        fa.elapse(const Duration(seconds: 1));
+        expect(r.messages.unreadForHear(kEveryone).map((m) => m.body),
+            ['first', 'second']);
+        expect(r.messages.unreadForHear(kEveryone, limit: 1).map((m) => m.body),
+            ['first']);
+        expect(r.value(Keys.meshUnreadBroadcast), 3);
+        r.dispose();
+      });
+    });
+
     test('petnames: stored, mirrored with fav; imported from the box', () {
       fakeAsync((fa) {
         final r = Rig(fa);

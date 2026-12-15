@@ -11,7 +11,7 @@ class AndroidWifiSource implements WifiSource {
   AndroidWifiSource() {
     _sub = _events
         .receiveBroadcastStream()
-        .listen(_onEvent, onError: (Object e) => debugPrint('wifi: $e'));
+        .listen(_onEvent, onError: (Object e) => _unavailable());
   }
 
   static const _methods = MethodChannel('cartdash/wifi');
@@ -26,10 +26,29 @@ class AndroidWifiSource implements WifiSource {
   @override
   ValueListenable<List<WifiNetwork>> get networks => _networks;
 
+  @override
+  String? get scanError => _scanError;
+  String? _scanError;
+  final _security = <(String, String), WifiSecurity>{};
+
+  @override
+  WifiSecurity? securityFor(WifiState association) {
+    final id = realMac(association.bssid)?.toLowerCase();
+    final name = association.ssid;
+    return id == null || name == null ? null : _security[(name, id)];
+  }
+
+  void _unavailable() {
+    _state.value =
+        const WifiState(available: false, error: 'Wi-Fi status unavailable');
+  }
+
   void _onEvent(Object? e) {
     if (e is! Map) return;
     final m = e.cast<String, Object?>();
     switch (m['type']) {
+      case 'stateUnavailable':
+        _unavailable();
       case 'state':
         // Type-checked: one malformed optional field must not throw and
         // leave the previous state (and its address) on screen.
@@ -64,17 +83,31 @@ class AndroidWifiSource implements WifiSource {
           mac: str(m['mac']),
         );
       case 'scan':
-        _networks.value = strongestPerName([
-          for (final r in (m['results'] as List? ?? const []))
-            if (r is Map)
-              WifiNetwork(
-                ssid: r['ssid'] as String? ?? '',
-                rssi: (r['rssi'] as num?)?.toInt() ?? -100,
-                security: securityOf(r['caps'] as String? ?? ''),
-                saved: r['saved'] == true,
-                frequencyMhz: (r['freq'] as num?)?.toInt(),
-              ),
-        ]);
+        _scanError = m['error'] is String ? m['error'] as String : null;
+        _security.clear();
+        final networks = <WifiNetwork>[];
+        for (final r in (m['results'] as List? ?? const [])
+            .whereType<Map<Object?, Object?>>()) {
+          final ssid = r['ssid'];
+          if (ssid is! String || ssid.trim().isEmpty) continue;
+          final caps = r['caps'];
+          final security = securityOf(caps is String ? caps : '');
+          final id = r['bssid'];
+          if (id is String &&
+              realMac(id) != null &&
+              caps is String &&
+              caps.isNotEmpty) {
+            _security[(ssid, id.toLowerCase())] = security;
+          }
+          networks.add(WifiNetwork(
+            ssid: ssid,
+            rssi: (r['rssi'] as num?)?.toInt() ?? -100,
+            security: security,
+            saved: r['saved'] == true,
+            frequencyMhz: (r['freq'] as num?)?.toInt(),
+          ));
+        }
+        _networks.value = strongestPerName(networks);
     }
   }
 

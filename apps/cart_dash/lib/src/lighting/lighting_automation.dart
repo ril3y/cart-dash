@@ -29,7 +29,7 @@ class LightInputs {
   final bool? dark;
 
   /// Plugged in to the charger (charging, or done and still plugged in).
-  final bool charging;
+  final bool? charging;
 
   /// The values [rules] read, to tell when one of them changes.
   List<Object?> seenBy(LightRules rules) => [
@@ -48,12 +48,17 @@ typedef RuleVerdict = ({bool on, Enum? why});
 /// What [rules] want with [inputs], or null when they have no say (no
 /// rules, or only Off rules and none holds). Off wins over On.
 RuleVerdict? verdict(LightRules rules, LightInputs inputs) {
-  if (rules.off.contains(LightOff.charging) && inputs.charging) {
+  if (rules.off.contains(LightOff.charging) && (inputs.charging ?? false)) {
     return (on: false, why: LightOff.charging);
   }
   if (rules.off.contains(LightOff.headlightsOff) &&
       inputs.headlights == false) {
     return (on: false, why: LightOff.headlightsOff);
+  }
+  // An explicit off rule can still act. Otherwise wait for the pack to
+  // confirm unplugged before letting an on rule energize the light.
+  if (rules.off.contains(LightOff.charging) && inputs.charging == null) {
+    return null;
   }
   if (rules.on.isEmpty) return null;
   for (final r in LightOn.values) {
@@ -71,7 +76,7 @@ RuleVerdict? verdict(LightRules rules, LightInputs inputs) {
 /// Lighting's rules (relay spec §3 "Automations"; owner, 2026-10-27). Each
 /// switched light (a latching relay-box function) may have On rules (Key
 /// on, Headlights on, Dark) and Off rules (Charging, Headlights off; Off
-/// wins). The inputs are signals: the charger's `charger.*`, ILL's
+/// wins). The inputs are signals: the pack's `battery.*`, ILL's
 /// `body.lights`, the [DarknessSource]; the box being connected is the key.
 /// Lighting decides and issues the same command a tap would, through the
 /// same [AccessoryCommandPort]: the relay layer just switches.
@@ -166,8 +171,21 @@ class LightingAutomation extends ChangeNotifier {
     notifyListeners();
   }
 
+  int _generation = 0;
+
+  /// An outstanding command may finish after its backend starts shutting
+  /// down. Its result must not start more commands or update a new source.
+  void cancelPendingTick() => _generation++;
+
+  @override
+  void dispose() {
+    cancelPendingTick();
+    super.dispose();
+  }
+
   /// Works out what to do now; called on bus changes.
   Future<void> tick() async {
+    final generation = _generation;
     final now = _now();
     final link = _bus().latest(Keys.relayLink)?.asString;
     final ready = link == 'ready' || link == 'misconfigured';
@@ -190,12 +208,14 @@ class LightingAutomation extends ChangeNotifier {
         _held = false;
       }
     }
+    final state = _bus().latest(Keys.batteryState);
+    final charging =
+        state != null && state.isFresh && state.asString == 'charging';
     final inputs = LightInputs(
         keyOn: _keyOns,
         headlights: _fresh(Keys.bodyLights),
         dark: _darkness.isDark(now),
-        charging: (_fresh(Keys.chargerAcPresent) ?? false) ||
-            (_fresh(Keys.chargerCharging) ?? false));
+        charging: charging ? true : _fresh(Keys.batteryPlugged));
     final before = _inputs;
     _inputs = inputs;
     if (before == null ||
@@ -223,7 +243,8 @@ class LightingAutomation extends ChangeNotifier {
           now.difference(sent.$2) < ownFor) {
         continue;
       }
-      await _issue(a.id, on: want.on);
+      await _issue(a.id, on: want.on, generation: generation);
+      if (generation != _generation) return;
     }
     if (changed) notifyListeners();
   }
@@ -242,13 +263,16 @@ class LightingAutomation extends ChangeNotifier {
     return true;
   }
 
-  Future<void> _issue(String id, {required bool on}) async {
+  Future<void> _issue(String id,
+      {required bool on, required int generation}) async {
     _issued[id] = (on, _now());
     try {
       await _port().set(id, on: on, from: AccessorySurface.automation);
     } finally {
-      _issued[id] = (on, _now());
-      _last[id] = _readback(id);
+      if (generation == _generation) {
+        _issued[id] = (on, _now());
+        _last[id] = _readback(id);
+      }
     }
   }
 }

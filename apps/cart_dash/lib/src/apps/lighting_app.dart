@@ -296,7 +296,11 @@ List<String> automationLines(LightingAutomation a) {
           LightOn.headlights => 'on with the headlights',
           LightOn.dark => 'on after dark',
           _ => '',
-        }}',
+        }}'
+      else if (a.inputs != null &&
+          a.inputs!.charging == null &&
+          a.settings.rulesFor(l.id).off.contains(LightOff.charging))
+        '${l.label} · charge status unavailable',
   ];
 }
 

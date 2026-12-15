@@ -196,6 +196,16 @@ abstract interface class MessageView {
 
   MeshMessage? message(int id);
 
+  /// [conv]'s unread inbound rows that Hear may speak, oldest first (by
+  /// time, then id), at most [limit]: DMs, and broadcasts only from nodes
+  /// with a petname (an unknown broadcaster is never read aloud, and is
+  /// skipped rather than blocking the rows after it).
+  List<MeshMessage> unreadForHear(String conv, {int limit = 5});
+
+  /// Unread: inbound, newer than its conversation's read-through time and
+  /// not read on its own ([MessageStore.markMessageRead]).
+  bool isUnread(MeshMessage m);
+
   /// Unread inbound DMs (`mesh.unread`) ...
   int get unreadDms;
 
@@ -234,6 +244,11 @@ abstract interface class MessageStore implements MessageView {
   MeshMessage? outboundBySeq(String peer, int seq);
 
   void setLastRead(String conv, DateTime through);
+
+  /// Marks the one inbound row [id] read, leaving its conversation's
+  /// read-through time (and every other row) alone. Durable; repeating it
+  /// changes nothing.
+  void markMessageRead(int id);
   void setPetname(Petname p);
   void removePetname(String node);
   void setDraft(String conv, String? draft);
@@ -252,6 +267,7 @@ class MemoryMessageStore implements MessageStore {
   final Map<String, InboxSync> _sync = {};
   final Map<String, Petname> _names = {};
   final Map<String, DateTime> _lastRead = {};
+  final Set<int> _readIds = {};
   final Map<String, String> _drafts = {};
   int _next = 0;
 
@@ -336,6 +352,36 @@ class MemoryMessageStore implements MessageStore {
   }
 
   @override
+  void markMessageRead(int id) {
+    final m = message(id);
+    if (m == null || m.dir != MessageDir.inbound) return;
+    if (!_readIds.add(id)) return;
+    _changed();
+  }
+
+  @override
+  bool isUnread(MeshMessage m) {
+    if (m.dir != MessageDir.inbound || _readIds.contains(m.id)) return false;
+    final read = _lastRead[m.conv];
+    return read == null || m.at.isAfter(read);
+  }
+
+  @override
+  List<MeshMessage> unreadForHear(String conv, {int limit = 5}) {
+    final rows = [
+      for (final r in _rows)
+        if (r.conv == conv &&
+            isUnread(r) &&
+            (r.isDm || petname(r.peer ?? '') != null))
+          r
+    ]..sort((a, b) {
+        final c = a.at.compareTo(b.at);
+        return c != 0 ? c : a.id.compareTo(b.id);
+      });
+    return rows.length <= limit ? rows : rows.sublist(0, limit);
+  }
+
+  @override
   void setPetname(Petname p) {
     _names[p.node.toUpperCase()] = p;
     _changed();
@@ -356,15 +402,8 @@ class MemoryMessageStore implements MessageStore {
     _changed();
   }
 
-  int _unread(String conv) {
-    final read = _lastRead[conv];
-    return _rows
-        .where((r) =>
-            r.conv == conv &&
-            r.dir == MessageDir.inbound &&
-            (read == null || r.at.isAfter(read)))
-        .length;
-  }
+  int _unread(String conv) =>
+      _rows.where((r) => r.conv == conv && isUnread(r)).length;
 
   @override
   List<Conversation> conversations() {

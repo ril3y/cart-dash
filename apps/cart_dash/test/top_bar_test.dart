@@ -2,10 +2,12 @@
 // placeholder.
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/format.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/shell/status_bar.dart';
 import 'package:cart_dash/src/shell/top_bar_stats.dart';
+import 'package:cart_dash/src/time/clock_check.dart';
 import 'package:cart_dash/src/widgets/home_layout.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:cart_ui/cart_ui.dart';
@@ -45,6 +47,32 @@ bool inBar(WidgetTester tester, String id) {
 
 void main() {
   group('top bar figures', () {
+    testWidgets(
+        'review 2026-12-14 (Codex probe) sky and countdown share checked time',
+        (tester) async {
+      final trusted = kNow.add(const Duration(days: 3, hours: 5));
+      final check = ClockCheck(null, systemNow: () => trusted);
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.gpsFix: true,
+        Keys.gpsLat: 24.55,
+        Keys.gpsLon: -81.78
+      });
+      final settings = DashSettings.memory()..topBar = ['sun.next'];
+      final c = await pumpDash(
+          tester, controllerFor(b, clockCheck: check, settings: settings));
+      await tick(tester);
+      expect(c.sky.now(), trusted);
+      final sky = c.sky.sky!;
+      final event = sky.sunUp ? sky.nextSunset! : sky.nextSunrise!;
+      expect(
+          find.descendant(
+              of: stat('sun.next'),
+              matching: find
+                  .text(durationText(event.difference(trusted).inMinutes)!)),
+          findsOneWidget);
+      c.dispose();
+    });
     testWidgets('pack voltage by default; faint while stale or unknown',
         (tester) async {
       final b = FakeBackend(values: parked());

@@ -53,8 +53,13 @@ class TcpSerialLink implements SerialLink {
   @override
   Future<void> close() async {
     _closed = true;
-    await _sub.cancel();
-    await _socket.close();
-    _socket.destroy();
+    try {
+      await _sub.cancel();
+      await _socket.close();
+    } on Object {
+      // A graceful close failed; destroy below releases the socket anyway.
+    } finally {
+      _socket.destroy();
+    }
   }
 }

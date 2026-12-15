@@ -29,7 +29,7 @@ class SqliteLogStore implements LogStore {
   /// A throwaway in-memory database (tests).
   factory SqliteLogStore.memory() => SqliteLogStore._(sqlite3.openInMemory());
 
-  static const schemaVersion = 3;
+  static const schemaVersion = 4;
 
   final Database _db;
   final _signalIds = <String, int>{};
@@ -151,6 +151,43 @@ class SqliteLogStore implements LogStore {
         rethrow;
       }
     }
+    if (v < 4) {
+      _db.execute('BEGIN IMMEDIATE');
+      try {
+        // Evidence of each device's clock (charger clock check design).
+        _db.execute('''
+          CREATE TABLE IF NOT EXISTS history_clock_checks(
+            device TEXT NOT NULL, pack TEXT NOT NULL, sim INTEGER NOT NULL,
+            device_us INTEGER NOT NULL, device_utc INTEGER NOT NULL,
+            real_us INTEGER NOT NULL, real_utc INTEGER NOT NULL,
+            uncertainty_us INTEGER NOT NULL, basis TEXT NOT NULL,
+            era TEXT)''');
+        final have = {
+          for (final r in _db.select('PRAGMA table_info(history_records)'))
+            r['name'] as String
+        };
+        if (!have.contains('era')) {
+          _db.execute('ALTER TABLE history_records ADD COLUMN era TEXT');
+        }
+        final sessionCols = {
+          for (final r in _db.select('PRAGMA table_info(sessions)'))
+            r['name'] as String
+        };
+        if (!sessionCols.contains('clock_ok')) {
+          _db.execute('ALTER TABLE sessions ADD COLUMN clock_ok INTEGER');
+        }
+        // Verdicts from before clock evidence are void: back to
+        // unresolved until checks and confirmed sessions decide again.
+        // Raw records, gaps and cursors stay.
+        _db.execute("UPDATE history_records SET disposition = 'unresolved', "
+            'session_id = NULL');
+        _db.userVersion = 4;
+        _db.execute('COMMIT');
+      } on Object {
+        _db.execute('ROLLBACK');
+        rethrow;
+      }
+    }
   }
 
   int _signal(String key) {
@@ -208,14 +245,15 @@ class SqliteLogStore implements LogStore {
         s.startSoc,
         s.outcomeAt?.microsecondsSinceEpoch,
         s.endSoc,
+        switch (s.clockConfirmed) { null => null, true => 1, false => 0 },
       ];
 
   @override
   SessionRecord insertSession(SessionRecord s) {
     _db.execute(
         'INSERT INTO sessions(type, sim, source, started_at, start_known, '
-        'last_seen_at, ended_at, end_reason, start_soc, outcome_us, end_soc) '
-        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'last_seen_at, ended_at, end_reason, start_soc, outcome_us, end_soc, '
+        'clock_ok) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         _cols(s));
     return s.copyWith(id: _db.lastInsertRowId);
   }
@@ -226,7 +264,8 @@ class SqliteLogStore implements LogStore {
     _db.execute(
         'UPDATE sessions SET type = ?, sim = ?, source = ?, started_at = ?, '
         'start_known = ?, last_seen_at = ?, ended_at = ?, end_reason = ?, '
-        'start_soc = ?, outcome_us = ?, end_soc = ? WHERE id = ?',
+        'start_soc = ?, outcome_us = ?, end_soc = ?, clock_ok = ? '
+        'WHERE id = ?',
         [..._cols(s), s.id]);
   }
 
@@ -281,6 +320,11 @@ class SqliteLogStore implements LogStore {
           _ => null,
         },
         endSoc: (r['end_soc'] as num?)?.toDouble(),
+        clockConfirmed: switch (r['clock_ok']) {
+          1 => true,
+          0 => false,
+          _ => null,
+        },
       );
 
   @override
@@ -422,7 +466,8 @@ class SqliteLogStore implements LogStore {
         startVolts: (row['start_volts'] as num?)?.toDouble(),
         endVolts: (row['end_volts'] as num?)?.toDouble(),
         reason: row['reason'] as String?,
-        raw: jsonDecode(row['raw_json'] as String) as Map<String, dynamic>);
+        raw: jsonDecode(row['raw_json'] as String) as Map<String, dynamic>,
+        era: row['era'] as String?);
     return StoredCharge(
         scope: scope,
         charge: record,
@@ -470,8 +515,9 @@ class SqliteLogStore implements LogStore {
         '''
       INSERT INTO history_records(device, pack, sim, record_id, device_order,
         outcome, ended_us, ended_utc, time_kind, duration_us, amp_hours, ah_kind, start_volts,
-        end_volts, reason, raw_json, imported_us, imported_utc, coverage, disposition, session_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        end_volts, reason, raw_json, imported_us, imported_utc, coverage, disposition, session_id,
+        era)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(device, pack, sim, record_id) DO UPDATE SET
         disposition = excluded.disposition, session_id = excluded.session_id''',
         [
@@ -493,7 +539,8 @@ class SqliteLogStore implements LogStore {
           entry.importedAt.isUtc ? 1 : 0,
           entry.coverage.name,
           entry.disposition.name,
-          entry.sessionId
+          entry.sessionId,
+          r.era
         ]);
   }
 
@@ -561,6 +608,52 @@ class SqliteLogStore implements LogStore {
       ON CONFLICT(device, pack, sim) DO UPDATE SET
         cursor = excluded.cursor, ignored = history_cursors.ignored + excluded.ignored''',
             [..._scopeArgs(scope), batch.nextCursor, batch.ignored]);
+        return true;
+      });
+
+  @override
+  List<DeviceClockCheck> clockChecks(HistoryScope scope) => [
+        for (final row in _db.select(
+            'SELECT * FROM history_clock_checks WHERE $_historyWhere '
+            'ORDER BY rowid',
+            _scopeArgs(scope)))
+          DeviceClockCheck(
+              deviceAt: _historyTime(row, 'device'),
+              realAt: _historyTime(row, 'real'),
+              uncertainty: Duration(microseconds: row['uncertainty_us'] as int),
+              basis: row['basis'] as String,
+              era: row['era'] as String?)
+      ];
+
+  @override
+  bool addClockCheck(HistoryScope scope, DeviceClockCheck check) =>
+      _historyWrite(() {
+        if (!clockCheckIsNew(clockChecks(scope).lastOrNull, check)) {
+          return false;
+        }
+        _db.execute(
+            'INSERT INTO history_clock_checks(device, pack, sim, device_us, '
+            'device_utc, real_us, real_utc, uncertainty_us, basis, era) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              ..._scopeArgs(scope),
+              check.deviceAt.microsecondsSinceEpoch,
+              check.deviceAt.isUtc ? 1 : 0,
+              check.realAt.microsecondsSinceEpoch,
+              check.realAt.isUtc ? 1 : 0,
+              check.uncertainty.inMicroseconds,
+              check.basis,
+              check.era,
+            ]);
+        _db.execute(
+            'DELETE FROM history_clock_checks WHERE $_historyWhere AND rowid '
+            'NOT IN (SELECT rowid FROM history_clock_checks WHERE '
+            '$_historyWhere ORDER BY rowid DESC LIMIT $kMaxClockChecks)',
+            [..._scopeArgs(scope), ..._scopeArgs(scope)]);
+        for (final entry
+            in planHistory(this, scope, historyRecords(scope: scope), [])) {
+          _saveHistory(entry);
+        }
         return true;
       });
 

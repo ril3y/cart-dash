@@ -51,6 +51,23 @@ class GpsView {
     );
   }
 
+  String coordinateText({required bool full}) {
+    final pos = this.pos;
+    if (pos == null) return 'No GPS fix';
+    final acc = !fix
+        ? 'last known'
+        : accuracyM == null
+            ? ''
+            : '±${accuracyM!.round()} m';
+    if (!full) return acc.isEmpty ? 'GPS' : acc;
+    String deg(double v, String pos, String neg) =>
+        '${v.abs().toStringAsFixed(5)}° ${v < 0 ? neg : pos}';
+    return [
+      '${deg(pos.latitude, 'N', 'S')}  ${deg(pos.longitude, 'E', 'W')}',
+      if (acc.isNotEmpty) acc,
+    ].join('  ');
+  }
+
   /// No fix for [kGpsDownAfter] (false when no GPS source is wired at
   /// all: nothing has published `gps.fix`).
   bool downAt(DateTime now) =>
@@ -281,7 +298,7 @@ class _MapPaneState extends State<MapPane> {
                                 widthFactor: 1,
                                 alignment: Alignment.bottomLeft,
                                 child: _Chipless(
-                                  child: Text(_readout(gps, full: _coords),
+                                  child: Text(gps.coordinateText(full: _coords),
                                       key: const Key('map.readout'),
                                       style: t.caption.copyWith(
                                           color: p.text,
@@ -304,22 +321,6 @@ class _MapPaneState extends State<MapPane> {
         ),
       ),
     ]);
-  }
-
-  static String _readout(GpsView g, {required bool full}) {
-    final acc = !g.fix
-        ? 'last known'
-        : g.accuracyM == null
-            ? ''
-            : '±${g.accuracyM!.round()} m';
-    if (!full) return acc.isEmpty ? 'GPS' : acc;
-    final pos = g.pos!;
-    String deg(double v, String pos, String neg) =>
-        '${v.abs().toStringAsFixed(5)}° ${v < 0 ? neg : pos}';
-    return [
-      '${deg(pos.latitude, 'N', 'S')}  ${deg(pos.longitude, 'E', 'W')}',
-      if (acc.isNotEmpty) acc,
-    ].join('  ');
   }
 }
 

@@ -19,8 +19,8 @@ import '../widgets/widget_spec.dart';
 /// again when either changes. Shared by the pane and the Home widget.
 class BatteryHealthLoader extends StatefulWidget {
   const BatteryHealthLoader({super.key, required this.builder});
-  final Widget Function(
-      BuildContext context, AsyncSnapshot<BatteryHealthView> snap) builder;
+  final Widget Function(BuildContext context,
+      AsyncSnapshot<BatteryHealthView> snap, VoidCallback retry) builder;
 
   @override
   State<BatteryHealthLoader> createState() => _BatteryHealthLoaderState();
@@ -44,7 +44,10 @@ class _BatteryHealthLoaderState extends State<BatteryHealthLoader> {
   Widget build(BuildContext context) {
     _refresh(context.dash);
     return FutureBuilder<BatteryHealthView>(
-        future: _future, builder: widget.builder);
+        future: _future,
+        builder: (context, snap) => widget.builder(context, snap, () {
+              setState(() => _for = null);
+            }));
   }
 }
 
@@ -58,32 +61,29 @@ class BatteryPane extends StatelessWidget {
       const HudAvoid(child: SocBasisLine()),
       Expanded(
         child: BatteryHealthLoader(
-          builder: (context, snap) {
+          builder: (context, snap, retry) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
             if (snap.hasError) {
+              final unsupported = snap.error is UnsupportedError;
               return Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.history_toggle_off_rounded,
-                      size: 48, color: context.palette.textDim),
-                  const SizedBox(height: 12),
-                  Text('Battery health needs the charge history',
-                      textAlign: TextAlign.center,
-                      style: context.type.body
-                          .copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
                   Text(
-                      'It comes from the charger’s own stored charge records, '
-                      'which Cart Dash doesn’t read from the live charger yet. '
-                      'Every charge and trip is being recorded meanwhile '
-                      '(Charging › History, Trips).',
+                      unsupported
+                          ? 'Battery health analysis unavailable'
+                          : 'Battery health check failed',
                       textAlign: TextAlign.center,
-                      style: context.type.small),
+                      style: context.type.body),
+                  if (unsupported)
+                    Text('Recorded charges are listed in Charging › History.',
+                        style: context.type.small, textAlign: TextAlign.center)
+                  else
+                    TextButton(onPressed: retry, child: const Text('Retry')),
                 ]),
               );
             }
-            final v = snap.data;
-            if (v == null) {
-              return const Center(child: CircularProgressIndicator());
-            }
+            final v = snap.requireData;
             return _BatteryBody(view: v);
           },
         ),
@@ -179,7 +179,7 @@ class _BatteryBody extends StatelessWidget {
           text: v.wateringLine,
           color: v.wateringOverdue ? p.warn : null,
           key: const Key('battery.watering')),
-      _LogWateringRow(chargeCount: v.totalCharges),
+      _LogWateringRow(view: v),
       _Line(
           icon: Icons.waves_rounded,
           text: v.equalizeLine,
@@ -280,8 +280,8 @@ class _Line extends StatelessWidget {
 
 /// Compact "Log watering" row: date picker, then a confirmation.
 class _LogWateringRow extends StatefulWidget {
-  const _LogWateringRow({required this.chargeCount});
-  final int chargeCount;
+  const _LogWateringRow({required this.view});
+  final BatteryHealthView view;
 
   @override
   State<_LogWateringRow> createState() => _LogWateringRowState();
@@ -323,6 +323,8 @@ class _LogWateringRowState extends State<_LogWateringRow> {
       FilledButton(
         key: const Key('battery.logWater'),
         onPressed: () async {
+          final backend = dash.backend;
+          final view = widget.view;
           final ok = await showDialog<bool>(
             context: context,
             builder: (c) => AlertDialog(
@@ -339,9 +341,16 @@ class _LogWateringRowState extends State<_LogWateringRow> {
               ],
             ),
           );
-          if (ok ?? false) {
-            dash.settings
-                .logWatering(WateringLog(d, chargeCount: widget.chargeCount));
+          if ((ok ?? false) && mounted) {
+            final mode = dash.backend.config.charger;
+            final live = mode == SourceMode.live || mode == SourceMode.bridge;
+            final verifiedToday = live &&
+                identical(backend, dash.backend) &&
+                _sameDay(d, displayClock.wall(dash.now())) &&
+                _sameDay(d, displayClock.wall(view.at));
+            dash.settings.logWatering(WateringLog(d,
+                chargeCount:
+                    verifiedToday ? view.observedLifetimeCharges : null));
             setState(() => _date = null);
           }
         },
@@ -364,8 +373,8 @@ class BatteryWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bus = context.bus;
-    return BatteryHealthLoader(builder: (context, snap) {
-      final v = snap.hasError ? null : snap.data;
+    return BatteryHealthLoader(builder: (context, snap, retry) {
+      final v = snap.connectionState == ConnectionState.done ? snap.data : null;
       final volts = fixed(bus.number(Keys.batteryVoltage), 1);
       final amps = fixed(bus.drawAmps, 1);
       return Glance(
@@ -373,7 +382,14 @@ class BatteryWidget extends StatelessWidget {
         figure: v?.grade ?? '—',
         figureKey: const Key('widget.battery.grade'),
         lines: [
-          glanceLine(context, v == null ? 'No charge history' : v.gradeLabel,
+          glanceLine(
+              context,
+              v?.gradeLabel ??
+                  (snap.connectionState != ConnectionState.done
+                      ? 'Checking health'
+                      : snap.error is UnsupportedError
+                          ? 'Analysis unavailable'
+                          : 'Health check failed'),
               key: const Key('widget.battery.label')),
           if (v != null)
             glanceLine(context, '${v.totalCharges} charges',

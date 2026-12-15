@@ -164,8 +164,13 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
             else -> {
                 val p = ports[call.argument<Int>("h") ?: -1]
                 if (p == null) {
-                    if (call.method == "close") result.success(null)
-                    else result.error("closed", "port not open", null)
+                    if (call.method == "close") {
+                        // Still being released: answer when it is.
+                        val waiting = releasing[call.argument<Int>("h") ?: -1]
+                        if (waiting != null) waiting.add(result) else result.success(null)
+                    } else {
+                        result.error("closed", "port not open", null)
+                    }
                     return
                 }
                 when (call.method) {
@@ -178,10 +183,8 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
                         val ms = (call.argument<Int>("timeoutMs") ?: 1000).coerceIn(50, 10_000)
                         p.io(result) { p.write(data, ms) }
                     }
-                    "close" -> {
-                        closePort(p, "closed")
-                        result.success(null)
-                    }
+                    // Answered once the device is released, not before.
+                    "close" -> closePort(p, "closed", result)
                     "reset" -> resetPort(p, result)
                     else -> result.notImplemented()
                 }
@@ -281,14 +284,30 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
     }
 
     /** Ends [p] now for Dart, and releases the device on a worker thread. */
-    private fun closePort(p: Port, why: String) {
-        if (ports.remove(p.handle) == null) return
+    /**
+     * Ports stopped but not yet released (main thread only), with the close
+     * calls waiting on each: a close answers when its device is free, so a
+     * port the owner believes closed really is.
+     */
+    private val releasing = HashMap<Int, MutableList<MethodChannel.Result>>()
+
+    private fun closePort(p: Port, why: String, result: MethodChannel.Result? = null) {
+        if (ports.remove(p.handle) == null) {
+            result?.success(null)
+            return
+        }
         // Only the unusual closes (a detach, the app closing): the owner's
         // own closes come every few seconds while the key is off.
         if (why != "closed") Log.i(TAG, "port ${p.handle} (${p.device.deviceName}): $why")
         p.stop()
         emit(mapOf("t" to "closed", "h" to p.handle, "why" to why))
-        worker.execute { p.release() }
+        val waiting = mutableListOf<MethodChannel.Result>()
+        if (result != null) waiting.add(result)
+        releasing[p.handle] = waiting
+        worker.execute {
+            p.release()
+            main.post { releasing.remove(p.handle)?.forEach { it.success(null) } }
+        }
     }
 
     /**
@@ -304,6 +323,7 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
             return
         }
         p.stop()
+        releasing[p.handle] = mutableListOf()
         worker.execute {
             var rc = -1
             p.release {
@@ -317,6 +337,7 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
             Log.i(TAG, "port ${p.handle} (${p.device.deviceName}): USB reset rc=$rc")
             main.post {
                 emit(mapOf("t" to "closed", "h" to p.handle, "why" to "usb reset"))
+                releasing.remove(p.handle)?.forEach { it.success(null) }
                 result.success(rc)
             }
         }
@@ -538,14 +559,18 @@ class UsbChannel(private val context: Context, messenger: BinaryMessenger) :
                 ioThread.awaitTermination(15, TimeUnit.SECONDS)
             } catch (_: InterruptedException) {
             }
-            beforeClose?.invoke(conn.fileDescriptor)
-            for (i in claimed) {
-                try {
-                    conn.releaseInterface(i)
-                } catch (_: Exception) {
+            try {
+                beforeClose?.invoke(conn.fileDescriptor)
+                for (i in claimed) {
+                    try {
+                        conn.releaseInterface(i)
+                    } catch (_: Exception) {
+                    }
                 }
+            } finally {
+                // Always reached: a waiting close is told only after this.
+                conn.close()
             }
-            conn.close()
         }
 
         companion object {

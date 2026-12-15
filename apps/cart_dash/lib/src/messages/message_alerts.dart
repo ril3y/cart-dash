@@ -94,6 +94,7 @@ class MessageAlerts extends ChangeNotifier {
   final void Function(String? section) _open;
 
   MeshMessagePort? _port;
+  int _hearGeneration = 0;
   StreamSubscription<MeshInbound>? _inboundSub;
   StreamSubscription<void>? _changesSub;
   final _wakes = StreamController<String>.broadcast(sync: true);
@@ -127,14 +128,18 @@ class MessageAlerts extends ChangeNotifier {
 
   MessageView? get view => _port?.view;
 
-  /// Follows [port] (again after a source switch).
-  void attach(MeshMessagePort port) {
+  /// Follows [port], or suspends playback and subscriptions during shutdown.
+  void attach(MeshMessagePort? port) {
     if (identical(port, _port)) return;
     unawaited(_inboundSub?.cancel());
     unawaited(_changesSub?.cancel());
+    if (_port != null) {
+      _hearGeneration++;
+      unawaited(speech.stop());
+    }
     _port = port;
-    _inboundSub = port.inbound.listen(_onInbound);
-    _changesSub = port.view.changes.listen((_) => _syncNotices());
+    _inboundSub = port?.inbound.listen(_onInbound);
+    _changesSub = port?.view.changes.listen((_) => _syncNotices());
     _clearBanner();
     _syncNotices();
   }
@@ -279,29 +284,31 @@ class MessageAlerts extends ChangeNotifier {
     final port = _port;
     if (port == null || !speech.available.value) return 0;
     final view = port.view;
-    final c = view.conversations().where((c) => c.conv == conv).firstOrNull;
-    final rows = [
-      for (final m in view.thread(conv, limit: 200))
-        if (m.dir == MessageDir.inbound &&
-            // Unknown broadcasters: never spoken.
-            (m.isDm || view.petname(m.peer ?? '') != null))
-          m
-    ];
-    if (rows.isEmpty) return 0;
-    final read = c?.lastReadAt;
-    var pick = [
-      for (final m in rows)
-        if (read == null || m.at.isAfter(read)) m
-    ];
-    if (pick.isEmpty) pick = [rows.last];
-    if (pick.length > kHearMax) pick = pick.sublist(pick.length - kHearMax);
-    final lines = [
-      for (final m in pick) '${_spoken(view, m.peer)} says: ${m.body}'
-    ];
+    final generation = ++_hearGeneration;
+    final pick = [...view.unreadForHear(conv, limit: kHearMax)];
+    if (pick.isEmpty) {
+      final c = view.conversations().where((c) => c.conv == conv).firstOrNull;
+      if (c == null || c.unread > 0) return 0;
+      final last = view
+          .thread(conv, limit: 200)
+          .reversed
+          .where((m) =>
+              m.dir == MessageDir.inbound &&
+              (m.isDm || view.petname(m.peer ?? '') != null))
+          .firstOrNull;
+      if (last == null) return 0;
+      pick.add(last);
+    }
     if (_banner?.conv == conv) _clearBanner();
-    await speech.speak(lines);
-    await port.markRead(conv, pick.last.at);
-    return lines.length;
+    var heard = 0;
+    for (final m in pick) {
+      if (generation != _hearGeneration) break;
+      final ok = await speech.speak('${_spoken(view, m.peer)} says: ${m.body}');
+      if (!ok || !identical(port, _port)) break;
+      heard++;
+      if (view.isUnread(m)) await port.markHeard(m.id);
+    }
+    return heard;
   }
 
   static String _spoken(MessageView v, String? node) {
@@ -349,6 +356,9 @@ class MessageAlerts extends ChangeNotifier {
 
   @override
   void dispose() {
+    _hearGeneration++;
+    _port = null;
+    unawaited(speech.stop());
     _life?.cancel();
     _stale?.cancel();
     _bannerCool?.cancel();

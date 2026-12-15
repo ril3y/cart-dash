@@ -242,6 +242,7 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
             sendStateOrThrow()
         } catch (e: Exception) {
             android.util.Log.w("WifiChannel", "state unavailable", e)
+            sink?.success(mapOf("type" to "stateUnavailable"))
         }
     }
 
@@ -317,6 +318,7 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
             wifi.scanResults.map {
                 mapOf(
                     "ssid" to it.SSID,
+                    "bssid" to it.BSSID,
                     "rssi" to it.level,
                     "caps" to it.capabilities,
                     "freq" to it.frequency,

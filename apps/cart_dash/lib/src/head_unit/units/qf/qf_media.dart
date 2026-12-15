@@ -58,8 +58,7 @@ class QfMediaSource extends MediaSource {
         _now = now ?? DateTime.now,
         _volume = volume,
         _phoneBt = phoneName {
-    _sub = (events ?? _events.receiveBroadcastStream())
-        .listen(_onEvent, onError: (Object e) => debugPrint('qfbt: $e'));
+    _listen(events);
     _volume?.state.addListener(_emit);
     _phoneBt?.addListener(_emit);
   }
@@ -84,7 +83,28 @@ class QfMediaSource extends MediaSource {
   final Future<void> Function(int command) _send;
   final DateTime Function() _now;
   final _state = ValueNotifier(const MediaState());
-  late final StreamSubscription<Object?> _sub;
+  late StreamSubscription<Object?> _sub;
+  Timer? _retry;
+  bool _disposed = false;
+
+  void _listen([Stream<Object?>? supplied]) {
+    final platform = supplied == null;
+    void lost() {
+      if (_disposed) return;
+      _disconnect();
+      _emit();
+      if (platform) {
+        _retry?.cancel();
+        _retry = Timer(const Duration(seconds: 5), _listen);
+      }
+    }
+
+    _sub = (supplied ?? _events.receiveBroadcastStream()).listen(_onEvent,
+        onError: (Object e) {
+      debugPrint('qfbt: $e');
+      lost();
+    }, onDone: lost, cancelOnError: platform);
+  }
 
   bool _connected = false;
   String? _address;
@@ -114,11 +134,20 @@ class QfMediaSource extends MediaSource {
       case 'info':
         final title = (m['title'] as String?)?.trim() ?? '';
         if (title.isEmpty) return;
+        final artist = _text(m['artist']);
+        final album = _text(m['album']);
+        // Properties can arrive before the first title on connection.
+        if (_title != null &&
+            (_title != title || _artist != artist || _album != album)) {
+          _duration = _position = Duration.zero;
+        }
         _title = title;
-        _artist = _text(m['artist']);
-        _album = _text(m['album']);
+        _artist = artist;
+        _album = album;
         _connected = true;
         if (!_holding) _playing = true;
+      case 'unavailable':
+        _disconnect();
       case 'link':
         switch (m['state']) {
           case 4:
@@ -145,9 +174,13 @@ class QfMediaSource extends MediaSource {
         }
         final pos = (m['positionMs'] as num?)?.toInt();
         final len = (m['durationMs'] as num?)?.toInt();
-        if (_connected && len != null && len > 0) {
-          _duration = Duration(milliseconds: len);
-          _position = Duration(milliseconds: (pos ?? 0).clamp(0, len));
+        if (_connected) {
+          if (len == null || len <= 0) {
+            _duration = _position = Duration.zero;
+          } else {
+            _duration = Duration(milliseconds: len);
+            _position = Duration(milliseconds: (pos ?? 0).clamp(0, len));
+          }
         }
       default:
         return;
@@ -178,6 +211,8 @@ class QfMediaSource extends MediaSource {
 
   void _disconnect() {
     _firmwarePlayState = null;
+    _address = null;
+    _lastPlaySent = null;
     _connected = false;
     _title = _artist = _album = null;
     _duration = _position = Duration.zero;
@@ -265,6 +300,8 @@ class QfMediaSource extends MediaSource {
 
   @override
   void dispose() {
+    _disposed = true;
+    _retry?.cancel();
     unawaited(_sub.cancel());
     _volume?.state.removeListener(_emit);
     _phoneBt?.removeListener(_emit);

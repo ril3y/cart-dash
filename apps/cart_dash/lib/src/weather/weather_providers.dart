@@ -194,7 +194,9 @@ abstract final class NwsParse {
         .toList();
     if (n.isEmpty) return null;
     final v = n.reduce(math.max);
-    return s.contains('km/h') ? v : mphToKmh(v);
+    if (s.endsWith('km/h')) return v;
+    if (s.endsWith('mph')) return mphToKmh(v);
+    return null;
   }
 
   static double? _pct(Object? q) => switch (q) {
@@ -205,21 +207,25 @@ abstract final class NwsParse {
   /// A `{unitCode, value}` quantity in °C (wmoUnit:degC or degF).
   static double? tempC(Object? q) => switch (q) {
         {'unitCode': final String u, 'value': final num v} =>
-          u.endsWith('degF') ? fToC(v.toDouble()) : v.toDouble(),
+          gridTempC(v.toDouble(), u),
         _ => null,
       };
 
   /// A speed quantity in km/h (wmoUnit:km_h-1 or m_s-1).
   static double? speedKmh(Object? q) => switch (q) {
         {'unitCode': final String u, 'value': final num v} =>
-          u.endsWith('m_s-1') ? v * 3.6 : v.toDouble(),
+          gridSpeedKmh(v.toDouble(), u),
         _ => null,
       };
 
   static double? _periodTempC(Map<Object?, Object?> p) {
     final t = p['temperature'];
     if (t is num) {
-      return p['temperatureUnit'] == 'C' ? t.toDouble() : fToC(t.toDouble());
+      return switch (p['temperatureUnit']) {
+        'C' => t.toDouble(),
+        'F' => fToC(t.toDouble()),
+        _ => null,
+      };
     }
     return tempC(t);
   }
@@ -235,7 +241,7 @@ abstract final class NwsParse {
         condition: ic?.$1 ?? WeatherCondition.cloudy,
         isDay: p['isDaytime'] as bool? ?? ic?.$2 ?? true,
         tempC: _periodTempC(p),
-        popPct: _pct(p['probabilityOfPrecipitation']) ?? 0,
+        popPct: _pct(p['probabilityOfPrecipitation']),
       ));
       if (out.length >= max) break;
     }
@@ -253,7 +259,7 @@ abstract final class NwsParse {
       final key = (p['startTime'] as String).substring(0, 10);
       final d = days.putIfAbsent(key, () => {});
       final t = _periodTempC(p);
-      final pop = _pct(p['probabilityOfPrecipitation']) ?? 0;
+      final pop = _pct(p['probabilityOfPrecipitation']);
       final ic = icon(p['icon']);
       final day = p['isDaytime'] == true;
       if (day) {
@@ -267,7 +273,7 @@ abstract final class NwsParse {
       }
       // Doubles throughout: max(0, 0.0) would keep the int 0, and the next
       // period's read would fail the whole forecast.
-      d['pop'] = math.max((d['pop'] as double?) ?? 0.0, pop);
+      if (pop != null) d['pop'] = math.max((d['pop'] as double?) ?? 0.0, pop);
     }
     return [
       for (final e in days.entries.take(max))
@@ -286,7 +292,7 @@ abstract final class NwsParse {
   /// A gridpoint layer's value at [t] (`validTime` is "start/ISO
   /// duration"), converted by [convert]; null when no interval covers it.
   static double? gridAt(Object? json, String layer, DateTime t,
-      {double Function(double v, String unit)? convert}) {
+      {double? Function(double v, String unit)? convert}) {
     final props = (json as Map)['properties'] as Map?;
     final l = props?[layer] as Map?;
     if (l == null) return null;
@@ -308,10 +314,16 @@ abstract final class NwsParse {
     return null;
   }
 
-  static double gridTempC(double v, String unit) =>
-      unit.endsWith('degF') ? fToC(v) : v;
-  static double gridSpeedKmh(double v, String unit) =>
-      unit.endsWith('m_s-1') ? v * 3.6 : v;
+  static double? gridTempC(double v, String unit) => switch (unit) {
+        'wmoUnit:degC' => v,
+        'wmoUnit:degF' => fToC(v),
+        _ => null,
+      };
+  static double? gridSpeedKmh(double v, String unit) => switch (unit) {
+        'wmoUnit:km_h-1' => v,
+        'wmoUnit:m_s-1' => v * 3.6,
+        _ => null,
+      };
 
   /// "PT3H", "P1DT6H", "PT30M" as a Duration (years and months are not
   /// used by NWS validTimes).
@@ -463,13 +475,17 @@ class NwsProvider implements WeatherProvider {
   @override
   Future<WeatherReport> forecast(GeoPoint at, DateTime now) async {
     final p = await point(at);
-    final daily = _http.getJson(p.forecast);
-    final hourly = _http.getJson(p.forecastHourly);
+    final required = Future.wait([
+      _http.getJson(p.forecast),
+      _http.getJson(p.forecastHourly),
+    ], eagerError: true);
     // Optional extras: a failure here still leaves a forecast.
     final grid = _optional(_http.getJson(p.gridData));
-    final obs = _optional(_latestObservation(p));
-    final hours = NwsParse.hourly(await hourly);
-    final days = NwsParse.daily(await daily);
+    final obs = _optional(_latestObservation(p)
+        .then((json) => json == null ? null : NwsParse.observation(json)));
+    final responses = await required;
+    final hours = NwsParse.hourly(responses[1]);
+    final days = NwsParse.daily(responses[0]);
     final g = await grid;
     final o = await obs;
     return composeNws(
@@ -480,7 +496,7 @@ class NwsProvider implements WeatherProvider {
         hours: hours,
         days: days,
         grid: g,
-        observation: o == null ? null : NwsParse.observation(o));
+        observation: o);
   }
 
   Future<Object?> _latestObservation(NwsPoint p) async {
@@ -496,7 +512,7 @@ class NwsProvider implements WeatherProvider {
     return _http.getJson(_u('/stations/$id/observations/latest'));
   }
 
-  static Future<Object?> _optional(Future<Object?> f) async {
+  static Future<T?> _optional<T>(Future<T> f) async {
     try {
       return await f;
     } on Object {
@@ -659,7 +675,7 @@ WeatherReport composeNws({
           !observation.at.isAfter(now.add(kObservationAhead))
       ? observation
       : null;
-  double? g(String layer, double Function(double, String) c) =>
+  double? g(String layer, double? Function(double, String) c) =>
       grid == null ? null : NwsParse.gridAt(grid, layer, now, convert: c);
   final temp = o?.tempC ?? h0?.tempC ?? g('temperature', NwsParse.gridTempC);
   final text = (o?.text.isNotEmpty ?? false)
@@ -741,7 +757,7 @@ class OpenMeteoProvider implements WeatherProvider {
 }
 
 /// WMO weather interpretation codes (Open-Meteo's `weather_code`).
-WeatherCondition wmoCondition(int? code) => switch (code) {
+WeatherCondition? wmoCondition(Object? code) => switch (code) {
       0 || 1 => WeatherCondition.clear,
       2 => WeatherCondition.partlyCloudy,
       3 => WeatherCondition.cloudy,
@@ -750,7 +766,7 @@ WeatherCondition wmoCondition(int? code) => switch (code) {
       61 || 63 || 65 || 66 || 67 || 80 || 81 || 82 => WeatherCondition.rain,
       71 || 73 || 75 || 77 || 85 || 86 => WeatherCondition.snow,
       95 || 96 || 97 || 99 => WeatherCondition.storm,
-      _ => WeatherCondition.cloudy,
+      _ => null,
     };
 
 /// Open-Meteo's answer as a report.
@@ -771,56 +787,64 @@ WeatherReport parseOpenMeteo(Object? json,
   final hTimes = col(h, 'time');
   final hours = <HourlyPoint>[];
   for (var i = 0; i < hTimes.length; i++) {
+    final condition = wmoCondition(col(h, 'weather_code').elementAtOrNull(i));
+    final day = col(h, 'is_day').elementAtOrNull(i);
+    if (hTimes[i] is! num || condition == null || (day != 0 && day != 1)) {
+      continue;
+    }
     final start = unix(hTimes[i]);
     if (!start.add(const Duration(hours: 1)).isAfter(now)) continue;
     hours.add(HourlyPoint(
       start: start,
-      condition:
-          wmoCondition(n(col(h, 'weather_code').elementAtOrNull(i))?.toInt()),
-      isDay: col(h, 'is_day').elementAtOrNull(i) != 0,
+      condition: condition,
+      isDay: day == 1,
       tempC: n(col(h, 'temperature_2m').elementAtOrNull(i)),
-      popPct: n(col(h, 'precipitation_probability').elementAtOrNull(i)) ?? 0,
+      popPct: n(col(h, 'precipitation_probability').elementAtOrNull(i)),
     ));
     if (hours.length >= 48) break;
   }
 
   final d = j['daily'] as Map?;
   final dTimes = col(d, 'time');
-  final days = <DailyPoint>[
-    for (var i = 0; i < dTimes.length; i++)
-      () {
-        // Local midnight as unix time: shift by the offset for the date.
-        final local = unix(dTimes[i]).add(Duration(seconds: offset));
-        final c =
-            wmoCondition(n(col(d, 'weather_code').elementAtOrNull(i))?.toInt());
-        return DailyPoint(
-          date: DateTime(local.year, local.month, local.day),
-          condition: c,
-          text: c.label,
-          highC: n(col(d, 'temperature_2m_max').elementAtOrNull(i)),
-          lowC: n(col(d, 'temperature_2m_min').elementAtOrNull(i)),
-          popPct: n(col(d, 'precipitation_probability_max').elementAtOrNull(i)),
-        );
-      }()
-  ];
+  final days = <DailyPoint>[];
+  for (var i = 0; i < dTimes.length; i++) {
+    final condition = wmoCondition(col(d, 'weather_code').elementAtOrNull(i));
+    if (dTimes[i] is! num || condition == null) continue;
+    final local = unix(dTimes[i]).add(Duration(seconds: offset));
+    days.add(DailyPoint(
+      date: DateTime(local.year, local.month, local.day),
+      condition: condition,
+      text: condition.label,
+      highC: n(col(d, 'temperature_2m_max').elementAtOrNull(i)),
+      lowC: n(col(d, 'temperature_2m_min').elementAtOrNull(i)),
+      popPct: n(col(d, 'precipitation_probability_max').elementAtOrNull(i)),
+    ));
+  }
 
   final c = j['current'] as Map? ?? const {};
-  final cond = wmoCondition(n(c['weather_code'])?.toInt());
+  final currentCondition = wmoCondition(c['weather_code']);
+  final hasCurrent = c['time'] is num &&
+      currentCondition != null &&
+      (c['is_day'] == 0 || c['is_day'] == 1);
+  if (!hasCurrent && hours.isEmpty) {
+    throw const FormatException('No usable current or hourly weather');
+  }
+  final cond = hasCurrent ? currentCondition : hours.first.condition;
   return WeatherReport(
     source: WeatherSource.openMeteo,
     fetchedAt: fetchedAt,
     at: at,
     timeZone: j['timezone'] as String?,
     now: WeatherNow(
-      at: c['time'] == null ? now : unix(c['time']),
+      at: hasCurrent ? unix(c['time']) : hours.first.start,
       condition: cond,
       text: cond.label,
-      isDay: c['is_day'] != 0,
-      tempC: n(c['temperature_2m']),
-      feelsLikeC: n(c['apparent_temperature']),
-      windKmh: n(c['wind_speed_10m']),
-      gustKmh: n(c['wind_gusts_10m']),
-      humidityPct: n(c['relative_humidity_2m']),
+      isDay: hasCurrent ? c['is_day'] != 0 : hours.first.isDay,
+      tempC: hasCurrent ? n(c['temperature_2m']) : hours.first.tempC,
+      feelsLikeC: hasCurrent ? n(c['apparent_temperature']) : null,
+      windKmh: hasCurrent ? n(c['wind_speed_10m']) : null,
+      gustKmh: hasCurrent ? n(c['wind_gusts_10m']) : null,
+      humidityPct: hasCurrent ? n(c['relative_humidity_2m']) : null,
       rainNextHourPct: hours.firstOrNull?.popPct,
     ),
     hourly: hours,

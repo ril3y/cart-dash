@@ -14,6 +14,37 @@ class ChargeEntry {
   double? get endVolts => metrics[ChargeMetrics.endV];
 }
 
+/// Rows and availability from one read of the charge-history screen.
+class ChargeHistoryView {
+  List<ChargeEntry> sessions = const [];
+  List<StoredCharge> records = const [];
+  List<HistoryGap> gaps = const [];
+  final unavailable = <String>[];
+
+  /// Each device's clock checks (for imported records' real times).
+  Map<HistoryScope, List<DeviceClockCheck>> checks = const {};
+
+  /// The correction for [r]'s device time; null when its time is
+  /// unverified (or it has no device time).
+  ClockCorrection? clockFor(StoredCharge r) {
+    final end = r.charge.endedAt;
+    if (r.charge.time != HistoryTime.device || end == null) return null;
+    return clockCorrectionFor(end, r.charge.era, checks[r.scope] ?? const []);
+  }
+
+  Iterable<StoredCharge> get imported => records.where((r) =>
+      r.disposition == HistoryDisposition.missed ||
+      r.disposition == HistoryDisposition.unresolved);
+
+  Map<int, StoredCharge> get linked => {
+        for (final r in records)
+          if (r.sessionId != null &&
+              (r.disposition == HistoryDisposition.linked ||
+                  r.disposition == HistoryDisposition.partial))
+            r.sessionId!: r
+      };
+}
+
 /// A kept trip (or the one running) with its summary, for lists.
 class TripEntry {
   const TripEntry(this.session, this.metrics);
@@ -44,12 +75,19 @@ class SessionLog extends ChangeNotifier {
   SessionLog(this.store,
       {DateTime Function()? clock,
       List<SessionDetector>? detectors,
-      bool invertPackCurrent = false})
+      bool invertPackCurrent = false,
+      bool Function()? clockConfirmed})
       : _now = clock ?? DateTime.now,
         legacy = LegacyPackMap(invertPackCurrent: invertPackCurrent) {
     tripAnalyzer = TripAnalyzer(legacy: legacy);
     recorder = Recorder(store,
-        detectors: detectors ?? [ChargeDetector(store), TripDetector(store)],
+        // Charges record whether the dash's clock was confirmed while they
+        // ran: device history is matched only to those.
+        detectors: detectors ??
+            [
+              ChargeDetector(store, clockConfirmed: clockConfirmed),
+              TripDetector(store)
+            ],
         analyzers: [ChargeAnalyzer(legacy: legacy), tripAnalyzer],
         clock: _now,
         log: (m) => debugPrint(m));
@@ -142,6 +180,63 @@ class SessionLog extends ChangeNotifier {
     } on Object catch (e) {
       debugPrint('cart_log: history import failed: $e');
     }
+  }
+
+  /// Each live source reports its own most recent attempt. A successful
+  /// empty page is a sync; waiting for a connection or a retry is not.
+  Iterable<({String? device, HistorySyncStatus? status})>
+      get historyStatus sync* {
+    for (final s in _historySources) {
+      if (s.simulated) continue;
+      final device = s.device;
+      yield (
+        device: device,
+        status: device == null
+            ? null
+            : _history?.status((device: device, pack: s.pack, simulated: false))
+      );
+    }
+  }
+
+  final _chargeViews = <bool, ChargeHistoryView>{};
+
+  /// Read each independent group once. A failing query keeps its last
+  /// rows while the other groups continue updating.
+  ChargeHistoryView chargeHistory({required bool sim}) {
+    final v = _chargeViews.putIfAbsent(sim, ChargeHistoryView.new);
+    v.unavailable.clear();
+    void read(String label, void Function() load) {
+      try {
+        load();
+      } on Object catch (e) {
+        if (!v.unavailable.contains(label)) v.unavailable.add(label);
+        debugPrint('cart_log: $label unavailable: $e');
+      }
+    }
+
+    read('Recorded charges', () {
+      final previous = {for (final e in v.sessions) e.session.id: e.metrics};
+      final rows = <ChargeEntry>[];
+      for (final s
+          in store.sessions(SessionTypes.charge, sim: sim, limit: 100)) {
+        var metrics = previous[s.id] ?? const <String, double>{};
+        read('Charge summaries', () => metrics = store.metrics(s.id!));
+        rows.add(ChargeEntry(s, metrics));
+      }
+      v.sessions = rows;
+    });
+    if (!sim) {
+      read('Device records',
+          () => v.records = store.historyRecords(simulated: false));
+      read('History gaps', () => v.gaps = store.historyGaps(simulated: false));
+      read(
+          'Clock checks',
+          () => v.checks = {
+                for (final scope in {for (final r in v.records) r.scope})
+                  scope: store.clockChecks(scope)
+              });
+    }
+    return v;
   }
 
   /// What a device's own history says about charge [sessionId] (the dash

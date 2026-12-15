@@ -12,6 +12,15 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 ///   since when the fix has been there or gone. No fix for [lostAfter], or
 ///   a `null` from the source, is a loss.
 ///
+/// - **Age** (review 2026-12-14): a fix that says how old it already was
+///   when delivered ([LocationFix.ageAtReceipt], measured on a monotonic
+///   clock) is stamped that much before its receipt on the dash's clock, so
+///   it ages out on time and the loss watchdog has only what is left of
+///   [lostAfter]; one already older than [lostAfter] is not a fix. The
+///   receiver's own time ([LocationFix.at]) is never compared with the
+///   dash's clock: after a sleep the head unit's clock can be days behind
+///   real (GPS) time, and a value stamped ahead of it would never age out.
+///
 /// Privacy: positions go to the bus only; nothing is logged or stored here.
 class GpsBusSource {
   GpsBusSource(this.input, this._writer,
@@ -36,8 +45,9 @@ class GpsBusSource {
     input.start();
   }
 
-  void _put(String key, Object? value) => _writer.put(key, value,
-      quality: _quality, source: input.source, at: _now());
+  void _put(String key, Object? value, {DateTime? at}) =>
+      _writer.put(key, value,
+          quality: _quality, source: input.source, at: at ?? _now());
 
   void _setFix(bool on) {
     if (_fix == on) return;
@@ -51,14 +61,22 @@ class GpsBusSource {
       _setFix(false);
       return;
     }
-    _put(Keys.gpsLat, f.lat);
-    _put(Keys.gpsLon, f.lon);
-    _put(Keys.gpsHeadingDeg, f.headingDeg);
-    _put(
-        Keys.gpsSpeedMph, f.speedMps == null ? null : f.speedMps! / kMpsPerMph);
-    _put(Keys.gpsAccuracyM, f.accuracyM);
+    final age = f.ageAtReceipt ?? Duration.zero;
+    final left = lostAfter - age;
+    if (age.isNegative || left <= Duration.zero) {
+      // Too old to be a fix now (or an impossible age): a loss.
+      _setFix(false);
+      return;
+    }
+    final observed = _now().subtract(age);
+    _put(Keys.gpsLat, f.lat, at: observed);
+    _put(Keys.gpsLon, f.lon, at: observed);
+    _put(Keys.gpsHeadingDeg, f.headingDeg, at: observed);
+    _put(Keys.gpsSpeedMph, f.speedMps == null ? null : f.speedMps! / kMpsPerMph,
+        at: observed);
+    _put(Keys.gpsAccuracyM, f.accuracyM, at: observed);
     _setFix(true);
-    _watchdog = Timer(lostAfter, () => _setFix(false));
+    _watchdog = Timer(left, () => _setFix(false));
   }
 
   Future<void> stop() async {

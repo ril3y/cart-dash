@@ -6,6 +6,13 @@ import 'history.dart';
 import 'model.dart';
 import 'store.dart';
 
+/// Most recent completed sync and failed read for one device history.
+typedef HistorySyncStatus = ({
+  DateTime? lastSuccess,
+  DateTime? lastFailure,
+  bool failed,
+});
+
 class _Connection {
   _Connection(this.source) : _revision = source.revision;
 
@@ -50,6 +57,21 @@ class HistorySync {
   final _pendingOpen = <HistoryScope, int>{};
   bool _disposed = false;
   DateTime? _lastTick;
+
+  final _status = <HistoryScope, HistorySyncStatus>{};
+
+  /// Absent until a read finishes or fails. Idle ticks never change it.
+  HistorySyncStatus? status(HistoryScope scope) => _status[scope];
+
+  void _noteAttempt(HistoryScope scope, {required bool failed}) {
+    final old = _status[scope];
+    _status[scope] = (
+      lastSuccess: failed ? old?.lastSuccess : _lastTick,
+      lastFailure: failed ? _lastTick : old?.lastFailure,
+      failed: failed,
+    );
+    _changes.add(null);
+  }
 
   Stream<void> get changes => _changes.stream;
 
@@ -155,6 +177,12 @@ class HistorySync {
               'history batch contains a record from a different device');
         }
         final now = _lastTick!;
+        // Clock evidence often comes on a read with no new records (the
+        // cursor stays), so it is kept on its own, before the records.
+        final check = batch.clockCheck;
+        if (check != null && store.addClockCheck(origin, check)) {
+          _changes.add(null);
+        }
         if (store.applyHistoryBatch(origin, cursor, batch, now)) {
           _changes.add(null);
         } else if (store.historyCursor(origin) != batch.nextCursor) {
@@ -168,6 +196,7 @@ class HistorySync {
           // A newer revision may have appeared during this read. Only
           // acknowledge the generation that started it.
           connection.caughtUpGeneration = generation;
+          _noteAttempt(origin, failed: false);
           break;
         }
       }
@@ -176,6 +205,7 @@ class HistorySync {
         final delay = Duration(seconds: 5 * (1 << connection.failures));
         connection.retryAt = _lastTick!.add(delay);
         if (connection.failures < 4) connection.failures++;
+        _noteAttempt(origin, failed: true);
         log?.call('history read for ${origin.device}: $error');
       }
     } finally {

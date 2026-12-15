@@ -144,13 +144,15 @@ class _EditList extends StatelessWidget {
             IconButton(
               key: Key('apps.${a.id}.up'),
               tooltip: 'Move up',
-              onPressed: i == 0 ? null : () => reg.move(a.id, -1),
+              onPressed: i == 0 ? null : () => reg.swap(a.id, all[i - 1].id),
               icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 30),
             ),
             IconButton(
               key: Key('apps.${a.id}.down'),
               tooltip: 'Move down',
-              onPressed: i == all.length - 1 ? null : () => reg.move(a.id, 1),
+              onPressed: i == all.length - 1
+                  ? null
+                  : () => reg.swap(a.id, all[i + 1].id),
               icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
             ),
           ]),

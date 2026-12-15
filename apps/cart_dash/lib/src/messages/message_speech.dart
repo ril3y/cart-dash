@@ -12,8 +12,8 @@ abstract interface class MessageSpeech {
   /// Checks for an engine and a voice (once at start; cheap to repeat).
   Future<void> load();
 
-  /// Speaks [lines] in order, interrupting anything it was saying.
-  Future<void> speak(List<String> lines);
+  /// Replaces any pending utterance and returns true only after playback finishes.
+  Future<bool> speak(String line);
 
   Future<void> stop();
 
@@ -30,7 +30,7 @@ class NoMessageSpeech implements MessageSpeech {
   @override
   Future<void> load() async {}
   @override
-  Future<void> speak(List<String> lines) async {}
+  Future<bool> speak(String line) async => false;
   @override
   Future<void> stop() async {}
   @override
@@ -38,7 +38,7 @@ class NoMessageSpeech implements MessageSpeech {
 }
 
 /// `cartdash/speech` (SpeechChannel.kt): `available` (an engine with a
-/// usable English voice), `speak {lines}`, `stop`, `chime`. Anything that
+/// usable English voice), `speak {line}`, `stop`, `chime`. Anything that
 /// fails leaves Hear absent; the chime simply does not play.
 class AndroidMessageSpeech implements MessageSpeech {
   AndroidMessageSpeech();
@@ -61,12 +61,14 @@ class AndroidMessageSpeech implements MessageSpeech {
   }
 
   @override
-  Future<void> speak(List<String> lines) async {
-    if (!_available.value || lines.isEmpty) return;
+  Future<bool> speak(String line) async {
+    if (!_available.value || line.isEmpty) return false;
     try {
-      await _channel.invokeMethod<void>('speak', {'lines': lines});
+      return await _channel.invokeMethod<bool>('speak', {'line': line}) ??
+          false;
     } on Object catch (e) {
       debugPrint('speech: speak failed ($e)');
+      return false;
     }
   }
 

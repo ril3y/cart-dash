@@ -95,6 +95,7 @@ class AndroidLocationSource implements LocationSource {
         final speed = (e['speed'] as num?)?.toDouble();
         final bearing = (e['bearing'] as num?)?.toDouble();
         final accuracy = (e['accuracy'] as num?)?.toDouble();
+        final ageMs = (e['ageMs'] as num?)?.toInt();
         _emit(LocationFix(
           lat: (e['lat'] as num).toDouble(),
           lon: (e['lon'] as num).toDouble(),
@@ -104,6 +105,7 @@ class AndroidLocationSource implements LocationSource {
           speedMps: speed,
           accuracyM: accuracy != null && accuracy > 0 ? accuracy : null,
           altitudeM: (e['altitude'] as num?)?.toDouble(),
+          ageAtReceipt: ageMs == null ? null : Duration(milliseconds: ageMs),
           at: DateTime.fromMillisecondsSinceEpoch((e['time'] as num).toInt()),
         ));
       case 'sats':

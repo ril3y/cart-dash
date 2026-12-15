@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/messages/sqlite_message_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 final t0 = DateTime(2026, 10, 27, 9);
 const peer = '89E23971C06E3B42';
@@ -168,6 +169,52 @@ void main() {
       expect(b.petname(peer)?.name, 'Maria');
       expect(b.unreadDms, 0);
       await b.close();
+    });
+
+    test(
+        'review 2026-12-14 (Codex probe) v1 prefix and exact heard IDs '
+        'survive reopen with tied times and a skipped broadcaster', () async {
+      final dir = Directory.systemTemp.createTempSync('messages-v1');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/messages.db';
+      // Create an actual v1 database with the original tables and no heard column.
+      final db = sqlite3.open(path);
+      db.execute('''
+        CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, conv TEXT NOT NULL,
+        dir TEXT NOT NULL, peer TEXT, body TEXT NOT NULL, at INTEGER NOT NULL,
+        at_approx INTEGER NOT NULL DEFAULT 0, state TEXT, hint TEXT, seq INTEGER,
+        box TEXT, epoch INTEGER NOT NULL DEFAULT 0, rec INTEGER)''');
+      db.execute(
+          'CREATE TABLE conversations(conv TEXT PRIMARY KEY, last_read_at INTEGER, draft TEXT, muted INTEGER DEFAULT 0)');
+      db.execute(
+          'CREATE TABLE petnames(node TEXT PRIMARY KEY, name TEXT NOT NULL, starred INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)');
+      db.execute(
+          'CREATE TABLE sync(box TEXT PRIMARY KEY, epoch INTEGER, cursor INTEGER, high_water INTEGER)');
+      db.execute('INSERT INTO messages(conv, dir, body, at) VALUES(?, ?, ?, ?)',
+          [kEveryone, 'inbound', 'already read', t0.millisecondsSinceEpoch]);
+      db.execute('INSERT INTO conversations(conv,last_read_at) VALUES(?,?)',
+          [kEveryone, t0.millisecondsSinceEpoch]);
+      db.userVersion = 1;
+      db.dispose();
+
+      var s = SqliteMessageStore.open(path, clock: () => t0);
+      expect(s.unreadBroadcast, 0);
+      s.setPetname(const Petname(peer, 'Maria'));
+      final stamp = t0.add(const Duration(minutes: 1));
+      s.add(inbound(kEveryone, 'unknown', stamp, from: '1122334455667788'));
+      final first = s.add(inbound(kEveryone, 'first', stamp));
+      final second = s.add(inbound(kEveryone, 'second', stamp));
+      expect(s.unreadForHear(kEveryone).map((m) => m.id), [first, second]);
+      s.markMessageRead(first);
+      expect(s.unreadBroadcast, 2);
+      await s.close();
+      s = SqliteMessageStore.open(path, clock: () => t0);
+      expect(s.unreadForHear(kEveryone).single.id, second);
+      expect(s.conversations().single.unread, 2);
+      s.markMessageRead(second);
+      expect(s.unreadBroadcast, 1);
+      expect(s.unreadForHear(kEveryone), isEmpty);
+      await s.close();
     });
 
     test('clear history keeps names', () {

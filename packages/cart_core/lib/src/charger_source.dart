@@ -132,6 +132,14 @@ class ChargerBusSource implements ChargerCommandLink, LesterHistoryLink {
   Future<HistoryRecord> record(int index) =>
       _history((c) => c.historyRecord(index));
 
+  /// Status 16, on firmware that has it (x.1.8 and later).
+  @override
+  Future<int?> minutesSinceLastCharge() async {
+    if (!(_session.info?.firmware.supportsMultiCharger ?? false)) return null;
+    return _history(
+        (c) => c.getStatusInt(StatusField.lastChargeCycleEndedTime));
+  }
+
   Future<T> _history<T>(Future<T> Function(ChargerClient c) read) {
     if (_released) return Future.error(StateError('charger released'));
     return _session.withClient(read, lowPriority: true);

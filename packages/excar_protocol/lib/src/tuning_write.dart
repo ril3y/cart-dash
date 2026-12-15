@@ -21,7 +21,6 @@ import 'dart:typed_data';
 
 import 'framing.dart';
 
-
 /// WRITEMEM_EX command code (only ever built by [encodeTuningWrite]).
 const int cmdWriteMemEx = 0x05;
 

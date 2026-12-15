@@ -165,22 +165,96 @@ class CartUsb {
   /// Opens and claims device [id] (asking for the USB permission first if
   /// needed). Null when refused: permission denied, another app has it, no
   /// such device, or no answer within [UsbTimeouts.open].
+  ///
+  /// One acquisition per device: also null (busy) while anything earlier
+  /// may still hold [id] ([holds]): an open not yet answered (also one
+  /// whose caller gave up waiting; a late port is closed at once), a port
+  /// still open, or one not yet known released. A port that has ended is
+  /// closed again first (joining a close in progress).
   Future<CartUsbPort?> open(int id, UsbPortKind kind) async {
     _listen();
+    final before = _holders[id];
+    if (before is CartUsbPort && !before.isOpen) {
+      try {
+        await before.close();
+      } on Object {
+        return null;
+      }
+    }
+    // Claimed with no await between the check and the claim.
+    if (_holders.containsKey(id)) return null;
+    final claim = Object();
+    _holders[id] = claim;
+    final call = _ch.invokeMethod<int>('open', {
+      'id': id,
+      'kind': kind.name,
+      'controlMs': timeouts.control.inMilliseconds,
+    });
     final int? h;
     try {
-      h = await _ch.invokeMethod<int>('open', {
-        'id': id,
-        'kind': kind.name,
-        'controlMs': timeouts.control.inMilliseconds,
-      }).timeout(timeouts.open);
+      h = await call.timeout(timeouts.open);
     } on TimeoutException {
+      // The native side may still open it: whatever it answers is ours.
+      unawaited(_adoptLate(id, claim, call));
       return null;
-    } on PlatformException {
+    } on Object {
+      _release(id, claim);
       return null;
     }
-    if (h == null) return null;
-    return _ports[h] = CartUsbPort._(this, h);
+    if (h == null) {
+      _release(id, claim);
+      return null;
+    }
+    final port = _ports[h] = CartUsbPort._(this, h, id);
+    _holders[id] = port;
+    return port;
+  }
+
+  /// Per device: what may still hold it (an open in flight, or a port not
+  /// yet known released).
+  final Map<int, Object> _holders = {};
+
+  /// Something may still hold device [id] (see [open]).
+  bool holds(int id) => _holders.containsKey(id);
+
+  void _release(int id, Object holder) {
+    if (identical(_holders[id], holder)) _holders.remove(id);
+  }
+
+  Future<void> _adoptLate(int id, Object claim, Future<int?> call) async {
+    int? h;
+    try {
+      h = await call;
+    } on Object {
+      h = null;
+    }
+    if (h == null) {
+      _release(id, claim);
+      return;
+    }
+    final port = _ports[h] = CartUsbPort._(this, h, id);
+    if (identical(_holders[id], claim)) _holders[id] = port;
+    try {
+      await port.close();
+    } on Object {
+      // Still the holder: the next open of [id], or [settle], retries it.
+    }
+  }
+
+  /// Makes sure nothing still holds device [id]: closes a port that may
+  /// (again, if its close failed). Throws [UsbIoError] when an open of
+  /// [id] is still unanswered or a port is still open, and passes on a
+  /// close's failure: then [id] may be held and the caller should report
+  /// it (a shutdown that cannot confirm the release).
+  Future<void> settle(int id) async {
+    final h = _holders[id];
+    if (h == null) return;
+    if (h is CartUsbPort) {
+      if (h.isOpen) throw UsbIoError('busy', 'device $id is still open');
+      await h.close();
+      return;
+    }
+    throw UsbIoError('busy', 'an open of device $id has not answered');
   }
 
   Future<T?> _call<T>(String method, Map<String, Object?> args, Duration limit,
@@ -200,20 +274,21 @@ class CartUsb {
   void _abandon(CartUsbPort port, String why) {
     if (_ports.remove(port.handle) == null) return;
     port._ended(why);
-    unawaited(_ch
-        .invokeMethod<void>('close', {'h': port.handle})
-        .timeout(timeouts.close)
-        .catchError((Object _) {}));
+    // The owner's own close joins this one, or asks again if it failed.
+    unawaited(port.close().then((_) {}, onError: (Object _) {}));
   }
 }
 
 /// One open port. Any failed or unanswered call closes it: its [input]
 /// ends and every later call throws.
 class CartUsbPort {
-  CartUsbPort._(this._usb, this.handle);
+  CartUsbPort._(this._usb, this.handle, this.deviceId);
 
   final CartUsb _usb;
   final int handle;
+
+  /// The device this port is on ([CartUsb.open]'s id).
+  final int deviceId;
   final _in = StreamController<Uint8List>.broadcast();
   String? _endedWhy;
 
@@ -283,6 +358,9 @@ class CartUsbPort {
     try {
       final rc = await _usb._ch
           .invokeMethod<int>('reset', {'h': handle}).timeout(resetLimit);
+      // Answered after the native release, whatever the reset did.
+      _released = true;
+      _usb._release(deviceId, this);
       return rc == 0;
     } on Object {
       return false;
@@ -293,17 +371,35 @@ class CartUsbPort {
   /// its transfer timeout), then resets.
   static const Duration resetLimit = Duration(seconds: 20);
 
-  /// Closes the port; returns within [UsbTimeouts.close] whatever the
-  /// device does.
-  Future<void> close() async {
-    if (_usb._ports.remove(handle) == null && _endedWhy != null) return;
+  /// Closes the port and waits (up to [UsbTimeouts.close]) until the
+  /// native side says the device is released. Throws [UsbTimeout] or
+  /// [UsbIoError] when that is not known: the port may still be held, and
+  /// the owner should close it again before opening another. Concurrent
+  /// calls share one attempt; once released, further calls return at once.
+  /// A port that ended on its own (a detach, a failed call) still asks.
+  Future<void> close() {
+    if (_released) return Future.value();
+    _usb._ports.remove(handle);
     _ended('closed');
+    return _closing ??= _askClose();
+  }
+
+  bool _released = false;
+  Future<void>? _closing;
+
+  Future<void> _askClose() async {
+    final limit = _usb.timeouts.close;
     try {
-      await _usb._ch.invokeMethod<void>(
-          'close', {'h': handle}).timeout(_usb.timeouts.close);
-    } on Object {
-      // Gone already, or the native side is still finishing: it closes
-      // the connection on its own thread either way.
+      await _usb._ch.invokeMethod<void>('close', {'h': handle}).timeout(limit);
+      _released = true;
+      _usb._release(deviceId, this);
+    } on Object catch (e) {
+      // Still the device's holder: nothing reopens it until a retry here
+      // succeeds.
+      _closing = null;
+      if (e is TimeoutException) throw UsbTimeout('close', limit);
+      if (e is PlatformException) throw UsbIoError(e.code, e.message);
+      throw UsbIoError('close', '$e');
     }
   }
 }

@@ -21,7 +21,7 @@ import java.util.Locale
  * - `available`: true once the TextToSpeech engine has started and has an
  *   English voice (the K706 ships Google TTS; whether its offline voice is
  *   installed is checked here, not assumed). Hear is hidden while false.
- * - `speak {lines}`: speaks the lines in order, replacing anything it was
+ * - `speak {line}`: speaks one utterance, replacing anything it was
  *   saying, with transient ducking audio focus so the music dips.
  * - `stop`: stops speaking.
  * - `chime`: a short two-tone on the notification stream.
@@ -34,7 +34,11 @@ class SpeechChannel(context: Context, messenger: BinaryMessenger) :
     private val main = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var ready: Boolean? = null
+    private var disposed = false
+    private val channel = MethodChannel(messenger, "cartdash/speech")
     private val waiting = mutableListOf<MethodChannel.Result>()
+    private var sequence = 0L
+    private var pending: Pair<String, MethodChannel.Result>? = null
     private var focus: AudioFocusRequest? = null
 
     private val speechAttributes = AudioAttributes.Builder()
@@ -43,19 +47,17 @@ class SpeechChannel(context: Context, messenger: BinaryMessenger) :
         .build()
 
     init {
-        MethodChannel(messenger, "cartdash/speech").setMethodCallHandler(this)
+        channel.setMethodCallHandler(this)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "available" -> whenReady(result)
             "speak" -> {
-                val lines = call.argument<List<String>>("lines") ?: emptyList()
-                result.success(speak(lines))
+                speak(call.argument<String>("line"), result)
             }
             "stop" -> {
-                tts?.stop()
-                release()
+                cancelSpeech()
                 result.success(true)
             }
             "chime" -> {
@@ -72,6 +74,7 @@ class SpeechChannel(context: Context, messenger: BinaryMessenger) :
         if (tts != null) return
         tts = TextToSpeech(app) { status ->
             main.post {
+                if (disposed) return@post
                 val engine = tts
                 val ok = status == TextToSpeech.SUCCESS && engine != null &&
                     engine.isLanguageAvailable(Locale.US) >= TextToSpeech.LANG_AVAILABLE
@@ -81,11 +84,14 @@ class SpeechChannel(context: Context, messenger: BinaryMessenger) :
                     engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(id: String?) {}
                         override fun onDone(id: String?) {
-                            if (id == LAST) main.post { release() }
+                            main.post { finish(id, true) }
+                        }
+                        override fun onStop(id: String?, interrupted: Boolean) {
+                            main.post { finish(id, false) }
                         }
                         @Deprecated("Deprecated in Java")
                         override fun onError(id: String?) {
-                            main.post { release() }
+                            main.post { finish(id, false) }
                         }
                     })
                 }
@@ -96,15 +102,37 @@ class SpeechChannel(context: Context, messenger: BinaryMessenger) :
         }
     }
 
-    private fun speak(lines: List<String>): Boolean {
-        val engine = tts ?: return false
-        if (ready != true || lines.isEmpty()) return false
-        duck()
-        lines.forEachIndexed { i, line ->
-            val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            engine.speak(line, mode, null, if (i == lines.lastIndex) LAST else "line$i")
+    private fun finish(id: String?, played: Boolean) {
+        val current = pending ?: return
+        if (id != current.first) return
+        pending = null
+        release()
+        current.second.success(played)
+    }
+
+    private fun cancelSpeech() {
+        val id = pending?.first ?: return
+        tts?.stop()
+        finish(id, false)
+    }
+
+    private fun speak(line: String?, result: MethodChannel.Result) {
+        cancelSpeech()
+        val engine = tts
+        if (ready != true || engine == null || line.isNullOrEmpty()) {
+            result.success(false)
+            return
         }
-        return true
+        val id = "message-${++sequence}"
+        pending = id to result
+        try {
+            duck()
+            if (engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
+                finish(id, false)
+            }
+        } catch (e: RuntimeException) {
+            finish(id, false)
+        }
     }
 
     private fun duck() {
@@ -120,6 +148,16 @@ class SpeechChannel(context: Context, messenger: BinaryMessenger) :
         focus = null
     }
 
+    fun dispose() {
+        disposed = true
+        channel.setMethodCallHandler(null)
+        cancelSpeech()
+        waiting.forEach { it.success(false) }
+        waiting.clear()
+        tts?.shutdown()
+        tts = null
+    }
+
     private fun chime() {
         try {
             val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70)
@@ -130,7 +168,4 @@ class SpeechChannel(context: Context, messenger: BinaryMessenger) :
         }
     }
 
-    private companion object {
-        const val LAST = "last"
-    }
 }

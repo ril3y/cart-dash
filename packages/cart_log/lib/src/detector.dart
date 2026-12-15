@@ -108,9 +108,24 @@ class ChargeDetector implements SessionDetector {
     this.startTolerance = const Duration(minutes: 5),
     this.restartGrace = const Duration(minutes: 2),
     this.saveEvery = const Duration(seconds: 30),
+    this.clockConfirmed,
   });
 
   final LogStore store;
+
+  /// Whether the dash's clock is confirmed right now (null: not tracked;
+  /// sessions keep [SessionRecord.clockConfirmed] null).
+  final bool Function()? clockConfirmed;
+
+  /// [s] with this write's clock evidence: confirmed only while every
+  /// write so far was ([fresh]: a new session, no earlier writes).
+  SessionRecord _confirm(SessionRecord s, {bool fresh = false}) {
+    final now = clockConfirmed;
+    if (now == null) return s;
+    final before = fresh || (s.clockConfirmed ?? false);
+    return s.copyWith(clockConfirmed: before && now());
+  }
+
   final Duration closeDebounce;
   final Duration lostGrace;
   final Duration resumeGap;
@@ -346,7 +361,7 @@ class ChargeDetector implements SessionDetector {
           !now.isBefore(last.lastSeenAt) &&
           now.difference(last.lastSeenAt) <= resumeGap &&
           _sameStart(last, implied)) {
-        _current = last.copyWith(reopen: true, lastSeenAt: now);
+        _current = _confirm(last.copyWith(reopen: true, lastSeenAt: now));
         store.updateSession(_current!);
         _savedAt = now;
         events.add(SessionResumed(_current!));
@@ -354,15 +369,17 @@ class ChargeDetector implements SessionDetector {
       }
       final fromCount = implied != null && implied.isBefore(now);
       final young = minutes != null && minutes <= 2;
-      _current = store.insertSession(SessionRecord(
-        type: type,
-        sim: sim,
-        source: c.source,
-        startedAt: fromCount ? implied : now,
-        startKnown: implied != null || _sawIdle,
-        lastSeenAt: now,
-        startSoc: _sawIdle || young ? freshNum(Keys.batterySocPct) : null,
-      ));
+      _current = store.insertSession(_confirm(
+          SessionRecord(
+            type: type,
+            sim: sim,
+            source: c.source,
+            startedAt: fromCount ? implied : now,
+            startKnown: implied != null || _sawIdle,
+            lastSeenAt: now,
+            startSoc: _sawIdle || young ? freshNum(Keys.batterySocPct) : null,
+          ),
+          fresh: true));
       _savedAt = now;
       _pendingSince = null;
       events.add(SessionOpened(_current!));
@@ -398,8 +415,9 @@ class ChargeDetector implements SessionDetector {
       _close(open.lastSeenAt, EndReasons.replaced, events);
       return [...events, ...update(read, now)];
     }
-    var next = open.copyWith(lastSeenAt: now);
-    var changed = false;
+    var next = _confirm(open.copyWith(lastSeenAt: now));
+    // Losing clock confirmation is saved at once.
+    var changed = next.clockConfirmed != open.clockConfirmed;
     // The charger's count dates the start: back from first seen, or, when
     // the start was taken from a seen idle (the controller up before the
     // charger after a restart), back past the tolerance.
@@ -445,7 +463,7 @@ class ChargeDetector implements SessionDetector {
       {DateTime? outcomeAt}) {
     final open = _current!;
     final at = end.isBefore(open.startedAt) ? open.startedAt : end;
-    var closed = open.copyWith(endedAt: at, endReason: reason);
+    var closed = _confirm(open.copyWith(endedAt: at, endReason: reason));
     if (outcomeAt == null) {
       store.updateSession(closed);
     } else {

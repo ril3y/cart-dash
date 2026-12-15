@@ -59,6 +59,7 @@ String? realMac(String? mac) =>
 class WifiState {
   const WifiState({
     this.enabled = false,
+    this.available = true,
     this.ssid,
     this.rssi,
     this.linkMbps,
@@ -96,6 +97,7 @@ class WifiState {
       };
 
   final bool enabled;
+  final bool available;
 
   /// The connected network, null when not connected.
   final String? ssid;
@@ -118,6 +120,7 @@ class WifiState {
   bool operator ==(Object other) =>
       other is WifiState &&
       other.enabled == enabled &&
+      other.available == available &&
       other.ssid == ssid &&
       other.rssi == rssi &&
       other.linkMbps == linkMbps &&
@@ -135,6 +138,7 @@ class WifiState {
   @override
   int get hashCode => Object.hash(
       enabled,
+      available,
       ssid,
       rssi,
       linkMbps,
@@ -156,6 +160,12 @@ abstract class WifiSource {
 
   /// Latest scan, strongest first, one entry per network name.
   ValueListenable<List<WifiNetwork>> get networks;
+
+  /// Failure of the last scan, updated together with [networks].
+  String? get scanError;
+
+  /// Security of the associated access point, if independently identified.
+  WifiSecurity? securityFor(WifiState association);
 
   Future<void> setEnabled(bool on);
 
@@ -243,6 +253,13 @@ class SimWifiSource implements WifiSource {
   ValueListenable<WifiState> get state => _state;
   @override
   ValueListenable<List<WifiNetwork>> get networks => _networks;
+
+  @override
+  String? get scanError => null;
+
+  @override
+  WifiSecurity? securityFor(WifiState association) =>
+      _around.where((n) => n.ssid == association.ssid).firstOrNull?.security;
 
   @override
   Future<void> setEnabled(bool on) async {

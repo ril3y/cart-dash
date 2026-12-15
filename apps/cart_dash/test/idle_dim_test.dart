@@ -69,6 +69,29 @@ void main() {
       c.dispose();
     });
 
+    testWidgets(
+        'review 2026-12-14 (Codex probe) saver fits the framed dash '
+        'including its letterbox', (tester) async {
+      final c =
+          await pumpDash(tester, controllerFor(FakeBackend(values: parked())));
+      tester.view.physicalSize = const Size(480, 320);
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 6));
+      await tester.pump(kSaverAfterDim);
+      await tester.pump(const Duration(seconds: 1));
+      final saver = find.byKey(const Key('dim.saver'));
+      final box = tester.renderObject<RenderBox>(saver);
+      final top = box.localToGlobal(Offset.zero);
+      final bottom = box.localToGlobal(box.size.bottomRight(Offset.zero));
+      // 1280 x 720 fitted into 480 x 320 gives 25 px of bars on each side vertically.
+      expect(top.dx, greaterThanOrEqualTo(0));
+      expect(top.dy, greaterThanOrEqualTo(25));
+      expect(bottom.dx, lessThanOrEqualTo(480));
+      expect(bottom.dy, lessThanOrEqualTo(295));
+      expect(bottom.dx - top.dx, closeTo(225, .01));
+      c.dispose();
+    });
+
     testWidgets("the owner's delay is used", (tester) async {
       final c = await pumpDash(
           tester,

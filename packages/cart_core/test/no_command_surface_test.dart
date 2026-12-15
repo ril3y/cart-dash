@@ -96,6 +96,13 @@ void main() {
     };
     expect(calls, _historyReads);
     expect(region, contains('StatusField.totalChargeCycles'));
+    // Status reads: the cycle count and the minutes since the last charge.
+    expect({
+      for (final m in RegExp(r'StatusField\.(\w+)').allMatches(region)) m[1]!
+    }, {
+      'totalChargeCycles',
+      'lastChargeCycleEndedTime'
+    });
     // And outside it, the only withClient is the command path's.
     final outside = src.substring(0, start) + src.substring(end);
     expect(RegExp(r'\.withClient\s*\(').allMatches(outside), hasLength(1));

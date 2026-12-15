@@ -346,7 +346,7 @@ class ExcarController {
 
   // ------------------------------------------------- the one write ------
 
-  /// Sends one tuning write ([encodeTuningWrite]: four TFW-P0301 parameters,
+  /// Sends one tuning write ([encodeTuningWrite]: the TFW-P0301 parameters in `kTuningTargets`,
   /// RAM only) and returns the controller's reply (status only; check
   /// [ExcarResponse.ok], INVCMD means nothing was written).
   ///

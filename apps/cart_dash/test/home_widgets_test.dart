@@ -116,7 +116,7 @@ void main() {
       final c = await pumpSpec(tester, 'builtin.battery.health', GridSpan.small,
           history: false);
       expect(text(tester, 'widget.battery.grade'), '—');
-      expect(text(tester, 'widget.battery.label'), 'No charge history');
+      expect(text(tester, 'widget.battery.label'), 'Analysis unavailable');
       expect(find.byKey(const Key('widget.battery.charges')), findsNothing);
       c.dispose();
     });

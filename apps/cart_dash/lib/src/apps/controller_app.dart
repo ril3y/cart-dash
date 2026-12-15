@@ -216,9 +216,21 @@ class _LiveTabState extends State<_LiveTab> {
         final live = store.live;
         return ListView(children: [
           Wrap(spacing: 8, runSpacing: 8, children: figures),
-          if (live != null) ...[
-            const SizedBox(height: 18),
-            SectionLabel('All readings (${live.values.length})'),
+          const SizedBox(height: 18),
+          SectionLabel(store.liveCurrent && live != null
+              ? 'All readings (${live.values.length})'
+              : 'All readings'),
+          if (!store.liveConnected)
+            Text('Controller disconnected', style: context.type.small)
+          else if (store.liveError != null)
+            Text('Read failed · ${store.liveError}', style: context.type.small)
+          else if (!store.liveCurrent)
+            Text('Waiting for readings', style: context.type.small),
+          if (live != null)
+            Text(
+                'Last successful read · ${shortDateText(live.readAt, dash.now())}',
+                style: context.type.caption),
+          if (store.liveCurrent && live != null) ...[
             for (final e in live.byGroup.entries)
               _Group(e.key, e.value,
                   key: Key('controller.live.group.${e.key}'),

@@ -10,10 +10,18 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
+import android.os.SystemClock
 import android.os.Looper
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
+
+/** The live GPS keys expire five seconds after observation, including time asleep. */
+internal fun liveFixAgeMs(observedNanos: Long, nowNanos: Long): Long? {
+    if (observedNanos <= 0 || observedNanos > nowNanos) return null
+    val ageMs = (nowNanos - observedNanos) / 1_000_000L
+    return ageMs.takeIf { it < 5_000L }
+}
 
 /**
  * `cartdash/location`: the head unit's own GPS receiver, straight from
@@ -31,7 +39,7 @@ import io.flutter.plugin.common.EventChannel
  * plain request (any other Android unit).
  *
  * Events are maps: `{type: fix, lat, lon, speed?, bearing?, accuracy?,
- * altitude?, time}`, `{type: sats, used, visible}`, `{type: lost}`,
+ * altitude?, time, ageMs}`, `{type: sats, used, visible}`, `{type: lost}`,
  * `{type: error, message}`.
  */
 class LocationChannel(context: Context, messenger: BinaryMessenger) :
@@ -41,7 +49,7 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
     private val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val main = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
-    private var lastFixAt = 0L
+    private var lastFixNanos = 0L
     private var active = false // permission and receiver checked
     private var staleMs = 0L // 0 = no watchdog
 
@@ -53,14 +61,16 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
     private val watchdog = object : Runnable {
         override fun run() {
             if (sink == null || staleMs <= 0) return
-            if (System.currentTimeMillis() - lastFixAt > staleMs) request()
+            if (SystemClock.elapsedRealtime() - lastFixNanos / 1_000_000L > staleMs) request()
             main.postDelayed(this, staleMs)
         }
     }
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(l: Location) {
-            lastFixAt = System.currentTimeMillis()
+            val nowNanos = SystemClock.elapsedRealtimeNanos()
+            val ageMs = liveFixAgeMs(l.elapsedRealtimeNanos, nowNanos) ?: return
+            lastFixNanos = l.elapsedRealtimeNanos
             sink?.success(
                 mapOf(
                     "type" to "fix",
@@ -71,6 +81,7 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
                     "accuracy" to (if (l.hasAccuracy()) l.accuracy.toDouble() else null),
                     "altitude" to (if (l.hasAltitude()) l.altitude else null),
                     "time" to l.time,
+                    "ageMs" to ageMs,
                 )
             )
         }
@@ -126,16 +137,18 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
         }
         active = true
         request()
-        lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let {
-            // Only a recent one: an old last-known position isn't a fix.
-            if (System.currentTimeMillis() - it.time < 10_000L) listener.onLocationChanged(it)
-        }
+        lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let(listener::onLocationChanged)
         main.removeCallbacks(watchdog)
         if (staleMs > 0) main.postDelayed(watchdog, staleMs)
     }
 
     /** The activity came back to the front: request again if the unit asked for it. */
     fun resumed() {
+        if (!active) return
+        // Dart timers may not have advanced while the head unit slept.
+        if (lastFixNanos > 0 && liveFixAgeMs(lastFixNanos, SystemClock.elapsedRealtimeNanos()) == null) {
+            sink?.success(mapOf("type" to "lost"))
+        }
         if (staleMs > 0) request()
     }
 
@@ -160,6 +173,7 @@ class LocationChannel(context: Context, messenger: BinaryMessenger) :
         Log.i(TAG, "cancel")
         main.removeCallbacks(watchdog)
         active = false
+        lastFixNanos = 0L
         lm.removeUpdates(listener)
         lm.unregisterGnssStatusCallback(gnss)
         sink = null

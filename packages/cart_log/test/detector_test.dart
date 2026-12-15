@@ -149,6 +149,28 @@ void main() {
     expect(store.sessions(SessionTypes.charge, sim: false), hasLength(2));
   });
 
+  test('clock evidence: confirmed only while every write was', () {
+    var ok = true;
+    d = ChargeDetector(store, clockConfirmed: () => ok);
+    step(0, idle());
+    step(1, charging(minutes: 0));
+    expect(d.current!.clockConfirmed, isTrue);
+    expect(store.session(d.current!.id!)!.clockConfirmed, isTrue);
+    ok = false; // the dash's clock went unverified mid-charge
+    step(5, charging(minutes: 0));
+    expect(d.current!.clockConfirmed, isFalse);
+    expect(store.session(d.current!.id!)!.clockConfirmed, isFalse,
+        reason: 'saved at once, not at the next periodic save');
+    ok = true; // confirmed again later: this session stays unconfirmed
+    step(100, charging(minutes: 2));
+    step(200, idle());
+    step(210);
+    final e = step(216, {Keys.batteryChargeOutcome: 'complete'});
+    expect((e.single as SessionClosed).session.clockConfirmed, isFalse);
+    // Not tracked: stays null.
+    expect(ChargeDetector(store).clockConfirmed, isNull);
+  });
+
   test('closes on charge complete after the debounce, ended when first seen',
       () {
     step(0, idle());

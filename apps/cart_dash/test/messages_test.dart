@@ -3,6 +3,8 @@
 // quick replies, the alert policy (banner, chime, wake, notices, Hear), the
 // rail entry and its badge, the Home widget, and that moving changes
 // nothing (owner decision 1).
+import 'dart:async';
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/control/control_center.dart';
@@ -11,12 +13,14 @@ import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/messages/message_alerts.dart';
 import 'package:cart_dash/src/messages/message_settings.dart';
+import 'package:cart_dash/src/messages/message_speech.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/shell/driving_hud.dart';
 import 'package:cart_dash/src/widgets/home_layout.dart';
 import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers.dart';
@@ -400,7 +404,7 @@ void main() {
       final c = await open(tester, b, app: kHomeAppId, speech: speech);
       await arrive(tester, b, dmMaria, maria, 'Ice too');
       await tapK(tester, 'messages.banner.hear');
-      expect(speech.spoken.single, ['Maria says: Ice too']);
+      expect(speech.spoken, ['Maria says: Ice too']);
       expect(b.mesh.store.unreadDms, 0);
       await arrive(tester, b, dmMaria, maria, 'And cups');
       await tester.pump(const Duration(seconds: 6));
@@ -410,6 +414,73 @@ void main() {
       expect(c.currentApp, kMessagesAppId);
       expect(find.byKey(const Key('messages.keyboard')), findsOneWidget);
       expect(find.byKey(const Key('messages.thread.title')), findsOneWidget);
+      await done(tester, c);
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) Hear plays the oldest five '
+        'and keeps the interrupted second utterance unread', (tester) async {
+      final b = messagesBackend();
+      b.mesh.store.setPetname(const Petname(maria, 'Maria'));
+      for (var i = 1; i <= 7; i++) {
+        b.mesh.store.add(inb(dmMaria, maria, 'message $i', ago(8 - i)));
+      }
+      final speech = FakeSpeech();
+      final c = await open(tester, b, app: kHomeAppId, speech: speech);
+      expect(await c.messageAlerts.hear(dmMaria), 5);
+      expect(speech.spoken,
+          [for (var i = 1; i <= 5; i++) 'Maria says: message $i']);
+      expect(b.mesh.store.unreadDms, 2);
+      speech.playback = (line) async => !line.endsWith('7');
+      expect(await c.messageAlerts.hear(dmMaria), 1);
+      expect(b.mesh.store.unreadDms, 1);
+      speech.playback = null;
+      expect(await c.messageAlerts.hear(dmMaria), 1);
+      expect(speech.spoken.last, 'Maria says: message 7');
+      expect(b.mesh.store.unreadDms, 0);
+      await done(tester, c);
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) Android Hear waits for the '
+        'native utterance result and retains failed speech', (tester) async {
+      const channel = MethodChannel('cartdash/speech');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final callback = Completer<bool>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'available') return true;
+        if ((call.arguments as Map<Object?, Object?>)['line'] == 'first') {
+          return callback.future;
+        }
+        throw PlatformException(code: 'engine');
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final speech = AndroidMessageSpeech();
+      await speech.load();
+      bool? played;
+      final pending = speech.speak('first').then((result) => played = result);
+      await tester.pump();
+      expect(played, isNull);
+      callback.complete(false);
+      expect(await pending, isFalse);
+      expect(await speech.speak('failed'), isFalse);
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) Hear acknowledges one '
+        'named broadcast among tied unread rows', (tester) async {
+      final b = messagesBackend();
+      final store = b.mesh.store;
+      store.setPetname(const Petname(maria, 'Maria'));
+      store.add(inb(kEveryone, stranger, 'unknown', ago(1)));
+      store.add(inb(kEveryone, maria, 'named', ago(1)));
+      final speech = FakeSpeech();
+      final c = await open(tester, b, app: kHomeAppId, speech: speech);
+      expect(await c.messageAlerts.hear(kEveryone), 1);
+      expect(store.unreadBroadcast, 1);
+      expect(speech.spoken, ['Maria says: named']);
+      expect(await c.messageAlerts.hear(kEveryone), 0);
+      expect(speech.spoken.length, 1);
       await done(tester, c);
     });
 
@@ -544,7 +615,7 @@ void main() {
       expect(find.byKey(Key('widget.messages.text.$dmMaria')), findsOneWidget);
       expect(find.text('and ice'), findsOneWidget);
       await tapK(tester, 'widget.messages.hear');
-      expect(speech.spoken.single,
+      expect(speech.spoken,
           ['Maria says: Bring the cooler pls', 'Maria says: and ice']);
       expect(b.mesh.store.unreadDms, 0);
       await done(tester, c);

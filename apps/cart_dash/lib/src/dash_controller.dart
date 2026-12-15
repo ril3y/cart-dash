@@ -143,7 +143,6 @@ class DashController extends ChangeNotifier {
             clockCheck ?? ClockCheck(headUnit?.systemTime(), systemNow: clock),
         notices = notices ?? NoticeCenter.memory(clock: clock),
         now = clock ?? DateTime.now,
-        sky = sky ?? SkyContext(clock: clock),
         _trip =
             trip ?? TripTracker.memory(tripConfigFor(profile), clock: clock),
         _simTrip = simTrip,
@@ -155,12 +154,14 @@ class DashController extends ChangeNotifier {
             ),
         controllerStore = controllerStore ?? ControllerStore.memory(),
         powerMonitor = PowerMonitor(clock: clock) {
+    this.sky = sky ?? SkyContext(clock: this.clockCheck.now);
     _attachRecorders(backend);
     _followRelay(backend);
     messageAlerts.attach(_mesh);
     _syncTripKeep();
     settings.addListener(_syncTripKeep);
     backend.start();
+    this.sensedLights.settings.addListener(notifyListeners);
     _attachViews();
     _current = initialApp ?? kHomeAppId;
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
@@ -213,8 +214,6 @@ class DashController extends ChangeNotifier {
     // Lighting's automations follow the bus (and the sun's position).
     _bus.addListener(_tickLighting);
     _tickLighting();
-    // A new headlight input changes what Lighting and Relay box offer.
-    sensedLights.settings.addListener(notifyListeners);
   }
 
   /// Lighting › Automatic.
@@ -238,7 +237,7 @@ class DashController extends ChangeNotifier {
   bool _ticking = false;
 
   void _tickLighting() {
-    if (_ticking) return;
+    if (_ticking || _switching || sourcesDisconnected) return;
     _ticking = true;
     unawaited(lightingAuto.tick().whenComplete(() => _ticking = false));
   }
@@ -251,6 +250,7 @@ class DashController extends ChangeNotifier {
   /// brings up Charging. Only on the change to plugged (and at start-up if
   /// already charging), never again until it is unplugged and replugged.
   void _watchPlug() {
+    if (_switching || sourcesDisconnected) return;
     final b = _bus;
     if (b.stale(Keys.chargerAcPresent)) return;
     final now = b.flag(Keys.chargerAcPresent);
@@ -357,7 +357,7 @@ class DashController extends ChangeNotifier {
 
   /// The sun and moon (from `gps.*`, else the saved fix): the sun arc, real
   /// day/night and the Island sky read it.
-  final SkyContext sky;
+  late final SkyContext sky;
 
   /// Forecast and official alerts for where the cart is (Weather app, its
   /// widgets, the status-bar alert and the alert banner).
@@ -378,6 +378,7 @@ class DashController extends ChangeNotifier {
 
   /// A notice while the system clock is off, removed once it is right.
   void _clockChanged() {
+    sky.update();
     const key = 'clock.off';
     if (clockCheck.quality != ClockQuality.off) {
       if (clockCheck.lost) {
@@ -501,6 +502,25 @@ class DashController extends ChangeNotifier {
 
   BusModel _bus;
   bool _switching = false;
+  bool get switchingSources => _switching;
+  SourceConfig? _disconnectedTarget;
+  bool get sourcesDisconnected => _disconnectedTarget != null;
+  bool _backendStopped = false;
+  bool _oldStopUncertain = false;
+  bool _restartRequired = false;
+  bool get sourceRestartRequired => _restartRequired;
+  bool _disposed = false;
+  Future<void>? _stopping;
+  SourceConfig? _previousConfig;
+  Future<void> usePreviousSources() =>
+      applySources(_previousConfig ?? _backend.config);
+
+  bool _releasedBeforeStop = false;
+  DashBackend? _cleanupSource;
+
+  Future<void> retrySources() =>
+      applySources(_disconnectedTarget ?? _backend.config);
+
   late String _current;
   String? _settingsPage;
   String? _settingsBackApp;
@@ -628,43 +648,70 @@ class DashController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Rebuilds the backend for [config] (Settings > Sources). On failure the
-  /// running backend stays and [sourceError] says why.
-  ///
-  /// The old backend is stopped BEFORE the new one starts (the EXCAR bridge
-  /// serves one client, and two charger sessions must never overlap), and
-  /// "Release charger" carries over: a released charger stays released.
+  /// Replaces the backend after its predecessor releases the hardware. A
+  /// failure before shutdown leaves the current source usable. A failure
+  /// after shutdown shows the disconnected screen until an explicit retry.
   Future<void> applySources(SourceConfig config) async {
+    if (_switching || _disposed || _restartRequired) return;
     final make = backendFactory;
     if (make == null) {
       _sourceError = 'Source switching is not available here';
       notifyListeners();
       return;
     }
-    if (_switching) return;
-    final DashBackend next;
-    try {
-      next = make(config);
-    } on Object catch (e) {
-      _sourceError = '$e'.replaceFirst('Unsupported operation: ', '');
-      notifyListeners();
-      return;
-    }
     _switching = true;
-    var adopted = false;
+    notifyListeners();
+    DashBackend? candidate;
+    var shutdownBegan = sourcesDisconnected;
     try {
+      // A driver whose cleanup threw may still own the hardware.
+      final cleanup = _cleanupSource;
+      if (cleanup != null) {
+        await cleanup.dispose();
+        _cleanupSource = null;
+      }
+      if (_disposed) return;
+      final next = candidate = make(config);
       final old = _backend, oldBus = _bus, oldTrip = trip;
-      final released = old.chargerReleased;
       final commands = next.claimChargerCommands();
       final accessories = next.claimAccessoryCommands();
       final mesh = next.claimMeshMessages();
       final admin = next.claimBoxAdmin();
       final modes = next.claimDriveModes();
-      await old.dispose();
-      if (released) await next.setChargerReleased(true);
+      if (!sourcesDisconnected) {
+        _releasedBeforeStop = old.chargerReleased;
+        _previousConfig = old.config;
+      }
+      shutdownBegan = true;
+      lightingAuto.cancelPendingTick();
+      messageAlerts.attach(null);
+      if (!_backendStopped) {
+        try {
+          await (_stopping = old.dispose());
+          _backendStopped = true;
+        } on Object {
+          _oldStopUncertain = old is! RetryableBackendShutdown;
+          _restartRequired = _oldStopUncertain;
+          rethrow;
+        } finally {
+          _stopping = null;
+        }
+      }
+      if (_disposed) {
+        await next.dispose();
+        return;
+      }
+      if (_releasedBeforeStop) await next.setChargerReleased(true);
+      if (_disposed) {
+        await next.dispose();
+        return;
+      }
       next.start();
+      final nextBus = BusModel(next.bus);
       _backend = next;
-      adopted = true;
+      _backendStopped = false;
+      _bus = nextBus;
+      WidgetsBinding.instance.addPostFrameCallback((_) => oldBus.dispose());
       _commands = commands;
       _accessories = accessories;
       _mesh = mesh;
@@ -672,27 +719,50 @@ class DashController extends ChangeNotifier {
       _admin = admin;
       _driveModes = modes;
       _followRelay(next);
-      _bus = BusModel(next.bus);
       if (!identical(oldTrip, trip)) oldTrip.detach();
       _attachRecorders(next);
       _attachViews();
+      // All dependents adopted the running backend. A later preference
+      // write failure is a settings error; its sources remain usable.
+      candidate = null;
+      shutdownBegan = false;
       _sourceError = null;
+      _disconnectedTarget = null;
       settings.sources = config;
-      notifyListeners();
-      // Let dependents rebuild onto the new bus before the old one goes.
-      WidgetsBinding.instance.addPostFrameCallback((_) => oldBus.dispose());
-    } on Object {
-      // Failed before the new backend took over: nothing else will ever
-      // dispose it (or the commands it claimed).
-      if (!adopted) unawaited(next.dispose());
-      rethrow;
+    } on Object catch (e) {
+      if (shutdownBegan) {
+        _disconnectedTarget = config;
+        messageAlerts.attach(null);
+      }
+      _sourceError = '$e'.replaceFirst('Unsupported operation: ', '');
+      if (candidate != null) {
+        final adopted = identical(candidate, _backend);
+        try {
+          await candidate.dispose();
+          if (adopted) _backendStopped = true;
+        } on Object catch (cleanupError) {
+          _disconnectedTarget = config;
+          if (candidate is RetryableBackendShutdown) {
+            if (!adopted) _cleanupSource = candidate;
+          } else {
+            _restartRequired = true;
+            if (adopted) _oldStopUncertain = true;
+          }
+          _sourceError = '$_sourceError. Cleanup failed: $cleanupError';
+        }
+      }
     } finally {
       _switching = false;
+      if (!_disposed) {
+        if (candidate == null && !sourcesDisconnected) _tickLighting();
+        notifyListeners();
+      }
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     homeKey?.removeListener(goHome);
     unawaited(_relaySub?.cancel());
     registry.removeListener(_registryChanged);
@@ -730,7 +800,10 @@ class DashController extends ChangeNotifier {
     _simWifi?.dispose();
     _simMedia?.dispose();
     _albumArt?.dispose();
-    unawaited(_backend.dispose());
+    if (!_backendStopped && !_oldStopUncertain && _stopping == null) {
+      unawaited(_backend.dispose());
+    }
+    unawaited(_cleanupSource?.dispose());
     super.dispose();
   }
 }
