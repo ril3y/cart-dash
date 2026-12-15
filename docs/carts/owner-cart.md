@@ -5,6 +5,8 @@ can do in general. These facts belong in the cart profile (`apps/cart_dash/asset
 which the input-mapping wizard will fill in for each cart. Tags: **verified** (seen on the cart),
 **inferred**.
 
+![The owner's cart: K706 head unit in the dash, beside the steering column](../photos/dash_in_cart.jpg)
+
 ## Identity
 
 - Bintelli, "White 6-seater (2023)" per the cart profile; model not confirmed (Beyond assumed by research).

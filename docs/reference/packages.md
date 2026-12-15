@@ -24,7 +24,7 @@ package or changing a description.
 
 <!-- generated: packages -->
 
-16 packages and apps. "Purpose" is the first sentence of each pubspec's `description`.
+17 packages and apps. "Purpose" is the first sentence of each pubspec's `description`.
 
 | Package | Folder | Purpose | Local dependencies | Driver imports |
 |---|---|---|---|---|
@@ -34,6 +34,7 @@ package or changing a description.
 | `cart_core` | `packages/cart_core` | Cart Dash core: the only package that drives charger and controller sessions (charger-kit's lester_protocol and the excar_* packages; cart_ble only supplies the BLE transport). | `bm2_client`, `excar_driver`, `excar_protocol`, `excar_tables`, `charger_health` (charger-kit), `lester_protocol` (charger-kit), `location_source`, `vehicle_bus` | allowed |
 | `cart_log` | `packages/cart_log` | Cart Dash sessions and telemetry: a recorder that samples the vehicle bus (read-only) while a session is open, session detectors (charges and trips), analyzers that sum a session up, and the store they share. | `vehicle_bus` | not allowed |
 | `cart_mesh` | `packages/cart_mesh` | Cart Dash's Flutter side of the relay box: the USB transport to the BM2 console (cart_usb, fixed DTR-high/RTS-low line discipline, always draining) and the opaque MeshConnector it hands to cart_core for relay `live`. | `bm2_client`, `cart_core`, `cart_usb` | allowed |
+| `cart_setup` | `packages/cart_setup` | Cart Dash cart setup: which pack, controller, charger, battery monitor and relay box a cart has, as one validated, versioned description. | none | not allowed |
 | `cart_ui` | `packages/cart_ui` | Cart Dash design system: palette (light first, matching dark), Montserrat with tabular figures, and the dash widgets (stage arch and ground grid, gear circle, soft tiles, volume slider, phase track, hold-to-confirm, sparkline, pack slab, recolourable cart art). | none | not allowed |
 | `cart_usb` | `packages/cart_usb` | Cart Dash's USB serial ports on the head unit: the Dart side of the app's own `cartdash/usb` channel (UsbChannel.kt), which replaced the usb_serial plugin and felHR85 UsbSerial (whose USB transfers had no timeout and hung the app with the relay box). | none | not allowed |
 | `excar_driver` | `packages/excar_driver` | EXCAR / Bintelli controller driver that reads, plus one reviewed tuning write (RAM only, to the parameters in excar_protocol's kTuningTargets) that the app builds in only with CARTDASH_CONTROLLER_WRITES: serial link abstraction, FreeMASTER controller with fallbacks/latches/retries/chunking, telemetry lanes with plausibility gates, fault decoding, and simulated / replay / TCP links. | `excar_protocol`, `excar_tables` | driver package |
