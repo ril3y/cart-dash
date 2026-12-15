@@ -81,6 +81,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   shared_preferences_platform_interface: ^2.4.1
+  # Tests give BLE a quiet platform where the plugin has none (Linux CI).
+  reactive_ble_platform_interface: ^5.4.0
 
   vector_tile: any
 flutter:
