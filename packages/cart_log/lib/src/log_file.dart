@@ -79,8 +79,8 @@ class OpenedLog {
 
 /// The log file exists but this build must not use it: written by a newer
 /// build, not this build's log, or damaged. Its bytes are left as they
-/// are and nothing is imported over it; the app runs without a log (in
-/// memory) and says so.
+/// are and nothing is imported over it. Startup can then ask for recovery
+/// before opening any hardware from a different default setup.
 class LogRecoveryNeeded implements Exception {
   const LogRecoveryNeeded(this.path, this.reason);
   final String path;
@@ -112,29 +112,58 @@ const defaultBusyWait = Duration(seconds: 5);
 /// staging file left by a crash is discarded and redone. Any failure
 /// before the rename leaves no published file and throws. [readLegacy] is
 /// called only when creating the file, under that same creator lock.
+/// With [requireReadableLegacy], an unreadable/unsupported legacy log or
+/// an orphaned SQLite journal requires recovery instead of a fresh log.
 OpenedLog openCartLog(String dir,
     {String name = cartLogFile,
     String legacy = legacyLogFile,
     DateTime Function()? clock,
     LegacyLogState Function()? readLegacy,
+    bool requireReadableLegacy = false,
     Duration busyWait = defaultBusyWait}) {
   final path = '$dir/$name';
   final wait = busyWait.inMilliseconds;
   final guard = sqlite3.open('$path.init');
   try {
-    guard.execute(
-        'PRAGMA busy_timeout = ${const Duration(minutes: 2).inMilliseconds}');
+    final creatorWait = requireReadableLegacy
+        ? wait
+        : const Duration(minutes: 2).inMilliseconds;
+    guard.execute('PRAGMA busy_timeout = $creatorWait');
     guard.execute('BEGIN EXCLUSIVE');
     try {
       if (File(path).existsSync()) {
         return OpenedLog(_openPublished(path, clock, wait), LogOrigin.existing);
       }
-      return _create(path, '$dir/$legacy', legacy, clock, wait, readLegacy);
+      final source = '$dir/$legacy';
+      if (requireReadableLegacy) {
+        // Recheck under the publication mutex: another startup may have
+        // finished installing the log while this caller waited.
+        _checkAbsentLog(path);
+        if (!File(source).existsSync()) _checkAbsentLog(source);
+      }
+      return _create(
+          path, source, legacy, clock, wait, readLegacy, requireReadableLegacy);
     } finally {
       guard.execute('ROLLBACK');
     }
   } finally {
     guard.dispose();
+  }
+}
+
+/// A missing main file can still have a SQLite journal with recoverable
+/// data. Refuse publication over it, or over a directory/dangling link.
+void _checkAbsentLog(String path) {
+  if (FileSystemEntity.typeSync(path, followLinks: false) !=
+      FileSystemEntityType.notFound) {
+    throw LogRecoveryNeeded(path, 'the log is not a readable file');
+  }
+  for (final suffix in ['-wal', '-shm', '-journal']) {
+    if (FileSystemEntity.typeSync('$path$suffix', followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw LogRecoveryNeeded(
+          path, 'the log is missing but its SQLite journal remains');
+    }
   }
 }
 
@@ -144,7 +173,8 @@ OpenedLog _create(
     String legacyName,
     DateTime Function()? clock,
     int wait,
-    LegacyLogState Function()? readLegacy) {
+    LegacyLogState Function()? readLegacy,
+    bool requireReadableLegacy) {
   final staging = '$path.staging';
   _remove(staging);
   var origin = LogOrigin.fresh;
@@ -162,6 +192,9 @@ OpenedLog _create(
         case _Unreadable(:final reason):
           note = '$legacyName is not a readable log ($reason); not imported';
       }
+    }
+    if (requireReadableLegacy && note != null) {
+      throw LogRecoveryNeeded(source, note);
     }
     SqliteLogStore.staging(staging, legacy: readLegacy?.call()).close();
     _verifyStaged(staging, wait);

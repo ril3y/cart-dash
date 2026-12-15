@@ -74,17 +74,19 @@ class SessionLog extends ChangeNotifier {
   /// record the pack model, signed once at the source).
   SessionLog(this.store,
       {DateTime Function()? clock,
-      List<SessionDetector>? detectors,
+      List<SessionDetector> Function(LeasedLogStore)? detectorsFor,
       bool invertPackCurrent = false,
       bool Function()? clockConfirmed})
-      : _now = clock ?? DateTime.now,
+      : _detectorsFor = detectorsFor,
+        _clockConfirmed = clockConfirmed,
+        _now = clock ?? DateTime.now,
         legacy = LegacyPackMap(invertPackCurrent: invertPackCurrent),
         writer = LeasedLogStore(store) {
     tripAnalyzer = TripAnalyzer(legacy: legacy);
     recorder = Recorder(writer,
         // Charges record whether the dash's clock was confirmed while they
         // ran: device history is matched only to those.
-        detectors: detectors ??
+        detectors: detectorsFor?.call(writer) ??
             [
               ChargeDetector(writer, clockConfirmed: clockConfirmed),
               TripDetector(writer)
@@ -100,6 +102,19 @@ class SessionLog extends ChangeNotifier {
           {DateTime Function()? clock, bool invertPackCurrent = false}) =>
       SessionLog(MemoryLogStore(),
           clock: clock, invertPackCurrent: invertPackCurrent);
+
+  final List<SessionDetector> Function(LeasedLogStore)? _detectorsFor;
+  final bool Function()? _clockConfirmed;
+
+  /// A fresh set of writers on this file after a setup commit. The caller
+  /// attaches the replacement to its backend and disposes the old log with
+  /// closeStore: false.
+  SessionLog replacement({bool? invertPackCurrent}) => SessionLog(store,
+      clock: _now,
+      detectorsFor: _detectorsFor,
+      clockConfirmed: _clockConfirmed,
+      invertPackCurrent: invertPackCurrent ?? legacy.invertPackCurrent)
+    ..tripKeepMeters = tripKeepMeters;
 
   late final TripAnalyzer tripAnalyzer;
 
@@ -186,6 +201,16 @@ class SessionLog extends ChangeNotifier {
     } on Object catch (e) {
       debugPrint('cart_log: history import failed: $e');
     }
+  }
+
+  /// Best-effort catch-up on the current binding before a pack replacement.
+  /// The caller can still offer replacement after a timeout or a read error.
+  Future<HistoryPullResult> syncChargerHistoryNow(
+      {Duration timeout = const Duration(seconds: 10)}) async {
+    if (_disposed) return HistoryPullResult.retired;
+    final sync = _history ??=
+        HistorySync(writer, _historySources, log: (m) => debugPrint(m));
+    return sync.syncNow(_now, timeout: timeout);
   }
 
   /// Each live source reports its own most recent attempt. A successful

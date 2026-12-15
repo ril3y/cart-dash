@@ -1,11 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:cart_ble/cart_ble.dart';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart' show tcpBridgeConnector;
-import 'package:cart_log/sqlite.dart';
 import 'package:cart_mesh/cart_mesh.dart' show usbMeshConnector;
+import 'package:cart_setup/cart_setup.dart';
 import 'package:cart_ui/cart_ui.dart' show ThemeRegistry;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -46,6 +46,9 @@ import 'src/registry.dart';
 import 'src/relay/relay_diag_file.dart';
 import 'src/relay/relay_store.dart';
 import 'src/settings.dart';
+import 'src/setup/charger_selection.dart';
+import 'src/setup/setup_compatibility.dart';
+import 'src/setup/setup_startup.dart';
 import 'src/sky/sky_context.dart';
 import 'src/system/home_key.dart';
 import 'src/themes/theme_loader.dart';
@@ -82,8 +85,9 @@ Future<void> main() async {
 
   final assets = await CartAssets.fromReader(
       (p) => rootBundle.loadString('assets/excar/$p'));
-  final profile =
-      CartProfile.parse(await rootBundle.loadString(CartProfile.assetPath));
+  final bundled = jsonDecode(await rootBundle.loadString(CartProfile.assetPath))
+      as Map<String, dynamic>;
+  final bundledProfile = CartProfile.fromJson(bundled);
   final prefs = SharedPreferencesAsync();
   // Themes: the built-in ones, then theme files (docs/themes.md).
   final themes = ThemeRegistry();
@@ -104,9 +108,28 @@ Future<void> main() async {
               return base == null ? null : Directory('${base.path}/themes');
             });
   final settings = await DashSettings.load(prefs,
-      defaultColor: profile.defaultColor,
-      defaultInfoSide: profile.infoSide,
+      defaultColor: bundledProfile.defaultColor,
+      defaultInfoSide: bundledProfile.infoSide,
       themes: themes);
+  final relayStore = await PrefsRelayStore.load(prefs);
+  final fromEnv =
+      SourceConfig.fromEnvironment(_env, defaults: unit.defaultSources);
+  final sources = settings.sourcesOver(fromEnv) ?? fromEnv;
+  final startup = await prepareCartStartup(
+    supportDirectory: getApplicationSupportDirectory,
+    bundled: bundled,
+    bundledProfile: bundledProfile,
+    sources: sources,
+    settings: LegacySettings(
+        relayMode: sources.relay.name,
+        relayBound: relayStore.binding != null,
+        chargerId: settings.chargerId,
+        chargerName: settings.chargerName),
+    attachWatering: settings.attachWatering,
+    readLegacy: () => readLegacyState(prefs, tripConfigFor(bundledProfile)),
+    clockConfirmed: () => clockCheckRef?.confirmed ?? false,
+  );
+  final (:support, :log, :setup, :profile, :storageIssue, :trip) = startup;
   // Discovered drop-in mini-apps register as AppEntrys alongside the
   // built-ins, so they appear in the Apps grid and can be enabled/ordered
   // like any other app (built-ins stay locked; mini-apps are user-toggleable).
@@ -125,8 +148,6 @@ Future<void> main() async {
       ? AndroidMessageSpeech() as MessageSpeech
       : const NoMessageSpeech();
   unawaited(speech.load());
-  // The relay box: binding, accessory map, last-on channels.
-  final relayStore = await PrefsRelayStore.load(prefs);
   // Lighting › Automatic (the per-light rules).
   final lightingAuto = await LightingAutoSettings.load(prefs);
   // Lighting settings › Sensing: the headlight input (migrated from a
@@ -135,49 +156,18 @@ Future<void> main() async {
       settings: await SensingSettings.load(prefs, relay: relayStore),
       headUnitIll: unit.headlightInput());
   // Message history (docs/specs/2026-10-27-messages-app.md §8): SQLite
-  // under app support once it is known (below); in memory without one.
+  // under app support, with a temporary message store if it cannot open.
   MessageStore messages = MemoryMessageStore();
 
-  // Everything kept on the unit lives under app support (the OS may clear
-  // the cache dir). Without it the dash still runs, keeping all in memory.
-  String? support;
-  try {
-    support = (await getApplicationSupportDirectory()).path;
-  } on Object catch (e) {
-    debugPrint('no app support directory ($e); caches and logs in memory');
-  }
-  // The relay box's link diagnostics, kept across restarts.
-  if (support != null) RelayDiagFile.attach(support);
-  // A read-only controller capture for throttle tuning, armed over adb.
-  if (support != null) LaunchCaptureFile.attach(support);
-
-  // Map tiles, and the offline map areas next to them.
-  String? tileCache;
+  final tileCache = support == null ? null : '$support/map_tiles';
   var offlineMaps = OfflineMaps.none();
-  SessionLog? sessionLog;
   if (support != null) {
-    tileCache = '$support/map_tiles';
+    RelayDiagFile.attach(support);
+    LaunchCaptureFile.attach(support);
     try {
       offlineMaps = await OfflineMaps.load(Directory('$support/offline_maps'));
     } on Object catch (e) {
       debugPrint('map: offline areas unreadable ($e)');
-    }
-    // Charge sessions and curves (cart_log); charges are otherwise only
-    // kept in memory. Its own file (cart_log2.db), made from the older
-    // builds' cart_log.db on the first start and never shared with them.
-    try {
-      final legacy = await File('$support/$cartLogFile').exists()
-          ? null
-          : await readLegacyState(prefs, tripConfigFor(profile));
-      final opened = openCartLog(support,
-          readLegacy: () => legacy ?? const LegacyLogState());
-      if (opened.note != null) debugPrint('cart_log: ${opened.note}');
-      sessionLog = SessionLog(opened.store,
-          invertPackCurrent: profile.invertPackCurrent,
-          // Unconfirmed until the clock check below exists and confirms.
-          clockConfirmed: () => clockCheckRef?.confirmed ?? false);
-    } on Object catch (e) {
-      debugPrint('cart_log: no database ($e); recording in memory');
     }
     try {
       messages = SqliteMessageStore.open('$support/messages.db');
@@ -185,11 +175,6 @@ Future<void> main() async {
       debugPrint('messages: no database ($e); history in memory');
     }
   }
-
-  final log = sessionLog ??
-      SessionLog.memory(invertPackCurrent: profile.invertPackCurrent);
-  final trip = TripTracker.load(log.writer, tripConfigFor(profile));
-  settings.attachWatering(log.writer);
 
   // Album art for the phone's music: opt-in online lookup (Settings ›
   // Media), covers cached under app support. Only with the unit's own media.
@@ -237,47 +222,41 @@ Future<void> main() async {
       : SourceMode.parse(_gpsSource) == SourceMode.live;
   // The charger's BLE side: one for the app's lifetime, so a source switch
   // keeps the chosen charger.
-  final chargerBle = ChargerBle(
-      chosenId: settings.chargerId,
-      chosenName: settings.chargerName,
-      onChosen: settings.setCharger)
-    ..watchAdapter();
+  final chargerBle = chargerBleForSetup(setup)..watchAdapter();
   final tuningStore = support == null ? null : TuningBaselineFile(support);
-  DashBackend make(SourceConfig c) => makeBackend(c, assets,
-      charger: chargerBle.connector,
-      serial: unit.controllerTransport(),
-      location: liveGps ? gps : null,
-      cartInputs: profile.inputs,
-      chargerNoticeAccepted: () => settings.chargerNoticeAccepted,
-      pack: profile.battery.model(invertCurrent: profile.invertPackCurrent),
-      batteryMonitor: profile.battery.monitor.running,
-      batteryStore: LogBatteryStore(log.writer),
-      mesh: usbMeshConnector,
-      relayStore: relayStore,
-      // The owner's headlight input on real controller data; the simulator
-      // keeps its own toggle.
-      lights: c.excar == SourceMode.sim ? null : sensedLights.input,
-      // The simulated box's traffic never reaches the real history.
-      messages: c.relay == RelayMode.live ? messages : MemoryMessageStore(),
-      // Device clock checks only on a dash clock the RTC just confirmed.
-      // The hardware clock carried on monotonically: right even when the
-      // system clock is minutes off or set during a read.
-      trustedClock: clockCheck.verifiedNow,
-      tuningStore: tuningStore);
+  DashBackend make(SourceConfig c, CartProfile profile, SessionLog log) =>
+      makeBackend(c, assets,
+          charger: chargerBle.connector,
+          serial: unit.controllerTransport(),
+          location: liveGps ? gps : null,
+          cartInputs: profile.inputs,
+          chargerNoticeAccepted: () => settings.chargerNoticeAccepted,
+          pack: profile.battery.model(invertCurrent: profile.invertPackCurrent),
+          batteryMonitor: profile.battery.monitor.running,
+          batteryStore: LogBatteryStore(log.writer),
+          mesh: usbMeshConnector,
+          relayStore: relayStore,
+          // The owner's headlight input on real controller data; the simulator
+          // keeps its own toggle.
+          lights: c.excar == SourceMode.sim ? null : sensedLights.input,
+          // The simulated box's traffic never reaches the real history.
+          messages: c.relay == RelayMode.live ? messages : MemoryMessageStore(),
+          // Device clock checks only on a dash clock the RTC just confirmed.
+          // The hardware clock carried on monotonically: right even when the
+          // system clock is minutes off or set during a read.
+          trustedClock: clockCheck.verifiedNow,
+          tuningStore: tuningStore);
   // Where the cart is wired to the unit (QF), default to live
   // hardware (the controller over USB, the charger over BLE); elsewhere the
   // simulator. A saved choice in Settings and any --dart-define source
   // still win over this.
-  final fromEnv =
-      SourceConfig.fromEnvironment(_env, defaults: unit.defaultSources);
-  final sources = settings.sourcesOver(fromEnv) ?? fromEnv;
   DashBackend backend;
   try {
-    backend = make(sources);
+    backend = make(sources, profile, log);
   } on Object catch (e) {
     debugPrint('sources $sources failed ($e); '
         'falling back to simulators');
-    backend = make(const SourceConfig());
+    backend = make(const SourceConfig(), profile, log);
   }
 
   final controller = DashController(
@@ -309,7 +288,10 @@ Future<void> main() async {
     sessionLog: log,
     offlineMaps: offlineMaps,
     controllerStore: controllerStore,
-    backendFactory: make,
+    activeSetup: setup,
+    storageIssue: storageIssue,
+    setupBackendFactory: make,
+    setupCompatibility: packSetupCompatibility,
     mapTiles: MapTiles.network(profile.map, cacheDirectory: tileCache),
     weather: weather,
     notices: notices,

@@ -266,7 +266,7 @@ class TripMeter {
     _charge = Trip(startedAt: t, now: total, base: total.copy());
   }
 
-  final TripConfig config;
+  TripConfig config;
   final TripTotals total = TripTotals();
   late Trip _drive, _charge;
 

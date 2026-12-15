@@ -15,6 +15,12 @@ typedef HistorySyncStatus = ({
   bool failed,
 });
 
+/// The result of an explicit request to pull every live source through its
+/// last page. A timeout may leave a prefix of its pages safely committed.
+enum HistoryPullResult { synced, syncedWithGap, timedOut, failed, retired }
+
+enum _PageResult { done, more, disconnected, failed, retired }
+
 class _Connection {
   _Connection(this.source) : _revision = source.revision;
 
@@ -36,6 +42,10 @@ class _Connection {
 
   DateTime? retryAt;
   int failures = 0;
+  int completions = 0;
+  int gaps = 0;
+  bool activeHadGap = false;
+  Future<_PageResult>? active;
 }
 
 /// Reads histories on connection and on device revision changes. All
@@ -84,6 +94,7 @@ class HistorySync {
     if (e is! StaleLease && e is! RetiredHistoryBinding) return false;
     if (!_retired) {
       _retired = true;
+      _stopPulls();
       log?.call('history: retired ($e)');
     }
     return true;
@@ -91,6 +102,7 @@ class HistorySync {
 
   DateTime? _lastTick;
 
+  final _pulls = <Completer<HistoryPullResult>>{};
   final _status = <HistoryScope, HistorySyncStatus>{};
 
   /// Absent until a read finishes or fails. Idle ticks never change it.
@@ -114,8 +126,8 @@ class HistorySync {
   List<HistoryGap> gaps({bool? simulated}) =>
       store.historyGaps(simulated: simulated);
 
-  Future<void> tick(DateTime now) async {
-    if (_disposed || _retired) return;
+  bool _canRead() {
+    if (_disposed || _retired) return false;
     try {
       if (store case final LeasedLogStore leased) {
         leased.checkLease(leased.held);
@@ -125,8 +137,13 @@ class HistorySync {
       }
     } on Object catch (error) {
       if (!_retireOn(error)) log?.call('history writer check: $error');
-      return;
+      return false;
     }
+    return true;
+  }
+
+  Future<void> tick(DateTime now) async {
+    if (!_canRead()) return;
     final previousTick = _lastTick;
     _lastTick = now;
     if (previousTick != null && now.isBefore(previousTick)) {
@@ -147,7 +164,7 @@ class HistorySync {
     _connections.removeWhere(
         (origin, connection) => !identical(connection.source, ready[origin]));
 
-    final reads = <Future<void>>[];
+    final reads = <Future<_PageResult>>[];
     for (final entry in ready.entries) {
       final origin = entry.key;
       final source = entry.value;
@@ -161,11 +178,144 @@ class HistorySync {
           _busySources.contains(source)) {
         continue;
       }
-      _busyDevices.add(origin.device);
-      _busySources.add(source);
-      reads.add(_read(origin, connection, generation));
+      reads.add(_start(origin, connection, generation));
     }
     await Future.wait(reads);
+  }
+
+  Future<_PageResult> _start(
+      HistoryScope origin, _Connection connection, int generation,
+      {bool Function()? keepReading}) {
+    _busyDevices.add(origin.device);
+    _busySources.add(connection.source);
+    connection.activeHadGap = false;
+    return connection.active =
+        _read(origin, connection, generation, keepReading)
+            .whenComplete(() => connection.active = null);
+  }
+
+  /// Force a fresh read, even when the timer has already caught up. Join a
+  /// read of the same source that is in flight and drain all remaining pages.
+  /// The deadline also bounds waiting for a device that is not connected.
+  Future<HistoryPullResult> syncNow(DateTime Function() clock,
+      {Duration timeout = const Duration(seconds: 10)}) async {
+    if (_disposed || _retired) return HistoryPullResult.retired;
+    if (timeout <= Duration.zero) return HistoryPullResult.timedOut;
+    final result = Completer<HistoryPullResult>();
+    _pulls.add(result);
+    Timer? retry;
+    final deadline = Timer(timeout, () {
+      if (!result.isCompleted) result.complete(HistoryPullResult.timedOut);
+    });
+    void finish(HistoryPullResult r) {
+      if (!result.isCompleted) result.complete(r);
+    }
+
+    final targets = Set<ChargeHistorySource>.identity()
+      ..addAll(sources.where((s) => !s.simulated));
+    final gapCounts = {for (final c in _connections.values) c: c.gaps};
+    var sawGap = _connections.values.any((c) =>
+        targets.contains(c.source) && c.active != null && c.activeHadGap);
+    // Only a completion since this request counts. This also lets overlapping
+    // pulls share an immediately completed last page between scheduling turns.
+    final before = {for (final c in _connections.values) c: c.completions};
+    bool caughtUp(_Connection c) =>
+        c.completions > (before[c] ?? 0) &&
+        c.caughtUpGeneration == c.observeRevision();
+    final identities = Map<ChargeHistorySource, HistoryScope>.identity();
+
+    late final void Function() run;
+    Future<void> pull() async {
+      if (!result.isCompleted) {
+        if (!_canRead()) {
+          finish(_retired || _disposed
+              ? HistoryPullResult.retired
+              : HistoryPullResult.failed);
+          return;
+        }
+        // Keep polling for readiness while the timer is running, even when no
+        // live history source was configured on this backend.
+        var all = targets.isNotEmpty;
+        var advanced = false;
+        for (final source in targets) {
+          if (result.isCompleted) return;
+          final scope = scopeFor(source);
+          if (scope == null || !source.ready) {
+            all = false;
+            final previous = _connections[identities[source]];
+            if (previous != null) before[previous] = previous.completions;
+            continue;
+          }
+          if (identities.putIfAbsent(source, () => scope) != scope) {
+            finish(HistoryPullResult.failed);
+            return;
+          }
+          final c = _connections[scope];
+          if (c != null &&
+              !identical(source, c.source) &&
+              c.source.ready &&
+              scopeFor(c.source) == scope &&
+              targets.contains(c.source)) {
+            // Two capabilities represent the same device and pack. Only the
+            // active connection reads that cursor.
+            if (!caughtUp(c)) all = false;
+            continue;
+          }
+          final connection = c != null && identical(c.source, source)
+              ? c
+              : (_connections[scope] = _Connection(source));
+          final generation = connection.observeRevision();
+          if (connection.gaps > (gapCounts[connection] ?? 0)) sawGap = true;
+          if (caughtUp(connection)) continue;
+          all = false;
+          var active = connection.active;
+          if (active == null) {
+            if (_busyDevices.contains(scope.device) ||
+                _busySources.contains(source)) {
+              continue;
+            }
+            _lastTick = clock();
+            active = _start(scope, connection, generation,
+                keepReading: () => !result.isCompleted);
+          }
+          final page = await active;
+          if (result.isCompleted) return;
+          if (page == _PageResult.retired || _disposed || _retired) {
+            finish(HistoryPullResult.retired);
+            return;
+          }
+          if (page == _PageResult.failed) {
+            finish(HistoryPullResult.failed);
+            return;
+          }
+          if (connection.gaps > (gapCounts[connection] ?? 0)) sawGap = true;
+          advanced |= page == _PageResult.done || page == _PageResult.more;
+        }
+        if (all) {
+          finish(sawGap
+              ? HistoryPullResult.syncedWithGap
+              : HistoryPullResult.synced);
+          return;
+        }
+        // Also yield between full pages, so an unbounded or broken source
+        // cannot starve the deadline with a chain of completed Futures.
+        retry = Timer(
+            advanced ? Duration.zero : const Duration(milliseconds: 100), run);
+      }
+    }
+
+    run = () => unawaited(pull().catchError((Object error) {
+          log?.call('history pull: $error');
+          finish(HistoryPullResult.failed);
+        }));
+    run();
+    try {
+      return await result.future;
+    } finally {
+      deadline.cancel();
+      retry?.cancel();
+      _pulls.remove(result);
+    }
   }
 
   // A pending record may become linkable when a charge closes while the
@@ -201,11 +351,13 @@ class HistorySync {
         scopeFor(source) == origin;
   }
 
-  Future<void> _read(
-      HistoryScope origin, _Connection connection, int generation) async {
+  Future<_PageResult> _read(HistoryScope origin, _Connection connection,
+      int generation, bool Function()? keepReading) async {
     try {
       for (var page = 0; page < maxPagesPerTick; page++) {
-        if (!_current(origin, connection)) return;
+        if (!_current(origin, connection) || !(keepReading?.call() ?? true)) {
+          return _PageResult.disconnected;
+        }
         final cursor = store.historyCursor(origin);
         final source = connection.source;
         final needsBaseline = !origin.simulated &&
@@ -231,7 +383,9 @@ class HistorySync {
           batch = await source.read(cursor, max: pageSize);
         }
         // A source can disconnect or change identity while its read is in flight.
-        if (!_current(origin, connection)) return;
+        if (!_current(origin, connection) || !(keepReading?.call() ?? true)) {
+          return _PageResult.disconnected;
+        }
         if (batch.more && batch.nextCursor == cursor) {
           throw StateError(
               'history source returned more without advancing its cursor');
@@ -252,20 +406,26 @@ class HistorySync {
         } else if (store.historyCursor(origin) != batch.nextCursor) {
           // A different reader advanced the persisted cursor during this
           // read. Resume from its committed position on the next tick.
-          return;
+          return _PageResult.more;
+        }
+        if (batch.coverage == HistoryCoverage.gap) {
+          connection.gaps++;
+          connection.activeHadGap = true;
         }
         connection.failures = 0;
         connection.retryAt = null;
         if (!batch.more) {
           // A newer revision may have appeared during this read. Only
           // acknowledge the generation that started it.
+          connection.completions++;
           connection.caughtUpGeneration = generation;
           _noteAttempt(origin, failed: false);
-          break;
+          return _PageResult.done;
         }
       }
+      return _PageResult.more;
     } on Object catch (error) {
-      if (_retireOn(error)) return;
+      if (_retireOn(error)) return _PageResult.retired;
       if (_current(origin, connection)) {
         final delay = Duration(seconds: 5 * (1 << connection.failures));
         connection.retryAt = _lastTick!.add(delay);
@@ -273,15 +433,23 @@ class HistorySync {
         _noteAttempt(origin, failed: true);
         log?.call('history read for ${origin.device}: $error');
       }
+      return _PageResult.failed;
     } finally {
       _busyDevices.remove(origin.device);
       _busySources.remove(connection.source);
     }
   }
 
+  void _stopPulls() {
+    for (final pull in _pulls) {
+      if (!pull.isCompleted) pull.complete(HistoryPullResult.retired);
+    }
+  }
+
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _stopPulls();
     _connections.clear();
     await _changes.close();
   }

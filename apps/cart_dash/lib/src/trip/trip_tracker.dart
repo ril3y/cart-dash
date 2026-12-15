@@ -159,24 +159,39 @@ class TripTracker extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateConfig(CartProfile profile) {
+    meter.config = tripConfigFor(profile);
+    if (_bus != null) _profile = profile;
+  }
+
+  /// Apply needs to see a failed write before it can change generations.
+  void checkpointForSetup() {
+    final writer = _writer;
+    if (writer != null) writer.checkLease(writer.held);
+    _checkpoint();
+  }
+
   Future<void> save() async {
+    try {
+      _checkpoint();
+    } on StaleLease {
+      _timer?.cancel();
+      _timer = null;
+      _dirty = false;
+    }
+  }
+
+  void _checkpoint() {
     _savedAt = _now();
     _savedResets = meter.resets;
     final writer = _writer;
     if (writer == null || !_dirty) return;
     final snapshot = meter.toJson();
-    try {
-      writer.writeUnder(writer.held, () {
-        writer.putCartState(encodeFields(snapshot, cartKeys));
-        writer.putPackState(encodeFields(snapshot, packKeys));
-      });
-      _dirty = false;
-    } on StaleLease {
-      // The replacement tracker owns all future checkpoints.
-      _timer?.cancel();
-      _timer = null;
-      _dirty = false;
-    }
+    writer.writeUnder(writer.held, () {
+      writer.putCartState(encodeFields(snapshot, cartKeys));
+      writer.putPackState(encodeFields(snapshot, packKeys));
+    });
+    _dirty = false;
   }
 
   @override

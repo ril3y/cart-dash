@@ -194,6 +194,11 @@ abstract interface class LogStore {
   /// The committed setup, or null before the first commit.
   CommittedSetup? committedSetup();
 
+  /// Checks op identity and the base revision before a caller checkpoints.
+  /// A matching prior operation returns its receipt; a new operation returns
+  /// null. The commit repeats these checks inside its write transaction.
+  SetupReceipt? preflightSetup(SetupRequest request);
+
   /// Commits a setup change, with its pack epoch and carried state, in one
   /// transaction (see [SetupRequest], [SetupEffect]). Idempotent per op id.
   SetupReceipt commitSetup(SetupRequest request, SetupClassifier classify);
@@ -566,6 +571,10 @@ class MemoryLogStore implements LogStore {
   /// for it.
   @override
   CommittedSetup? committedSetup() => null;
+
+  @override
+  SetupReceipt? preflightSetup(SetupRequest request) =>
+      throw const SetupBlocked('the log file is not available');
 
   @override
   SetupReceipt commitSetup(SetupRequest request, SetupClassifier classify) =>

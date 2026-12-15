@@ -97,6 +97,7 @@ class PackModel {
   const PackModel({
     this.chemistry = PackChemistry.flooded,
     this.nominalV = 48,
+    this.seriesCells,
     this.ratedAh = 220,
     this.usableFraction = .5,
     this.invertCurrent = false,
@@ -104,6 +105,7 @@ class PackModel {
 
   final PackChemistry chemistry;
   final double nominalV;
+  final int? seriesCells;
 
   /// Rated capacity (20 h rate for lead-acid).
   final double ratedAh;
@@ -119,11 +121,12 @@ class PackModel {
   /// Amp-hours per 1 % on the dash's scale.
   double get ahPerPct => ratedAh * usableFraction / 100;
 
-  /// Cells in series (2 V lead-acid, 3.2 V LiFePO4); null for an unknown
-  /// chemistry.
+  /// Configured cells in series, or a count inferred from known chemistry.
+  /// Unknown chemistry alone supplies no count.
   int? get cells {
     final per = chemistry.cellVolts;
-    return per == null ? null : math.max(1, (nominalV / per).round());
+    return seriesCells ??
+        (per == null ? null : math.max(1, (nominalV / per).round()));
   }
 
   /// The dash's SOC for a true (0–100 % of rated) state of charge.
@@ -168,6 +171,13 @@ double restVoltsToTruePct(double cellVolts) {
 abstract interface class BatteryEstimateStore {
   Future<Map<String, Object?>?> read();
   Future<void> write(Map<String, Object?> state);
+}
+
+/// A store that can durably write the last estimate in the same synchronous
+/// turn as a pack cutover. The caller receives every write failure.
+abstract interface class BatteryCheckpointStore
+    implements BatteryEstimateStore {
+  void writeCheckpoint(Map<String, Object?> state);
 }
 
 /// The dash's state of charge (`battery.soc_pct`), from the pack model
@@ -280,6 +290,8 @@ class BatteryEstimator {
   BusSubscription? _sub;
   Timer? _tick, _count;
   bool _started = false;
+  bool _stopped = false;
+  Future<void>? _saving;
 
   // The estimate.
   double? _soc;
@@ -336,6 +348,7 @@ class BatteryEstimator {
     _started = true;
     _startedAt = _now();
     await _restore();
+    if (_stopped) return;
     _sub = _bus.subscribe(_keys);
     _sub!.signals.listen(_onSignal);
     _count = Timer.periodic(countEvery, (_) {
@@ -355,12 +368,14 @@ class BatteryEstimator {
   }
 
   Future<void> stop() async {
+    _stopped = true;
     _tick?.cancel();
     _tick = null;
     _count?.cancel();
     _count = null;
     await _sub?.cancel();
     _sub = null;
+    await _saving;
     if (_dirty) await _save();
   }
 
@@ -864,22 +879,47 @@ class BatteryEstimator {
     _dirty = _dirty || days > 0;
   }
 
-  Future<void> _save() async {
-    final soc = _soc, s = store;
-    if (soc == null || s == null) return;
-    _savedAt = _now();
-    _dirty = false;
-    try {
-      await s.write({
+  Map<String, Object?> _snapshot(DateTime at) => {
         'v': storeVersion,
-        'at': _savedAt!.toIso8601String(),
-        'soc': soc,
+        'at': at.toIso8601String(),
+        'soc': _soc,
         'ahSinceFull': _ahSinceFull,
         'anchor': _anchor,
         'lastFull': _lastFull?.toIso8601String(),
         'chargerAh': _chargerAh,
         'chargeAhSource': _chargeAhSource,
-      });
+      };
+
+  /// Apply calls this immediately before its synchronous database commit.
+  /// An unfinished restore or write must settle first. A failed checkpoint
+  /// leaves the estimate dirty and available for a retry.
+  void checkpoint() {
+    final s = store;
+    if (s == null) return;
+    if (_sub == null || _stopped || _saving != null) {
+      throw StateError('Battery estimator is busy or stopped');
+    }
+    if (!_dirty || _soc == null) return;
+    if (s is! BatteryCheckpointStore) {
+      throw UnsupportedError('Battery store cannot checkpoint synchronously');
+    }
+    final at = _now();
+    s.writeCheckpoint(_snapshot(at));
+    _dirty = false;
+    _savedAt = at;
+  }
+
+  Future<void> _save() =>
+      _saving ??= _saveBestEffort().whenComplete(() => _saving = null);
+
+  Future<void> _saveBestEffort() async {
+    final s = store;
+    if (_soc == null || s == null) return;
+    final at = _now();
+    _savedAt = at;
+    _dirty = false;
+    try {
+      await s.write(_snapshot(at));
     } on Object {
       _dirty = true;
     }

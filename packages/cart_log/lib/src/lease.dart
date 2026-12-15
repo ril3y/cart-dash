@@ -161,6 +161,10 @@ class LeasedLogStore implements LogStore {
   CommittedSetup? committedSetup() => inner.committedSetup();
 
   @override
+  SetupReceipt? preflightSetup(SetupRequest request) =>
+      inner.preflightSetup(request);
+
+  @override
   Map<String, String?> packState() => inner.packState();
 
   @override

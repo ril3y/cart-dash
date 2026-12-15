@@ -53,11 +53,10 @@ class NearbyDevice {
   String get label => name.isNotEmpty ? name : (isCharger ? 'Charger' : id);
 }
 
-/// Picks and finds the cart's charger over BLE. The chosen device is
-/// remembered by the app through [onChosen]; with none chosen, the first
-/// connect scans and lists the chargers it hears; it never picks one by itself
-/// (a neighbour's may be the strongest). The owner chooses once in Connection
-/// and that charger is kept until Forget.
+/// Picks and finds the cart's charger over BLE. Cart Dash supplies its saved
+/// target at startup and calls [activateCommittedTarget] after an edit.
+/// With no target, a connection attempt lists nearby chargers and waits
+/// for the owner to choose one in Connection.
 ///
 /// Read-only by construction: the transport only carries what cart_core's
 /// charger session sends (status polls; commands only through its
@@ -169,6 +168,19 @@ class ChargerBle extends ChangeNotifier {
       _scanning = false;
       _changed();
     }
+  }
+
+  /// Adopt an already committed selection. A different target is installed
+  /// only after the caller stops the previous charger session and this
+  /// transport releases its old device. A label edit leaves the link alone.
+  Future<void> activateCommittedTarget(String? id, String? name) async {
+    final label = name == null ? null : cleanBleName(name);
+    if (_chosenId == id && _chosenName == label) return;
+    if (_chosenId != id) await _transport?.retarget();
+    _chosenId = id;
+    _chosenName = label;
+    _note = null;
+    _changed();
   }
 
   /// Use [d] as the cart's charger from now on, and connect to it.

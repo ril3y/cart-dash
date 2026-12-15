@@ -75,6 +75,9 @@ abstract class DashBackend {
   /// can be stopped first). Idempotent.
   void start();
 
+  /// Finish an outstanding estimator checkpoint before a setup commit.
+  void checkpointBattery();
+
   Future<void> dispose();
 }
 
@@ -189,6 +192,9 @@ class CoreBackend implements RetryableBackendShutdown {
           tuningStore: tuningStore,
           // Reconnects and their reasons, a few lines at most, in logcat.
           log: (line) => debugPrint('controller link: $line')));
+
+  @override
+  void checkpointBattery() => _core.checkpointBattery();
 
   @override
   SourceConfig get config => _core.config;

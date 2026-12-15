@@ -470,6 +470,10 @@ class SqliteLogStore implements LogStore {
     }
   }
 
+  /// Acquire the startup writer and restore its checkpoints atomically. A
+  /// failed restore leaves the previous writer and configuration in force.
+  T duringStartup<T>(T Function() prepare) => _tx(prepare);
+
   int _txDepth = 0;
 
   /// [body] in a write transaction (BEGIN IMMEDIATE), or a savepoint
@@ -1184,7 +1188,7 @@ class SqliteLogStore implements LogStore {
   @override
   CommittedSetup? committedSetup() {
     final r = _db
-        .select('SELECT rev, setup, projection, epoch_seq FROM setup_log '
+        .select('SELECT rev, setup, projection, epoch_seq, kind FROM setup_log '
             'ORDER BY rev DESC LIMIT 1')
         .firstOrNull;
     if (r == null) return null;
@@ -1192,7 +1196,8 @@ class SqliteLogStore implements LogStore {
         r['rev'] as int,
         jsonDecode(r['setup'] as String) as Map<String, Object?>,
         r['projection'] as String,
-        r['epoch_seq'] as int);
+        r['epoch_seq'] as int,
+        kind: SetupCommitKind.values.byName(r['kind'] as String));
   }
 
   static final _random = math.Random.secure();
@@ -1203,36 +1208,45 @@ class SqliteLogStore implements LogStore {
       ].join();
 
   @override
+  SetupReceipt? preflightSetup(SetupRequest request) {
+    // One read snapshot, even when another handle commits this op at the
+    // same time. A prior receipt wins over any later base revision.
+    final row = _db.select(
+        'SELECT head.current_rev, op.rev, op.request, op.epoch_seq, '
+        'op.projection, op.changes FROM '
+        '(SELECT coalesce(max(rev), 0) AS current_rev FROM setup_log) head '
+        'LEFT JOIN setup_log op ON op.op_id = ?',
+        [request.opId]).single;
+    if (row['rev'] != null) {
+      if (row['request'] != request.canonical) throw OpIdReused(request.opId);
+      return SetupReceipt(
+          rev: row['rev'] as int,
+          epochSeq: row['epoch_seq'] as int,
+          projection: row['projection'] as String,
+          changes:
+              (jsonDecode(row['changes'] as String) as List).cast<String>(),
+          replayed: true);
+    }
+    final revision = row['current_rev'] as int;
+    if (request.baseRev != revision) {
+      throw SetupConflict(request.baseRev, revision);
+    }
+    final initial = request.kind == SetupCommitKind.initialize;
+    if (initial != (revision == 0)) {
+      throw SetupBlocked(initial
+          ? 'a setup is already recorded: edit it'
+          : 'record the setup the log runs with first');
+    }
+    return null;
+  }
+
+  @override
   SetupReceipt commitSetup(SetupRequest request, SetupClassifier classify) =>
       _tx(() {
-        final request0 = request.canonical;
-        final done = _db.select(
-            'SELECT rev, request, epoch_seq, projection, changes FROM '
-            'setup_log WHERE op_id = ?',
-            [request.opId]).firstOrNull;
-        if (done != null) {
-          if (done['request'] != request0) throw OpIdReused(request.opId);
-          return SetupReceipt(
-              rev: done['rev'] as int,
-              epochSeq: done['epoch_seq'] as int,
-              projection: done['projection'] as String,
-              changes: [
-                for (final c in jsonDecode(done['changes'] as String) as List)
-                  c as String
-              ],
-              replayed: true);
-        }
+        final receipt = preflightSetup(request);
+        if (receipt != null) return receipt;
         final committed = committedSetup();
-        final currentRev = committed?.rev ?? 0;
-        if (request.baseRev != currentRev) {
-          throw SetupConflict(request.baseRev, currentRev);
-        }
         final initial = request.kind == SetupCommitKind.initialize;
-        if (initial != (committed == null)) {
-          throw SetupBlocked(initial
-              ? 'a setup is already recorded: edit it'
-              : 'record the setup the log runs with first');
-        }
         final effect = classify(request.kind, committed?.setup, request.setup);
         final replace = request.kind == SetupCommitKind.replacePack;
         // The first commit records the setup the log already ran with.
@@ -1331,7 +1345,7 @@ class SqliteLogStore implements LogStore {
             [
               request.opId,
               request.kind.name,
-              request0,
+              request.canonical,
               request.baseRev,
               jsonEncode(request.setup),
               jsonEncode(effect.changes),

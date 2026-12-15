@@ -19,6 +19,28 @@ class MemoryStore implements BatteryEstimateStore {
   }
 }
 
+class CheckpointStore extends MemoryStore implements BatteryCheckpointStore {
+  StateError? error;
+  Completer<void>? writeGate;
+  Completer<Map<String, Object?>?>? readGate;
+
+  @override
+  Future<Map<String, Object?>?> read() => readGate?.future ?? super.read();
+
+  @override
+  Future<void> write(Map<String, Object?> state) async {
+    await writeGate?.future;
+    await super.write(state);
+  }
+
+  @override
+  void writeCheckpoint(Map<String, Object?> state) {
+    if (error case final e?) throw e;
+    this.state = state;
+    saves++;
+  }
+}
+
 /// The owner's pack: 220 Ah flooded, half usable, so 1 % = 1.1 Ah.
 const owner = PackModel();
 
@@ -765,6 +787,76 @@ void main() {
     });
   });
 
+  group('synchronous setup checkpoint', () {
+    test('failed write propagates, retry saves the still-dirty estimate', () {
+      fakeAsync((a) {
+        final store = CheckpointStore()
+          ..state = {
+            'v': 2,
+            'soc': 77,
+            'at': DateTime(2026, 10, 26, 8).toIso8601String()
+          };
+        begin(a, store: store);
+        final failure = StateError('storage failure');
+        store.error = failure;
+        expect(est.checkpoint, throwsA(same(failure)));
+        expect(store.saves, 0);
+        store.error = null;
+        est.checkpoint();
+        expect(store.state!['soc'], closeTo(76.4, .01));
+        expect(store.saves, 1);
+        est.checkpoint();
+        expect(store.saves, 1);
+      });
+    });
+
+    test('refuses an unfinished automatic write before commit', () {
+      fakeAsync((a) {
+        final gate = Completer<void>();
+        final store = CheckpointStore()
+          ..state = {
+            'v': 2,
+            'soc': 72,
+            'at': DateTime(2026, 10, 26, 8).toIso8601String()
+          }
+          ..writeGate = gate;
+        begin(a, store: store);
+        step(const Duration(seconds: 6));
+        expect(est.checkpoint, throwsStateError);
+        gate.complete();
+        a.flushMicrotasks();
+        est.checkpoint();
+        expect(store.state!['soc'], closeTo(71.4, .01));
+      });
+    });
+
+    test('a late restore after stop cannot start publishing again', () {
+      fakeAsync((a) {
+        final gate = Completer<Map<String, Object?>?>();
+        begin(a, store: CheckpointStore()..readGate = gate);
+        final subscriptions = bus.subscriberCount;
+        unawaited(est.stop());
+        a.flushMicrotasks();
+        gate.complete({'v': 2, 'soc': 80, 'at': now().toIso8601String()});
+        a.flushMicrotasks();
+        step(const Duration(seconds: 10));
+        expect(bus.subscriberCount, subscriptions);
+        expect(bus.latest(Keys.batterySocPct), isNull);
+      });
+    });
+
+    test('refuses while restoration is pending', () {
+      fakeAsync((a) {
+        final gate = Completer<Map<String, Object?>?>();
+        begin(a, store: CheckpointStore()..readGate = gate);
+        expect(est.checkpoint, throwsStateError);
+        gate.complete(null);
+        a.flushMicrotasks();
+        est.checkpoint();
+      });
+    });
+  });
+
   test('restores the saved estimate less self-discharge, and saves on stop',
       () {
     fakeAsync((a) {
@@ -950,6 +1042,18 @@ void main() {
 
   group('unknown chemistry: nothing is guessed', () {
     const unknown = PackModel(chemistry: PackChemistry.unknown);
+
+    test('an explicit cell count supplies no chemistry-specific inference', () {
+      fakeAsync((a) {
+        const described =
+            PackModel(chemistry: PackChemistry.unknown, seriesCells: 16);
+        expect(described.cells, 16);
+        begin(a, pack: described);
+        lesterCharge();
+        expect(bus.value(Keys.batteryChargeOutcome), 'complete');
+        expect(soc(), isNull);
+      });
+    });
 
     test('no seed from the controller or the charger', () {
       fakeAsync((a) {

@@ -5,7 +5,7 @@ import 'package:cart_log/cart_log.dart';
 
 /// The battery estimator and the charger's counter have different lifetimes:
 /// a new charger can keep the pack estimate but must establish its own counter.
-class LogBatteryStore implements BatteryEstimateStore {
+class LogBatteryStore implements BatteryCheckpointStore {
   LogBatteryStore(this.writer);
 
   final LeasedLogStore writer;
@@ -36,5 +36,9 @@ class LogBatteryStore implements BatteryEstimateStore {
 
   @override
   Future<void> write(Map<String, Object?> state) async =>
+      writeCheckpoint(state);
+
+  @override
+  void writeCheckpoint(Map<String, Object?> state) =>
       writer.putPackState(encode(state));
 }

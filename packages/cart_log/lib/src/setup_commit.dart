@@ -123,7 +123,9 @@ class SetupReceipt {
 
 /// The committed setup now.
 class CommittedSetup {
-  const CommittedSetup(this.rev, this.setup, this.projection, this.epochSeq);
+  const CommittedSetup(this.rev, this.setup, this.projection, this.epochSeq,
+      {this.kind = SetupCommitKind.edit});
+  final SetupCommitKind kind;
   final int rev;
   final Map<String, Object?> setup;
   final String projection;

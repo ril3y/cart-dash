@@ -95,15 +95,17 @@ class FakeBackend implements DashBackend {
   int historyReads = 0;
 
   void put(Map<String, Object?> values,
-      {Set<String> stale = const {}, DateTime? at, bool updatePack = true}) {
+      {Set<String> stale = const {},
+      DateTime? at,
+      bool updatePack = true,
+      SignalQuality quality = SignalQuality.sim}) {
     for (final e in values.entries) {
       if (e.key == Keys.bodyLights) _lights = e.value == true;
       _w.publish(Signal(
         key: e.key,
         value: e.value,
         unit: Keys.spec(e.key)?.unit,
-        quality:
-            stale.contains(e.key) ? SignalQuality.stale : SignalQuality.sim,
+        quality: stale.contains(e.key) ? SignalQuality.stale : quality,
         timestamp: at ?? kNow,
         source: 'test',
       ));
@@ -166,6 +168,9 @@ class FakeBackend implements DashBackend {
 
   @override
   Stream<RelayStatus> get relayStatusChanges => admin.statusChanges;
+
+  @override
+  void checkpointBattery() {}
 
   @override
   void start() {

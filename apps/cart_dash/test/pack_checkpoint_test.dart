@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cart_core/cart_core.dart' show WateringLog;
+import 'package:cart_core/cart_core.dart'
+    show CartAssets, SourceConfig, WateringLog;
+import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/battery/battery_store.dart';
 import 'package:cart_dash/src/log/legacy_state.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -17,6 +19,26 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 void main() {
   const config = TripConfig(usableWh: 5000, defaultWhPerMile: 100);
   final now = DateTime.utc(2026, 12, 15);
+
+  test('the real backend checkpoints its estimate under the old writer',
+      () async {
+    final store = MemoryLogStore();
+    final estimator = LogBatteryStore(LeasedLogStore(store));
+    await estimator.write({
+      'v': 2,
+      'at': DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
+      'soc': 80,
+    });
+    final assets = await CartAssets.fromReader(
+        (p) => File('assets/excar/$p').readAsString());
+    final backend = CoreBackend.create(const SourceConfig(), assets,
+        batteryStore: estimator)
+      ..start();
+    addTearDown(backend.dispose);
+    await Future<void>.delayed(Duration.zero); // restore the old estimate
+    LeasedLogStore(store); // a different runtime took the lease
+    expect(backend.checkpointBattery, throwsA(isA<StaleLease>()));
+  });
 
   test('legacy v1 and v2 estimates keep charger evidence separate', () async {
     SharedPreferencesAsyncPlatform.instance =
