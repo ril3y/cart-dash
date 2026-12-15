@@ -22,18 +22,20 @@ Settings › Data sources is used instead of all of these
 
 | Define | Type | Unset | What it does | Read in |
 |---|---|---|---|---|
-| `EXCAR_SOURCE` | text | head unit default | The motor controller: `sim`, `bridge` (also `tcp`: the TCP bridge `tools/excar_tcp_bridge.py`) or `live` (the FTDI cable on the head unit's USB). `replay` parses but the app does not run it: startup falls back as below. Any other value stops the app at startup with a `FormatException`. | `apps/cart_dash/lib/main.dart` |
-| `CHARGER_SOURCE` | text | head unit default | The charger: `sim` or `live` (the Lester charger over Bluetooth). `bridge`/`tcp` and `replay` parse but are not wired: startup falls back as below. | `apps/cart_dash/lib/main.dart` |
+| `EXCAR_SOURCE` | text | head unit default | The motor controller: `sim`, `bridge` (also `tcp`: the TCP bridge `tools/excar_tcp_bridge.py`) or `live` (the FTDI cable on the head unit's USB). `replay` parses but the app does not run it: the controller stays idle. Any other value stops the app at startup with a `FormatException`. | `apps/cart_dash/lib/main.dart` |
+| `CHARGER_SOURCE` | text | head unit default | The charger: `sim` or `live` (the Lester charger over Bluetooth). `bridge`/`tcp` and `replay` parse but are not wired: the charger stays idle. | `apps/cart_dash/lib/main.dart` |
 | `SIM_SCENARIO` | text | `drive` | What the simulators play: `drive` (a scripted 60 s drive, charger unplugged) or `charging` (parked, charger charging). | `apps/cart_dash/lib/main.dart` |
 | `RELAY_SOURCE` | text | head unit default | The relay box: `off` (none; Lighting uses the head unit's light input only), `sim` (a scripted six-relay box) or `live` (the box on the head unit's USB). | `apps/cart_dash/lib/main.dart` |
 | `EXCAR_BRIDGE` | text | `127.0.0.1:5331` | Where the controller bridge listens, as `host:port` or just `host`. Used only with `EXCAR_SOURCE=bridge`. | `apps/cart_dash/lib/main.dart` |
 
-A combination the app cannot run (controller `replay`, charger `bridge` or
-`replay`, relay `live` in a build without the USB transport) does not stop
-it: `makeBackend` throws and startup rebuilds with the defaults, a
-simulated controller and charger and no relay box (`SourceConfig()` in
-`apps/cart_dash/lib/main.dart`). A live GPS chosen on its own is still
-used. A data-source choice saved before the relay box existed has no relay
+These flags select the operating mode of fitted devices. An absent device
+remains absent, and a fitted device whose mode or transport is unavailable
+is reported in a setup notice. Other devices continue in their selected
+modes. If backend construction itself unexpectedly fails, the app retries
+with the configured controller in its selected mode and controller writes
+disabled. The charger, monitor and relay are omitted from that retry.
+
+A data-source choice saved before the relay box existed has no relay
 entry and takes the relay mode from these defines
 (`Settings.sourcesOver`).
 

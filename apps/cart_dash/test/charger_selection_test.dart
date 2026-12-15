@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers.dart';
+import 'quiet_ble.dart';
 
 const second =
     NearbyDevice(id: 'B', name: 'Second charger', rssi: -30, isCharger: true);
@@ -51,6 +52,7 @@ class _Backend extends FakeBackend {
 }
 
 void main() {
+  setUp(useQuietBle);
   TestWidgetsFlutterBinding.ensureInitialized();
   late SqliteLogStore store;
   late Directory dir;
@@ -93,7 +95,7 @@ void main() {
         activeSetup: setup,
         initialApp: 'builtin.charging',
         sessionLog: SessionLog(store, clock: () => kNow),
-        setupBackendFactory: (_, profile, log) =>
+        setupBackendFactory: (_, profile, log, candidate) =>
             _Backend(onStarting: () => starts.add(ble.chosenId)));
   });
   tearDown(() async {

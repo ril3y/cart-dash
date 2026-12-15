@@ -21,10 +21,16 @@ store and captures private).
 (`drive | charging`) and `EXCAR_BRIDGE` (`host:port`, default
 `127.0.0.1:5331`).
 
+The saved cart setup selects which roles are fitted. Core starts supported
+devices in their selected modes and reports unavailable drivers or modes in
+`compositionIssues`. An absent charger has no history source and cannot
+accept a charge command. Legacy callers that omit `setup` still get an
+`UnsupportedError` from `CartCore.create` for charger replay or bridge.
+
 | | sim | replay | bridge | live |
 |---|---|---|---|---|
 | EXCAR | `SimulatedExcarLink` from the owner's seed | `ReplayLink` over `.hex` captures | `TcpSerialLink` to `tools/excar_tcp_bridge.py` (`io.dart`) | the app's FTDI cable through a `SerialConnector` (`apps/cart_dash/lib/src/controller/usb_serial_link.dart`) |
-| Charger | `SimulatedCharger` (firmware string `1.1.6`) | throws | throws | a `ChargerConnector` from the app (`packages/cart_ble`) |
+| Charger | `SimulatedCharger` (firmware string `1.1.6`) | unavailable | unavailable | a `ChargerConnector` from the app (`packages/cart_ble`) |
 
 Quality: sim -> `sim`, replay -> `replay`, bridge/live -> `live`; anything
 the driver marks stale, or that ages out, -> `stale`.

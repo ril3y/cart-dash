@@ -17,6 +17,27 @@ import '../wifi/wifi_source.dart';
 import 'notice_center.dart';
 import 'notice_route.dart';
 
+const _selectionKey = 'setup.cableSelection';
+
+/// A USB inventory match can explain why the link is disconnected.
+void reportControllerCableSelection(NoticeCenter center, String? reason) {
+  if (reason == null) {
+    if (center.byKey(_selectionKey) != null) center.removeKey(_selectionKey);
+    return;
+  }
+  if (center.byKey('setup.controllerLink') != null) {
+    center.removeKey('setup.controllerLink');
+  }
+  center.post(
+      kind: 'setup',
+      severity: NoticeSeverity.attention,
+      title: 'Controller not connected',
+      body: reason,
+      dedupeKey: _selectionKey,
+      sticky: true,
+      route: NoticeRoute.app('builtin.controller'));
+}
+
 /// Posts the dash's own events to the [NoticeCenter]
 /// (docs/specs/2026-10-26-control-center.md, "Producers"):
 ///
@@ -43,6 +64,7 @@ class NoticeProducers {
   final NoticeCenter center;
 
   BusModel? _bus;
+  bool _liveControllerCable = false;
   WeatherService? _weather;
   FaultLog? _faultLog;
   SessionLog? _sessionLog;
@@ -55,6 +77,7 @@ class NoticeProducers {
   /// ones that changed are re-bound).
   void attach({
     required BusModel bus,
+    bool liveControllerCable = false,
     required WeatherService weather,
     required FaultLog faultLog,
     required SessionLog sessionLog,
@@ -62,6 +85,8 @@ class NoticeProducers {
     WifiSource? wifi,
   }) {
     if (_disposed) return;
+    _liveControllerCable = liveControllerCable;
+    if (!liveControllerCable) reportControllerCableSelection(center, null);
     if (!identical(bus, _bus)) {
       _bus?.removeListener(_onBus);
       _bus = bus;
@@ -69,6 +94,7 @@ class NoticeProducers {
       _alarms = null;
       _alarmCodes = null;
       _link = null;
+      _cableUnavailable = null;
       _relay = null;
       bus.addListener(_onBus);
       _onBus();
@@ -111,6 +137,7 @@ class NoticeProducers {
   Set<int>? _alarms;
   Set<int>? _alarmCodes;
   String? _link;
+  bool? _cableUnavailable;
   String? _relay;
 
   void _onBus() {
@@ -180,6 +207,26 @@ class NoticeProducers {
       // An expected alarm that went away cleared quietly too.
       for (final c in (wasCodes ?? const <int>{}).difference(codes)) {
         center.unstick('fault.a$c');
+      }
+    }
+
+    final ctrlLink = bus.text(Keys.ctrlLink);
+    final unavailable =
+        _liveControllerCable && (ctrlLink == 'none' || ctrlLink == 'lost');
+    if (unavailable != _cableUnavailable) {
+      _cableUnavailable = unavailable;
+      const key = 'setup.controllerLink';
+      if (unavailable && center.byKey(_selectionKey) == null) {
+        center.post(
+            kind: 'setup',
+            severity: NoticeSeverity.attention,
+            title: 'Controller not connected',
+            body: 'Check the controller cable and its USB connection.',
+            route: NoticeRoute.app('builtin.controller'),
+            dedupeKey: key,
+            sticky: true);
+      } else if (center.byKey(key) != null) {
+        center.removeKey(key);
       }
     }
 

@@ -40,15 +40,15 @@ Part by part:
 | Head unit | Partly | `HeadUnit` classes with detection (`apps/cart_dash/lib/src/head_unit/`); a generic Android unit and the Mac work, with fewer features |
 | Mini apps | Yes | Data, not code: `docs/mini-apps.md` |
 | Built-in apps | Yes, in code | `AppEntry` in `apps/cart_dash/lib/src/registry.dart` |
-| Cart art, map, pack size | Yes, as data | `apps/cart_dash/assets/cart/cart_profile.json` |
-| Relay box | Optional | `RELAY_SOURCE=off`; only the BattleMesh box is supported |
-| Motor controller | No | Only EXCAR/Tercel. No controller interface yet (modularity slice 7) |
-| Charger | No | Only the Lester. No charger interface yet (slices 1 and 3) |
-| Battery monitor / BMS | No | The pack model is generic (`battery.*`), but nothing but the controller and charger feeds it yet (slices 2 and 3) |
+| Cart art, map, pack size | Yes, as data | The bundled cart profile supplies art and map defaults. The saved cart setup supplies pack calibration. |
+| Relay box | Optional | BattleMesh or absent. A fitted box can run live, simulated or off. |
+| Motor controller | Optional | EXCAR/Tercel or absent. Another controller family needs a driver. |
+| Charger | Optional | Lester or absent. Other chargers and BMS-managed charging can be declared, with no direct connection in this build. |
+| Battery monitor / BMS | Declaration only on hardware | A BMS or shunt can be bound to the pack. Live drivers are still planned. |
 
-The plan that removes the "No" rows is the modularity plan, slices 0–7
-(summarised in `docs/still-to-do.md`). Each slice will add the guide for
-the extension point it creates.
+The saved setup determines which devices the backend starts. The Settings
+editor for changing installed hardware is still planned. See the
+[architecture](architecture.md) and [remaining work](still-to-do.md).
 
 ## Three kinds of doc
 

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:developer' as developer;
 
 import 'package:bm2_client/testing.dart' show FakeNode;
+import 'package:cart_setup/cart_setup.dart';
 import 'package:excar_driver/excar_driver.dart';
 import 'package:excar_protocol/excar_protocol.dart';
 import 'package:excar_tables/excar_tables.dart';
@@ -9,6 +11,7 @@ import 'package:lester_protocol/lester_protocol.dart';
 import 'package:location_source/location_source.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
+import 'acc.dart';
 import 'battery_estimate.dart';
 import 'battery_health.dart';
 import 'cart_inputs.dart';
@@ -151,12 +154,16 @@ class CartCore {
     required this.config,
     required this.bus,
     required BusWriter writer,
-    required ChargerBusSource charger,
+    required ChargerBusSource? charger,
     required ChargerCommandGate gate,
     required BodyLightsSource lights,
+    required BodyAccSource? acc,
     required GpsBusSource gps,
-    required RelayBox relay,
-    required Future<SerialLink> Function() excarLinkFactory,
+    required RelayBox? relay,
+    required this.compositionIssues,
+    required MessageStore? messages,
+    required this.monitorActive,
+    required Future<SerialLink> Function()? excarLinkFactory,
     Future<void> Function()? excarRelease,
     required CartAssets assets,
     required DateTime Function() clock,
@@ -187,8 +194,10 @@ class CartCore {
         _charger = charger,
         _gate = gate,
         _lights = lights,
+        _acc = acc,
         _gps = gps,
         _relay = relay,
+        _messages = messages,
         _excarLinkFactory = excarLinkFactory,
         _excarRelease = excarRelease,
         _linkLog = LinkLog(log, clock: clock),
@@ -200,7 +209,11 @@ class CartCore {
         _controllerConfig = controllerConfig,
         _limits = limits;
 
-  /// Builds the bus and the sources for [config].
+  /// Builds the installed devices in [setup] using the source modes in [config].
+  /// With a setup, each missing driver or connector is reported through
+  /// [compositionIssues] and other devices keep running. Without a setup
+  /// the legacy controller, charger and relay configuration applies.
+  /// [monitorAdapter] supplies readings only for the configured monitor role.
   ///
   /// - EXCAR: `sim` (needs [CartAssets.simSeedJson]), `replay` (needs
   ///   `CartAssets(replayCaptures:)`), `bridge` (needs [bridgeConnector]),
@@ -239,12 +252,15 @@ class CartCore {
   static CartCore create({
     required SourceConfig config,
     required CartAssets assets,
+    CartSetup? setup,
+    PackAdapter? monitorAdapter,
     BridgeConnector? bridgeConnector,
     SerialConnector? serialConnector,
     ChargerTransport Function()? liveChargerTransport,
     ChargerConnector? chargerConnector,
     SimulatedCharger? simCharger,
     LightsInput? lights,
+    AccInput? acc,
     LocationSource Function()? location,
     Duration Function()? simElapsed,
     DateTime Function()? clock,
@@ -275,100 +291,134 @@ class CartCore {
     final bus = VehicleBus();
     final writer = bus.claimWriter();
 
-    // ---- controller link -------------------------------------------------
-    final Future<SerialLink> Function() excarLink;
-    Future<void> Function()? excarRelease;
-    switch (config.excar) {
-      case SourceMode.sim:
-        final seed = assets.simSeedJson ??
-            (throw ArgumentError('EXCAR sim needs CartAssets.simSeedJson'));
-        excarLink = () async {
-          final table = config.scenario == SimScenario.drive
-              ? await assets._tables.varTable('TFW-P0301')
-              : null;
-          return SimulatedExcarLink.fromSeed(seed,
-              scenarioTable: table, elapsed: elapsed);
-        };
-      case SourceMode.replay:
-        final caps = assets._replayCaptures ??
-            (throw ArgumentError(
-                'EXCAR replay needs CartAssets.replayCaptures'));
-        excarLink = () async => ReplayLink(caps);
-      case SourceMode.bridge:
-        final connect = bridgeConnector ??
-            (throw ArgumentError('EXCAR bridge needs a bridgeConnector '
-                '(package:cart_core/io.dart: tcpBridgeConnector)'));
-        excarLink = () => connect._open(config.bridgeHost, config.bridgePort);
-      case SourceMode.live:
-        final connect = serialConnector ??
-            (throw ArgumentError('EXCAR live (USB serial) needs a '
-                'serialConnector (the app provides the FTDI link)'));
-        excarLink = connect._open;
-        excarRelease = connect._release;
+    // An installed role with a missing connector, fixture or unsupported
+    // mode degrades independently. Legacy constructors retain their strict
+    // argument checks.
+    final issues = <String>[];
+    T? assemble<T>(String role, T Function() make) {
+      try {
+        return make();
+      } on Object catch (error) {
+        if (setup == null) rethrow;
+        issues.add('$role unavailable: $error');
+        return null;
+      }
     }
 
-    // ---- charger transport -----------------------------------------------
-    final ChargerTransport transport;
+    Future<SerialLink> Function() makeController() {
+      switch (config.excar) {
+        case SourceMode.sim:
+          final seed = assets.simSeedJson ??
+              (throw ArgumentError('EXCAR sim needs CartAssets.simSeedJson'));
+          return () async {
+            final table = config.scenario == SimScenario.drive
+                ? await assets._tables.varTable('TFW-P0301')
+                : null;
+            return SimulatedExcarLink.fromSeed(seed,
+                scenarioTable: table, elapsed: elapsed);
+          };
+        case SourceMode.replay:
+          final caps = assets._replayCaptures ??
+              (throw ArgumentError(
+                  'EXCAR replay needs CartAssets.replayCaptures'));
+          return () async => ReplayLink(caps);
+        case SourceMode.bridge:
+          final connect = bridgeConnector ??
+              (throw ArgumentError('EXCAR bridge needs a bridgeConnector '
+                  '(package:cart_core/io.dart: tcpBridgeConnector)'));
+          return () => connect._open(config.bridgeHost, config.bridgePort);
+        case SourceMode.live:
+          final connect = serialConnector ??
+              (throw ArgumentError('EXCAR live (USB serial) needs a '
+                  'serialConnector (the app provides the FTDI link)'));
+          return connect._open;
+      }
+    }
+
+    final excarLink =
+        setup == null || setup.controller.kind == ControllerKind.excar
+            ? assemble('Controller', makeController)
+            : null;
+    final excarRelease = excarLink != null && config.excar == SourceMode.live
+        ? serialConnector?._release
+        : null;
+
     SimulatedCharger? sim;
     ChargingScript? script;
-    switch (config.charger) {
-      case SourceMode.sim:
-        sim = simCharger ?? SimulatedCharger(deviceId: 'SIM-CART');
-        if (config.scenario == SimScenario.charging) {
-          script =
-              ChargingScript(sim, length: simChargeLength, elapsed: elapsed)
-                ..apply();
-        } else {
-          ChargingScript.parkUnplugged(sim);
-        }
-        transport = sim;
-      case SourceMode.live:
-        final make = liveChargerTransport ??
-            chargerConnector?._open ??
-            (throw ArgumentError(
-                'charger live needs a chargerConnector (cart_ble)'));
-        transport = make();
-      case SourceMode.replay || SourceMode.bridge:
-        throw UnsupportedError(
-            'charger ${config.charger.name} is not wired yet');
+    ChargerBusSource makeCharger() {
+      final ChargerTransport transport;
+      switch (config.charger) {
+        case SourceMode.sim:
+          sim = simCharger ?? SimulatedCharger(deviceId: 'SIM-CART');
+          if (config.scenario == SimScenario.charging) {
+            script =
+                ChargingScript(sim!, length: simChargeLength, elapsed: elapsed)
+                  ..apply();
+          } else {
+            ChargingScript.parkUnplugged(sim!);
+          }
+          transport = sim!;
+        case SourceMode.live:
+          final make = liveChargerTransport ??
+              chargerConnector?._open ??
+              (throw ArgumentError(
+                  'charger live needs a chargerConnector (cart_ble)'));
+          transport = make();
+        case SourceMode.replay || SourceMode.bridge:
+          throw UnsupportedError(
+              'charger ${config.charger.name} is not wired yet');
+      }
+
+      return ChargerBusSource(
+          transport: transport,
+          writer: writer,
+          mode: config.charger,
+          pollInterval: chargerPollInterval ??
+              (config.charger == SourceMode.sim
+                  ? const Duration(seconds: 1)
+                  : const Duration(seconds: 6)),
+          clock: now);
     }
 
-    final charger = ChargerBusSource(
-        transport: transport,
-        writer: writer,
-        mode: config.charger,
-        pollInterval: chargerPollInterval ??
-            (config.charger == SourceMode.sim
-                ? const Duration(seconds: 1)
-                : const Duration(seconds: 6)),
-        clock: now);
+    final lester = setup == null || setup.charger.kind == ChargerKind.lester;
+    final charger = lester ? assemble('Charger', makeCharger) : null;
     final gate = ChargerCommandGate(
         mode: config.charger,
         bus: bus,
-        chargerReleased: () => charger.released,
+        chargerReleased: () => charger?.released ?? false,
+        unavailableReason: charger != null
+            ? null
+            : setup?.charger.kind == ChargerKind.none
+                ? 'No charger on this cart'
+                : 'No connected charger driver on this cart',
         noticeAccepted: chargerNoticeAccepted,
         link: charger,
         clock: now);
-    final relay = RelayBox.create(
-        mode: config.relay,
-        writer: writer,
-        bus: bus,
-        store: relayStore ?? MemoryRelayBoxStore(),
-        messages: messageStore,
-        connector: meshConnector,
-        simNode: simRelayNode,
-        clock: now);
+    final relay = setup == null || setup.relayBox == RelayBoxKind.battlemesh
+        ? assemble(
+            'Relay box',
+            () => RelayBox.create(
+                mode: config.relay,
+                writer: writer,
+                bus: bus,
+                store: relayStore ?? MemoryRelayBoxStore(),
+                messages: messageStore,
+                connector: meshConnector,
+                simNode: simRelayNode,
+                clock: now))
+        : null;
     // Simulated lights and GPS only go with the simulated cart: on real
     // controller data a missing input stays missing (no made-up values).
     // The headlights are the cart's own (its hand control and relays), so
     // `body.lights` is the headlight input the app passes (the owner's
     // choice in Lighting settings, e.g. the head unit's ILL wire), never a
     // relay box readback (owner, 2026-10-27).
-    final simCart = config.excar == SourceMode.sim;
+    final simCart = excarLink != null && config.excar == SourceMode.sim;
     final input =
         lights ?? (simCart ? SimLightsToggle() : const NoLightsInput());
-    final gps = location?.call() ??
-        (simCart
+    final gps = location != null
+        ? (assemble('GPS', location) ?? NoLocationSource())
+        : (simCart
             ? SimLocationSource(
                 speedMph: () => bus.latest(Keys.speedMph)?.asDouble ?? 0,
                 clock: now)
@@ -376,25 +426,75 @@ class CartCore {
 
     // The pack in one vocabulary (`battery.*`): the charger and the
     // controller today; a BMS or shunt driver adds a PushedPackAdapter.
+    final wantedRole = switch (setup?.monitor.kind) {
+      MonitorKind.bms => PackRole.bms,
+      MonitorKind.shunt => PackRole.shunt,
+      _ => null,
+    };
+    final monitor = wantedRole != null && monitorAdapter?.role == wantedRole
+        ? monitorAdapter
+        : null;
+    if (wantedRole != null && monitor == null) {
+      issues.add('Battery monitor: no ${wantedRole.name} driver available');
+    }
     final packFusion = PackFusion(
         bus: bus,
         writer: writer,
-        adapters: [LesterPackAdapter(), ControllerPackAdapter()],
+        adapters: [
+          if (charger != null) LesterPackAdapter(),
+          if (excarLink != null) ControllerPackAdapter(),
+          if (monitor != null) monitor,
+        ],
         clock: now);
 
-    // The battery: the estimate when nothing measures the pack. A BMS or a
-    // shunt (not built yet) would replace it.
-    final battery = batteryMonitor == 'none'
+    final configured = setup?.pack;
+    final model = configured == null
+        ? pack
+        : PackModel(
+            chemistry: PackChemistry.values.byName(configured.chemistry.name),
+            nominalV: configured.nominalV,
+            seriesCells: configured.seriesCells,
+            ratedAh: configured.ratedAh,
+            usableFraction: configured.usableFraction,
+            invertCurrent:
+                setup!.controller.currentSign == CurrentSign.chargePositive,
+          );
+    final simPack = simCart ||
+        (excarLink == null &&
+            monitor == null &&
+            charger?.mode == SourceMode.sim);
+    final battery = setup != null || batteryMonitor == 'none'
         ? BatteryEstimator(
             bus: bus,
             writer: writer,
-            pack: pack,
+            pack: model,
             store: batteryStore,
             phaseCapable: packFusion.adapters
                 .any((a) => a.supports.contains(PackField.phase)),
-            quality: simCart ? SignalQuality.sim : SignalQuality.live,
+            quality: simPack ? SignalQuality.sim : SignalQuality.live,
             clock: now)
         : null;
+
+    BodyAccSource? accSource;
+    // A physical key must not open a live trip over simulated speed or
+    // charger telemetry. Absent devices have no say, even if their saved
+    // operating mode is sim.
+    final simulatedInputs = simCart || charger?.mode == SourceMode.sim;
+    if (setup?.accWiring == AccWiring.followsKey && !simulatedInputs) {
+      const issue = 'Head unit ACC input unavailable';
+      if (acc == null) {
+        issues.add(issue);
+      } else {
+        accSource =
+            BodyAccSource(acc, writer, clock: now, onAvailability: (available) {
+          if (available) {
+            issues.remove(issue);
+          } else if (!issues.contains(issue)) {
+            issues.add(issue);
+          }
+        });
+      }
+    }
 
     return CartCore._(
       config: config,
@@ -402,9 +502,13 @@ class CartCore {
       writer: writer,
       charger: charger,
       gate: gate,
+      acc: accSource,
       lights: BodyLightsSource(input, writer, clock: now),
       gps: GpsBusSource(gps, writer, clock: now),
       relay: relay,
+      compositionIssues: UnmodifiableListView(issues),
+      messages: messageStore,
+      monitorActive: monitor != null,
       excarLinkFactory: excarLink,
       excarRelease: excarRelease,
       assets: assets,
@@ -421,8 +525,9 @@ class CartCore {
       cartInputs: cartInputs,
       battery: battery,
       packFusion: packFusion,
-      pack: pack,
-      controllerWrites: controllerWrites,
+      pack: model,
+      controllerWrites:
+          controllerWrites && setup?.controller.cable is! UsbCable,
       probeTest: probeTest,
       tuningStore: tuningStore,
     );
@@ -460,12 +565,43 @@ class CartCore {
   final Duration silentRetryDelay;
 
   final BusWriter _writer;
-  final ChargerBusSource _charger;
+  final ChargerBusSource? _charger;
   final ChargerCommandGate _gate;
   final BodyLightsSource _lights;
+  final BodyAccSource? _acc;
   final GpsBusSource _gps;
-  final RelayBox _relay;
-  final Future<SerialLink> Function() _excarLinkFactory;
+  final RelayBox? _relay;
+
+  /// The stable app ports remain available even when there is no box.
+  /// They then have no transport, and use a private bus and ephemeral
+  /// settings so actions on those ports cannot publish phantom devices.
+  final MessageStore? _messages;
+  late final RelayBox _relayPorts = _relay ?? _offlinePorts();
+  RelayBox _offlinePorts() {
+    final bus = VehicleBus();
+    return RelayBox.create(
+        mode: RelayMode.off,
+        writer: bus.claimWriter(),
+        bus: bus,
+        store: MemoryRelayBoxStore(),
+        messages: _messages);
+  }
+
+  /// Roles actually assembled. Link readiness comes from each role's
+  /// normal link signal and can change without rebuilding the core.
+  bool get controllerActive => _excarLinkFactory != null;
+  bool get chargerActive => _charger != null;
+  bool get relayActive => _relay != null && _relay.mode != RelayMode.off;
+  final bool monitorActive;
+
+  /// Whether the installed monitor contributed a reading on the latest fusion tick.
+  bool get monitorReady =>
+      monitorActive &&
+      (_packFusion.reading(PackRole.bms) != null ||
+          _packFusion.reading(PackRole.shunt) != null);
+  final List<String> compositionIssues;
+
+  final Future<SerialLink> Function()? _excarLinkFactory;
   final Future<void> Function()? _excarRelease;
 
   /// Reconnect attempts and their reasons, at a low rate.
@@ -529,40 +665,41 @@ class CartCore {
   /// capability: empty when none does). The Lester's is read over the live
   /// charger link; a simulated charger has no real history to import.
   late final List<ChargeHistorySource> historySources = [
-    if (_charger.mode != SourceMode.sim)
-      LesterChargeHistory(_charger, trustedNow: _trustedClock),
+    if (_charger case final charger? when charger.mode != SourceMode.sim)
+      LesterChargeHistory(charger, trustedNow: _trustedClock),
   ];
 
-  bool get chargerReleased => _charger.released;
+  bool get chargerReleased => _charger?.released ?? false;
 
   /// Hand ONLY to the built-in Lighting app and its Home widget.
-  AccessoryCommandPort get accessoryCommands => _relay.accessories;
+  AccessoryCommandPort get accessoryCommands => _relayPorts.accessories;
 
   /// Hand ONLY to the built-in Messages app.
-  MeshMessagePort get meshMessages => _relay.mesh;
+  MeshMessagePort get meshMessages => _relayPorts.mesh;
 
   /// The simulated box's mesh traffic (`relay=sim` only, else null): tests
   /// and the developer, never an app.
-  SimMeshKnobs? get simMesh => _relay.simMesh;
+  SimMeshKnobs? get simMesh => _relay?.simMesh;
 
   /// Hand ONLY to Settings › Devices › Relay box.
-  BoxAdminPort get boxAdmin => _relay;
+  BoxAdminPort get boxAdmin => _relayPorts;
 
   /// The relay box's state for the status bar and notices (read-only).
-  RelayStatus get relayStatus => _relay.status;
-  Stream<RelayStatus> get relayStatusChanges => _relay.statusChanges;
+  RelayStatus get relayStatus => _relayPorts.status;
+  Stream<RelayStatus> get relayStatusChanges => _relayPorts.statusChanges;
 
   /// A core runs once: after [stop] it cannot be started again.
   void start() {
     if (_started || _stopped) return;
     _started = true;
-    _relay.start();
+    _relay?.start();
     _lights.start();
+    _acc?.start();
     _gps.start();
-    _charger.start();
+    _charger?.start();
     _packFusion.start();
     unawaited(_battery?.start());
-    _excarLoop = _runExcar();
+    if (_excarLinkFactory case final factory?) _excarLoop = _runExcar(factory);
     _sweep = Timer.periodic(
         const Duration(milliseconds: 250), (_) => _writer.sweepStale(_now()));
     final script = _script;
@@ -572,7 +709,7 @@ class CartCore {
     }
   }
 
-  Future<void> _runExcar() async {
+  Future<void> _runExcar(Future<SerialLink> Function() open) async {
     final source = 'excar.${config.excar.name}';
     while (_started) {
       // An earlier link whose close failed may still hold the port: no new
@@ -590,7 +727,7 @@ class CartCore {
       }
       SerialLink? link;
       try {
-        link = await _excarLinkFactory();
+        link = await open();
         _excarLink = link;
         // stop() may have landed while the link was opening.
         if (!_started) break;
@@ -747,6 +884,9 @@ class CartCore {
   /// [UnsupportedError] (unavailable, not a failed read).
   Future<BatteryHealthView> batteryHealth(
       {List<WateringLog> watering = const []}) async {
+    if (_charger == null) {
+      throw UnsupportedError('No charger history available');
+    }
     if (config.charger != SourceMode.sim) {
       throw UnsupportedError('a battery health analysis of the live '
           "charger's history is not available yet");
@@ -762,13 +902,13 @@ class CartCore {
   }
 
   /// "Release charger": drops the BLE link so the phone app can connect.
-  Future<void> releaseCharger() => _charger.release();
+  Future<void> releaseCharger() async => _charger?.release();
 
   /// Takes the charger link back.
-  void reclaimCharger() => _charger.reclaim();
+  void reclaimCharger() => _charger?.reclaim();
 
   /// Reconnect to the charger now instead of after the backoff.
-  void retryCharger() => _charger.retryNow();
+  void retryCharger() => _charger?.retryNow();
 
   /// Save pack state under the current writer before changing setup.
   void checkpointBattery() => _battery?.checkpoint();
@@ -832,11 +972,12 @@ class CartCore {
     });
     await step('excar', () => _excar?.close());
     await step('lights', _lights.stop);
-    await step('relay', _relay.stop);
+    await step('acc', () => _acc?.stop());
+    await step('relay', () => _relay?.stop());
     await step('gps', _gps.stop);
     await step('battery', () => _battery?.stop());
     await step('pack', _packFusion.stop);
-    await step('charger', _charger.dispose);
+    await step('charger', () => _charger?.dispose());
     await step('gate', _gate.dispose);
     await step('sim charger', () => _simCharger?.dispose());
     await step('sim lights', () => simLights?.dispose());

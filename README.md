@@ -90,9 +90,9 @@ parts:
 - a Lester charger over Bluetooth LE;
 - optionally, a BattleMesh relay box on USB for lights and the mesh radio.
 
-Porting to another cart is not possible from the docs yet: there is no
-controller, charger or battery-monitor interface to implement. Where to
-start and what is planned: [`docs/README.md`](docs/README.md).
+The saved cart setup can omit the controller, charger or relay box. A different
+controller or charger family, or a live BMS or shunt, needs a driver. The
+[hardware support table](docs/README.md) covers each role.
 
 Private.
 

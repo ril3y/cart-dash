@@ -75,8 +75,9 @@ List<SetupIssue> validateSetup(CartSetup setup) {
     }
   }
 
-  if (setup.controller.cable case UsbCable(:final product)) {
+  if (setup.controller.cable case UsbCable(:final product, :final serial)) {
     text(r'$.controller.cable.product', product);
+    text(r'$.controller.cable.serial', serial);
   }
   text(r'$.charger.ble.id', setup.charger.bleId);
   text(r'$.charger.ble.name', setup.charger.bleName);

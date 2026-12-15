@@ -22,6 +22,7 @@ export 'package:location_source/location_source.dart'
     show LocationSource, LocationFix, NoLocationSource, SimLocationSource;
 export 'package:vehicle_bus/vehicle_bus.dart';
 
+export 'src/acc.dart' show AccInput, BodyAccSource;
 export 'src/battery_estimate.dart'
     show
         BatteryCheckpointStore,

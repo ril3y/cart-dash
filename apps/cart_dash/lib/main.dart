@@ -21,6 +21,7 @@ import 'src/battery/battery_store.dart';
 import 'src/builtins.dart';
 import 'src/cart_profile.dart';
 import 'src/control/notice_center.dart';
+import 'src/control/notice_producers.dart';
 import 'src/controller/controller_store.dart';
 import 'src/controller/controller_writes.dart';
 import 'src/controller/launch_capture_file.dart';
@@ -222,12 +223,51 @@ Future<void> main() async {
       : SourceMode.parse(_gpsSource) == SourceMode.live;
   // The charger's BLE side: one for the app's lifetime, so a source switch
   // keeps the chosen charger.
-  final chargerBle = chargerBleForSetup(setup)..watchAdapter();
+  final chargerBle = chargerBleForSetup(setup);
+  if (setup.charger.kind == ChargerKind.lester) chargerBle.watchAdapter();
   final tuningStore = support == null ? null : TuningBaselineFile(support);
-  DashBackend make(SourceConfig c, CartProfile profile, SessionLog log) =>
+  final bundledSetup = setupFromLegacy(bundled, const LegacySettings()).setup;
+  SerialConnector? controllerCable(SourceConfig config, CartSetup selected) {
+    if (selected.controller.kind != ControllerKind.excar ||
+        config.excar != SourceMode.live) {
+      return null;
+    }
+    try {
+      return unit.controllerTransport(selected.controller.cable,
+          (reason) => reportControllerCableSelection(notices, reason));
+    } on Object catch (e) {
+      notices.post(
+          kind: 'setup',
+          severity: NoticeSeverity.attention,
+          title: 'Controller cable unavailable',
+          body: e.toString(),
+          dedupeKey: 'setup.controllerCable');
+      return null;
+    }
+  }
+
+  AccInput? accFor(CartSetup selected) {
+    if (selected.accWiring != AccWiring.followsKey) return null;
+    try {
+      return unit.accInput();
+    } on Object catch (e) {
+      debugPrint('ACC input unavailable: $e');
+      return null;
+    }
+  }
+
+  DashBackend make(SourceConfig c, CartProfile profile, SessionLog log,
+          CartSetup setup) =>
       makeBackend(c, assets,
-          charger: chargerBle.connector,
-          serial: unit.controllerTransport(),
+          setup: setup,
+          controllerTargetTrusted: !classifySetupChange(bundledSetup, setup)
+              .any((change) =>
+                  change == SetupChange.controller ||
+                  change == SetupChange.controllerDriver),
+          charger: setup.charger.kind == ChargerKind.lester
+              ? chargerBle.connector
+              : null,
+          serial: controllerCable(c, setup),
           location: liveGps ? gps : null,
           cartInputs: profile.inputs,
           chargerNoticeAccepted: () => settings.chargerNoticeAccepted,
@@ -238,6 +278,7 @@ Future<void> main() async {
           relayStore: relayStore,
           // The owner's headlight input on real controller data; the simulator
           // keeps its own toggle.
+          acc: accFor(setup),
           lights: c.excar == SourceMode.sim ? null : sensedLights.input,
           // The simulated box's traffic never reaches the real history.
           messages: c.relay == RelayMode.live ? messages : MemoryMessageStore(),
@@ -252,11 +293,24 @@ Future<void> main() async {
   // still win over this.
   DashBackend backend;
   try {
-    backend = make(sources, profile, log);
+    backend = make(sources, profile, log, setup);
   } on Object catch (e) {
-    debugPrint('sources $sources failed ($e); '
-        'falling back to simulators');
-    backend = make(const SourceConfig(), profile, log);
+    // Keep the selected speed source if an optional device fails to compose.
+    notices.post(
+        kind: 'setup',
+        severity: NoticeSeverity.attention,
+        title: 'Starting with the controller only',
+        body: e.toString());
+    final driveOnly = setup.copyWith(
+        charger: const ChargerSetup.none(),
+        monitor: const MonitorSetup.none(),
+        relayBox: RelayBoxKind.none);
+    backend = makeBackend(sources, assets,
+        setup: driveOnly,
+        controllerTargetTrusted: false,
+        serial: controllerCable(sources, driveOnly),
+        cartInputs: profile.inputs,
+        pack: profile.battery.model(invertCurrent: profile.invertPackCurrent));
   }
 
   final controller = DashController(
@@ -317,7 +371,12 @@ Future<void> main() async {
 /// modes not wired yet into readable errors. [serial] is the head unit's
 /// controller cable (`excar: live` needs it).
 DashBackend makeBackend(SourceConfig c, CartAssets assets,
-    {ChargerConnector? charger,
+    {CartSetup? setup,
+    PackAdapter? monitorAdapter,
+    bool controllerTargetTrusted = true,
+    DateTime Function()? clock,
+    Duration Function()? simElapsed,
+    ChargerConnector? charger,
     SerialConnector? serial,
     LocationSource Function()? location,
     CartInputs? cartInputs,
@@ -328,21 +387,42 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
     MeshConnector? mesh,
     RelayBoxStore? relayStore,
     LightsInput? lights,
+    AccInput? acc,
     MessageStore? messages,
     DateTime? Function()? trustedClock,
     TuningBaselineStore? tuningStore}) {
-  if (c.excar == SourceMode.replay) {
+  if (setup == null && c.excar == SourceMode.replay) {
     throw UnsupportedError(
         'Controller replay: captures are not bundled in the app yet');
   }
-  if (c.charger != SourceMode.sim && c.charger != SourceMode.live) {
+  if (setup == null &&
+      c.charger != SourceMode.sim &&
+      c.charger != SourceMode.live) {
     throw UnsupportedError('Charger ${c.charger.name} is not wired yet');
   }
-  if (c.relay == RelayMode.live && mesh == null) {
+  if (setup == null && c.relay == RelayMode.live && mesh == null) {
     throw UnsupportedError('Relay box live needs the USB transport '
         '(cart_mesh), which this build does not have');
   }
+  // Retain the installed EXCAR cart's persistence policy. With no
+  // controller, only an exclusively live Lester can seed durable state.
+  final keepEstimate =
+      setup == null || setup.controller.kind == ControllerKind.excar
+          ? c.excar == SourceMode.live
+          : setup.charger.kind == ChargerKind.lester &&
+              c.charger == SourceMode.live &&
+              charger != null &&
+              monitorAdapter == null;
+  final permitsControllerWrites = controllerTargetTrusted &&
+      c.excar == SourceMode.live &&
+      (setup == null ||
+          (setup.controller.kind == ControllerKind.excar &&
+              setup.controller.cable is AutoCable));
   return CoreBackend.create(c, assets,
+      setup: setup,
+      clock: clock,
+      simElapsed: simElapsed,
+      monitorAdapter: monitorAdapter,
       bridgeConnector: tcpBridgeConnector,
       chargerConnector: charger,
       serialConnector: serial,
@@ -352,17 +432,18 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
       pack: pack,
       batteryMonitor: batteryMonitor,
       // Only the real cart's estimate is kept between runs.
-      batteryStore: c.excar == SourceMode.live ? batteryStore : null,
+      batteryStore: keepEstimate ? batteryStore : null,
       meshConnector: mesh,
       relayStore: relayStore,
       lights: lights,
+      acc: acc,
       messageStore: messages,
       trustedClock: trustedClock,
       // Drive-mode writes exist only in a build made with
       // --dart-define=CARTDASH_CONTROLLER_WRITES=true, and only on the real
       // controller.
-      controllerWrites: kControllerWrites && c.excar == SourceMode.live,
-      probeTest: kProbeTest && c.excar == SourceMode.live,
+      controllerWrites: kControllerWrites && permitsControllerWrites,
+      probeTest: kProbeTest && permitsControllerWrites,
       tuningStore: c.excar == SourceMode.live ? tuningStore : null);
 }
 

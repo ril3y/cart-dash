@@ -1,11 +1,13 @@
 import 'package:cart_core/cart_core.dart'
     show
+        AccInput,
         LightsInput,
         LocationSource,
         RelayMode,
         SerialConnector,
         SourceConfig,
         SourceMode;
+import 'package:cart_setup/cart_setup.dart';
 import 'package:media_source/media_source.dart';
 
 import '../bluetooth/phone_bluetooth.dart';
@@ -81,7 +83,10 @@ abstract class HeadUnit {
       relay: expectsLiveController ? RelayMode.live : RelayMode.off);
 
   /// The controller cable (`excar: live`); null = the unit has none.
-  SerialConnector? controllerTransport() => null;
+  SerialConnector? controllerTransport(
+          [CableChoice match = const AutoCable(),
+          void Function(String?)? onSelectionIssue]) =>
+      null;
 
   /// The unit's GPS receiver; null = none (the demo loop instead). Live by
   /// default where present (`GPS_SOURCE` overrides).
@@ -91,6 +96,9 @@ abstract class HeadUnit {
   /// settings as a headlight indicator source; null = the unit has none.
   /// Take it once (main.dart hands it to SensedLights).
   LightsInput? headlightInput() => null;
+
+  /// Physical accessory-power input, when this platform can observe one.
+  AccInput? accInput() => null;
 
   /// The phone's music; null = none (NoMediaSource).
   /// [wrapVolume] puts the owner's limit over the unit's volume

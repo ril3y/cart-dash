@@ -18,7 +18,7 @@ Words that mean something specific in this repo.
 | **Connector** | An opaque object the app hands to `cart_core` to reach real hardware (`SerialConnector`, `ChargerConnector`, `MeshConnector`, `BridgeConnector`). |
 | **Port** | A claim-once command path from the backend (`ChargerCommandPort`, `AccessoryCommandPort`, `BoxAdminPort`, `MeshMessagePort`, the drive-mode service). `DashController` claims each and passes it only to the screens and services that need it (`docs/safety.md`). |
 | **Confirmed intent** | Proof that the driver held a confirm control on the built-in Charging screen; needed for every charger command. |
-| **Backend** | `DashBackend` (`apps/cart_dash/lib/src/backend.dart`): the app's handle on a running core, rebuilt when a source mode changes. |
+| **Backend** | `DashBackend` (`apps/cart_dash/lib/src/backend.dart`): the app's handle on a running core, rebuilt when a source mode or active hardware changes. Its read-only device inventory shows what is fitted and available. |
 | **Head unit** | The Android screen in the cart. `HeadUnit` classes describe each platform (`apps/cart_dash/lib/src/head_unit/`). The owner's is a QF-platform K706. |
 | **Cart profile** | `apps/cart_dash/assets/cart/cart_profile.json`: what differs per cart, as data. |
 | **EXCAR** | The motor controller's cable and protocol (the owner's Tercel controller). Read-only by default. |

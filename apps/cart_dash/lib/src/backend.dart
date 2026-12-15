@@ -1,7 +1,24 @@
 import 'dart:async';
 
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_setup/cart_setup.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
+
+import 'controller/controller_writes.dart';
+
+enum DashDeviceRole { controller, charger, monitor, relay }
+
+enum DashDeviceState { absent, unsupported, disconnected, ready }
+
+/// Installed hardware and the latest connection state. Contains display data only.
+typedef DashDevice = ({
+  DashDeviceRole role,
+  String kind,
+  String label,
+  String? packId,
+  bool supported,
+  DashDeviceState state,
+});
 
 /// What the dash needs from the car side. The real one wraps [CartCore];
 /// tests and goldens use a fake over a plain [VehicleBus].
@@ -17,6 +34,8 @@ import 'package:flutter/foundation.dart' show debugPrint;
 abstract class DashBackend {
   SourceConfig get config;
   VehicleBus get bus;
+  List<DashDevice> get devices;
+  List<String> get compositionIssues;
 
   /// The charger command port. Can be claimed once; a second call throws
   /// [StateError], so a pane that reaches the backend cannot get it.
@@ -140,8 +159,9 @@ class GateCommandPort implements ChargerCommandPort {
 /// [DashBackend] over the one [CartCore]. The core is private: nothing that
 /// reaches the backend can reach the issuer or the gate.
 class CoreBackend implements RetryableBackendShutdown {
-  CoreBackend(CartCore core) : _core = core;
+  CoreBackend(this._core, {CartSetup? setup}) : _setup = setup;
 
+  final CartSetup? _setup;
   final CartCore _core;
   bool _claimed = false;
   bool _accessoriesClaimed = false;
@@ -153,7 +173,11 @@ class CoreBackend implements RetryableBackendShutdown {
   /// [location] builds the `gps.*` input (default: cart_core's sim loop);
   /// [lights] the `body.lights` input (default: cart_core's choice).
   static CoreBackend create(SourceConfig config, CartAssets assets,
-          {BridgeConnector? bridgeConnector,
+          {CartSetup? setup,
+          PackAdapter? monitorAdapter,
+          DateTime Function()? clock,
+          Duration Function()? simElapsed,
+          BridgeConnector? bridgeConnector,
           ChargerConnector? chargerConnector,
           SerialConnector? serialConnector,
           LocationSource Function()? location,
@@ -165,33 +189,41 @@ class CoreBackend implements RetryableBackendShutdown {
           MeshConnector? meshConnector,
           RelayBoxStore? relayStore,
           LightsInput? lights,
+          AccInput? acc,
           MessageStore? messageStore,
           DateTime? Function()? trustedClock,
           bool controllerWrites = false,
           bool probeTest = false,
           TuningBaselineStore? tuningStore}) =>
-      CoreBackend(CartCore.create(
-          config: config,
-          assets: assets,
-          bridgeConnector: bridgeConnector,
-          chargerConnector: chargerConnector,
-          serialConnector: serialConnector,
-          location: location,
-          cartInputs: cartInputs,
-          chargerNoticeAccepted: chargerNoticeAccepted,
-          pack: pack,
-          batteryMonitor: batteryMonitor,
-          batteryStore: batteryStore,
-          meshConnector: meshConnector,
-          relayStore: relayStore,
-          lights: lights,
-          messageStore: messageStore,
-          trustedClock: trustedClock,
-          controllerWrites: controllerWrites,
-          probeTest: probeTest,
-          tuningStore: tuningStore,
-          // Reconnects and their reasons, a few lines at most, in logcat.
-          log: (line) => debugPrint('controller link: $line')));
+      CoreBackend(
+          CartCore.create(
+              config: config,
+              setup: setup,
+              clock: clock,
+              simElapsed: simElapsed,
+              monitorAdapter: monitorAdapter,
+              assets: assets,
+              bridgeConnector: bridgeConnector,
+              chargerConnector: chargerConnector,
+              serialConnector: serialConnector,
+              location: location,
+              cartInputs: cartInputs,
+              chargerNoticeAccepted: chargerNoticeAccepted,
+              pack: pack,
+              batteryMonitor: batteryMonitor,
+              batteryStore: batteryStore,
+              meshConnector: meshConnector,
+              relayStore: relayStore,
+              lights: lights,
+              acc: acc,
+              messageStore: messageStore,
+              trustedClock: trustedClock,
+              controllerWrites: controllerWrites,
+              probeTest: probeTest,
+              tuningStore: tuningStore,
+              // Reconnects and their reasons, a few lines at most, in logcat.
+              log: (line) => debugPrint('controller link: $line')),
+          setup: setup);
 
   @override
   void checkpointBattery() => _core.checkpointBattery();
@@ -200,6 +232,91 @@ class CoreBackend implements RetryableBackendShutdown {
   SourceConfig get config => _core.config;
   @override
   VehicleBus get bus => _core.bus;
+
+  @override
+  List<String> get compositionIssues => List.unmodifiable([
+        ..._core.compositionIssues,
+        if (kControllerWrites &&
+            config.excar == SourceMode.live &&
+            _core.controllerActive &&
+            _setup?.controller.cable is UsbCable)
+          'Controller tuning is read-only. A pinned USB cable cannot verify controller identity.',
+        if (_setup?.charger.kind == ChargerKind.external)
+          'External charger configured. This build can only observe pack readings.',
+        if (_setup?.charger.kind == ChargerKind.bmsManaged)
+          'Charging is managed by the BMS. This build has no direct charger connection.',
+      ]);
+
+  @override
+  List<DashDevice> get devices {
+    final controller = _setup?.controller.kind ?? ControllerKind.excar;
+    final charger = _setup?.charger.kind ?? ChargerKind.lester;
+    final monitor = _setup?.monitor.kind ?? MonitorKind.none;
+    final relay = _setup?.relayBox ??
+        (config.relay == RelayMode.off
+            ? RelayBoxKind.none
+            : RelayBoxKind.battlemesh);
+    bool ready(String key, String connected) {
+      final reading = bus.latest(key);
+      return reading != null && reading.isFresh && reading.value == connected;
+    }
+
+    DashDevice device(
+            DashDeviceRole role, Enum kind, String label, String? pack,
+            {required bool supported, required bool ready}) =>
+        (
+          role: role,
+          kind: kind.name,
+          label: label,
+          packId: pack,
+          supported: supported,
+          state: kind.name == 'none'
+              ? DashDeviceState.absent
+              : !supported
+                  ? DashDeviceState.unsupported
+                  : ready
+                      ? DashDeviceState.ready
+                      : DashDeviceState.disconnected
+        );
+    return List.unmodifiable([
+      device(
+          DashDeviceRole.controller,
+          controller,
+          controller == ControllerKind.excar ? 'EXCAR' : 'None',
+          _setup == null ? 'main' : _setup.controller.pack,
+          supported: _core.controllerActive,
+          ready: _core.controllerActive && ready(Keys.ctrlLink, 'connected')),
+      device(
+          DashDeviceRole.charger,
+          charger,
+          switch (charger) {
+            ChargerKind.lester => _setup?.charger.bleName ?? 'Lester',
+            ChargerKind.external => 'Other charger',
+            ChargerKind.bmsManaged => 'BMS-managed charging',
+            ChargerKind.none => 'None',
+          },
+          _setup == null ? 'main' : _setup.charger.pack,
+          supported: _core.chargerActive,
+          ready: _core.chargerActive && ready(Keys.chargerLink, 'ready')),
+      device(
+          DashDeviceRole.monitor,
+          monitor,
+          switch (monitor) {
+            MonitorKind.bms => 'BMS',
+            MonitorKind.shunt => 'Shunt',
+            MonitorKind.none => 'None',
+          },
+          _setup?.monitor.pack,
+          supported: _core.monitorActive,
+          ready: _core.monitorReady),
+      device(DashDeviceRole.relay, relay,
+          relay == RelayBoxKind.battlemesh ? 'BattleMesh' : 'None', null,
+          supported: _core.relayActive ||
+              (relay == RelayBoxKind.battlemesh &&
+                  config.relay == RelayMode.off),
+          ready: _core.relayActive && ready(Keys.relayLink, 'ready')),
+    ]);
+  }
 
   @override
   ChargerCommandPort claimChargerCommands() {

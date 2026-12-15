@@ -10,6 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var speech: SpeechChannel? = null
     private var screen: ScreenChannel? = null
+    private var acc: QfAccChannel? = null
     private var location: LocationChannel? = null
     private var shade: ShadeChannel? = null
     private var home: MethodChannel? = null
@@ -49,6 +50,7 @@ class MainActivity : FlutterActivity() {
         LauncherChannel(this, messenger)
         screen = ScreenChannel(this, messenger)
         location = LocationChannel(app, messenger)
+        acc = QfAccChannel(app, messenger)
         HeadUnitChannel(app, messenger)
         // The relay box and the controller cable (packages/cart_usb).
         usb = UsbChannel(app, messenger)
@@ -62,6 +64,8 @@ class MainActivity : FlutterActivity() {
     // The engine is going: release its USB ports (never blocks; the device
     // is released on UsbChannel's own threads).
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        acc?.dispose()
+        acc = null
         speech?.dispose()
         speech = null
         usb?.dispose()
@@ -84,6 +88,7 @@ class MainActivity : FlutterActivity() {
         // Coming back to the front: make sure the GPS request is still there
         // (only on a unit that drops it, see LocationChannel).
         location?.resumed()
+        acc?.resumed()
     }
 
     // Control Center: focus lost while in front = the system shade (or

@@ -46,6 +46,8 @@ CartProfile loadProfile() => CartProfile.parse(loadProfileJson());
 class FakeBackend implements DashBackend {
   FakeBackend({
     this.config = const SourceConfig(),
+    this.devices = const [],
+    this.compositionIssues = const [],
     Map<String, Object?> values = const {},
     Set<String> stale = const {},
     this.health,
@@ -58,6 +60,10 @@ class FakeBackend implements DashBackend {
 
   @override
   final SourceConfig config;
+  @override
+  final List<DashDevice> devices;
+  @override
+  final List<String> compositionIssues;
   @override
   final VehicleBus bus = VehicleBus();
   late final BusWriter _w = bus.claimWriter();

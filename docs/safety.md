@@ -40,6 +40,15 @@ range; never EEPROM, never a control register. Three separate paths use it:
 | Parked-test probe | the writes build **and** `CARTDASH_PROBE_TEST`; an operator command file, never the UI; direction neutral | one fixed test vector and its restore |
 | Pedal offset | the writes build **and** `CARTDASH_PROBE_TEST`; the same operator command file; neutral | `ThroOffset` from the baseline value to the set offset, or back |
 
+Pinning a controller cable by VID and PID keeps that connection read-only,
+including in a writes-enabled build. The picker also saves the product name
+and USB serial when Android exposes them. Enumeration uses existing USB
+permission. Cables with identical visible descriptors remain ambiguous and
+require disconnecting the other adapter before selecting a target. Automatic
+selection requires a unique supported cable, and the app also checks the
+configured controller and input map against the bundled target before
+offering writes.
+
 Nothing writes in the background or re-applies a mode at key-on. Policy
 and reviews: `docs/specs/2026-11-26-drive-modes.md`, sections 10, 13 and
 14. Changing the writable set needs a new review.

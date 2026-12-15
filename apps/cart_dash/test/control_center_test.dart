@@ -509,6 +509,55 @@ void main() {
       log.dispose();
     });
 
+    testWidgets('ACC health changes update and clear the hardware notice',
+        (tester) async {
+      final issues = <String>[];
+      final backend = FakeBackend(values: parked(), compositionIssues: issues);
+      final dash = controllerFor(backend);
+      await tick(tester);
+      expect(dash.notices.byKey('setup.devices'), isNull);
+      issues.add('ACC unavailable');
+      backend.put({Keys.bodyAcc: null});
+      await tick(tester);
+      expect(dash.notices.byKey('setup.devices')!.body, contains('ACC'));
+      issues.clear();
+      backend.put({Keys.bodyAcc: true});
+      await tick(tester);
+      expect(dash.notices.byKey('setup.devices'), isNull);
+      dash.dispose();
+    });
+
+    testWidgets('an unavailable controller cable posts once until it returns',
+        (tester) async {
+      final backend = FakeBackend(
+          config: const SourceConfig(excar: SourceMode.live),
+          values: {...parked(), Keys.ctrlLink: 'none'});
+      final dash = controllerFor(backend);
+      await tick(tester);
+      final notice = dash.notices.byKey('setup.controllerLink')!;
+      expect(notice.sticky, isTrue);
+      backend.put({Keys.ctrlLink: 'lost'});
+      await tick(tester);
+      expect(dash.notices.byKey('setup.controllerLink')!.id, notice.id);
+      reportControllerCableSelection(
+          dash.notices, 'Multiple cables match. Unplug one.');
+      expect(dash.notices.byKey('setup.controllerLink'), isNull);
+      final selection = dash.notices.byKey('setup.cableSelection')!;
+      expect(selection.sticky, isTrue);
+      expect(selection.body, contains('Multiple cables'));
+      reportControllerCableSelection(dash.notices, null);
+      expect(dash.notices.byKey('setup.cableSelection'), isNull);
+      backend.put({Keys.ctrlLink: 'connected'});
+      await tick(tester);
+      expect(dash.notices.byKey('setup.controllerLink'), isNull);
+      dash.dispose();
+      final sim = controllerFor(
+          FakeBackend(values: {...parked(), Keys.ctrlLink: 'none'}));
+      await tick(tester);
+      expect(sim.notices.byKey('setup.controllerLink'), isNull);
+      sim.dispose();
+    });
+
     testWidgets('charger released, phone and Wi-Fi changes', (tester) async {
       final media = FakeMedia(phone: kIphone);
       final wifi = SimWifiSource();
