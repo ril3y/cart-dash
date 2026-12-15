@@ -21,7 +21,8 @@ Map<String, Object?> setupCalibration(CartSetup setup) => {
 /// Until the first edit, new range-display defaults can follow an asset
 /// update. Physical and calibration changes still need an explicit Apply.
 CartSetup loadCartSetup(LogStore store, Map<String, Object?> bundledProfile,
-    LegacySettings settings) {
+    LegacySettings settings,
+    {AccWiring defaultAccWiring = AccWiring.unknown}) {
   // Older builds persisted a blank BLE nickname for an unnamed device.
   // Preserve the identity; empty text is an absent optional field.
   String? present(String? value) =>
@@ -36,7 +37,7 @@ CartSetup loadCartSetup(LogStore store, Map<String, Object?> bundledProfile,
       .setup);
   var saved = store.committedSetup();
   if (saved == null) {
-    final first = bundled();
+    final first = bundled().copyWith(accWiring: defaultAccWiring);
     if (store is MemoryLogStore) return first;
     try {
       store.commitSetup(
@@ -56,8 +57,24 @@ CartSetup loadCartSetup(LogStore store, Map<String, Object?> bundledProfile,
     }
     saved = store.committedSetup()!;
   }
-  final current = _validated(CartSetup.fromJson(saved.setup));
-  if (saved.kind != SetupCommitKind.initialize) return current;
+  var current = _validated(CartSetup.fromJson(saved.setup));
+  final history = store.setupEditHistory();
+  if (current.accWiring == AccWiring.unknown &&
+      defaultAccWiring != AccWiring.unknown &&
+      !history.fields.contains(SetupChange.accWiring.name)) {
+    current = current.copyWith(accWiring: defaultAccWiring);
+    // Existing logs predate head-unit defaults. Keep their earlier receipts
+    // intact and record the adoption without treating it as an owner edit.
+    store.commitSetup(
+        SetupRequest(
+            opId: 'seed-acc-${saved.rev}',
+            kind: SetupCommitKind.edit,
+            baseRev: saved.rev,
+            setup: current.toJson(),
+            profileDefault: true),
+        classifyPackSetup);
+  }
+  if (history.edited) return current;
   final defaults = bundled().pack;
   return current.copyWith(
       pack: current.pack.copyWith(

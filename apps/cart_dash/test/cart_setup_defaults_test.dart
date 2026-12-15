@@ -89,6 +89,91 @@ void main() {
     expect(store.committedSetup()!.rev, 2);
   });
 
+  test('new QF setup seeds ACC once and keeps portable JSON clean', () {
+    final profile = fixture('legacy_profile_2026-12-15');
+    final setup = loadCartSetup(store, profile, settings,
+        defaultAccWiring: AccWiring.followsKey);
+    expect(setup.accWiring, AccWiring.followsKey);
+    expect(store.committedSetup()!.setup, setup.toJson());
+    expect(store.committedSetup()!.rev, 1);
+    expect(store.setupEditHistory().edited, isFalse);
+    expect(CartSetup.fromJson(setup.toJson()).accWiring, AccWiring.followsKey);
+  });
+
+  test('upgrading a legacy setup seeds only ACC and preserves asset refresh',
+      () {
+    final original = loadCartSetup(store, const {}, settings);
+    final writer = LeasedLogStore(store);
+    final epoch = store.currentPack().seq;
+    final projection = store.committedSetup()!.projection;
+    final upgraded = loadCartSetup(store, const {}, const LegacySettings(),
+        defaultAccWiring: AccWiring.followsKey);
+    expect(upgraded.toJson(),
+        original.copyWith(accWiring: AccWiring.followsKey).toJson());
+    expect(store.committedSetup()!.rev, 2);
+    expect(store.committedSetup()!.projection, projection);
+    expect(store.currentPack().seq, epoch);
+    writer.putPackState({'estimate': 'kept'});
+    store.close();
+    store = SqliteLogStore.open(path);
+    final repeated = loadCartSetup(
+        store,
+        const {
+          'battery': {'defaultWhPerMile': 85}
+        },
+        settings,
+        defaultAccWiring: AccWiring.followsKey);
+    expect(repeated.accWiring, AccWiring.followsKey);
+    expect(repeated.pack.defaultWhPerMile, 85);
+    expect(store.committedSetup()!.rev, 2);
+  });
+
+  test(
+      'an unrelated prior edit still permits ACC seeding; its values stay frozen',
+      () {
+    final original = loadCartSetup(store, const {}, settings);
+    final edited =
+        original.copyWith(pack: original.pack.copyWith(label: 'Edited'));
+    store.commitSetup(
+        SetupRequest(
+            opId: 'old',
+            kind: SetupCommitKind.edit,
+            baseRev: 1,
+            setup: edited.toJson()),
+        classifyPackSetup);
+    final seeded = loadCartSetup(
+        store,
+        const {
+          'battery': {'defaultWhPerMile': 85}
+        },
+        settings,
+        defaultAccWiring: AccWiring.followsKey);
+    expect(seeded.toJson(),
+        edited.copyWith(accWiring: AccWiring.followsKey).toJson());
+    expect(store.committedSetup()!.rev, 3);
+  });
+
+  test('a legacy wiring edit followed by a return to unknown survives restart',
+      () {
+    final original = loadCartSetup(store, const {}, settings);
+    final constant = original.copyWith(accWiring: AccWiring.constant);
+    for (final (rev, candidate) in [(1, constant), (2, original)]) {
+      store.commitSetup(
+          SetupRequest(
+              opId: 'edit$rev',
+              kind: SetupCommitKind.edit,
+              baseRev: rev,
+              setup: candidate.toJson()),
+          classifyPackSetup);
+    }
+    store.close();
+    store = SqliteLogStore.open(path);
+    final loaded = loadCartSetup(store, const {}, settings,
+        defaultAccWiring: AccWiring.followsKey);
+    expect(loaded.accWiring, AccWiring.unknown);
+    expect(store.committedSetup()!.rev, 3);
+  });
+
   test('invalid and newer stored setups remain in the file and block startup',
       () {
     loadCartSetup(store, const {}, settings);

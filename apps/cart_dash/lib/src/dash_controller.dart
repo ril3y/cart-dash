@@ -308,14 +308,18 @@ class DashController extends ChangeNotifier {
   void _watchPlug() {
     if (_switching || sourcesDisconnected) return;
     final b = _bus;
-    if (b.stale(Keys.chargerAcPresent)) return;
-    final now = b.flag(Keys.chargerAcPresent);
+    final lester = _backend.hasChargerLink;
+    final key = lester ? Keys.chargerAcPresent : Keys.batteryPlugged;
+    if (b.stale(key)) return;
+    final now = b.flag(key);
     if (now == null) return;
     final was = _pluggedSeen;
     _pluggedSeen = now;
     if (now &&
         was != true &&
-        _backend.config.charger == SourceMode.live &&
+        (lester
+            ? _backend.config.charger == SourceMode.live
+            : b[key]?.quality == SignalQuality.live) &&
         registry.isEnabled(kChargingAppId) &&
         _current != kChargingAppId) {
       open(kChargingAppId);
@@ -486,6 +490,7 @@ class DashController extends ChangeNotifier {
 
   void _attachNotices() => _noticeProducers.attach(
         bus: _bus,
+        hasChargerLink: _backend.hasChargerLink,
         liveControllerCable: _backend.config.excar == SourceMode.live &&
             _activeSetup?.controller.kind != ControllerKind.none,
         weather: weather,
@@ -722,7 +727,9 @@ class DashController extends ChangeNotifier {
   /// checks the same receipt and revision again inside the commit.
   Future<SetupApplyResult> applyCartSetup(
       SetupCommitKind kind, CartSetup candidate,
-      {required String opId, required int baseRev}) async {
+      {required String opId,
+      required int baseRev,
+      bool accWiringExplicit = false}) async {
     if (storageIssue != null) {
       return const SetupApplyResult(SetupApplyStatus.blocked,
           reason:
@@ -733,6 +740,7 @@ class DashController extends ChangeNotifier {
         kind: kind,
         baseRev: baseRev,
         setup: candidate.toJson(),
+        explicitFields: {if (accWiringExplicit) SetupChange.accWiring.name},
         calibration: setupCalibration(candidate),
         wallAt: now(),
         wallTrusted: clockCheck.confirmed);
@@ -940,6 +948,21 @@ class DashController extends ChangeNotifier {
       distance += haversineM(a.lat, a.lon, b.lat, b.lon);
     }
     return displacement < .8 * distance;
+  }
+
+  /// Motion that hides the parked setup editor. A cart without a controller
+  /// can still report travel through a fresh, real GPS observation.
+  bool get setupMoving {
+    if (_bus.moving) return true;
+    final fix = _backend.bus.latest(Keys.gpsSpeedMph);
+    if (fix == null || fix.quality != SignalQuality.live || fix.isStale) {
+      return false;
+    }
+    final age = now().difference(fix.timestamp);
+    final limit = Keys.spec(Keys.gpsSpeedMph)!.maxAge;
+    return !age.isNegative &&
+        (limit == null || age <= limit) &&
+        (fix.asDouble?.abs() ?? 0) > kMovingAboveMph;
   }
 
   void _requireStationary() {

@@ -3,6 +3,7 @@ import 'package:cart_log/cart_log.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../backend.dart';
 import '../dash_controller.dart';
 import '../format.dart';
 import '../log/session_log.dart';
@@ -11,8 +12,10 @@ import '../time/wall_clock.dart';
 
 /// Charges recorded from the simulator are listed only while the charger is
 /// simulated, real ones only while it is live.
-bool chargesSim(DashController dash) =>
-    dash.backend.config.charger == SourceMode.sim;
+bool chargesSim(DashController dash) => dash.backend.hasChargerLink
+    ? dash.backend.config.charger == SourceMode.sim
+    : (dash.backend.deviceFor(DashDeviceRole.controller)?.supported ?? false) &&
+        dash.backend.config.excar == SourceMode.sim;
 
 /// Stage tint for chart bands: deeper green as the charge goes on.
 Color stageTint(CartPalette p, String stage) {

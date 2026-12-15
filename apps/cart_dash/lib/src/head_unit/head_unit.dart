@@ -97,6 +97,9 @@ abstract class HeadUnit {
   /// Take it once (main.dart hands it to SensedLights).
   LightsInput? headlightInput() => null;
 
+  /// Default wiring declaration for an installation without an owner choice.
+  AccWiring get defaultAccWiring => AccWiring.unknown;
+
   /// Physical accessory-power input, when this platform can observe one.
   AccInput? accInput() => null;
 

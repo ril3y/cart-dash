@@ -161,6 +161,10 @@ class LeasedLogStore implements LogStore {
   CommittedSetup? committedSetup() => inner.committedSetup();
 
   @override
+  ({bool edited, Set<String> fields}) setupEditHistory() =>
+      inner.setupEditHistory();
+
+  @override
   SetupReceipt? preflightSetup(SetupRequest request) =>
       inner.preflightSetup(request);
 

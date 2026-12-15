@@ -17,8 +17,23 @@ class _SourcesSectionState extends State<_SourcesSection> {
     final current = dash.backend.config;
     final d = _draft ?? current;
     final t = context.type;
-    Widget seg<T extends Object>(String key, List<(T, String)> opts, T value,
-            void Function(T) set) =>
+    String? unavailable(DashDeviceRole role) {
+      final device = dash.backend.deviceFor(role);
+      if (device?.state == DashDeviceState.absent) return 'Not on this cart';
+      if (role == DashDeviceRole.charger &&
+          device != null &&
+          device.kind != 'lester') {
+        return 'Not in this build';
+      }
+      return null;
+    }
+
+    final controller = unavailable(DashDeviceRole.controller);
+    final charger = unavailable(DashDeviceRole.charger);
+    final relay = unavailable(DashDeviceRole.relay);
+    Widget seg<T extends Object>(
+            String key, List<(T, String)> opts, T value, void Function(T) set,
+            {bool enabled = true}) =>
         SegmentedButton<T>(
           key: Key(key),
           showSelectedIcon: false,
@@ -26,14 +41,16 @@ class _SourcesSectionState extends State<_SourcesSection> {
             for (final (v, l) in opts) ButtonSegment(value: v, label: Text(l)),
           ],
           selected: {value},
-          onSelectionChanged: (v) => setState(() => set(v.single)),
+          onSelectionChanged:
+              enabled ? (v) => setState(() => set(v.single)) : null,
         );
     final changed = d.toString() != current.toString();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _Row(
         label: 'Controller',
-        sub: 'Live = the FTDI cable on the head unit; Bridge = '
-            'tools/excar_tcp_bridge.py on ${d.bridgeHost}:${d.bridgePort}',
+        sub: controller ??
+            'Live = the FTDI cable on the head unit; Bridge = '
+                'tools/excar_tcp_bridge.py on ${d.bridgeHost}:${d.bridgePort}',
         child: seg<SourceMode>(
             'settings.excar',
             const [
@@ -43,21 +60,24 @@ class _SourcesSectionState extends State<_SourcesSection> {
               (SourceMode.live, 'Live'),
             ],
             d.excar,
-            (v) => _draft = d.copyWith(excar: v)),
+            (v) => _draft = d.copyWith(excar: v),
+            enabled: controller == null),
       ),
       _Row(
         label: 'Charger',
-        sub: 'Live = the Lester charger over Bluetooth',
+        sub: charger ?? 'Live = the Lester charger over Bluetooth',
         child: seg<SourceMode>(
             'settings.charger',
             const [(SourceMode.sim, 'Sim'), (SourceMode.live, 'Live')],
             d.charger,
-            (v) => _draft = d.copyWith(charger: v)),
+            (v) => _draft = d.copyWith(charger: v),
+            enabled: charger == null),
       ),
       _Row(
         label: 'Relay box',
-        sub: 'Accessories and the mesh radio. Live = the box on the head '
-            "unit's USB; Sim = a scripted box with six relays",
+        sub: relay ??
+            'Accessories and the mesh radio. Live = the box on the head '
+                "unit's USB; Sim = a scripted box with six relays",
         child: seg<RelayMode>(
             'settings.relay',
             const [
@@ -66,7 +86,8 @@ class _SourcesSectionState extends State<_SourcesSection> {
               (RelayMode.live, 'Live'),
             ],
             d.relay,
-            (v) => _draft = d.copyWith(relay: v)),
+            (v) => _draft = d.copyWith(relay: v),
+            enabled: relay == null),
       ),
       _Row(
         label: 'Simulator scenario',

@@ -222,7 +222,9 @@ class _ChargingPaneState extends State<ChargingPane> {
 
   @override
   Widget build(BuildContext context) {
-    if (_connection) {
+    final dash = context.dash;
+    final lester = dash.backend.hasChargerLink;
+    if (_connection && lester) {
       return ChargerConnectionView(
           onBack: () => setState(() => _connection = false));
     }
@@ -255,7 +257,39 @@ class _ChargingPaneState extends State<ChargingPane> {
     final p = context.palette;
     final t = context.type;
     final bus = context.bus;
-    final dash = context.dash;
+    if (!lester) {
+      final device = dash.backend.deviceFor(DashDeviceRole.charger);
+      final charging = _packCharging(bus);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        header,
+        HudAvoid(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (device?.state == DashDeviceState.unsupported)
+            Text('${device!.label} · Unsupported', style: t.caption),
+          Text(_packChargeLine(bus),
+              key: const Key('charging.headline'), style: t.label),
+          const SizedBox(height: 12),
+          Row(children: [
+            for (final (key, label, unit) in const [
+              (Keys.batteryCurrent, 'Pack current', 'A'),
+              (Keys.batteryVoltage, 'Pack voltage', 'V'),
+              (Keys.batteryChargeAh, 'Put in', 'Ah'),
+            ])
+              Expanded(
+                  child: _HeroFigure(
+                      label: label,
+                      value: bus.number(key),
+                      decimals: 1,
+                      unit: unit,
+                      color: p.text,
+                      stale: bus.stale(key))),
+          ]),
+        ])),
+        const SizedBox(height: 12),
+        Expanded(child: LiveChargeChart(charging: charging)),
+      ]);
+    }
     final port = ChargerCommandScope.of(context);
     final r = ChargerReadout.of(bus);
     final stage = r.stage;
@@ -560,9 +594,22 @@ class _HeroFigure extends StatelessWidget {
   }
 }
 
+bool _packCharging(BusModel bus) =>
+    !bus.stale(Keys.batteryState) && bus.text(Keys.batteryState) == 'charging';
+
+String _packChargeLine(BusModel bus) =>
+    switch (bus.stale(Keys.batteryState) ? null : bus.text(Keys.batteryState)) {
+      'charging' => 'Charging',
+      'discharging' => 'Discharging',
+      'resting' => 'Pack resting',
+      _ => 'Charge status unknown',
+    };
+
 /// The charge state in a few words (only what the stage doesn't say).
 String? chargingSubtitle(BuildContext context) =>
-    chargingSubtitleFor(context.bus);
+    context.dash.backend.hasChargerLink
+        ? chargingSubtitleFor(context.bus)
+        : _packChargeLine(context.bus);
 
 /// [chargingSubtitle] for [bus].
 String? chargingSubtitleFor(BusModel bus) {
@@ -590,24 +637,29 @@ class ChargingWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final bus = context.bus;
     final dash = context.dash;
-    final charging = ChargerReadout.of(bus).charging;
+    final lester = dash.backend.hasChargerLink;
+    final charging =
+        lester ? ChargerReadout.of(bus).charging : _packCharging(bus);
+    final ampsKey = lester ? Keys.chargerAmps : Keys.batteryCurrent;
+    final voltsKey = lester ? Keys.chargerVolts : Keys.batteryVoltage;
+    final ahKey = lester ? Keys.chargerAmpHours : Keys.batteryChargeAh;
+    final tempKey = lester ? Keys.chargerBatteryTempC : Keys.batteryTempC;
     final since = dash.trip.meter.sinceCharge.startedAt;
-    final amps = fixed(bus.number(Keys.chargerAmps), 1);
-    final volts = fixed(bus.number(Keys.chargerVolts), 1);
-    final ah = fixed(bus.number(Keys.chargerAmpHours), 1);
-    final temp = fixed(bus.number(Keys.chargerBatteryTempC));
+    final amps = fixed(bus.number(ampsKey), 1);
+    final volts = fixed(bus.number(voltsKey), 1);
+    final ah = fixed(bus.number(ahKey), 1);
+    final temp = fixed(bus.number(tempKey));
     Color? faint(String k) => bus.stale(k) ? context.palette.textFaint : null;
     return Glance(
       label: 'Charging',
       figure: chargingSubtitle(context) ?? 'Charging',
       figureKey: const Key('widget.charging.state'),
       figureStyle: context.type.numberM,
-      stale: bus.stale(Keys.chargerCharging),
+      stale: bus.stale(lester ? Keys.chargerCharging : Keys.batteryState),
       lines: [
         if (charging)
           glanceLine(context, '${amps ?? '—'} A',
-              key: const Key('widget.charging.amps'),
-              color: faint(Keys.chargerAmps))
+              key: const Key('widget.charging.amps'), color: faint(ampsKey))
         else if (dash.trip.meter.chargeSeen)
           glanceLine(context, 'Last charge ${shortDateText(since, dash.now())}',
               key: const Key('widget.charging.last')),
@@ -617,13 +669,12 @@ class ChargingWidget extends StatelessWidget {
           ? Glance.column([
               glanceLine(context, '${volts ?? '—'} V',
                   key: const Key('widget.charging.volts'),
-                  color: faint(Keys.chargerVolts)),
+                  color: faint(voltsKey)),
               glanceLine(context, '${ah ?? '—'} Ah this charge',
-                  key: const Key('widget.charging.ah'),
-                  color: faint(Keys.chargerAmpHours)),
+                  key: const Key('widget.charging.ah'), color: faint(ahKey)),
               glanceLine(context, '${temp ?? '—'} °C battery',
                   key: const Key('widget.charging.temp'),
-                  color: faint(Keys.chargerBatteryTempC)),
+                  color: faint(tempKey)),
             ])
           : null,
     );

@@ -2,6 +2,7 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../backend.dart';
 import '../bus_model.dart';
 import '../controller/change_tracker.dart';
 import '../controller/controller_store.dart';
@@ -44,6 +45,18 @@ class _ControllerPaneState extends State<ControllerPane> {
 
   @override
   Widget build(BuildContext context) {
+    final device = context.dash.backend.deviceFor(DashDeviceRole.controller);
+    if (device != null && !device.supported) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const PaneHeader(title: 'Controller'),
+        HudAvoid(
+            child: Text(
+                device.state == DashDeviceState.absent
+                    ? 'No controller set up. Settings › Cart setup.'
+                    : '${device.label} · Unsupported',
+                style: context.type.label)),
+      ]);
+    }
     final tool = _tool;
     if (tool != null) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

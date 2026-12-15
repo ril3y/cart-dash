@@ -117,6 +117,7 @@ Future<void> main() async {
       SourceConfig.fromEnvironment(_env, defaults: unit.defaultSources);
   final sources = settings.sourcesOver(fromEnv) ?? fromEnv;
   final startup = await prepareCartStartup(
+    defaultAccWiring: unit.defaultAccWiring,
     supportDirectory: getApplicationSupportDirectory,
     bundled: bundled,
     bundledProfile: bundledProfile,

@@ -4,6 +4,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../apps/charger_connection.dart' show chargerLinkStatus;
+import '../backend.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../shell/pane.dart';
@@ -39,7 +40,7 @@ class _BluetoothPageState extends State<BluetoothPage> {
     super.initState();
     final dash = context.dashRead;
     _phone = dash.phoneBluetooth?..watchPairing();
-    dash.chargerBle?.watchAdapter();
+    if (dash.backend.hasChargerLink) dash.chargerBle?.watchAdapter();
   }
 
   @override
@@ -68,14 +69,16 @@ class _BluetoothPageState extends State<BluetoothPage> {
               valueListenable: phone.state,
               builder: (context, s, _) => _phoneSection(context, phone, s),
             ),
-          const SizedBox(height: 28),
-          const SectionLabel('Charger link (BLE)'),
-          if (ble == null)
-            _charger(context, null)
-          else
-            ListenableBuilder(
-                listenable: ble,
-                builder: (context, _) => _charger(context, ble)),
+          if (context.dash.backend.hasChargerLink) ...[
+            const SizedBox(height: 28),
+            const SectionLabel('Charger link (BLE)'),
+            if (ble == null)
+              _charger(context, null)
+            else
+              ListenableBuilder(
+                  listenable: ble,
+                  builder: (context, _) => _charger(context, ble)),
+          ],
         ]),
       ),
     ]);

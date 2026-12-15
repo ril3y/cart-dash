@@ -82,6 +82,9 @@ class QfHeadUnit extends HeadUnit with AndroidSystem {
   String get id => 'qf';
 
   @override
+  AccWiring get defaultAccWiring => AccWiring.followsKey;
+
+  @override
   String get displayName {
     final platform = identity.prop('ro.qf.platform');
     return '${model.name} (QF platform${platform == null ? '' : ' $platform'})';

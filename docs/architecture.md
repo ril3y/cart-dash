@@ -135,8 +135,16 @@ a versioned `CartSetup` in the session database. The asset still supplies
 appearance, power-meter scale and map tiles. The saved setup supplies the pack
 calibration, installed devices, charger binding and EXCAR input map. An EXCAR
 with an empty input map uses the driver's vendor-default selection after
-identification. The Settings editor for changing the installed hardware is
-still planned.
+identification.
+
+Settings › Cart setup edits a draft of the installed hardware and pack.
+Apply shows the differences and commits through the setup log while parked.
+Changing a pack calibration keeps its installation history. Choose **I replaced
+the pack…** to start a new installation. That dialog offers a charger history
+sync before the change. The odometer and recorded trips carry forward.
+Export setup writes the saved portable configuration to the app's export
+folder. Import previews the differences before Apply. Pack history, the
+odometer and local installation identity stay on the head unit.
 
 ## Hardware support
 
@@ -150,6 +158,7 @@ still planned.
   readings through pack fusion. Live BMS and shunt transports are still planned.
 - The relay can be a BattleMesh box or absent. A fitted box can operate
   in live, simulated or off mode.
-- On a QF head unit with confirmed key-following wiring, `body.acc` reports the
-  unit's ACC input. The trip detector uses it when the charger and controller
+- QF defaults untouched ACC wiring to **Follows key**. Other head units default
+  to **Unknown**. An explicit choice is retained. With **Follows key** on QF,
+  `body.acc` reports the unit's ACC input. The trip detector uses it when the charger and controller
   provide no key state. Other wiring choices leave the key unpublished.

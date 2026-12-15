@@ -100,6 +100,17 @@ abstract class DashBackend {
   Future<void> dispose();
 }
 
+extension DashDeviceInventory on DashBackend {
+  /// Missing inventory is supported by older backends and fixtures.
+  DashDevice? deviceFor(DashDeviceRole role) =>
+      devices.where((device) => device.role == role).firstOrNull;
+
+  bool get hasChargerLink {
+    final charger = deviceFor(DashDeviceRole.charger);
+    return charger == null || (charger.kind == 'lester' && charger.supported);
+  }
+}
+
 /// A backend whose shutdown can be retried after an error. Every successful
 /// return from [dispose] confirms that all hardware has been released,
 /// including resources a prior attempt could not release.

@@ -4,6 +4,7 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../backend.dart';
 import '../bluetooth/add_phone_page.dart';
 import '../bluetooth/bluetooth_page.dart';
 import '../bluetooth/phone_bluetooth.dart';
@@ -19,6 +20,7 @@ import '../info_side.dart';
 import '../registry.dart';
 import '../relay/relay_box_page.dart';
 import '../settings.dart';
+import '../setup/cart_setup_page.dart';
 import '../shell/car_stage.dart' show sceneLightFor;
 import '../shell/pane.dart';
 import '../shell/top_bar_stats.dart';
@@ -67,7 +69,7 @@ class SettingsPane extends StatelessWidget {
               final app? => () => dash.open(app),
               null => () => dash.openSettings('bluetooth'),
             }),
-        'chargerlink' =>
+        'chargerlink' when dash.backend.hasChargerLink =>
           ChargerConnectionView(onBack: () => dash.openSettings('bluetooth')),
         kRelayBoxPage => RelayBoxPage(onBack: back),
         'display' => _Page(
@@ -81,10 +83,11 @@ class SettingsPane extends StatelessWidget {
           _Page(title: 'Home', onBack: back, child: const _HomeSection()),
         'media' =>
           _Page(title: 'Media', onBack: back, child: const _MediaSection()),
-        'charger' =>
+        'charger' when dash.backend.hasChargerLink =>
           _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
         'trips' =>
           _Page(title: 'Trips', onBack: back, child: const _TripsSection()),
+        'cartsetup' => CartSetupPage(onBack: back),
         'sources' => _Page(
             title: 'Data sources',
             onBack: back,
@@ -171,8 +174,9 @@ class _Root extends StatelessWidget {
           _Entry('sound', Icons.graphic_eq_rounded, 'Sound',
               value: dash.settings.soundProfile.preset,
               onOpen: () => context.dashRead.open(kSoundAppId)),
-        _Entry('charger', Icons.ev_station_rounded, 'Charger',
-            value: released ? 'Released' : null),
+        if (dash.backend.hasChargerLink)
+          _Entry('charger', Icons.ev_station_rounded, 'Charger',
+              value: released ? 'Released' : null),
         if (c.relay != RelayMode.off || dash.relayStore.binding != null)
           _Entry(kRelayBoxPage, Icons.settings_input_component_rounded,
               'Relay box',
@@ -183,6 +187,10 @@ class _Root extends StatelessWidget {
                   : null),
         _Entry('trips', Icons.route_rounded, 'Trips',
             value: 'Kept past ${tripKeepLabel(dash.settings.tripKeepMeters)}'),
+        _Entry('cartsetup', Icons.build_outlined, 'Cart setup',
+            value: dash.activeSetup == null
+                ? 'Unavailable'
+                : cartSetupSummary(dash.activeSetup!)),
         _Entry('sources', Icons.sensors_rounded, 'Data sources',
             value: c.excar == c.charger
                 ? _mode(c.excar)

@@ -194,6 +194,10 @@ abstract interface class LogStore {
   /// The committed setup, or null before the first commit.
   CommittedSetup? committedSetup();
 
+  /// Owner edits across revisions, including a field explicitly set to its
+  /// old value. Initialization and automatic platform defaults are excluded.
+  ({bool edited, Set<String> fields}) setupEditHistory();
+
   /// Checks op identity and the base revision before a caller checkpoints.
   /// A matching prior operation returns its receipt; a new operation returns
   /// null. The commit repeats these checks inside its write transaction.
@@ -571,6 +575,10 @@ class MemoryLogStore implements LogStore {
   /// for it.
   @override
   CommittedSetup? committedSetup() => null;
+
+  @override
+  ({bool edited, Set<String> fields}) setupEditHistory() =>
+      (edited: false, fields: <String>{});
 
   @override
   SetupReceipt? preflightSetup(SetupRequest request) =>
