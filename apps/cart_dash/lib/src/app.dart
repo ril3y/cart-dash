@@ -52,20 +52,29 @@ class DashApp extends StatelessWidget {
                 };
                 final pack = controller.settings.themePack;
                 final palette = pack.palette(night: night);
-                final shell = BusScope(
-                  model: controller.bus,
-                  child: CartTheme(
-                      palette: palette,
-                      pack: pack,
-                      child: const DimLayer(child: ShellScaffold())),
-                );
+                const shell = ShellScaffold();
                 return MaterialApp(
                   title: 'Cart Dash',
                   debugShowCheckedModeBanner: false,
                   theme: cartMaterialTheme(palette),
+                  // The dim layer wraps the navigator, not just the home
+                  // route: a dialog (on the root navigator) is then under
+                  // the idle timer's touch listener and the saver's shield
+                  // like everything else, and sees the dash's theme.
+                  builder: (context, navigator) => BusScope(
+                    model: controller.bus,
+                    child: CartTheme(
+                        palette: palette,
+                        pack: pack,
+                        // Material: the saver's text (above the
+                        // navigator now) needs a text baseline.
+                        child: Material(
+                            type: MaterialType.transparency,
+                            child: DimLayer(child: navigator!))),
+                  ),
                   home: Material(
                     type: MaterialType.transparency,
-                    child: frame ? HeadUnitFrame(child: shell) : shell,
+                    child: frame ? const HeadUnitFrame(child: shell) : shell,
                   ),
                 );
               },
