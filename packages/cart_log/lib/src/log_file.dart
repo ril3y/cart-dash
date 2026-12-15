@@ -53,6 +53,7 @@ const _required = [
   'setup_log',
   'pack_state',
   'cart_state',
+  'pending_summaries',
 ];
 
 enum LogOrigin {

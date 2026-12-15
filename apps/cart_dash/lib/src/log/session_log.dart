@@ -78,15 +78,16 @@ class SessionLog extends ChangeNotifier {
       bool invertPackCurrent = false,
       bool Function()? clockConfirmed})
       : _now = clock ?? DateTime.now,
-        legacy = LegacyPackMap(invertPackCurrent: invertPackCurrent) {
+        legacy = LegacyPackMap(invertPackCurrent: invertPackCurrent),
+        writer = LeasedLogStore(store) {
     tripAnalyzer = TripAnalyzer(legacy: legacy);
-    recorder = Recorder(store,
+    recorder = Recorder(writer,
         // Charges record whether the dash's clock was confirmed while they
         // ran: device history is matched only to those.
         detectors: detectors ??
             [
-              ChargeDetector(store, clockConfirmed: clockConfirmed),
-              TripDetector(store)
+              ChargeDetector(writer, clockConfirmed: clockConfirmed),
+              TripDetector(writer)
             ],
         analyzers: [ChargeAnalyzer(legacy: legacy), tripAnalyzer],
         clock: _now,
@@ -106,6 +107,11 @@ class SessionLog extends ChangeNotifier {
   final LegacyPackMap legacy;
 
   final LogStore store;
+
+  /// What this log's recorder, detectors and history reader write
+  /// through: one lease, ended by a setup commit that starts a pack epoch
+  /// or projection (after which they write nothing and a new log is made).
+  final LeasedLogStore writer;
   final DateTime Function() _now;
   late final Recorder recorder;
   late final StreamSubscription<RecorderChange> _sub;
@@ -149,7 +155,7 @@ class SessionLog extends ChangeNotifier {
     _historySources = List.of(sources);
     if (sources.isEmpty) return;
     final sync = _history =
-        HistorySync(store, _historySources, log: (m) => debugPrint(m));
+        HistorySync(writer, _historySources, log: (m) => debugPrint(m));
     _historySub = sync.changes.listen((_) {
       if (!_disposed) notifyListeners();
     });
@@ -453,13 +459,22 @@ class SessionLog extends ChangeNotifier {
     }
   }
 
+  /// Writes what the recorder holds now. Call it in the same synchronous
+  /// step as a setup commit: its samples belong to the lease the commit
+  /// ends.
+  void flushForSetupCommit() => recorder.flushForCommit();
+
+  /// Stops this log's writers. [closeStore]: false when a new log takes
+  /// over the same store (a setup commit), so only the last owner closes
+  /// the file.
   @override
-  void dispose() {
+  void dispose({bool closeStore = true}) {
     _disposed = true;
     _stopHistory();
     _lifecycle?.dispose();
     unawaited(_sub.cancel());
     recorder.dispose();
+    if (closeStore) store.close();
     super.dispose();
   }
 }

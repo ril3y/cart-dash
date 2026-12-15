@@ -5,6 +5,7 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 import 'history.dart';
 import 'model.dart';
 import 'pack_epoch.dart';
+import 'setup_commit.dart';
 
 /// Where samples, sessions and metrics live. Synchronous: SQLite through
 /// FFI is synchronous, writes are a few rows every few seconds, and a
@@ -48,10 +49,19 @@ abstract interface class LogStore {
   Map<String, List<SamplePoint>> samples(
       Iterable<String> keys, DateTime from, DateTime to);
 
-  /// Replaces the session's metrics.
+  /// Replaces the session's metrics, and takes it off [pendingSummaries].
   void putMetrics(int session, Map<String, double> metrics,
       {required int version});
   Map<String, double> metrics(int session);
+
+  /// Sessions closed (by a detector, or by a setup commit) and not yet
+  /// summarized, oldest first. Queued in the transaction that closes the
+  /// session, so a crash or an ended lease loses none.
+  List<int> pendingSummaries();
+
+  /// Takes [session] off [pendingSummaries] without metrics (no analyzer
+  /// for its type).
+  void dropPendingSummary(int session);
 
   String? historyCursor(HistoryScope scope);
   int historyIgnored(HistoryScope scope);
@@ -89,6 +99,30 @@ abstract interface class LogStore {
   /// Returns whether it wrote. Never starts a new epoch.
   bool fillPackCalibration(Map<String, Object?> calibration);
 
+  /// A new lease for a set of writers (a session log, its detectors,
+  /// recorder and history reader). Every earlier lease ends.
+  LogLease lease();
+
+  /// Runs [write] in one transaction with a check that [lease] is still
+  /// current; throws [StaleLease] (writing nothing) when it is not.
+  T writeUnder<T>(LogLease lease, T Function() write);
+
+  /// The committed setup, or null before the first commit.
+  CommittedSetup? committedSetup();
+
+  /// Commits a setup change, with its pack epoch and carried state, in one
+  /// transaction (see [SetupRequest], [SetupEffect]). Idempotent per op id.
+  SetupReceipt commitSetup(SetupRequest request, SetupClassifier classify);
+
+  /// Saved state of the current projection generation (estimate, trip
+  /// since charge, learned Wh/mi ...), by name.
+  Map<String, String?> packState();
+  void putPackState(Map<String, String?> values);
+
+  /// Cart-wide saved state (odometer, lifetime totals).
+  Map<String, String?> cartState();
+  void putCartState(Map<String, String?> values);
+
   void close();
 }
 
@@ -118,7 +152,19 @@ class MemoryLogStore implements LogStore {
   }
 
   @override
-  void updateSession(SessionRecord s) => _sessions[s.id!] = s;
+  void updateSession(SessionRecord s) {
+    final was = _sessions[s.id!];
+    if (was != null && was.isOpen && !s.isOpen) _pending.add(s.id!);
+    _sessions[s.id!] = s;
+  }
+
+  final _pending = <int>{};
+
+  @override
+  List<int> pendingSummaries() => List.of(_pending);
+
+  @override
+  void dropPendingSummary(int session) => _pending.remove(session);
 
   @override
   SessionRecord closeWithOutcome(SessionRecord closed, DateTime outcomeAt,
@@ -147,6 +193,7 @@ class MemoryLogStore implements LogStore {
         r.sessionId == id ? r.classified(HistoryDisposition.unresolved) : r);
     _outcomes.removeWhere((_, owner) => owner == id);
     _metrics.remove(id);
+    _pending.remove(id);
   }
 
   @override
@@ -198,8 +245,10 @@ class MemoryLogStore implements LogStore {
 
   @override
   void putMetrics(int session, Map<String, double> metrics,
-          {required int version}) =>
-      _metrics[session] = Map.of(metrics);
+      {required int version}) {
+    _metrics[session] = Map.of(metrics);
+    _pending.remove(session);
+  }
 
   @override
   Map<String, double> metrics(int session) => Map.of(_metrics[session] ?? {});
@@ -351,6 +400,41 @@ class MemoryLogStore implements LogStore {
         _epochs.last.copyWith(calibration: Map.unmodifiable(calibration));
     return true;
   }
+
+  int _leaseGen = 0;
+
+  @override
+  LogLease lease() => LogLease(++_leaseGen, currentPack().seq, null);
+
+  @override
+  T writeUnder<T>(LogLease lease, T Function() write) {
+    if (lease.gen != _leaseGen) throw StaleLease(lease, _leaseGen);
+    return write();
+  }
+
+  /// A log in memory keeps no setup: changes that need the log file wait
+  /// for it.
+  @override
+  CommittedSetup? committedSetup() => null;
+
+  @override
+  SetupReceipt commitSetup(SetupRequest request, SetupClassifier classify) =>
+      throw const SetupBlocked('the log file is not available');
+
+  final _packState = <String, String?>{};
+  final _cartState = <String, String?>{};
+
+  @override
+  Map<String, String?> packState() => Map.of(_packState);
+
+  @override
+  void putPackState(Map<String, String?> values) => _packState.addAll(values);
+
+  @override
+  Map<String, String?> cartState() => Map.of(_cartState);
+
+  @override
+  void putCartState(Map<String, String?> values) => _cartState.addAll(values);
 
   @override
   void close() {}

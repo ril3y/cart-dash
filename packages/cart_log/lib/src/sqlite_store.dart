@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:sqlite3/sqlite3.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
@@ -6,6 +7,7 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 import 'history.dart';
 import 'model.dart';
 import 'pack_epoch.dart';
+import 'setup_commit.dart';
 import 'store.dart';
 
 /// [LogStore] on SQLite (package:sqlite3, synchronous FFI).
@@ -51,6 +53,11 @@ class SqliteLogStore implements LogStore {
 
   /// 5: the separate log file (cart_log2.db): pack epochs, sample
   /// segments, owned replay claims, setup log and saved state.
+  ///
+  /// Release rule: schema 5 is unreleased while the pack identity work is
+  /// on its feature branch (no build with it has been installed on a head
+  /// unit). Until the first such install it may still change in place;
+  /// from then on, any change takes a new version with a migration.
   static const schemaVersion = 5;
 
   final DateTime Function() _clock;
@@ -303,7 +310,7 @@ class SqliteLogStore implements LogStore {
       CREATE TABLE IF NOT EXISTS setup_log(
         rev INTEGER PRIMARY KEY AUTOINCREMENT,
         op_id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
-        request_sha TEXT NOT NULL, base_rev INTEGER NOT NULL,
+        request TEXT NOT NULL, base_rev INTEGER NOT NULL,
         setup TEXT NOT NULL, changes TEXT NOT NULL,
         epoch_seq INTEGER NOT NULL REFERENCES pack_epochs(seq),
         projection TEXT NOT NULL, wall_us INTEGER)''');
@@ -317,6 +324,12 @@ class SqliteLogStore implements LogStore {
     _db.execute('''
       CREATE TABLE IF NOT EXISTS cart_state(
         name TEXT PRIMARY KEY, value TEXT, saved_us INTEGER)''');
+    // Closed sessions waiting for their summary.
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS pending_summaries(
+        session INTEGER PRIMARY KEY
+          REFERENCES sessions(id) ON DELETE CASCADE,
+        queued_us INTEGER NOT NULL)''');
     _db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('origin', ?)",
         [fresh ? 'fresh' : 'migrated']);
   }
@@ -344,7 +357,7 @@ class SqliteLogStore implements LogStore {
     if (rows.isEmpty || _closed) return;
     // Resolve ids before the transaction (an insert may be needed).
     final ids = {for (final r in rows) r.key: _signal(r.key)};
-    _segmentWrite('BEGIN', () {
+    _tx(() {
       final st = _db.prepare('INSERT INTO samples(t, signal, value, text, '
           'segment) VALUES(?, ?, ?, ?, ?)');
       try {
@@ -382,17 +395,42 @@ class SqliteLogStore implements LogStore {
     }
   }
 
-  T _segmentWrite<T>(String begin, T Function() body) {
+  int _txDepth = 0;
+
+  /// [body] in a write transaction (BEGIN IMMEDIATE), or a savepoint
+  /// inside one already open, so a lease check and the write it guards
+  /// commit together. On any failure the run's segment state is put back
+  /// (a segment begun in it was rolled back too: its id is never reused),
+  /// the transaction or savepoint is rolled back if SQLite has not ended
+  /// it already, and the original error is rethrown.
+  T _tx<T>(T Function() body) {
     final kept = _segmentState;
-    _db.execute(begin);
+    final outer = _db.autocommit;
+    final savepoint = 'w${_txDepth++}';
     try {
-      final result = body();
-      _db.execute('COMMIT');
-      return result;
-    } on Object {
-      _segmentState = kept;
-      _rollback();
-      rethrow;
+      _db.execute(outer ? 'BEGIN IMMEDIATE' : 'SAVEPOINT $savepoint');
+      try {
+        final result = body();
+        _db.execute(outer ? 'COMMIT' : 'RELEASE $savepoint');
+        return result;
+      } on Object {
+        _segmentState = kept;
+        // A signal id inserted in it is gone too: never reuse the cache.
+        _signalIds.clear();
+        if (outer) {
+          _rollback();
+        } else if (!_db.autocommit) {
+          try {
+            _db.execute('ROLLBACK TO $savepoint');
+            _db.execute('RELEASE $savepoint');
+          } on SqliteException {
+            // Ended meanwhile: the original error is the one to report.
+          }
+        }
+        rethrow;
+      }
+    } finally {
+      _txDepth--;
     }
   }
 
@@ -416,8 +454,7 @@ class SqliteLogStore implements LogStore {
       ];
 
   @override
-  SessionRecord insertSession(SessionRecord s) =>
-      _segmentWrite('BEGIN IMMEDIATE', () {
+  SessionRecord insertSession(SessionRecord s) => _tx(() {
         final segment = _writeSegment();
         _db.execute(
             'INSERT INTO sessions(type, sim, source, started_at, start_known, '
@@ -431,51 +468,69 @@ class SqliteLogStore implements LogStore {
   @override
   void updateSession(SessionRecord s) {
     if (_closed) return;
-    _db.execute(
-        'UPDATE sessions SET type = ?, sim = ?, source = ?, started_at = ?, '
-        'start_known = ?, last_seen_at = ?, ended_at = ?, end_reason = ?, '
-        'start_soc = ?, outcome_us = ?, end_soc = ?, clock_ok = ? '
-        'WHERE id = ?',
-        [..._cols(s), s.id]);
+    _tx(() {
+      // Closing it now: it waits for its summary in the same transaction.
+      if (!s.isOpen &&
+          _db.select(
+              'SELECT 1 FROM sessions WHERE id = ? AND ended_at IS '
+              'NULL',
+              [s.id]).isNotEmpty) {
+        _db.execute(
+            'INSERT OR IGNORE INTO pending_summaries(session, queued_us) '
+            'VALUES(?, ?)',
+            [s.id, _clock().microsecondsSinceEpoch]);
+      }
+      _db.execute(
+          'UPDATE sessions SET type = ?, sim = ?, source = ?, started_at = ?, '
+          'start_known = ?, last_seen_at = ?, ended_at = ?, end_reason = ?, '
+          'start_soc = ?, outcome_us = ?, end_soc = ?, clock_ok = ? '
+          'WHERE id = ?',
+          [..._cols(s), s.id]);
+    });
   }
 
   @override
-  SessionRecord closeWithOutcome(SessionRecord closed, DateTime outcomeAt,
-      {double? endSoc}) {
-    _db.execute('BEGIN IMMEDIATE');
-    try {
-      // Owned by the installation and binding the session was recorded on.
-      final own = closed.sim
-          ? (install: 0, binding: 0)
-          : epochOfSession(closed.id!).owner;
-      final key = [
-        own.install,
-        own.binding,
-        closed.sim ? 1 : 0,
-        outcomeAt.microsecondsSinceEpoch
+  List<int> pendingSummaries() => [
+        for (final r in _db.select(
+            'SELECT session FROM pending_summaries ORDER BY queued_us, session'))
+          r['session'] as int
       ];
-      _db.execute(
-          'INSERT OR IGNORE INTO charge_claims '
-          '(install, binding, sim, outcome_us, session) '
-          'VALUES (?, ?, ?, ?, ?)',
-          [...key, closed.id]);
-      final owner = _db
-          .select(
-              'SELECT session FROM charge_claims WHERE install = ? AND '
-              'binding = ? AND sim = ? AND outcome_us = ?',
-              key)
-          .single['session'];
-      final result = owner == closed.id
-          ? closed.copyWith(outcomeAt: outcomeAt, endSoc: endSoc)
-          : closed.copyWith(endReason: EndReasons.stopped);
-      updateSession(result);
-      _db.execute('COMMIT');
-      return result;
-    } on Object {
-      _rollback();
-      rethrow;
-    }
-  }
+
+  @override
+  void dropPendingSummary(int session) => _tx(() => _db
+      .execute('DELETE FROM pending_summaries WHERE session = ?', [session]));
+
+  @override
+  SessionRecord closeWithOutcome(SessionRecord closed, DateTime outcomeAt,
+          {double? endSoc}) =>
+      _tx(() {
+        // Owned by the installation and binding the session was recorded on.
+        final own = closed.sim
+            ? (install: 0, binding: 0)
+            : epochOfSession(closed.id!).owner;
+        final key = [
+          own.install,
+          own.binding,
+          closed.sim ? 1 : 0,
+          outcomeAt.microsecondsSinceEpoch
+        ];
+        _db.execute(
+            'INSERT OR IGNORE INTO charge_claims '
+            '(install, binding, sim, outcome_us, session) '
+            'VALUES (?, ?, ?, ?, ?)',
+            [...key, closed.id]);
+        final owner = _db
+            .select(
+                'SELECT session FROM charge_claims WHERE install = ? AND '
+                'binding = ? AND sim = ? AND outcome_us = ?',
+                key)
+            .single['session'];
+        final result = owner == closed.id
+            ? closed.copyWith(outcomeAt: outcomeAt, endSoc: endSoc)
+            : closed.copyWith(endReason: EndReasons.stopped);
+        updateSession(result);
+        return result;
+      });
 
   @override
   void deleteSession(int id) {
@@ -565,22 +620,18 @@ class SqliteLogStore implements LogStore {
 
   @override
   void putMetrics(int session, Map<String, double> metrics,
-      {required int version}) {
-    _db.execute('BEGIN');
-    try {
-      _db.execute('DELETE FROM metrics WHERE session = ?', [session]);
-      final st = _db.prepare('INSERT INTO metrics(session, name, value, '
-          'version) VALUES(?, ?, ?, ?)');
-      for (final e in metrics.entries) {
-        if (e.value.isFinite) st.execute([session, e.key, e.value, version]);
-      }
-      st.dispose();
-      _db.execute('COMMIT');
-    } on Object {
-      _rollback();
-      rethrow;
-    }
-  }
+          {required int version}) =>
+      _tx(() {
+        _db.execute(
+            'DELETE FROM pending_summaries WHERE session = ?', [session]);
+        _db.execute('DELETE FROM metrics WHERE session = ?', [session]);
+        final st = _db.prepare('INSERT INTO metrics(session, name, value, '
+            'version) VALUES(?, ?, ?, ?)');
+        for (final e in metrics.entries) {
+          if (e.value.isFinite) st.execute([session, e.key, e.value, version]);
+        }
+        st.dispose();
+      });
 
   @override
   Map<String, double> metrics(int session) => {
@@ -724,17 +775,7 @@ class SqliteLogStore implements LogStore {
         ]);
   }
 
-  T _historyWrite<T>(T Function() action) {
-    _db.execute('BEGIN IMMEDIATE');
-    try {
-      final result = action();
-      _db.execute('COMMIT');
-      return result;
-    } on Object {
-      _rollback();
-      rethrow;
-    }
-  }
+  T _historyWrite<T>(T Function() action) => _tx(action);
 
   @override
   bool applyHistoryBatch(HistoryScope scope, String? expectedCursor,
@@ -903,6 +944,240 @@ class SqliteLogStore implements LogStore {
     return _db.updatedRows == 1;
   }
 
+  // ---- leases --------------------------------------------------------
+
+  int _leaseGen() =>
+      int.tryParse(_db
+              .select("SELECT value FROM meta WHERE key = 'lease_gen'")
+              .firstOrNull?['value'] as String? ??
+          '') ??
+      0;
+
+  void _bumpLease() => _db.execute(
+      "INSERT INTO meta(key, value) VALUES('lease_gen', ?) "
+      'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      ['${_leaseGen() + 1}']);
+
+  @override
+  LogLease lease() => _tx(() {
+        _bumpLease();
+        return LogLease(
+            _leaseGen(), currentPack().seq, committedSetup()?.projection);
+      });
+
+  @override
+  T writeUnder<T>(LogLease lease, T Function() write) => _tx(() {
+        final now = _leaseGen();
+        if (now != lease.gen) throw StaleLease(lease, now);
+        return write();
+      });
+
+  // ---- setup ---------------------------------------------------------
+
+  @override
+  CommittedSetup? committedSetup() {
+    final r = _db
+        .select('SELECT rev, setup, projection, epoch_seq FROM setup_log '
+            'ORDER BY rev DESC LIMIT 1')
+        .firstOrNull;
+    if (r == null) return null;
+    return CommittedSetup(
+        r['rev'] as int,
+        jsonDecode(r['setup'] as String) as Map<String, Object?>,
+        r['projection'] as String,
+        r['epoch_seq'] as int);
+  }
+
+  static final _random = math.Random.secure();
+
+  static String _token() => [
+        for (var i = 0; i < 16; i++)
+          _random.nextInt(256).toRadixString(16).padLeft(2, '0')
+      ].join();
+
+  @override
+  SetupReceipt commitSetup(SetupRequest request, SetupClassifier classify) =>
+      _tx(() {
+        final request0 = request.canonical;
+        final done = _db.select(
+            'SELECT rev, request, epoch_seq, projection, changes FROM '
+            'setup_log WHERE op_id = ?',
+            [request.opId]).firstOrNull;
+        if (done != null) {
+          if (done['request'] != request0) throw OpIdReused(request.opId);
+          return SetupReceipt(
+              rev: done['rev'] as int,
+              epochSeq: done['epoch_seq'] as int,
+              projection: done['projection'] as String,
+              changes: [
+                for (final c in jsonDecode(done['changes'] as String) as List)
+                  c as String
+              ],
+              replayed: true);
+        }
+        final committed = committedSetup();
+        final currentRev = committed?.rev ?? 0;
+        if (request.baseRev != currentRev) {
+          throw SetupConflict(request.baseRev, currentRev);
+        }
+        final initial = request.kind == SetupCommitKind.initialize;
+        if (initial != (committed == null)) {
+          throw SetupBlocked(initial
+              ? 'a setup is already recorded: edit it'
+              : 'record the setup the log runs with first');
+        }
+        final effect = classify(request.kind, committed?.setup, request.setup);
+        final replace = request.kind == SetupCommitKind.replacePack;
+        // The first commit records the setup the log already ran with.
+        final newEpoch = replace || (!initial && effect.startsEpoch);
+        final ends = replace || effect.recalibrates || effect.signChanged;
+        if (newEpoch && _openLive(SessionTypes.charge) != null) {
+          throw const SetupBlocked(
+              'a charge is being recorded: finish or stop it first');
+        }
+        if (newEpoch && ends) {
+          final trip = _openLive(SessionTypes.trip);
+          if (trip != null) {
+            updateSession(trip.copyWith(
+                endedAt: trip.lastSeenAt, endReason: EndReasons.setupChanged));
+          }
+        }
+        final before = currentPack();
+        var epoch = before;
+        if (newEpoch) {
+          final maxOf = _db
+              .select('SELECT MAX(install) AS i, MAX(binding) AS b FROM '
+                  'pack_epochs')
+              .first;
+          final seq = (_db
+                      .select('SELECT seq FROM sqlite_sequence WHERE name = '
+                          "'pack_epochs'")
+                      .firstOrNull?['seq'] as int? ??
+                  before.seq) +
+              1;
+          final rebind = replace || effect.rebinds;
+          _db.execute(
+              'INSERT INTO pack_epochs(seq, install, rev, binding, history_key, '
+              'calibration, reason, wall_us, wall_trusted) '
+              'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+              [
+                seq,
+                replace ? (maxOf['i'] as int) + 1 : before.install,
+                replace
+                    ? 0
+                    : effect.recalibrates
+                        ? before.rev + 1
+                        : before.rev,
+                rebind ? (maxOf['b'] as int) + 1 : before.binding,
+                rebind ? '$mainPack#$seq' : before.historyKey,
+                encodeJsonOrNull(request.calibration ?? before.calibration),
+                (replace
+                        ? PackEpochReason.replaced
+                        : effect.recalibrates
+                            ? PackEpochReason.calibrated
+                            : PackEpochReason.chargerRebound)
+                    .name,
+                request.wallAt?.microsecondsSinceEpoch,
+                request.wallTrusted ? 1 : 0,
+              ]);
+          epoch = currentPack();
+        } else if (request.calibration != null) {
+          fillPackCalibration(request.calibration!);
+        }
+        final previous = committed?.projection;
+        final projection = previous == null || newEpoch || effect.reprojects
+            ? _token()
+            : previous;
+        if (previous != null &&
+            projection != previous &&
+            effect.carry.isNotEmpty) {
+          final names = effect.carry.toList();
+          _db.execute(
+              'INSERT OR REPLACE INTO pack_state(gen, name, value, saved_us) '
+              'SELECT ?, name, value, saved_us FROM pack_state WHERE gen = ? '
+              'AND name IN (${List.filled(names.length, '?').join(', ')})',
+              [projection, previous, ...names]);
+        }
+        _db.execute(
+            'INSERT INTO setup_log(op_id, kind, request, base_rev, setup, '
+            'changes, epoch_seq, projection, wall_us) '
+            'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              request.opId,
+              request.kind.name,
+              request0,
+              request.baseRev,
+              jsonEncode(request.setup),
+              jsonEncode(effect.changes),
+              epoch.seq,
+              projection,
+              request.wallAt?.microsecondsSinceEpoch,
+            ]);
+        final rev = _db.lastInsertRowId;
+        if (newEpoch) {
+          _db.execute('UPDATE pack_epochs SET setup_rev = ? WHERE seq = ?',
+              [rev, epoch.seq]);
+        }
+        // Every writer from before an epoch or projection change is done.
+        if (newEpoch || projection != previous) _bumpLease();
+        return SetupReceipt(
+            rev: rev,
+            epochSeq: epoch.seq,
+            projection: projection,
+            changes: effect.changes);
+      });
+
+  SessionRecord? _openLive(String type) {
+    final r = _db.select(
+        'SELECT * FROM sessions WHERE type = ? AND sim = 0 AND ended_at IS '
+        'NULL ORDER BY id DESC LIMIT 1',
+        [type]).firstOrNull;
+    return r == null ? null : _row(r);
+  }
+
+  // ---- saved state ---------------------------------------------------
+
+  @override
+  Map<String, String?> packState() {
+    final gen = committedSetup()?.projection;
+    if (gen == null) return const {};
+    return {
+      for (final r in _db
+          .select('SELECT name, value FROM pack_state WHERE gen = ?', [gen]))
+        r['name'] as String: r['value'] as String?
+    };
+  }
+
+  @override
+  void putPackState(Map<String, String?> values) => _tx(() {
+        final gen = committedSetup()?.projection;
+        if (gen == null) {
+          throw const SetupBlocked('no setup committed yet');
+        }
+        for (final e in values.entries) {
+          _db.execute(
+              'INSERT OR REPLACE INTO pack_state(gen, name, value, saved_us) '
+              'VALUES(?, ?, ?, ?)',
+              [gen, e.key, e.value, _clock().microsecondsSinceEpoch]);
+        }
+      });
+
+  @override
+  Map<String, String?> cartState() => {
+        for (final r in _db.select('SELECT name, value FROM cart_state'))
+          r['name'] as String: r['value'] as String?
+      };
+
+  @override
+  void putCartState(Map<String, String?> values) => _tx(() {
+        for (final e in values.entries) {
+          _db.execute(
+              'INSERT OR REPLACE INTO cart_state(name, value, saved_us) '
+              'VALUES(?, ?, ?)',
+              [e.key, e.value, _clock().microsecondsSinceEpoch]);
+        }
+      });
+
   /// Where the log came from ('migrated' or 'fresh').
   String? get origin => _db
       .select("SELECT value FROM meta WHERE key = 'origin'")
@@ -911,12 +1186,20 @@ class SqliteLogStore implements LogStore {
   int? _segment;
   int? _lastWriteUs;
 
+  /// The epoch and lease generation [_segment] was begun under: a segment
+  /// belongs to one epoch and one set of writers.
+  int? _segmentEpoch;
+  int? _segmentGen;
+
   /// The run's segment and last write time, kept back by a write and put
   /// back if its transaction rolls back.
-  (int?, int?) get _segmentState => (_segment, _lastWriteUs);
-  set _segmentState((int?, int?) v) {
+  (int?, int?, int?, int?) get _segmentState =>
+      (_segment, _lastWriteUs, _segmentEpoch, _segmentGen);
+  set _segmentState((int?, int?, int?, int?) v) {
     _segment = v.$1;
     _lastWriteUs = v.$2;
+    _segmentEpoch = v.$3;
+    _segmentGen = v.$4;
   }
 
   /// How far the dash clock may step back between writes before it counts
@@ -934,6 +1217,10 @@ class SqliteLogStore implements LogStore {
     _lastWriteUs = now;
     final current = _segment;
     if (current == null) return _startSegment('start');
+    // Read from the file each time: another handle may have committed an
+    // epoch or taken a lease since.
+    if (_segmentEpoch != currentPack().seq) return _startSegment('epoch');
+    if (_segmentGen != _leaseGen()) return _startSegment('writer');
     if (last != null && now < last - clockBackTolerance.inMicroseconds) {
       return _startSegment('clock_back');
     }
@@ -941,9 +1228,12 @@ class SqliteLogStore implements LogStore {
   }
 
   int _startSegment(String reason) {
+    final epoch = currentPack().seq;
     _db.execute(
         'INSERT INTO segments(epoch_seq, reason, started_us) VALUES(?, ?, ?)',
-        [currentPack().seq, reason, _clock().microsecondsSinceEpoch]);
+        [epoch, reason, _clock().microsecondsSinceEpoch]);
+    _segmentEpoch = epoch;
+    _segmentGen = _leaseGen();
     return _segment = _db.lastInsertRowId;
   }
 

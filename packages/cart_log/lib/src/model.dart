@@ -57,6 +57,11 @@ abstract final class EndReasons {
   /// charger plugged in). A key-powered controller just goes quiet at key
   /// off, which ends the trip as [lost] once it cannot be a blip.
   static const keyOff = 'key_off';
+
+  /// A trip ended by a pack or calibration change committed while it was
+  /// open (no trip spans two calibrations); the next movement starts a
+  /// new one.
+  static const setupChanged = 'setup_changed';
 }
 
 /// A time span of one type (a charge, a trip) with its summary

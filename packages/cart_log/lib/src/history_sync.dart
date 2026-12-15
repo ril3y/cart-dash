@@ -4,6 +4,7 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'history.dart';
 import 'model.dart';
+import 'setup_commit.dart';
 import 'store.dart';
 
 /// Most recent completed sync and failed read for one device history.
@@ -56,6 +57,21 @@ class HistorySync {
   final _changes = StreamController<void>.broadcast();
   final _pendingOpen = <HistoryScope, int>{};
   bool _disposed = false;
+
+  /// Its lease ended (a setup commit, or a newer reader took over): it
+  /// reads and writes nothing more, for good.
+  bool get retired => _retired;
+  bool _retired = false;
+
+  bool _retireOn(Object e) {
+    if (e is! StaleLease) return false;
+    if (!_retired) {
+      _retired = true;
+      log?.call('history: retired ($e)');
+    }
+    return true;
+  }
+
   DateTime? _lastTick;
 
   final _status = <HistoryScope, HistorySyncStatus>{};
@@ -82,7 +98,7 @@ class HistorySync {
       store.historyGaps(simulated: simulated);
 
   Future<void> tick(DateTime now) async {
-    if (_disposed) return;
+    if (_disposed || _retired) return;
     final previousTick = _lastTick;
     _lastTick = now;
     if (previousTick != null && now.isBefore(previousTick)) {
@@ -145,13 +161,14 @@ class HistorySync {
         }
       }
     } on Object catch (error) {
-      log?.call('history reconciliation: $error');
+      if (!_retireOn(error)) log?.call('history reconciliation: $error');
     }
   }
 
   bool _current(HistoryScope origin, _Connection connection) {
     final source = connection.source;
     return !_disposed &&
+        !_retired &&
         identical(_connections[origin], connection) &&
         source.ready &&
         source.device == origin.device &&
@@ -201,6 +218,7 @@ class HistorySync {
         }
       }
     } on Object catch (error) {
+      if (_retireOn(error)) return;
       if (_current(origin, connection)) {
         final delay = Duration(seconds: 5 * (1 << connection.failures));
         connection.retryAt = _lastTick!.add(delay);
