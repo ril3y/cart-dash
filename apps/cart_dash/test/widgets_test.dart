@@ -874,8 +874,8 @@ void main() {
     });
 
     testWidgets(
-        'done phase: AC on, charger 100 %, pack 96 % -> Charge complete',
-        (tester) async {
+        'done: AC on, the charge outcome complete -> Charge complete; '
+        "the charger's own 100 % is never shown", (tester) async {
       final b = FakeBackend(values: {
         ...parked(),
         Keys.chargerCharging: false,
@@ -887,11 +887,13 @@ void main() {
       });
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
+      // Idle and plugged in, no outcome: not "complete" on a percentage.
+      expect(text(tester, 'charging.headline'), 'Plugged in');
+      b.put({Keys.batteryChargeOutcome: 'complete'});
+      await tick(tester);
       expect(text(tester, 'charging.headline'), 'Charge complete');
-      // One SOC: the charger's 100, the first figure (full screen: no
-      // status bar).
-      expect(figureText(tester, 'charging.soc'), '100 %');
-      expect(screenTexts(tester).where((t) => t.contains('96')), isEmpty);
+      expect(figureText(tester, 'charging.soc'), '96 %');
+      expect(screenTexts(tester).where((t) => t.contains('100')), isEmpty);
       c.dispose();
     });
 
@@ -902,10 +904,145 @@ void main() {
           await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
       expect(text(tester, 'charging.headline'), 'Equalizing');
       expect(figureText(tester, 'charging.soc'), '98 %');
-      b.put({Keys.chargerStage: 'bulk', Keys.chargerSocPct: 41});
+      b.put({Keys.chargerStage: 'bulk', Keys.packSocPct: 41.0});
       await tick(tester);
       expect(text(tester, 'charging.headline'), 'Bulk stage');
       expect(figureText(tester, 'charging.soc'), '41 %');
+      c.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe): a stale charging, bulk and AC '
+        'reading is not shown as the current stage', (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.chargerCharging: true,
+        Keys.chargerStage: 'bulk',
+        Keys.chargerAcPresent: true,
+      }, stale: {
+        Keys.chargerCharging,
+        Keys.chargerStage,
+        Keys.chargerAcPresent
+      });
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
+      expect(text(tester, 'charging.headline'),
+          startsWith('No charger status since '));
+      expect(find.text('Bulk stage'), findsNothing);
+      expect(chargingSubtitleFor(c.bus), 'Status unknown');
+      final r = ChargerReadout.of(c.bus);
+      expect((r.statusKnown, r.charging, r.plugged, r.stage),
+          (false, false, false, null));
+      // Fresh again: the stage is back.
+      b.put({
+        Keys.chargerCharging: true,
+        Keys.chargerStage: 'bulk',
+        Keys.chargerAcPresent: true,
+      });
+      await tick(tester);
+      expect(text(tester, 'charging.headline'), 'Bulk stage');
+      c.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14: no charger status at all is unknown, not '
+        '"AC unplugged"', (tester) async {
+      final b = FakeBackend(
+          values: parked()
+            ..remove(Keys.chargerCharging)
+            ..remove(Keys.chargerAcPresent)
+            ..remove(Keys.chargerStage));
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
+      expect(text(tester, 'charging.headline'), 'Charger status unknown');
+      expect(chargingSubtitleFor(c.bus), 'Status unknown');
+      c.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14: known idle with a stale plug reading: '
+        '"Not charging"; charging with a stale stage: "Charging"',
+        (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.chargerCharging: false,
+        Keys.chargerAcPresent: false,
+      }, stale: {
+        Keys.chargerAcPresent
+      });
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
+      expect(text(tester, 'charging.headline'), 'Not charging');
+      expect(chargingSubtitleFor(c.bus), 'Not charging');
+      b
+        ..put({Keys.chargerCharging: true, Keys.chargerAcPresent: true})
+        ..put({Keys.chargerStage: 'bulk'}, stale: {Keys.chargerStage});
+      await tick(tester);
+      expect(text(tester, 'charging.headline'), 'Charging');
+      c.dispose();
+    });
+
+    String? why(WidgetTester tester, String key) =>
+        tester.widget<HoldToConfirmButton>(find.byKey(Key(key))).disabledReason;
+
+    testWidgets(
+        'review 2026-12-14 round 2 (Codex probe): a stale outcome, or one '
+        'from before an unplug and replug, is not "Charge complete"',
+        (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.chargerCharging: false,
+        Keys.chargerAcPresent: true,
+        Keys.batteryChargeOutcome: 'complete',
+      }, stale: {
+        Keys.batteryChargeOutcome
+      });
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
+      expect(text(tester, 'charging.headline'), 'Plugged in');
+      expect(chargingSubtitleFor(c.bus), 'Plugged in');
+      // Fresh: complete.
+      b.put({Keys.batteryChargeOutcome: 'complete'});
+      await tick(tester);
+      expect(text(tester, 'charging.headline'), 'Charge complete');
+      expect(chargingSubtitleFor(c.bus), 'Charge complete');
+      // Unplugged, then plugged in again: that outcome was for before.
+      b.put({Keys.chargerAcPresent: false},
+          at: kNow.add(const Duration(minutes: 1)));
+      await tick(tester);
+      expect(text(tester, 'charging.headline'), 'AC unplugged');
+      b.put({Keys.chargerAcPresent: true},
+          at: kNow.add(const Duration(minutes: 2)));
+      await tick(tester);
+      expect(text(tester, 'charging.headline'), 'Plugged in');
+      expect(chargingSubtitleFor(c.bus), 'Plugged in');
+      c.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14 round 2 (Codex probe): unplugged before the next '
+        'status poll: not a stage; Stop stays available until they agree',
+        (tester) async {
+      final b = FakeBackend(values: {
+        ...parked(),
+        Keys.chargerCharging: true,
+        Keys.chargerStage: 'bulk',
+        Keys.chargerAcPresent: true,
+      });
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.charging'));
+      expect(text(tester, 'charging.headline'), 'Bulk stage');
+      b.put({Keys.chargerAcPresent: false});
+      await tick(tester);
+      expect(text(tester, 'charging.headline'), 'AC unplugged');
+      expect(chargingSubtitleFor(c.bus), 'AC unplugged');
+      expect(why(tester, 'charging.stop'), isNot('not charging'));
+      expect(why(tester, 'charging.start'), 'not plugged in');
+      // The status poll agrees.
+      b.put({Keys.chargerCharging: false, Keys.chargerStage: 'idle'});
+      await tick(tester);
+      expect(text(tester, 'charging.headline'), 'AC unplugged');
+      expect(why(tester, 'charging.stop'), 'not charging');
       c.dispose();
     });
 

@@ -155,7 +155,7 @@ final rigs = [
         adapters: [
           bmsDev,
           shuntDev,
-          const ChargerPackAdapter(),
+          LesterPackAdapter(),
           ControllerPackAdapter()
         ],
         clock: now)
@@ -208,8 +208,9 @@ final rigs = [
               : (t < chargeStart ? 50.2 : 50.6);
 
       // The BMS's SOC: coulomb counted (it knows its own efficiency) and
-      // pinned at 100 once the charge has tapered, like the Lester's
-      // equalize and the dash's taper rule.
+      // pinned at 100 once the charge has tapered, like a charger that
+      // completes and the dash's taper rule. (The Lester finishes in its
+      // finish stage, then goes idle with AC still there.)
       bmsSoc += amps * (amps > 0 ? .85 : 1) / 3600 / pack.ahPerPct;
       bmsSoc = math.min(bmsSoc, charging && cs < 155 * 60 ? 99 : 100);
       if (charging && cs >= 155 * 60) bmsSoc = 100;
@@ -257,7 +258,7 @@ final rigs = [
                   ? 'bulk'
                   : cs < 150 * 60
                       ? 'absorb'
-                      : 'equalize');
+                      : 'finish');
         } else {
           lester(Keys.chargerStage, 'idle');
           lester(Keys.chargerMinutesCharging, null);

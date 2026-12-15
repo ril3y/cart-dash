@@ -2,9 +2,11 @@
 // width, ~608 px beside the stage), and the recorder running from the
 // DashController.
 import 'package:cart_core/cart_core.dart';
+import 'package:cart_dash/src/apps/charge_views.dart';
 import 'package:cart_dash/src/apps/charging_app.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/log/session_log.dart';
+import 'package:cart_log/cart_log.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'helpers.dart';
 
 void main() {
+  setUp(() => kChargeHistoryImport = true);
+  tearDown(() => kChargeHistoryImport = false);
+
   testWidgets(
       'full screen (focus, stopped): the figures beside the live chart; beside the '
       'stage (focus off) the pane is about 608 px and the chart fills it',
@@ -339,6 +344,144 @@ void main() {
     c.dispose();
   });
 
+  testWidgets(
+      'history: a large undated batch keeps its order (newest first), and a '
+      'gap in the charger log is shown below it', (tester) async {
+    final src = _FakeHistory([for (var n = 101; n <= 160; n++) _undated(n)],
+        coverage: HistoryCoverage.gap);
+    final b = FakeBackend(
+        values: parked(), config: const SourceConfig(charger: SourceMode.live))
+      ..historySources = [src];
+    final c = controllerFor(b,
+        app: 'builtin.charging',
+        sessionLog: SessionLog.memory(clock: () => kNow));
+    await pumpDash(tester, c);
+    await c.sessionLog.tickHistory(); // baseline
+    src.ready = false;
+    await c.sessionLog.tickHistory();
+    src.ready = true;
+    await c.sessionLog.tickHistory();
+    expect(c.sessionLog.pastCharges(), hasLength(60));
+    expect(c.sessionLog.historyGaps(), hasLength(1));
+    await tester.tap(find.byKey(const Key('charging.view.history')));
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      expect(
+          tester
+              .widget<Text>(find.byKey(Key('charging.history.$i.title')))
+              .data,
+          'Time unknown · charge #${160 - i}');
+    }
+    await tester.dragUntilVisible(
+        find.byKey(const Key('charging.history.60.gap')),
+        find.byKey(const Key('charging.history')),
+        const Offset(0, -300));
+    expect(
+        tester
+            .widget<Text>(find.byKey(const Key('charging.history.59.title')))
+            .data,
+        'Time unknown · charge #101');
+    c.dispose();
+  });
+
+  test('a charger record adds its outcome where the dash did not see the end',
+      () {
+    SessionRecord s(String? end) => SessionRecord(
+        id: 1,
+        type: SessionTypes.charge,
+        sim: false,
+        startedAt: kNow,
+        lastSeenAt: kNow,
+        endedAt: kNow,
+        endReason: end);
+    StoredCharge rec(HistoryDisposition d, String outcome) => StoredCharge(
+        scope: (device: 'lester:SN1', pack: mainPack, simulated: false),
+        charge: PastCharge(
+            device: 'lester:SN1', recordId: 'e0-1', order: 1, outcome: outcome),
+        importedAt: kNow,
+        coverage: HistoryCoverage.contiguous,
+        disposition: d,
+        sessionId: 1);
+    expect(deviceNote(s(EndReasons.lost), null), '');
+    expect(
+        deviceNote(
+            s(EndReasons.lost), rec(HistoryDisposition.linked, 'complete')),
+        ' · charger says complete');
+    expect(
+        deviceNote(s(EndReasons.stopped),
+            rec(HistoryDisposition.linked, 'interrupted')),
+        ' · charger says interrupted');
+    expect(
+        deviceNote(
+            s(EndReasons.complete), rec(HistoryDisposition.linked, 'complete')),
+        '',
+        reason: 'the dash saw the end itself');
+    expect(
+        deviceNote(
+            s(EndReasons.complete), rec(HistoryDisposition.partial, 'fault')),
+        ' · charger says fault');
+  });
+
+  testWidgets(
+      'history: charges the charger recorded while the dash was off are '
+      'listed, labelled, without a detail page', (tester) async {
+    final src = _FakeHistory([
+      PastCharge(
+          device: 'lester:SN1',
+          recordId: 'e0-196',
+          order: 196,
+          outcome: 'complete',
+          endedAt: kNow.subtract(const Duration(days: 2)),
+          time: HistoryTime.device,
+          duration: const Duration(minutes: 300),
+          ampHours: 48.5,
+          ah: HistoryAh.measured,
+          endVolts: 58.8),
+      const PastCharge(
+          device: 'lester:SN1',
+          recordId: 'e0-197',
+          order: 197,
+          outcome: 'interrupted',
+          duration: Duration(minutes: 40),
+          ampHours: 6.2,
+          ah: HistoryAh.derived,
+          endVolts: 54.1),
+    ]);
+    final b = FakeBackend(
+        values: parked(), config: const SourceConfig(charger: SourceMode.live))
+      ..historySources = [src];
+    final c = controllerFor(b,
+        app: 'builtin.charging',
+        sessionLog: SessionLog.memory(clock: () => kNow));
+    await pumpDash(tester, c);
+    await c.sessionLog.tickHistory(); // baseline
+    await c.sessionLog.tickHistory(); // nothing new on the same connection
+    expect(c.sessionLog.pastCharges(), isEmpty);
+    src.ready = false;
+    await c.sessionLog.tickHistory();
+    src.ready = true; // reconnected: reads what it recorded meanwhile
+    await c.sessionLog.tickHistory();
+    expect(c.sessionLog.pastCharges(), hasLength(2));
+    await tester.tap(find.byKey(const Key('charging.view.history')));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    // Newest first: the undated one (placed when the dash learned of it).
+    expect(find.text('Time unknown · charge #197'), findsOneWidget);
+    expect(find.text('40 m · interrupted · from charger history, unmatched'),
+        findsOneWidget,
+        reason: 'undated: cannot be matched to a dash charge');
+    expect(find.text('~6.2 Ah'), findsOneWidget, reason: 'derived Ah');
+    expect(find.text('5 h 00 m · complete · from charger history'),
+        findsOneWidget);
+    expect(find.text('48.5 Ah'), findsOneWidget);
+    expect(find.text('ended 58.8 V'), findsOneWidget);
+    // No curve to open.
+    await tester.tap(find.byKey(const Key('charging.history.0')));
+    await tester.pump();
+    expect(find.byKey(const Key('charging.detail')), findsNothing);
+    c.dispose();
+  });
+
   testWidgets('history is empty until a charge is recorded', (tester) async {
     final b = FakeBackend(values: parked());
     final c = controllerFor(b, app: 'builtin.charging');
@@ -373,4 +516,41 @@ void main() {
     expect(c.sessionLog.charges(sim: true), hasLength(1));
     c.dispose();
   });
+}
+
+/// A device history: a baseline first, then [records] on later reads.
+PastCharge _undated(int n) => PastCharge(
+    device: 'lester:SN1',
+    recordId: 'e0-$n',
+    order: n,
+    outcome: 'complete',
+    duration: const Duration(minutes: 30));
+
+class _FakeHistory implements ChargeHistorySource {
+  _FakeHistory(this.records, {this.coverage = HistoryCoverage.contiguous});
+  final List<PastCharge> records;
+  final HistoryCoverage coverage;
+
+  @override
+  bool ready = true;
+  @override
+  String? get device => 'lester:SN1';
+  @override
+  String get pack => mainPack;
+  @override
+  bool get simulated => false;
+  @override
+  int revision = 0;
+
+  @override
+  Future<HistoryBatch> read(String? cursor, {int max = 50}) async => cursor ==
+          null
+      ? const HistoryBatch(
+          records: [], nextCursor: 'c0', coverage: HistoryCoverage.baseline)
+      : cursor == 'c0'
+          ? HistoryBatch(records: records, nextCursor: 'c1', coverage: coverage)
+          : const HistoryBatch(
+              records: [],
+              nextCursor: 'c1',
+              coverage: HistoryCoverage.contiguous);
 }

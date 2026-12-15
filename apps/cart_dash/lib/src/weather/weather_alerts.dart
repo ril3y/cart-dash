@@ -1,5 +1,14 @@
 import 'package:flutter/foundation.dart';
 
+/// One alert check: what was found, and whether every part of the check
+/// answered ([complete] false: some alerts may be missing).
+@immutable
+class AlertFetch {
+  const AlertFetch(this.alerts, {this.complete = true});
+  final List<WeatherAlert> alerts;
+  final bool complete;
+}
+
 /// Official weather alerts (NWS) and how Cart Dash raises them. Pure logic:
 /// the level mapping, active/expired, announce-once and where an alert may
 /// show (never a modal while moving) are all functions the tests call

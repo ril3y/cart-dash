@@ -7,6 +7,7 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/charge_views.dart';
 import 'package:cart_dash/src/apps/settings_app.dart' show SettingsPane;
 import 'package:cart_dash/src/apps/trips_app.dart';
+import 'package:cart_dash/src/trip/trip_meter.dart';
 import 'package:cart_log/cart_log.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
@@ -60,6 +61,74 @@ void main() {
     final volts =
         tester.widget<TimeSeriesChart>(find.byKey(const Key('trips.chart')));
     expect([for (final l in volts.lines) l.unit], ['V', 'A']);
+    c.dispose();
+  });
+
+  testWidgets(
+      'energy measured over only part of the miles: said, with the share; '
+      'not shown when complete', (tester) async {
+    var c = controllerFor(FakeBackend(values: cruising()),
+        app: 'builtin.trip', trip: sampleTrip(), sessionLog: sampleTripLog());
+    await pumpDash(tester, c);
+    expect(find.byKey(const Key('trip.metered.drive')), findsNothing);
+    c.dispose();
+
+    final j = sampleTrip().toJson();
+    // This drive: 5.48 km, of which 2.74 with pack data (a new-format
+    // save: no distance of unknown coverage).
+    (j['total']! as Map)
+      ..['meteredKm'] = 11.74
+      ..['unknownKm'] = 0.0;
+    ((j['drive']! as Map)['base'] as Map)
+      ..['meteredKm'] = 9.0
+      ..['unknownKm'] = 0.0;
+    ((j['sinceCharge']! as Map)['base'] as Map)
+      ..['meteredKm'] = 0.0
+      ..['unknownKm'] = 0.0;
+    final partial = TripMeter.fromJson(sampleTrip().config, j);
+    c = controllerFor(FakeBackend(values: cruising()),
+        app: 'builtin.trip', trip: partial, sessionLog: sampleTripLog());
+    await pumpDash(tester, c);
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    expect(
+        tester.widget<Text>(find.byKey(const Key('trip.metered.drive'))).data,
+        '1.7 of 3.4 mi');
+    expect(find.text('Energy measured'), findsOneWidget);
+    c.dispose();
+
+    // Mixed: 5 mi from an older build, then 1 metered + 1 unmetered mi.
+    final legacy = sampleTrip().toJson();
+    for (final t in [
+      legacy['total']! as Map,
+      (legacy['drive']! as Map)['base'] as Map,
+      (legacy['sinceCharge']! as Map)['base'] as Map,
+    ]) {
+      t
+        ..remove('meteredKm')
+        ..remove('meteredWh')
+        ..remove('unknownKm');
+    }
+    final mixed = TripMeter.fromJson(sampleTrip().config, legacy);
+    var at = kNow.add(const Duration(minutes: 1));
+    for (final pack in [true, false]) {
+      for (var i = 0; i <= 360; i++) {
+        mixed.add(TripSample(
+            at: at,
+            speedMph: 10,
+            packVolts: pack ? 50 : null,
+            packAmps: pack ? 30 : null,
+            charging: false,
+            pluggedIn: false));
+        at = at.add(const Duration(milliseconds: 1000));
+      }
+    }
+    c = controllerFor(FakeBackend(values: cruising()),
+        app: 'builtin.trip', trip: mixed, sessionLog: sampleTripLog());
+    await pumpDash(tester, c);
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    expect(
+        tester.widget<Text>(find.byKey(const Key('trip.metered.drive'))).data,
+        '1.0 of 2.0 mi (+3.4 older)');
     c.dispose();
   });
 

@@ -26,6 +26,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:location_source/location_source.dart' show simLoop;
 import 'package:media_source/media_source.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -369,8 +370,10 @@ void main() {
             id: 'sca', ends: kWxNow.add(const Duration(hours: 20))),
         wxAlert('Special Weather Statement', id: 'sps'),
       ]);
+      // Alerts for where the bus says the cart is (the sim loop).
+      final (lat, lon) = simLoop()[4];
       final w = fakeWeather(clock: () => kWxNow, primary: provider)
-        ..setFix(kKeyWest.lat, kKeyWest.lon);
+        ..setFix(lat, lon);
       await w.tick();
       final c = controllerFor(FakeBackend(values: parked()),
           weather: w, clock: () => kWxNow);
@@ -428,6 +431,28 @@ void main() {
       p.handleRecorder(RecorderChange(events: [SessionOpened(open)]));
       expect(center.notices.first.title, 'Charging started');
       expect(center.notices.first.body, 'From 41%');
+      // A BMS with no charger or terminal-outcome channel stops delivering
+      // current. Follow the real detector result through the notice producer.
+      final detector = ChargeDetector(MemoryLogStore());
+      void observe(String state, int seconds) {
+        final at = kNow.add(Duration(seconds: seconds));
+        final signal = Signal(
+            key: Keys.batteryState,
+            value: state,
+            quality: SignalQuality.live,
+            timestamp: at,
+            source: 'bms');
+        final events =
+            detector.update((k) => k == Keys.batteryState ? signal : null, at);
+        p.handleRecorder(RecorderChange(events: events));
+      }
+
+      observe('charging', 0);
+      observe('resting', 30);
+      observe('resting', 46);
+      expect(center.notices.first.title, 'Charging stopped');
+      expect(
+          center.notices.where((n) => n.title == 'Charge complete'), isEmpty);
       final done = rec(SessionTypes.charge, reason: EndReasons.complete);
       log.store
           .putMetrics(done.id!, {ChargeMetrics.ahCharger: 26.3}, version: 1);
@@ -442,6 +467,20 @@ void main() {
         SessionClosed(rec(SessionTypes.charge, reason: EndReasons.lost))
       ]));
       expect(center.notices.first.title, 'Charger link lost');
+      for (final (reason, title, severity) in [
+        (
+          EndReasons.interrupted,
+          'Charge interrupted',
+          NoticeSeverity.attention
+        ),
+        (EndReasons.fault, 'Charger fault', NoticeSeverity.attention),
+        (EndReasons.stopped, 'Charging stopped', NoticeSeverity.info),
+      ]) {
+        final charge = rec(SessionTypes.charge, reason: reason);
+        p.handleRecorder(RecorderChange(events: [SessionClosed(charge)]));
+        expect((center.notices.first.title, center.notices.first.severity),
+            (title, severity));
+      }
       final trip = rec(SessionTypes.trip, reason: EndReasons.keyOff);
       log.store.putMetrics(
           trip.id!, {TripMetrics.distanceM: 5471.8, TripMetrics.whPerMi: 139.2},

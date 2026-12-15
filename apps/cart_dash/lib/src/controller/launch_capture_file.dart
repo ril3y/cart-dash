@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -58,6 +59,30 @@ class LaunchCaptureFile implements LaunchCaptureSink {
 
   /// The running capture's file (null: none).
   File? current;
+
+  /// Every record of a running capture, as it is taken (the pedal test
+  /// panel's live feed). Read only, like the capture itself.
+  Stream<Map<String, Object?>> get records => _records.stream;
+  final _records = StreamController<Map<String, Object?>>.broadcast();
+
+  /// Asks for a capture, as `touch launch_capture.on` does.
+  void request() {
+    try {
+      flag.writeAsStringSync('');
+    } on Object catch (e) {
+      debugPrint('launch capture: could not request ($e)');
+    }
+  }
+
+  /// Asks the running capture to end, as `touch launch_capture.stop` does.
+  void requestStop() {
+    try {
+      stopFlag.writeAsStringSync('');
+    } on Object catch (e) {
+      debugPrint('launch capture: could not request a stop ($e)');
+    }
+  }
+
   Duration? _startedAt;
 
   @override
@@ -114,6 +139,7 @@ class LaunchCaptureFile implements LaunchCaptureSink {
       stopReason = 'file unwritable';
       return false;
     }
+    _records.add(record);
     final line = '${jsonEncode(record)}\n';
     _pending.write(line);
     _pendingRecords++;

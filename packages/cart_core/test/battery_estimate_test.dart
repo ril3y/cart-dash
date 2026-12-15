@@ -34,25 +34,31 @@ void main() {
 
   /// Starts an estimator over a fresh bus at 2026-10-27 08:00.
   void begin(FakeAsync a,
-      {MemoryStore? store, PackModel pack = owner, PackAdapter? device}) {
+      {MemoryStore? store,
+      PackModel pack = owner,
+      PackAdapter? device,
+      bool lester = true}) {
     async = a;
     now = a.getClock(DateTime(2026, 10, 27, 8)).now;
     bus = VehicleBus();
     writer = bus.claimWriter();
     // The devices' keys reach the estimate through the pack model, as on
     // the cart.
-    PackFusion(
-            bus: bus,
-            writer: writer,
-            adapters: [
-              if (device != null) device,
-              const ChargerPackAdapter(),
-              ControllerPackAdapter()
-            ],
-            clock: now)
+    final adapters = [
+      if (device != null) device,
+      if (lester) LesterPackAdapter(),
+      ControllerPackAdapter()
+    ];
+    PackFusion(bus: bus, writer: writer, adapters: adapters, clock: now)
         .start();
     est = BatteryEstimator(
-        bus: bus, writer: writer, pack: pack, store: store, clock: now);
+        bus: bus,
+        writer: writer,
+        pack: pack,
+        store: store,
+        clock: now,
+        phaseCapable:
+            adapters.any((a) => a.supports.contains(PackField.phase)));
     unawaited(est.start());
     a.flushMicrotasks();
   }
@@ -78,6 +84,19 @@ void main() {
     step(const Duration(seconds: 11));
     expect(bus.value(Keys.batteryState), 'charging');
     return est.soc;
+  }
+
+  /// The Lester's status poll: the same stage, charging and AC again, at
+  /// a new time (the charger sends its status every few seconds).
+  void poll() {
+    for (final k in [
+      Keys.chargerStage,
+      Keys.chargerCharging,
+      Keys.chargerAcPresent
+    ]) {
+      final v = bus.latest(k)?.value;
+      if (v != null) put(k, v);
+    }
   }
 
   /// The estimate itself (the bus has it rounded, every 5 s).
@@ -156,25 +175,180 @@ void main() {
       step();
       expect(soc(), 99);
       put(Keys.chargerStage, 'finish');
+      put(Keys.chargerVolts, 61.5);
       step();
       expect(soc(), 99, reason: 'finish is still charging on the Lester');
+      // A post-charge stage name is not completion: no outcome yet.
       put(Keys.chargerStage, 'equalize');
       step();
+      expect(soc(), 99);
+      put(Keys.chargerStage, 'finish');
+      // Its status every few seconds through 25 min of finish.
+      for (var i = 0; i < 250; i++) {
+        put(Keys.chargerVolts, i.isEven ? 61.5 : 56.5);
+        poll();
+        step(const Duration(seconds: 6));
+      }
+      put(Keys.chargerStage, 'idle');
+      put(Keys.chargerCharging, false);
+      put(Keys.chargerAmps, 0.0);
+      step(const Duration(seconds: 20));
+      expect(bus.value(Keys.batteryChargeOutcome), 'complete');
       expect(soc(), 100);
       expect(bus.value(Keys.batterySocAnchor), 'full');
       expect(bus.number(Keys.batteryAhSinceFull), 0);
     });
   });
 
-  test("the charger's own 100 % while plugged in is full", () {
+  test("the charger's 100 % during a charge is not full (Lester, 2026-12-14)",
+      () {
     fakeAsync((a) {
       begin(a);
-      put(Keys.packSocPct, 70);
-      put(Keys.chargerAcPresent, true);
+      seedBdi(82);
+      // Plugged in at 82 %: the Lester says 100 % from the start, in bulk.
       put(Keys.chargerSocPct, 100);
-      step();
+      put(Keys.chargerStage, 'bulk');
+      startCharge();
+      put(Keys.chargerAmpHours, 1.1);
+      step(const Duration(seconds: 6));
+      expect(soc(), closeTo(82.85, .1), reason: 'counted, not the charger 100');
+      expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+      expect(bus.number(Keys.batterySocPct), lessThan(90));
+    });
+  });
+
+  /// A Lester charge on this plug-in: bulk, then [finish] in finish with
+  /// pulses up to [peak] V, then idle and not charging, still plugged in.
+  void lesterCharge(
+      {Duration finish = const Duration(minutes: 45), double peak = 61.5}) {
+    put(Keys.chargerSocPct, 100);
+    put(Keys.chargerStage, 'bulk');
+    put(Keys.chargerVolts, 52.0);
+    startCharge();
+    put(Keys.chargerStage, 'absorb');
+    put(Keys.chargerVolts, 57.0);
+    step();
+    put(Keys.chargerStage, 'finish');
+    step();
+    final pulses = finish.inMinutes;
+    for (var i = 0; i < pulses; i++) {
+      put(Keys.chargerVolts, i.isEven ? peak : 56.5);
+      poll();
+      put(Keys.chargerAmps, i.isEven ? 8.0 : 0.0);
+      step(const Duration(minutes: 1));
+    }
+    put(Keys.chargerStage, 'idle');
+    put(Keys.chargerCharging, false);
+    put(Keys.chargerAmps, 0.0);
+    step(const Duration(seconds: 20));
+  }
+
+  test('a Lester charge that finished (45 min of finish pulses) is full', () {
+    fakeAsync((a) {
+      begin(a);
+      seedBdi(70);
+      lesterCharge();
       expect(soc(), 100);
       expect(bus.value(Keys.batterySocAnchor), 'full');
+      expect(bus.number(Keys.batteryAhSinceFull), 0);
+    });
+  });
+
+  test('a short finish (stopped after 5 min) keeps the counted estimate', () {
+    fakeAsync((a) {
+      begin(a);
+      seedBdi(70);
+      lesterCharge(finish: const Duration(minutes: 5));
+      expect(soc(), lessThan(100));
+      expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+    });
+  });
+
+  test('a finish that never reached absorption voltage is not full', () {
+    fakeAsync((a) {
+      begin(a);
+      seedBdi(70);
+      lesterCharge(peak: 54.0);
+      expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+    });
+  });
+
+  test('a pause in finish (not idle) is not full, then finishing is', () {
+    fakeAsync((a) {
+      begin(a);
+      seedBdi(70);
+      put(Keys.chargerStage, 'bulk');
+      startCharge();
+      put(Keys.chargerStage, 'finish');
+      step();
+      for (var i = 0; i < 30; i++) {
+        put(Keys.chargerVolts, i.isEven ? 61.5 : 56.5);
+        poll();
+        step(const Duration(minutes: 1));
+      }
+      // Charging stops for a while, the stage still finish.
+      put(Keys.chargerCharging, false);
+      put(Keys.chargerAmps, 0.0);
+      step(const Duration(seconds: 20));
+      expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+      final ahSince = bus.number(Keys.batteryAhSinceFull);
+      expect(ahSince, greaterThan(0));
+      // It goes on, then ends properly.
+      put(Keys.chargerCharging, true);
+      put(Keys.chargerAmps, 8.0);
+      step(const Duration(seconds: 11));
+      put(Keys.chargerStage, 'idle');
+      put(Keys.chargerCharging, false);
+      put(Keys.chargerAmps, 0.0);
+      step(const Duration(seconds: 20));
+      expect(bus.value(Keys.batterySocAnchor), 'full');
+    });
+  });
+
+  test('stage before charging (one frame early), stopped in bulk: not full',
+      () {
+    fakeAsync((a) {
+      begin(a);
+      seedBdi(70);
+      // AC, the charger's 100 and bulk arrive and are fused first...
+      put(Keys.chargerAcPresent, true);
+      put(Keys.chargerSocPct, 100);
+      put(Keys.chargerStage, 'bulk');
+      step();
+      // ...then the current starts, and later stops, AC still present.
+      startCharge();
+      put(Keys.chargerCharging, false);
+      put(Keys.chargerAmps, 0.0);
+      step(const Duration(seconds: 20));
+      expect(soc(), lessThan(75));
+      expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+    });
+  });
+
+  test('a charge stopped in bulk is not full, whatever the charger says', () {
+    fakeAsync((a) {
+      begin(a);
+      seedBdi(70);
+      put(Keys.chargerSocPct, 100);
+      put(Keys.chargerStage, 'bulk');
+      startCharge();
+      put(Keys.chargerCharging, false);
+      put(Keys.chargerAmps, 0.0);
+      step(const Duration(seconds: 20));
+      expect(soc(), lessThan(75));
+      expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+    });
+  });
+
+  test("plugged in idle at the charger's 100 %, no charge seen: not full", () {
+    fakeAsync((a) {
+      begin(a);
+      seedBdi(70);
+      put(Keys.chargerAcPresent, true);
+      put(Keys.chargerSocPct, 100);
+      step(const Duration(seconds: 6));
+      expect(soc(), 70);
+      expect(bus.value(Keys.batterySocAnchor), isNot('full'));
     });
   });
 
@@ -191,6 +365,292 @@ void main() {
   });
 
   group('no device names', () {
+    /// A charger that is not a Lester: it pushes neutral phases and an
+    /// outcome, and its own stage names mean nothing here.
+    PushedPackAdapter genericCharger() =>
+        PushedPackAdapter(PackRole.charger, supports: const {
+          PackField.voltage,
+          PackField.current,
+          PackField.charging,
+          PackField.plugged,
+          PackField.phase,
+          PackField.outcome,
+        });
+
+    void pushCharge(PushedPackAdapter c,
+            {required double volts,
+            required double amps,
+            required ChargePhase phase,
+            String? stage,
+            ChargeOutcome? outcome,
+            DateTime? outcomeAt}) =>
+        c.push(PackReading(
+            at: now(),
+            source: 'charger.other',
+            voltage: volts,
+            current: amps,
+            charging: amps > 0,
+            plugged: true,
+            stage: stage,
+            phase: phase,
+            outcome: outcome,
+            outcomeAt: outcomeAt));
+
+    test('any charger: complete after reaching absorption voltage is full', () {
+      fakeAsync((a) {
+        final c = genericCharger();
+        begin(a, device: c);
+        seedBdi(60);
+        for (var i = 0; i < 30; i++) {
+          pushCharge(c,
+              volts: 52 + i * .2,
+              amps: 15,
+              phase: ChargePhase.charging,
+              stage: 'CC');
+          step(const Duration(seconds: 1));
+        }
+        pushCharge(c,
+            volts: 58.2, amps: 3, phase: ChargePhase.topping, stage: 'CV');
+        step(const Duration(seconds: 2));
+        expect(bus.value(Keys.batteryState), 'charging');
+        expect(soc(), lessThan(100));
+        final ended = now();
+        pushCharge(c,
+            volts: 54,
+            amps: 0,
+            phase: ChargePhase.idle,
+            stage: 'done',
+            outcome: ChargeOutcome.complete,
+            outcomeAt: ended);
+        step();
+        expect(soc(), 100);
+        expect(bus.value(Keys.batterySocAnchor), 'full');
+      });
+    });
+
+    test('any charger: complete without the voltage to show it is not full',
+        () {
+      fakeAsync((a) {
+        final c = genericCharger();
+        begin(a, device: c);
+        seedBdi(60);
+        for (var i = 0; i < 20; i++) {
+          pushCharge(c, volts: 52, amps: 15, phase: ChargePhase.charging);
+          step(const Duration(seconds: 1));
+        }
+        pushCharge(c,
+            volts: 52,
+            amps: 0,
+            phase: ChargePhase.idle,
+            outcome: ChargeOutcome.complete,
+            outcomeAt: now());
+        step();
+        expect(soc(), lessThan(100));
+        expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+      });
+    });
+
+    test('a voltage spike in the main charge is not absorption', () {
+      fakeAsync((a) {
+        final c = genericCharger();
+        begin(a, device: c);
+        seedBdi(60);
+        pushCharge(c, volts: 59.5, amps: 15, phase: ChargePhase.charging);
+        step(const Duration(seconds: 12));
+        for (var i = 0; i < 20; i++) {
+          pushCharge(c, volts: 53, amps: 4, phase: ChargePhase.topping);
+          step(const Duration(seconds: 1));
+        }
+        pushCharge(c,
+            volts: 53,
+            amps: 0,
+            phase: ChargePhase.idle,
+            outcome: ChargeOutcome.complete,
+            outcomeAt: now());
+        step();
+        expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+      });
+    });
+
+    test('absorption long before the end does not count', () {
+      fakeAsync((a) {
+        final c = genericCharger();
+        begin(a, device: c);
+        seedBdi(60);
+        for (var i = 0; i < 20; i++) {
+          pushCharge(c, volts: 58.5, amps: 10, phase: ChargePhase.topping);
+          step(const Duration(seconds: 1));
+        }
+        // 40 min more, the voltage well down (a charger that lost it).
+        for (var i = 0; i < 40 * 6; i++) {
+          pushCharge(c, volts: 54, amps: 6, phase: ChargePhase.topping);
+          step(const Duration(seconds: 10));
+        }
+        pushCharge(c,
+            volts: 54,
+            amps: 0,
+            phase: ChargePhase.idle,
+            outcome: ChargeOutcome.complete,
+            outcomeAt: now());
+        step();
+        expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+      });
+    });
+
+    test('a steady absorption plateau to the end counts (no voltage events)',
+        () {
+      fakeAsync((a) {
+        final c = genericCharger();
+        begin(a, device: c);
+        seedBdi(60);
+        for (var i = 0; i < 40 * 6; i++) {
+          pushCharge(c, volts: 58.5, amps: 6, phase: ChargePhase.topping);
+          step(const Duration(seconds: 10));
+        }
+        pushCharge(c,
+            volts: 58.5,
+            amps: 0,
+            phase: ChargePhase.idle,
+            outcome: ChargeOutcome.complete,
+            outcomeAt: now());
+        step();
+        expect(bus.value(Keys.batterySocAnchor), 'full');
+      });
+    });
+
+    test('a silent sensor whose last value matched the plateau does not', () {
+      fakeAsync((a) {
+        final c = genericCharger();
+        begin(a, device: c);
+        seedBdi(60);
+        for (var i = 0; i < 20; i++) {
+          pushCharge(c, volts: 58.5, amps: 6, phase: ChargePhase.topping);
+          step(const Duration(seconds: 1));
+        }
+        // The voltage reading stops at 58.5 V (its time with it); the
+        // charge goes on 40 min with phases only.
+        final voltsAt = now();
+        for (var i = 0; i < 40 * 6; i++) {
+          c.push(PackReading(
+              at: now(),
+              source: 'charger.other',
+              voltage: 58.5,
+              current: 6,
+              charging: true,
+              plugged: true,
+              phase: ChargePhase.topping,
+              fieldAt: {PackField.voltage: voltsAt}));
+          step(const Duration(seconds: 10));
+        }
+        pushCharge(c,
+            volts: 58.5,
+            amps: 0,
+            phase: ChargePhase.idle,
+            outcome: ChargeOutcome.complete,
+            outcomeAt: now());
+        step();
+        expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+      });
+    });
+
+    test('any charger: interrupted is never full, whatever the voltage', () {
+      fakeAsync((a) {
+        final c = genericCharger();
+        begin(a, device: c);
+        seedBdi(60);
+        for (var i = 0; i < 20; i++) {
+          pushCharge(c, volts: 59, amps: 15, phase: ChargePhase.topping);
+          step(const Duration(seconds: 1));
+        }
+        pushCharge(c,
+            volts: 55,
+            amps: 0,
+            phase: ChargePhase.idle,
+            outcome: ChargeOutcome.interrupted,
+            outcomeAt: now());
+        step();
+        expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+      });
+    });
+
+    for (final (o, full) in [
+      (ChargeOutcome.complete, true),
+      (ChargeOutcome.interrupted, false),
+    ]) {
+      test('the final SOC of a ${o.name} charge is stamped with its outcome',
+          () {
+        fakeAsync((a) {
+          final c = genericCharger();
+          begin(a, device: c);
+          seedBdi(60);
+          for (var i = 0; i < 20; i++) {
+            pushCharge(c, volts: 59, amps: 15, phase: ChargePhase.topping);
+            step(const Duration(seconds: 1));
+          }
+          final ended = now();
+          pushCharge(c,
+              volts: 55,
+              amps: 0,
+              phase: ChargePhase.idle,
+              outcome: o,
+              outcomeAt: ended);
+          step();
+          final end = bus.latest(Keys.batteryChargeEndSocPct)!;
+          expect(end.timestamp, ended);
+          expect(end.value, full ? 100 : bus.latest(Keys.batterySocPct)!.value);
+          if (!full) expect(end.value, lessThan(100));
+        });
+      });
+    }
+
+    test('an outcome is taken once: it does not refill after a drive', () {
+      fakeAsync((a) {
+        final c = genericCharger();
+        begin(a, device: c);
+        seedBdi(60);
+        for (var i = 0; i < 20; i++) {
+          pushCharge(c, volts: 59, amps: 15, phase: ChargePhase.topping);
+          step(const Duration(seconds: 1));
+        }
+        final ended = now();
+        pushCharge(c,
+            volts: 55,
+            amps: 0,
+            phase: ChargePhase.idle,
+            outcome: ChargeOutcome.complete,
+            outcomeAt: ended);
+        step();
+        expect(soc(), 100);
+        drive(60, 60);
+        final driven = soc()!;
+        expect(driven, lessThan(100));
+        // The charger is still there, still reporting the same old outcome.
+        pushCharge(c,
+            volts: 50,
+            amps: 0,
+            phase: ChargePhase.idle,
+            outcome: ChargeOutcome.complete,
+            outcomeAt: ended);
+        step();
+        expect(soc(), closeTo(driven, .01));
+      });
+    });
+
+    test('a device that reports phases turns the taper rule off', () {
+      fakeAsync((a) {
+        final c = genericCharger();
+        begin(a, device: c);
+        seedBdi(90);
+        // Absorption voltage at a trickle for 10 min: the taper would call
+        // it full, but this charger will say when it is done.
+        for (var i = 0; i < 600; i++) {
+          pushCharge(c, volts: 58.5, amps: 2, phase: ChargePhase.topping);
+          step(const Duration(seconds: 1));
+        }
+        expect(bus.value(Keys.batterySocAnchor), isNot('full'));
+      });
+    });
+
     test('a measured SOC is passed through, 100 is full', () {
       fakeAsync((a) {
         final bms = PushedPackAdapter(PackRole.bms);
@@ -227,7 +687,7 @@ void main() {
       fakeAsync((a) {
         // A shunt and a charger that says nothing: only V and A.
         final shunt = PushedPackAdapter(PackRole.shunt);
-        begin(a, device: shunt);
+        begin(a, device: shunt, lester: false);
         seedBdi(60);
         void push(double v, double amps) => shunt.push(PackReading(
             at: now(), source: 'shunt.test', voltage: v, current: amps));
@@ -304,7 +764,7 @@ void main() {
       () {
     fakeAsync((a) {
       final store = MemoryStore({
-        'v': 1,
+        'v': BatteryEstimator.storeVersion,
         'at': DateTime(2026, 10, 25, 8).toIso8601String(),
         'soc': 80.0,
         'ahSinceFull': 22.0,
@@ -323,11 +783,49 @@ void main() {
     });
   });
 
-  test('a save older than two weeks is ignored', () {
+  test('a version-1 full (maybe the charger 100 %) restores unverified', () {
+    fakeAsync((a) {
+      final store = MemoryStore({
+        'v': 1,
+        'at': DateTime(2026, 10, 27, 1).toIso8601String(),
+        'soc': 100.0,
+        'ahSinceFull': 0.0,
+        'anchor': 'full',
+        'lastFull': DateTime(2026, 10, 26, 22).toIso8601String(),
+      });
+      begin(a, store: store);
+      expect(bus.value(Keys.batterySocAnchor), 'unverified');
+      // Off 7 h: no surface-charge hold for an unverified full, and the
+      // rest voltage replaces it (2.03 V/cell: well under full).
+      for (var i = 0; i < 6; i++) {
+        put(Keys.packCurrent, 0.4);
+        put(Keys.packVoltage, 2.03 * 24);
+        step();
+      }
+      expect(soc(), lessThan(60));
+      expect(bus.value(Keys.batterySocAnchor), 'rest_voltage');
+    });
+  });
+
+  test('a version-1 rest-voltage anchor is kept as it was', () {
     fakeAsync((a) {
       begin(a,
           store: MemoryStore({
             'v': 1,
+            'at': DateTime(2026, 10, 27, 7).toIso8601String(),
+            'soc': 64.0,
+            'anchor': 'rest_voltage',
+          }));
+      expect(bus.value(Keys.batterySocAnchor), 'rest_voltage');
+      expect(soc(), closeTo(64, .1));
+    });
+  });
+
+  test('a save older than two weeks is ignored', () {
+    fakeAsync((a) {
+      begin(a,
+          store: MemoryStore({
+            'v': BatteryEstimator.storeVersion,
             'at': DateTime(2026, 10, 1).toIso8601String(),
             'soc': 80.0,
           }));
@@ -342,7 +840,7 @@ void main() {
         String anchor = 'full'}) {
       final start = DateTime(2026, 10, 27, 8);
       return MemoryStore({
-        'v': 1,
+        'v': BatteryEstimator.storeVersion,
         'at': start.subtract(off).toIso8601String(),
         'soc': 60.0,
         'ahSinceFull': 44.0,

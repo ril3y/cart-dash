@@ -2,7 +2,8 @@ import 'package:excar_protocol/excar_protocol.dart';
 import 'package:excar_protocol/tuning_write.dart';
 import 'package:test/test.dart';
 
-// The one narrow write: four TFW-P0301 tuning parameters, RAM only. The
+// The one narrow write: five TFW-P0301 targets (four tuning parameters and
+// the throttle offset), RAM only. The
 // read-only whitelist and encodeCommand are unchanged.
 void main() {
   test('the read-only whitelist still refuses every write opcode', () {
@@ -14,9 +15,20 @@ void main() {
     expect(isReadOnlyOpcode(cmdWriteMemEx), isFalse);
   });
 
-  test('exactly four targets, fixed addresses', () {
-    expect(kTuningTargets.keys,
-        ['ThroMap1', 'ThroMap', 'SpdRefLowAccTime', 'FwdSpeedLimit']);
+  test('exactly five targets, fixed addresses', () {
+    expect(kTuningTargets.keys, [
+      'ThroMap1',
+      'ThroMap',
+      'SpdRefLowAccTime',
+      'FwdSpeedLimit',
+      'ThroOffset',
+    ]);
+    expect(throOffset.addr, 0x08FA);
+    expect(throOffset.maxRaw, 500, reason: 'the offset envelope: 0-5 %');
+    expect(() => encodeTuningWrite(throOffset, 501),
+        throwsA(isA<TuningWriteRefused>()));
+    expect(() => encodeTuningWrite(throOffset, -1),
+        throwsA(isA<TuningWriteRefused>()));
     expect(throMap1.addr, 0x08FC);
     expect(throMap.addr, 0x08FE);
     expect(spdRefLowAccTime.addr, 0x0A2C);
@@ -53,7 +65,7 @@ void main() {
         throwsA(isA<TuningWriteRefused>()));
   });
 
-  test('the link guard accepts only canonical frames for the four targets',
+  test('the link guard accepts only canonical frames for the five targets',
       () {
     final ok = encodeTuningWrite(fwdSpeedLimit, 6271);
     expect(assertTuningWriteFrame(ok.bytes).target, fwdSpeedLimit);

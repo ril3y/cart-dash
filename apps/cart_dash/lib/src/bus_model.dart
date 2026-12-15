@@ -62,12 +62,30 @@ class BusModel extends ChangeNotifier {
 
   void _onBatch(SignalBatch b) {
     if (_disposed) return;
+    _notePlug(b[Keys.chargerAcPresent]);
     _values.addAll(b);
     _controller = controllerState(_get);
     final l = b[Keys.bodyLights];
     if (l != null) lights.value = l.asBool;
     _updateMoving();
     notifyListeners();
+  }
+
+  /// When AC was seen to go from unplugged to plugged in (both fresh
+  /// readings); null while unplugged or when it was plugged in before the
+  /// dash saw it unplugged. An outcome older than this is from before the
+  /// plug-in.
+  DateTime? get chargerPluggedAt => _pluggedAt;
+  DateTime? _pluggedAt;
+  bool? _lastKnownPlug;
+
+  void _notePlug(Signal? s) {
+    if (s == null || !s.isFresh) return;
+    final now = s.asBool;
+    if (now == null) return;
+    if (now && _lastKnownPlug == false) _pluggedAt = s.timestamp;
+    if (!now) _pluggedAt = null;
+    _lastKnownPlug = now;
   }
 
   late bool _moving;
@@ -136,31 +154,16 @@ class BusModel extends ChangeNotifier {
 
   /// The one state-of-charge the dash shows (on the stage arch),
   /// so two numbers never disagree on screen: the battery source's
-  /// (`battery.soc_pct`: a BMS, a shunt or the estimate) while it is fresh.
-  /// Without one, the old rule: while charging or plugged in
-  /// the charger's estimate wins (the controller's BatBdiPercentage is not
-  /// updated during a charge, and would jump back to a stale value when the
-  /// charge finishes); otherwise the controller's pack SOC.
-  ///
-  /// The estimate (`battery.soc_source` = `estimate`) is counted from the
-  /// controller's current, so it shows only while the controller is live
-  /// or the charger is reporting ([socBacked]); with the cart off and no
-  /// charger it is blank, not the last number. A BMS or shunt stands on
-  /// its own.
+  /// (`battery.soc_pct`: a BMS, a shunt or the estimate) while it is fresh
+  /// and backed ([socBacked]). Without one, the controller's pack SOC,
+  /// greyed when stale. Never a charger's own percentage: the Lester says
+  /// 100 from plug-in through bulk (2026-12-14, an 82 % pack).
   DisplaySoc get displaySoc {
     final b = number(Keys.batterySocPct);
     if (b != null && !stale(Keys.batterySocPct) && socBacked) {
-      return DisplaySoc(b, false, false);
+      return DisplaySoc(b, false);
     }
-    final charging = flag(Keys.chargerCharging) ?? false;
-    final plugged = flag(Keys.chargerAcPresent) ?? false;
-    final c = number(Keys.chargerSocPct), p = number(Keys.packSocPct);
-    // The charger's figure only while it is plugged in: unplugged, it is
-    // whatever it said at the end of the last charge (33 % on the cart on
-    // ACC, 2026-11-05), not the pack now.
-    final fromCharger = (charging || plugged) && c != null;
-    final key = fromCharger ? Keys.chargerSocPct : Keys.packSocPct;
-    return DisplaySoc(fromCharger ? c : p, stale(key), fromCharger);
+    return DisplaySoc(number(Keys.packSocPct), stale(Keys.packSocPct));
   }
 
   /// `battery.soc_pct` has a live source behind it: a BMS or shunt, or an
@@ -202,12 +205,9 @@ class BusModel extends ChangeNotifier {
 
 /// See [BusModel.displaySoc].
 class DisplaySoc {
-  const DisplaySoc(this.value, this.stale, this.fromCharger);
+  const DisplaySoc(this.value, this.stale);
   final double? value;
   final bool stale;
-
-  /// True when the value is the charger's estimate.
-  final bool fromCharger;
 }
 
 /// Provides the [BusModel]; dependents rebuild on every batch.

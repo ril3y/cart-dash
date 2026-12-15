@@ -270,14 +270,21 @@ class TideTable {
   }
 
   /// The extremes around [t] (previous at or before, next after); null
-  /// outside the table.
+  /// outside the table, or across a hole in it (more than [kMaxExtremeGap]
+  /// between them: predictions are missing there, not a long tide).
   (TideExtreme, TideExtreme)? _around(DateTime t) {
     final i = _before(t);
     if (i < 0) return null;
-    if (i + 1 < extremes.length) return (extremes[i], extremes[i + 1]);
-    // Exactly at the last extreme.
-    if (i > 0 && extremes[i].at == t) return (extremes[i - 1], extremes[i]);
-    return null;
+    (TideExtreme, TideExtreme)? pair;
+    if (i + 1 < extremes.length) {
+      pair = (extremes[i], extremes[i + 1]);
+    } else if (i > 0 && extremes[i].at == t) {
+      // Exactly at the last extreme.
+      pair = (extremes[i - 1], extremes[i]);
+    }
+    if (pair == null) return null;
+    final (p, n) = pair;
+    return n.at.difference(p.at) > kMaxExtremeGap ? null : pair;
   }
 
   /// True when the height at [t] is known.
@@ -582,9 +589,38 @@ TideSyncReason? tideSyncReason(
   return null;
 }
 
+/// Longest normal time from one high or low to the next. A semidiurnal
+/// tide turns about every 6.2 h, a diurnal one about every 12.4 h, and a
+/// mixed tide whose small pair vanishes stretches toward 18 h. Longer than
+/// this, predictions are missing.
+const Duration kMaxExtremeGap = Duration(hours: 20);
+
+/// Why a freshly downloaded [t] must not replace the table in use (null:
+/// it is fine): it has to cover [now], reach within a day of both ends of
+/// what was asked ([t.from], [t.to]), and have no hole (more than
+/// [kMaxExtremeGap] between neighbours) anywhere.
+String? tideTableProblem(TideTable t, DateTime now) {
+  final e = t.extremes;
+  if (e.length < 2) return 'too few predictions';
+  if (!t.covers(now)) return 'no predictions around now';
+  const slack = Duration(days: 1);
+  if (e.first.at.isAfter(t.from.add(slack)) ||
+      e.last.at.isBefore(t.to.subtract(slack))) {
+    return 'predictions stop short of the dates asked for';
+  }
+  for (var i = 1; i < e.length; i++) {
+    if (e[i].at.difference(e[i - 1].at) > kMaxExtremeGap) {
+      return 'predictions are missing after ${e[i - 1].at.toIso8601String()}';
+    }
+  }
+  return null;
+}
+
 /// True when a try may go ahead at [now], given the last one.
 bool tideMayTry(TideSyncReason reason, DateTime? lastTry, DateTime now) {
   if (lastTry == null) return true;
+  // The clock went back past the last try: its schedule means nothing.
+  if (now.isBefore(lastTry)) return true;
   final wait = reason == TideSyncReason.missing ? kRetryUrgent : kRetryRelaxed;
   return now.difference(lastTry) >= wait;
 }

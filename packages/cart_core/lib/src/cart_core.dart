@@ -20,6 +20,7 @@ import 'drive_modes.dart';
 import 'excar_source.dart';
 import 'fault_views.dart';
 import 'gps.dart';
+import 'lester_history.dart';
 import 'lights.dart';
 import 'link_log.dart';
 import 'pack_adapters.dart';
@@ -348,7 +349,7 @@ class CartCore {
     final packFusion = PackFusion(
         bus: bus,
         writer: writer,
-        adapters: [const ChargerPackAdapter(), ControllerPackAdapter()],
+        adapters: [LesterPackAdapter(), ControllerPackAdapter()],
         clock: now);
 
     // The battery: the estimate when nothing measures the pack. A BMS or a
@@ -359,6 +360,8 @@ class CartCore {
             writer: writer,
             pack: pack,
             store: batteryStore,
+            phaseCapable: packFusion.adapters
+                .any((a) => a.supports.contains(PackField.phase)),
             quality: simCart ? SignalQuality.sim : SignalQuality.live,
             clock: now)
         : null;
@@ -460,6 +463,14 @@ class CartCore {
   /// Executes [ConfirmedIntent]s: sim mode logs only; live mode sends to
   /// the charger and checks the effect.
   ChargerCommandGate get chargerCommands => _gate;
+
+  /// Devices on this cart that keep their own history of charges (a
+  /// capability: empty when none does). The Lester's is read over the live
+  /// charger link; a simulated charger has no real history to import.
+  late final List<ChargeHistorySource> historySources = [
+    if (_charger.mode != SourceMode.sim)
+      LesterChargeHistory(_charger, clock: _now),
+  ];
 
   bool get chargerReleased => _charger.released;
 
@@ -748,5 +759,16 @@ class CurrentTuningIo implements TuningIo {
       return const TuningWriteOutcome(TuningWriteResult.sessionLost);
     }
     return o.write(s, p, raw, guard: guard);
+  }
+
+  @override
+  Future<TuningWriteOutcome> writeCalibration(
+      TuningSession s, CalibrationParam p, int raw,
+      {required String? Function(TuningInterlock) guard}) async {
+    final o = _owner(s);
+    if (o == null) {
+      return const TuningWriteOutcome(TuningWriteResult.sessionLost);
+    }
+    return o.writeCalibration(s, p, raw, guard: guard);
   }
 }

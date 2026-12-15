@@ -106,6 +106,30 @@ void main() {
     });
   });
 
+  test(
+      'review 2026-12-14 (Codex probe): only a low on Dec 1 and a high on '
+      'Dec 21: no tide is made up for Dec 11', () {
+    final t = TideTable(
+      station: kHarbor,
+      extremes: [
+        TideExtreme(DateTime.utc(2026, 12, 1), 0, TideKind.low),
+        TideExtreme(DateTime.utc(2026, 12, 21), 6, TideKind.high),
+      ],
+      from: DateTime.utc(2026, 11, 30),
+      to: DateTime.utc(2026, 12, 22),
+      fetchedAt: DateTime.utc(2026, 11, 30),
+    );
+    final mid = DateTime.utc(2026, 12, 11);
+    expect(t.covers(mid), isFalse);
+    expect(t.heightAt(mid), isNull);
+    expect(t.rateAt(mid), isNull);
+    expect(tideSyncReason(t, kHarbor.id, mid), TideSyncReason.missing);
+    // A normal table still covers its days.
+    final ok = syntheticTable(mid);
+    expect(ok.covers(mid), isTrue);
+    expect(ok.heightAt(mid), isNotNull);
+  });
+
   group('the table', () {
     final table = TideTable(
       station: kHarbor,
@@ -216,11 +240,10 @@ void main() {
     TideTable table({int ahead = 300, int age = 0, TideStation? s}) =>
         TideTable(
           station: s ?? kHarbor,
-          extremes: [
-            TideExtreme(
-                now.subtract(const Duration(hours: 3)), 1, TideKind.high),
-            TideExtreme(now.add(Duration(days: ahead)), 0, TideKind.low),
-          ],
+          // A real series (highs and lows ~6 h apart), not two far-apart
+          // points: those would be a hole in the table.
+          extremes: syntheticExtremes(now.subtract(const Duration(hours: 3)),
+              now.add(Duration(days: ahead))),
           from: now.subtract(const Duration(days: 2)),
           to: now.add(Duration(days: ahead)),
           fetchedAt: now.subtract(Duration(days: age)),
@@ -253,6 +276,13 @@ void main() {
       expect(
           tideMayTry(TideSyncReason.runningLow,
               now.subtract(const Duration(hours: 6)), now),
+          isTrue);
+    });
+
+    test('review 2026-12-14: a clock that went back makes a try due', () {
+      expect(
+          tideMayTry(
+              TideSyncReason.runningLow, now.add(const Duration(days: 3)), now),
           isTrue);
     });
 

@@ -1,6 +1,7 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/src/charger_source.dart';
 import 'package:cart_core/src/charging_script.dart';
+import 'package:cart_core/src/lester_history.dart';
 import 'package:lester_protocol/lester_protocol.dart';
 import 'package:test/test.dart';
 
@@ -161,6 +162,32 @@ void main() {
       expect(bus.value(Keys.chargerReleased), isFalse);
       await at(0.25);
       expect(bus.latest(Keys.chargerSocPct)!.isFresh, isTrue);
+    });
+
+    test(
+        "history link: charging only from this connection's status, a "
+        'charge ending counts, history read without writing', () async {
+      await at(0.5);
+      expect(src.charging, isTrue);
+      final ended = src.chargesEnded;
+      await at(1.1);
+      expect(src.charging, isFalse);
+      expect(src.chargesEnded, ended + 1);
+      final h = LesterChargeHistory(src);
+      expect(h.ready, isTrue);
+      final base = await h.read(null);
+      expect(base.coverage, HistoryCoverage.baseline);
+      expect(base.nextCursor, contains('"n":12'));
+      expect(sim.clock, isNull, reason: 'read only');
+
+      await src.release();
+      expect(src.charging, isNull);
+      expect(h.ready, isFalse);
+      src.reclaim();
+      await waitFor(() => bus.text(Keys.chargerLink) == 'ready',
+          what: 'ready again');
+      await at(0.2);
+      expect(src.charging, isTrue);
     });
 
     test('the session never sets the clock or sends a command', () async {

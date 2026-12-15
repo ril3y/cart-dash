@@ -358,12 +358,13 @@ final List<TopBarStat> weatherStats = [
     icon: Icons.wb_cloudy_outlined,
     build: (c) {
       final w = c.dash.weather;
-      final r = w.report;
-      if (r == null) return null;
+      // Current weather only: a last report is not shown as now.
+      final cur = w.current;
+      if (cur == null || !cur.live) return null;
       return StatLine(
           glyph: WeatherArt(
-              condition: r.now.condition, isDay: r.now.isDay, size: 28),
-          text: w.units.deg(r.now.tempC),
+              condition: cur.now.condition, isDay: cur.now.isDay, size: 28),
+          text: w.units.deg(cur.now.tempC),
           stale: w.stale);
     },
     panes: const {'builtin.weather'},

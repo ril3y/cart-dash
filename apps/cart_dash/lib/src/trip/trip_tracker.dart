@@ -36,6 +36,10 @@ TripSample tripSampleFrom(BusModel bus, CartProfile profile, DateTime at) {
             final s => s == 'charging',
           },
     pluggedIn: f(Keys.batteryPlugged),
+    chargeCompletedAt: switch (bus[Keys.batteryChargeOutcome]) {
+      final o? when o.value == 'complete' => o.timestamp,
+      _ => null,
+    },
   );
 }
 

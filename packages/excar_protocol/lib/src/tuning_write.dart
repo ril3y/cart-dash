@@ -1,6 +1,7 @@
-/// The ONLY write this package can encode: one 16-bit value to one of four
-/// throttle/speed tuning parameters of firmware table TFW-P0301, in
-/// controller RAM (docs/specs/2026-11-26-drive-modes.md, section 10).
+/// The ONLY write this package can encode: one 16-bit value to one of five
+/// targets of firmware table TFW-P0301 (four throttle/speed tuning
+/// parameters and the throttle offset), in controller RAM
+/// (docs/specs/2026-11-26-drive-modes.md, sections 10 and 14).
 ///
 /// - Separate from [encodeCommand], whose read-only whitelist is untouched:
 ///   the normal driver and every link still refuse anything but reads.
@@ -56,12 +57,18 @@ const TuningTarget spdRefLowAccTime =
 const TuningTarget fwdSpeedLimit =
     TuningTarget._('FwdSpeedLimit', 0x0A1A, 1000, 6271);
 
+/// Throttle offset: the output when the pedal first leaves the dead band;
+/// raw = % x 100. Envelope 0-5 % only (the pedal-offset setting; the
+/// service narrows it to exact values).
+const TuningTarget throOffset = TuningTarget._('ThroOffset', 0x08FA, 0, 500);
+
 /// Every writable target, by name. Nothing else can be written.
 const Map<String, TuningTarget> kTuningTargets = {
   'ThroMap1': throMap1,
   'ThroMap': throMap,
   'SpdRefLowAccTime': spdRefLowAccTime,
   'FwdSpeedLimit': fwdSpeedLimit,
+  'ThroOffset': throOffset,
 };
 
 /// Refused by [encodeTuningWrite] or [assertTuningWriteFrame].

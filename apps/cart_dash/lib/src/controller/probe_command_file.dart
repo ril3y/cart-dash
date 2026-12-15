@@ -15,7 +15,8 @@ import 'package:flutter/foundation.dart';
 ///   generation ([DriveModeService.operationGeneration]), for the operator
 ///   to name.
 /// - `probe_test.arm` (operator): `{"token", "generation", "at": epochMs}`.
-/// - `probe_cmd.json` (operator): `{"id", "op": "probe"|"restore",
+/// - `probe_cmd.json` (operator): `{"id", "op": "probe"|"restore"|
+///   "offset-on"|"offset-off" (the pedal offset, section 14),
 ///   "token", "generation", "at": epochMs}`.
 /// - `probe_test.log` (app): one JSON line per outcome, by command id.
 ///   A command's step evidence is buffered in memory while it runs (no
@@ -237,8 +238,15 @@ class ProbeCommandFile {
           token: token);
       return;
     }
-    final r = await modes.probeCommand(token,
-        toProbe: opText == 'probe', generation: cmd['generation']! as int);
+    final gen = cmd['generation']! as int;
+    final r = switch (opText) {
+      'offset-on' =>
+        await modes.pedalOffsetCommand(token, on: true, generation: gen),
+      'offset-off' =>
+        await modes.pedalOffsetCommand(token, on: false, generation: gen),
+      _ => await modes.probeCommand(token,
+          toProbe: opText == 'probe', generation: gen),
+    };
     if (!r.started) {
       _record(idText, opText, 'refused', 'not started: ${r.reason}',
           token: token);
@@ -258,7 +266,9 @@ class ProbeCommandFile {
       String? id, String? op) {
     if (_fault != null) return 'blocked by a fault: $_fault';
     if (id == null || id.isEmpty) return 'no id';
-    if (op != 'probe' && op != 'restore') return 'unknown op';
+    if (!const {'probe', 'restore', 'offset-on', 'offset-off'}.contains(op)) {
+      return 'unknown op';
+    }
     if (armed == null) return 'not armed';
     final token = _modes().sessionToken;
     if (token == null) return 'no controller connection';

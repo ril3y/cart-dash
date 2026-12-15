@@ -47,6 +47,20 @@ class TripNowView extends StatelessWidget {
               color: p.charge),
           _Metric('net', 'Net', (x) => energyText(x.whNet)),
           _Metric('whmi', 'Wh/mi', (x) => fixed(x.whPerMile)),
+          // Only when pack data was missing for part of a trip: its energy
+          // totals miss those miles, and Wh/mi is over the rest.
+          if ([a, b].any((x) => (x.energyCoverage ?? 1) < .99))
+            _Metric('metered', 'Energy measured', (x) {
+              if (x.energyCoverage == null) return null;
+              // Distances, not a share: miles from before the update have
+              // unknown coverage and are named apart.
+              final known = x.miles - x.unknownMiles;
+              final older = x.unknownMiles >= .05
+                  ? ' (+${fixed(x.unknownMiles, 1)} older)'
+                  : '';
+              return '${fixed(x.meteredMiles, 1)} of ${fixed(known, 1)} mi'
+                  '$older';
+            }),
           _Metric('avg', 'Avg speed', (x) => mph(x.avgMph)),
           _Metric('started', 'Started',
               (x) => shortDateText(x.startedAt, dash.now())),

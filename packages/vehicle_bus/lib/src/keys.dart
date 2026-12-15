@@ -217,6 +217,9 @@ abstract final class Keys {
   static const batteryState = 'battery.state';
   static const batteryPlugged = 'battery.plugged';
   static const batteryStage = 'battery.stage';
+  static const batteryChargePhase = 'battery.charge_phase';
+  static const batteryChargeOutcome = 'battery.charge_outcome';
+  static const batteryChargeEndSocPct = 'battery.charge_end_soc_pct';
   static const batteryChargeAh = 'battery.charge_ah';
   static const batteryChargeMinutes = 'battery.charge_minutes';
   static const batteryTempC = 'battery.temp_c';
@@ -501,8 +504,28 @@ abstract final class Keys {
     const KeySpec(batteryStage, ValueKind.text,
         maxAge: _charger,
         record: _eventRec,
-        description: 'Charge stage when a device reports one: bulk | absorb '
-            '| finish | equalize | balance | idle | phase N'),
+        description: "The charging device's own name for its stage "
+            '(display and diagnostics only; decisions use '
+            'battery.charge_phase and battery.charge_outcome)'),
+    const KeySpec(batteryChargePhase, ValueKind.text,
+        maxAge: _charger,
+        record: _eventRec,
+        description: 'Charge phase, from a device that reports one: idle | '
+            'charging (main charge) | topping (absorption, finishing) | '
+            'maintaining (after a completed charge: float, equalize, '
+            'balance). Absent: no device reports phases'),
+    const KeySpec(batteryChargeOutcome, ValueKind.text,
+        record: _eventRec,
+        description: 'How the last charge on this plug-in ended, by the '
+            'device that ran it: complete | interrupted | fault | unknown. '
+            'The timestamp is when it ended. A completed charge is not by '
+            'itself a full pack (battery.soc_anchor says that)'),
+    const KeySpec(batteryChargeEndSocPct, ValueKind.number,
+        unit: '%',
+        record: _eventRec,
+        description: 'The SOC estimate as it stood once it took a charge '
+            "outcome (a charge's final SOC, whatever the device). The "
+            "timestamp is the outcome's"),
     const KeySpec(batteryChargeAh, ValueKind.number,
         unit: 'Ah',
         maxAge: _charger,

@@ -534,3 +534,26 @@ A mode change (Chill first) is a **separate** later proposal.
 - `relay_diag.log`.
 - `tuning_baseline.json` before and after.
 - A results note added here.
+
+## 14. Pedal offset (proposal and test implementation, 2026-11-26)
+
+- **Why:** the owner feels dead play at the start of the pedal. The pedal rests at 0.15 V, the dead band is 0.50 V (`ThroDeadband` 3277), and the throttle offset is 0 % (`ThroOffset` 0), so output starts from nothing just past the dead band. The vendor table describes `ThroOffset` as "the initial controller output generated when the throttle is first rotated out of the neutral deadband… for heavy vehicles, increasing the offset may improve controllability by reducing the amount of throttle required to start the vehicle moving."
+- **What:** one setting, separate from the modes. `ThroOffset` (0x08FA, % × 100) goes from the baseline's 0 to exactly 400 (4 %), or back to exactly 0.
+  - **Protocol:** a fifth target with a 0–500 envelope.
+  - **Core:** `CalibrationParam.throOffset` is not a `TuningParam`, so the modes' vectors, orders and loops never include it.
+- **Rules:**
+  - The controller must be in a known mode, neutral, with every interlock satisfied; every observation is judged, before the frame, in the slot and at the read-back.
+  - Only the exact from-value is accepted. The offset must not exceed the first map point. The write mark is persisted first.
+  - One frame, then a read-back: the mode settings, dead band, max and retain must be unchanged. Any unexplained change, or a safety failure seen after the frame, latches Mixed.
+  - Modes keep working with the offset at 0 or 400. Any other offset, dead-band or max value still blocks every write.
+  - Admission is separate from consistency. A 0 or 400 offset lets an operation start, but inside one operation (pre-frame reads, read-backs, the final check, rollback entry and rollback) the calibration must stay exactly what it was at the start. A move between 0 and 400 that nobody wrote latches Mixed.
+  - Outcomes stay distinct. INVCMD with the offset changed is a contradiction (Mixed). Unknown is reported as unknown even when the read-back shows the target. OK with nothing changed counts as not changed, the same as a mode write that does not stick.
+- **Expected effect, unverified:** higher mapped output just past the dead band. It does **not** remove the pedal travel before the dead band (0.15 to 0.50 V). Whether 4 % improves the feel is for the parked check and a drive to show.
+- **Not changed:** the dead band. The vendor says to set it where the pedal switch (`ThrottleDI`) closes, and that point has not been measured yet; a read-only recording with `ThrottleDI` comes first.
+- **Trigger, for now:** the probe test's one-shot command, ops `offset-on` and `offset-off`, built in only with `CARTDASH_PROBE_TEST`.
+- **Key-off, a hypothesis:** writes are expected to be RAM-only. `ThroMap` and a partial mode vector were each observed back at their reference values after a key operation, but that has not been observed for `ThroOffset`. Recovery does not depend on it: `offset-off` restores exactly 0, but only if its own guards, dispatch and read-back succeed, so it is a conditional recovery, not a guaranteed one. Read the full calibration back after a key operation before relying on it. Keeping the setting would need the re-apply-at-key-on design, which is not built yet.
+- **Status, 2026-11-26 night: on hold at the owner's request.**
+  - Code-reviewed by Codex (2026-11-26-offset-review.txt, then r2, closed). The test build with it was installed.
+  - **Never run on the cart:** no `offset-on` was sent, and `ThroOffset` reads 0.
+  - Next when resumed: the parked `offset-on`, a Test-tab run against the 35 % run, a drive, then `offset-off`.
+  - A read-only `ThrottleDI` recording is still needed before any dead-band work.

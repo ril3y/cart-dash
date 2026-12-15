@@ -32,8 +32,14 @@ abstract final class SessionTypes {
 
 /// Why a session closed.
 abstract final class EndReasons {
-  /// The charger finished (not charging, AC still there).
+  /// The device reported successful completion for this charge.
   static const complete = 'complete';
+
+  static const interrupted = 'interrupted';
+  static const fault = 'fault';
+
+  /// Energy flow stopped without a confirmed terminal outcome.
+  static const stopped = 'stopped';
 
   /// The charger reported AC gone.
   static const unplugged = 'unplugged';
@@ -67,6 +73,8 @@ class SessionRecord {
     this.endReason,
     this.startSoc,
     this.source,
+    this.outcomeAt,
+    this.endSoc,
   });
 
   /// Store row id; null until inserted.
@@ -96,6 +104,13 @@ class SessionRecord {
   /// The bus source it was detected from (`charger.live`, `charger.sim`).
   final String? source;
 
+  /// The device outcome this session's current close owns (its time), and
+  /// the dash's SOC as that outcome left it (the estimate's
+  /// `battery.charge_end_soc_pct` for it). Stored with the session;
+  /// cleared when it is reopened.
+  final DateTime? outcomeAt;
+  final double? endSoc;
+
   bool get isOpen => endedAt == null;
 
   /// Start to end (or to last seen while open).
@@ -109,6 +124,8 @@ class SessionRecord {
     DateTime? endedAt,
     String? endReason,
     double? startSoc,
+    DateTime? outcomeAt,
+    double? endSoc,
     bool reopen = false,
   }) =>
       SessionRecord(
@@ -122,6 +139,8 @@ class SessionRecord {
         endReason: reopen ? null : (endReason ?? this.endReason),
         startSoc: startSoc ?? this.startSoc,
         source: source,
+        outcomeAt: reopen ? null : (outcomeAt ?? this.outcomeAt),
+        endSoc: reopen ? null : (endSoc ?? this.endSoc),
       );
 
   @override

@@ -179,6 +179,9 @@ class Recorder {
       // is stamped at the start so the session's time range holds it.
       final floor = _notBefore[k];
       if (floor != null && row.at.isBefore(floor)) {
+        // A retained event (no maxAge: an outcome, a final SOC) belongs to
+        // its own time, an earlier session's: not this one's first value.
+        if (Keys.spec(k)?.maxAge == null) continue;
         row = SampleRow(k, floor, value: row.value, text: row.text);
       }
       final hint = Keys.spec(k)?.record ?? defaultHint;

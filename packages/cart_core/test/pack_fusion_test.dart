@@ -31,7 +31,7 @@ void main() {
     f = PackFusion(
         bus: bus,
         writer: w,
-        adapters: [bms, const ChargerPackAdapter(), ControllerPackAdapter()]);
+        adapters: [bms, LesterPackAdapter(), ControllerPackAdapter()]);
   });
 
   group('one sign, once, in the adapter', () {

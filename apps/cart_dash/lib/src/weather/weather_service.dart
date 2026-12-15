@@ -30,6 +30,10 @@ const Duration kAlertsStaleAfter = Duration(minutes: 15);
 /// A new forecast once the cart is this far from the last one's point.
 const double kRefetchAfterKm = 3;
 
+/// Alerts checked further than this from the cart are not shown as in
+/// force here (they were for an earlier position).
+const double kAlertScopeKm = 10;
+
 /// Decimal places of the cart's position: [kRequestDecimals] for what is
 /// sent (about 1 km) and [kSavedDecimals] for the last fix kept on the unit
 /// (about 110 m, enough to pick the same forecast point).
@@ -55,6 +59,8 @@ class PollTrack {
   bool due(DateTime now, Duration every) {
     final last = lastAttempt;
     if (last == null) return true;
+    // The clock went back past the last try: its schedule means nothing.
+    if (now.isBefore(last)) return true;
     return !now.isBefore(last.add(retryBackoff(failures, every)));
   }
 
@@ -218,6 +224,52 @@ class WeatherService extends ChangeNotifier {
   List<WeatherAlert> _alerts = const [];
   DateTime? _alertsAt;
   GeoPoint? _alertsFor;
+  bool _alertsIncomplete = false;
+
+  /// Per alert: where and when an answer last confirmed it. A kept-over
+  /// alert keeps its own evidence (it never moves with the cart).
+  final Map<String, ({GeoPoint at, DateTime seen})> _alertSeen = {};
+
+  /// Where [a] was last confirmed (older caches: the list's place).
+  GeoPoint? _alertPlace(WeatherAlert a) => _alertSeen[a.id]?.at ?? _alertsFor;
+
+  /// When [a] was last confirmed (older caches: the list's check time).
+  DateTime? _alertTime(WeatherAlert a) => _alertSeen[a.id]?.seen ?? _alertsAt;
+
+  /// An older cache's list-wide evidence, for an alert with none of its
+  /// own.
+  ({GeoPoint at, DateTime seen})? _legacySeen() {
+    final f = _alertsFor, t = _alertsAt;
+    return f != null && t != null ? (at: f, seen: t) : null;
+  }
+
+  /// Confirmed within [kAlertScopeKm] of where the cart is.
+  bool _here(WeatherAlert a) {
+    final at = requestPoint, p = _alertPlace(a);
+    return at == null || p == null || p.kmTo(at) <= kAlertScopeKm;
+  }
+
+  bool _recent(WeatherAlert a, DateTime t) {
+    final s = _alertTime(a);
+    if (s == null) return false;
+    final age = t.difference(s);
+    // A confirmation "from the future" (the clock went back) is not
+    // recent: only within the usual small clock disagreement.
+    return age < const Duration(hours: 1) && age > -kObservationAhead;
+  }
+
+  /// Ids a held message replaces or cancels (never shown).
+  Set<String> get _superseded => {for (final a in _alerts) ...a.references};
+
+  /// In force at [t] by its own times; one with no end only within an hour
+  /// of its own last confirmation.
+  List<WeatherAlert> _inForce(DateTime t) {
+    final gone = _superseded;
+    return activeAlerts([
+      for (final a in _alerts)
+        if (!gone.contains(a.id) && (a.until != null || _recent(a, t))) a
+    ], t);
+  }
 
   /// Points NWS answered 404 for (outside its area).
   final Set<GeoPoint> _outside = {};
@@ -250,6 +302,18 @@ class WeatherService extends ChangeNotifier {
 
   WeatherReport? get report => _report;
 
+  /// What to show as the weather now ([WeatherReport.current]); null
+  /// without a report.
+  CurrentWeather? get current => _report?.current(now);
+
+  /// The real time moved (a clock correction): redraw, since what is
+  /// "now" changed.
+  void clockChanged() => _changed();
+
+  /// The last forecast update failed while online (the data shown is
+  /// older than it looks); not while a retry runs.
+  bool get updateFailed => _error != null && !_busy && !offline;
+
   /// The last check found no internet.
   bool get offline => _wasOnline == false;
 
@@ -257,10 +321,14 @@ class WeatherService extends ChangeNotifier {
   Object? get error => _error;
   bool get busy => _busy;
 
-  /// The report is older than [kForecastStaleAfter].
-  bool get stale =>
-      _report != null &&
-      now.difference(_report!.fetchedAt) > kForecastStaleAfter;
+  /// The report is older than [kForecastStaleAfter], or its fetch time is
+  /// ahead of the clock (the clock went back: its age is unknown).
+  bool get stale {
+    final r = _report;
+    if (r == null) return false;
+    final age = now.difference(r.fetchedAt);
+    return age > kForecastStaleAfter || age < -kObservationAhead;
+  }
 
   /// The service in use for the current point has official alerts.
   bool get alertsSupported {
@@ -271,12 +339,42 @@ class WeatherService extends ChangeNotifier {
     return primary?.source.alerts ?? false;
   }
 
-  /// When alerts were last fetched; null = never.
+  /// When alerts were last fetched in full; null = never.
   DateTime? get alertsCheckedAt => _alertsAt;
 
-  /// Alerts not checked for [kAlertsStaleAfter].
-  bool get alertsStale =>
-      _alertsAt == null || now.difference(_alertsAt!) > kAlertsStaleAfter;
+  /// The last alert check had parts that failed: what is shown may be
+  /// missing some (retried with back-off).
+  bool get alertsIncomplete => _alertsIncomplete;
+
+  /// The alerts held were checked for a place over [kAlertScopeKm] from
+  /// the cart now (it moved; not checked here yet).
+  bool get alertsElsewhere {
+    final at = requestPoint, f = _alertsFor;
+    return at != null && f != null && f.kmTo(at) > kAlertScopeKm;
+  }
+
+  /// Alerts in force at the earlier position [alertsElsewhere] names (for
+  /// a note, never announced).
+  List<WeatherAlert> get activeElsewhere => [
+        for (final a in _inForce(now))
+          if (!_here(a)) a
+      ];
+
+  /// Alerts not checked for [kAlertsStaleAfter], or checked "in the
+  /// future" (the clock went back: how long ago is unknown).
+  bool get alertsStale {
+    final a = _alertsAt;
+    if (a == null) return true;
+    final age = now.difference(a);
+    return age > kAlertsStaleAfter || age < -kObservationAhead;
+  }
+
+  /// The last complete check is after now beyond clock disagreement: its
+  /// age is unknown.
+  bool get alertsCheckAgeUnknown {
+    final a = _alertsAt;
+    return a != null && now.difference(a) < -kObservationAhead;
+  }
 
   WeatherState get state {
     if (!available) return WeatherState.unavailable;
@@ -290,15 +388,12 @@ class WeatherService extends ChangeNotifier {
   /// Alerts in force now, most serious first. Expired or cancelled ones
   /// never show, cached or not; one with no end time only while the list
   /// is under an hour old.
-  List<WeatherAlert> get active {
-    final t = now;
-    final fresh = _alertsAt != null &&
-        t.difference(_alertsAt!) < const Duration(hours: 1);
-    return activeAlerts([
-      for (final a in _alerts)
-        if (a.until != null || fresh) a
-    ], t);
-  }
+  List<WeatherAlert> get active =>
+      // Only those confirmed near where the cart is.
+      [
+        for (final a in _inForce(now))
+          if (_here(a)) a
+      ];
 
   AlertLevel get level => topLevel(active);
 
@@ -375,6 +470,15 @@ class WeatherService extends ChangeNotifier {
       ];
       _alertsAt = DateTime.tryParse(j['alertsAt'] as String? ?? '');
       _alertsFor = GeoPoint.fromJson(j['alertsFor']);
+      _alertsIncomplete = j['alertsIncomplete'] == true;
+      for (final e in (j['alertSeen'] as Map? ?? const {}).entries) {
+        final v = e.value as Map;
+        final at = GeoPoint.fromJson(v['at']);
+        final seen = DateTime.tryParse(v['seen'] as String? ?? '');
+        if (at != null && seen != null) {
+          _alertSeen[e.key as String] = (at: at, seen: seen);
+        }
+      }
       tracker.loadJson(j['tracker']);
       for (final o in (j['outside'] as List? ?? const [])) {
         if (GeoPoint.fromJson(o) case final g?) _outside.add(g);
@@ -393,6 +497,15 @@ class WeatherService extends ChangeNotifier {
         'alerts': [for (final a in _alerts) a.toJson()],
         if (_alertsAt != null) 'alertsAt': _alertsAt!.toIso8601String(),
         if (_alertsFor != null) 'alertsFor': _alertsFor!.toJson(),
+        'alertsIncomplete': _alertsIncomplete,
+        'alertSeen': {
+          for (final a in _alerts)
+            if (_alertSeen[a.id] case final s?)
+              a.id: {
+                'at': s.at.toJson(),
+                'seen': s.seen.toUtc().toIso8601String()
+              }
+        },
         'tracker': tracker.toJson(),
         'outside': [for (final o in _outside) o.toJson()],
       };
@@ -481,6 +594,7 @@ class WeatherService extends ChangeNotifier {
       if (_outside.contains(at) && _alerts.isNotEmpty) {
         // Out of NWS's area: its alerts were for somewhere else.
         _alerts = const [];
+        _alertSeen.clear();
         _alertsFor = at;
       }
     } finally {
@@ -494,14 +608,17 @@ class WeatherService extends ChangeNotifier {
     var p = _outside.contains(at) ? fallback : (primary ?? fallback);
     if (p == null) return;
     try {
+      WeatherReport r;
       try {
-        _report = await p.forecast(at, t);
+        r = await p.forecast(at, t);
       } on OutsideCoverage {
         _outside.add(at);
         p = fallback;
         if (p == null) rethrow;
-        _report = await p.forecast(at, t);
+        r = await p.forecast(at, t);
       }
+      // Receipt on this service's clock (the checked real time).
+      _report = r.receivedAt(now);
       _error = null;
       forecastTrack.ok(t);
     } on Object catch (e) {
@@ -515,10 +632,45 @@ class WeatherService extends ChangeNotifier {
     final p = primary;
     if (p == null || !p.source.alerts) return;
     try {
-      _alerts = await p.alerts(at);
-      _alertsAt = t;
+      final r = await p.alerts(at);
+      // The cart moved on while this was in flight: not for here.
+      final here = requestPoint;
+      if (here == null || here.kmTo(at) > kAlertScopeKm) return;
+      final kept = <WeatherAlert>[];
+      if (r.complete) {
+        _alertsAt = t;
+        alertsTrack.ok(t);
+      } else {
+        // Publish what was found at once; keep the unexpired ones the
+        // failed part may have missed, each only near where it was itself
+        // confirmed, and never one the answer cancels or replaces.
+        final found = {for (final a in r.alerts) a.id};
+        final replaced = {for (final a in r.alerts) ...a.references};
+        for (final a in _alerts) {
+          final p = _alertPlace(a);
+          if (!found.contains(a.id) &&
+              !replaced.contains(a.id) &&
+              (a.until == null || a.until!.isAfter(t)) &&
+              p != null &&
+              p.kmTo(at) <= kAlertScopeKm) {
+            kept.add(a);
+          }
+        }
+        alertsTrack.failed(t);
+      }
+      // Evidence: what this answer found, confirmed here and now; what
+      // was kept, unchanged.
+      final seen = {
+        for (final a in kept)
+          if (_alertSeen[a.id] ?? _legacySeen() case final s?) a.id: s,
+        for (final a in r.alerts) a.id: (at: at, seen: t),
+      };
+      _alerts = [...r.alerts, ...kept];
+      _alertSeen
+        ..clear()
+        ..addAll(seen);
+      _alertsIncomplete = !r.complete;
       _alertsFor = at;
-      alertsTrack.ok(t);
     } on OutsideCoverage {
       _outside.add(at);
       alertsTrack.ok(t);

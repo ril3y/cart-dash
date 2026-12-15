@@ -4,6 +4,7 @@ import 'package:cart_dash/src/display/idle_dim.dart';
 import 'package:cart_dash/src/display/screen_brightness.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/shell/dim_layer.dart';
+import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -55,6 +56,13 @@ void main() {
       expect(overlay(tester), 1);
       await tester.pump(const Duration(seconds: 1));
       expect(find.byKey(const Key('dim.saver')), findsOneWidget);
+      // Above the navigator, the saver still has a Material text baseline
+      // (no yellow debug underline).
+      expect(
+          find.ancestor(
+              of: find.byKey(const Key('dim.saver')),
+              matching: find.byType(Material)),
+          findsWidgets);
       expect(tester.widget<Text>(find.byKey(const Key('dim.soc'))).data, '96');
       expect(find.byKey(const Key('dim.clock')), findsOneWidget);
       expect(find.byKey(const Key('dim.chargeBar')), findsNothing);
@@ -129,6 +137,36 @@ void main() {
       await tester.tap(entry);
       await tester.pump();
       expect(c.settingsPage, 'display');
+      c.dispose();
+    });
+
+    testWidgets('an open dialog dims too, and its waking tap is swallowed',
+        (tester) async {
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked()),
+              app: 'builtin.settings', page: 'wifi', wifi: SimWifiSource()));
+      await tester.tap(find.text('Garage'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('wifi.details')), findsOneWidget);
+
+      // Touches inside the dialog restart the idle wait.
+      await tester.pump(const Duration(minutes: 4));
+      await tester.tap(find.text('Connection details'));
+      await tester.pump(const Duration(minutes: 4));
+      expect(idleOf(tester).state, DimState.awake);
+
+      await tester.pump(const Duration(minutes: 1, seconds: 5));
+      expect(idleOf(tester).state, DimState.dim);
+      // The shield covers the dialog: the waking tap on Close only wakes.
+      await tester.tap(find.text('Close'), warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(idleOf(tester).state, DimState.awake);
+      expect(find.byKey(const Key('wifi.details')), findsOneWidget,
+          reason: 'the tap was swallowed');
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('wifi.details')), findsNothing);
       c.dispose();
     });
 

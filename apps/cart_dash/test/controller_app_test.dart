@@ -126,6 +126,7 @@ void main() {
             of: find.byKey(const Key('controller.tabs')),
             matching: find.text(switch (tab) {
               ControllerTab.mode => 'Mode',
+              ControllerTab.test => 'Test',
               ControllerTab.changes => 'Changes',
               ControllerTab.power => 'Power',
               ControllerTab.settings => 'Settings',

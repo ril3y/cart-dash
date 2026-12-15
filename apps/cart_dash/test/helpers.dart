@@ -21,6 +21,7 @@ import 'package:cart_dash/src/messages/message_settings.dart';
 import 'package:cart_dash/src/messages/message_speech.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/time/clock_check.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:cart_dash/src/weather/weather_service.dart';
 import 'package:cart_dash/src/widgets/home_layout.dart';
@@ -64,7 +65,7 @@ class FakeBackend implements DashBackend {
   late final PackFusion _pack = PackFusion(
       bus: bus,
       writer: _w,
-      adapters: [const ChargerPackAdapter(), ControllerPackAdapter()]);
+      adapters: [LesterPackAdapter(), ControllerPackAdapter()]);
   final BatteryHealthView? health;
   final FaultHistoryView? history;
 
@@ -173,6 +174,9 @@ class FakeBackend implements DashBackend {
   /// Shared event log across backends (ordering tests).
   List<String>? events;
   bool disposed = false;
+
+  @override
+  List<ChargeHistorySource> historySources = [];
 
   @override
   Future<BatteryHealthView> batteryHealth(
@@ -405,6 +409,8 @@ Map<String, Object?> equalizing({bool lights = false}) => {
       Keys.chargerStage: 'equalize',
       Keys.chargerPhase: 2,
       Keys.chargerSocPct: 98,
+      // The dash shows the pack's figure, never the charger's own.
+      Keys.packSocPct: 98.0,
       Keys.chargerMinutesLeft: 52,
       Keys.chargerAmpHours: 141.6,
       Keys.chargerAcVolts: 238,
@@ -433,6 +439,7 @@ DashController controllerFor(
   SessionLog? sessionLog,
   SoundSync? sound,
   WeatherService? weather,
+  ClockCheck? clockCheck,
   Listenable? homeKey,
   LightingAutoSettings? lightingAuto,
   SensedLights? sensedLights,
@@ -462,6 +469,7 @@ DashController controllerFor(
       sessionLog: sessionLog,
       sound: sound,
       weather: weather,
+      clockCheck: clockCheck,
       homeKey: homeKey,
       // Lighting rules off unless a test turns them on: they would add their
       // own commands to every relay test.
@@ -517,6 +525,9 @@ TripMeter sampleTrip() => TripMeter.fromJson(tripConfigFor(loadProfile()), {
         'whOut': 1495.0,
         'whIn': 196.0,
         'movingSeconds': 2460.0,
+        'meteredKm': 14.48,
+        'meteredWh': 1299.0,
+        'unknownKm': 0.0,
       },
       'drive': {
         'startedAt': DateTime(2026, 10, 17, 14, 5).toIso8601String(),
@@ -527,6 +538,9 @@ TripMeter sampleTrip() => TripMeter.fromJson(tripConfigFor(loadProfile()), {
           'whOut': 940.0,
           'whIn': 113.0,
           'movingSeconds': 1500.0,
+          'meteredKm': 9.0,
+          'meteredWh': 827.0,
+          'unknownKm': 0.0,
         },
       },
       'sinceCharge': {
@@ -1152,6 +1166,7 @@ final kSix = AccessoryMap([
 /// on the supported controller, every interlock satisfied unless changed.
 class GoldenTuningIo implements TuningIo {
   TuningVector vector = kOwnerControllerProfile.reference;
+  TuningCalibration calibration = kOwnerControllerProfile.referenceCalibration;
   bool? park = true;
   bool? forward = false, reverse = false;
   String token = 'golden-1';
@@ -1169,7 +1184,7 @@ class GoldenTuningIo implements TuningIo {
   Future<TuningSnapshot> read(TuningSession s) async => TuningSnapshot(
         session: s,
         vector: vector,
-        calibration: kOwnerControllerProfile.referenceCalibration,
+        calibration: calibration,
         retain: 0,
         interlock: TuningInterlock(
             motorRpmRaw: 0,
@@ -1190,6 +1205,20 @@ class GoldenTuningIo implements TuningIo {
     writes.add(p.varName);
     if (result != TuningWriteResult.ok) return TuningWriteOutcome(result);
     vector = vector.withValue(p, raw);
+    return const TuningWriteOutcome(TuningWriteResult.ok);
+  }
+
+  @override
+  Future<TuningWriteOutcome> writeCalibration(
+      TuningSession s, CalibrationParam p, int raw,
+      {required String? Function(TuningInterlock) guard}) async {
+    final il = (await read(s)).interlock;
+    final r = guard(il);
+    if (r != null) return TuningWriteOutcome(TuningWriteResult.interlocked, r);
+    writes.add(p.varName);
+    if (result != TuningWriteResult.ok) return TuningWriteOutcome(result);
+    calibration = TuningCalibration(
+        deadband: calibration.deadband, max: calibration.max, offset: raw);
     return const TuningWriteOutcome(TuningWriteResult.ok);
   }
 }

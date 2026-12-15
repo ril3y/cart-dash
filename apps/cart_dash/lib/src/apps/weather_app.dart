@@ -4,6 +4,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../dash_controller.dart';
+import '../format.dart';
 import '../shell/pane.dart';
 import '../time/wall_clock.dart';
 import '../weather/weather_alerts.dart';
@@ -64,6 +65,38 @@ class _WeatherPaneState extends State<WeatherPane> {
     );
   }
 
+  /// The alerts in force here, then what is uncertain about them.
+  List<Widget> _alertRows(WeatherService w) {
+    final elsewhere = w.activeElsewhere;
+    return [
+      for (final a in w.active)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: AlertCard(
+              alert: a,
+              onTap: () {
+                w.acknowledge(a.id);
+                setState(() => _alert = a.id);
+              }),
+        ),
+      if (w.alertsIncomplete && !w.alertsElsewhere)
+        const _Note(
+            key: Key('weather.alertsIncomplete'),
+            icon: Icons.warning_amber_rounded,
+            text: 'Part of the alert check failed: some alerts may be '
+                'missing. Retrying.'),
+      if (elsewhere.isNotEmpty)
+        _Note(
+            key: const Key('weather.alertsElsewhere'),
+            icon: Icons.near_me_disabled_outlined,
+            text:
+                '${elsewhere.length == 1 ? 'An alert was' : '${elsewhere.length} alerts were'} '
+                'in force where the cart was earlier '
+                '(${elsewhere.map((a) => a.event).join(', ')}). '
+                'Checking alerts here.'),
+    ];
+  }
+
   Widget _main(BuildContext context, WeatherService w) {
     final header = PaneHeader(
       title: 'Weather',
@@ -87,9 +120,12 @@ class _WeatherPaneState extends State<WeatherPane> {
     final report = w.report;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       header,
-      if (report == null)
-        Expanded(child: WeatherEmptyState(weather: w))
-      else
+      if (report == null) ...[
+        // Alerts are fetched on their own: shown with or without a
+        // forecast.
+        ..._alertRows(w),
+        Expanded(child: WeatherEmptyState(weather: w)),
+      ] else
         Expanded(
           // The list passes under the HUD: it keeps beside it.
           child: HudAvoid(
@@ -99,23 +135,18 @@ class _WeatherPaneState extends State<WeatherPane> {
             children: [
               _StatusLine(weather: w, report: report),
               const SizedBox(height: 10),
-              for (final a in w.active)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: AlertCard(
-                      alert: a,
-                      onTap: () {
-                        w.acknowledge(a.id);
-                        setState(() => _alert = a.id);
-                      }),
-                ),
+              ..._alertRows(w),
               if (!w.alertsSupported)
                 const _Note(
                     key: Key('weather.noAlerts'),
                     icon: Icons.info_outline_rounded,
                     text: 'Official alerts are not available here '
                         '(outside the National Weather Service area).'),
-              _NowBlock(report: report, units: w.units, stale: w.stale),
+              _NowBlock(
+                  current: w.current!,
+                  units: w.units,
+                  stale: w.stale,
+                  now: w.now),
               const SizedBox(height: 18),
               const SectionLabel('Next 24 hours'),
               SizedBox(
@@ -153,15 +184,22 @@ class _StatusLine extends StatelessWidget {
     final t = context.type;
     final w = weather;
     final where = report.place ?? (w.fixLive ? 'Here' : 'Last known position');
+    final age = w.now.difference(report.fetchedAt);
     final parts = [
       where,
-      'updated ${agoText(report.fetchedAt, w.now)}',
-      if (w.offline) 'offline',
+      // Fetched "in the future": the clock went back, its age is unknown.
+      if (age.isNegative && w.stale)
+        'update time unknown'
+      else
+        'updated ${agoText(report.fetchedAt, w.now)}',
+      if (w.offline) 'offline' else if (w.updateFailed) 'update failed',
     ];
     final alertsLine = w.alertsSupported && w.alertsStale
         ? (w.alertsCheckedAt == null
             ? 'Alerts not checked yet'
-            : 'Alerts checked ${agoText(w.alertsCheckedAt!, w.now)}')
+            : w.alertsCheckAgeUnknown
+                ? 'Alerts last checked at an unknown time'
+                : 'Alerts checked ${agoText(w.alertsCheckedAt!, w.now)}')
         : null;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(parts.join(' · '),
@@ -169,7 +207,8 @@ class _StatusLine extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: t.small.copyWith(
-              color: w.stale || w.offline ? p.warn : p.textDim,
+              color:
+                  w.stale || w.offline || w.updateFailed ? p.warn : p.textDim,
               fontWeight: w.stale ? FontWeight.w700 : null)),
       if (alertsLine != null)
         Text(alertsLine,
@@ -182,17 +221,23 @@ class _StatusLine extends StatelessWidget {
 /// Now: the art, the big temperature and condition, then four facts.
 class _NowBlock extends StatelessWidget {
   const _NowBlock(
-      {required this.report, required this.units, required this.stale});
-  final WeatherReport report;
+      {required this.current,
+      required this.units,
+      required this.stale,
+      required this.now});
+  final CurrentWeather current;
   final WeatherUnits units;
   final bool stale;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
-    final n = report.now;
-    final ink = stale ? p.textFaint : p.text;
+    final n = current.now;
+    // A last report is history: faint, and no live sky art.
+    final faint = stale || !current.live;
+    final ink = faint ? p.textFaint : p.text;
     final gust = n.gustKmh;
     final wind = [
       if (n.windDir != null) n.windDir!,
@@ -200,12 +245,19 @@ class _NowBlock extends StatelessWidget {
     ].join(' ');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        WeatherArt(
-            key: const Key('weather.art'),
-            condition: n.condition,
-            isDay: n.isDay,
-            size: 132,
-            animate: true),
+        if (current.live)
+          WeatherArt(
+              key: const Key('weather.art'),
+              condition: n.condition,
+              isDay: n.isDay,
+              size: 132,
+              animate: true)
+        else
+          SizedBox(
+              key: const Key('weather.art.none'),
+              width: 132,
+              height: 132,
+              child: Icon(Icons.history_rounded, size: 64, color: p.textFaint)),
         const SizedBox(width: 14),
         Expanded(
           child:
@@ -223,6 +275,9 @@ class _NowBlock extends StatelessWidget {
                     t.body.copyWith(fontWeight: FontWeight.w700, color: ink)),
             Text('Feels like ${units.deg(n.feelsLikeC)}',
                 key: const Key('weather.feels'), style: t.small),
+            Text(currentKindText(current, (at) => shortDateText(at, now)),
+                key: const Key('weather.kind'),
+                style: t.caption.copyWith(color: current.live ? null : p.warn)),
           ]),
         ),
       ]),

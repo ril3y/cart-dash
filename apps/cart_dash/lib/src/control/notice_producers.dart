@@ -443,6 +443,20 @@ class NoticeProducers {
                 body: facts.isEmpty ? null : facts,
                 route: route,
                 dedupeKey: 'charge.${s.id}');
+          case EndReasons.interrupted || EndReasons.fault || EndReasons.stopped:
+            center.post(
+                kind: 'charge',
+                severity: s.endReason == EndReasons.stopped
+                    ? NoticeSeverity.info
+                    : NoticeSeverity.attention,
+                title: switch (s.endReason) {
+                  EndReasons.interrupted => 'Charge interrupted',
+                  EndReasons.fault => 'Charger fault',
+                  _ => 'Charging stopped',
+                },
+                body: facts.isEmpty ? null : facts,
+                route: route,
+                dedupeKey: 'charge.${s.id}');
           case EndReasons.unplugged:
             center.post(
                 kind: 'charge',

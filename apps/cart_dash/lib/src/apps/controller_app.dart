@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import '../bus_model.dart';
 import '../controller/change_tracker.dart';
 import '../controller/controller_store.dart';
+import '../controller/controller_writes.dart';
 import '../controller/drive_mode_page.dart';
 import '../controller/input_mapping.dart';
+import '../controller/pedal_test_page.dart';
 import '../controller/power_monitor.dart';
 import '../dash_controller.dart';
 import '../format.dart';
@@ -17,7 +19,7 @@ import 'faults_page.dart';
 import 'input_mapping_page.dart';
 import 'recorder_page.dart';
 
-enum ControllerTab { live, mode, changes, power, settings, faults, info }
+enum ControllerTab { live, mode, test, changes, power, settings, faults, info }
 
 enum _Tool { mapping, recorder }
 
@@ -77,6 +79,9 @@ class _ControllerPaneState extends State<ControllerPane> {
           segments: const [
             ButtonSegment(value: ControllerTab.live, label: Text('Live')),
             ButtonSegment(value: ControllerTab.mode, label: Text('Mode')),
+            // The parked pedal test's guide: only in the probe test build.
+            if (kProbeTest)
+              ButtonSegment(value: ControllerTab.test, label: Text('Test')),
             ButtonSegment(value: ControllerTab.changes, label: Text('Changes')),
             ButtonSegment(value: ControllerTab.power, label: Text('Power')),
             ButtonSegment(
@@ -93,6 +98,7 @@ class _ControllerPaneState extends State<ControllerPane> {
         child: switch (_tab) {
           ControllerTab.live => const _LiveTab(),
           ControllerTab.mode => const DriveModePage(),
+          ControllerTab.test => const PedalTestPage(),
           ControllerTab.changes => _ChangesTab(
               onInputMapping: () => setState(() => _tool = _Tool.mapping),
               onRecorder: () => setState(() => _tool = _Tool.recorder)),

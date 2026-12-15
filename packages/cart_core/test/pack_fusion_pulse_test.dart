@@ -27,7 +27,7 @@ void main() {
     f = PackFusion(
         bus: bus,
         writer: w,
-        adapters: [const ChargerPackAdapter(), ControllerPackAdapter()]);
+        adapters: [LesterPackAdapter(), ControllerPackAdapter()]);
   });
 
   String? state() => bus.latest(Keys.batteryState)?.value as String?;

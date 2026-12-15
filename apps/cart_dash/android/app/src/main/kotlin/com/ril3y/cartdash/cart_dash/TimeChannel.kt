@@ -3,17 +3,23 @@ package com.ril3y.cartdash.cart_dash
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.provider.Settings
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 /**
  * `cartdash/time`: the head unit's system time zone, for Settings › Time & date.
  *
- * - `status` -> {zone, utcMillis, autoTime, autoTimeZone}. `zone` is read from
+ * - `status` -> {zone, utcMillis, rtcMillis, elapsedMillis, autoTime,
+ *   autoTimeZone}. `rtcMillis` is the hardware clock (`rtc0` since_epoch,
+ *   world-readable; null where unreadable): it keeps time while the cart is
+ *   off, when the K706's system clock freezes. `elapsedMillis` is
+ *   SystemClock.elapsedRealtime(), read with it. `zone` is read from
  *   `persist.sys.timezone` (the source of truth), not `TimeZone.getDefault()`,
  *   which this process caches from launch.
  * - `setSystemZone {id}` -> {ok, method, zone, error}. Tries
@@ -49,9 +55,18 @@ class TimeChannel(private val context: Context, messenger: BinaryMessenger) :
         return mapOf(
             "zone" to (SysProps.get(ZONE_PROP) ?: TimeZone.getDefault().id),
             "utcMillis" to System.currentTimeMillis(),
+            "rtcMillis" to rtcMillis(),
+            "elapsedMillis" to SystemClock.elapsedRealtime(),
             "autoTime" to globalInt(r, Settings.Global.AUTO_TIME),
             "autoTimeZone" to globalInt(r, Settings.Global.AUTO_TIME_ZONE),
         )
+    }
+
+    /** The hardware clock, in ms (whole seconds); null when unreadable. */
+    private fun rtcMillis(): Long? = try {
+        File(RTC_PATH).readText().trim().toLongOrNull()?.let { it * 1000 }
+    } catch (e: Throwable) {
+        null
     }
 
     private fun setSystemZone(id: String?): Map<String, Any?> {
@@ -112,5 +127,6 @@ class TimeChannel(private val context: Context, messenger: BinaryMessenger) :
 
     private companion object {
         const val ZONE_PROP = "persist.sys.timezone"
+        const val RTC_PATH = "/sys/class/rtc/rtc0/since_epoch"
     }
 }

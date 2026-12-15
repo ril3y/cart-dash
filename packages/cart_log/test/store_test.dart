@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:cart_log/cart_log.dart';
 import 'package:cart_log/sqlite.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 import 'package:vehicle_bus/vehicle_bus.dart';
 
@@ -32,6 +33,26 @@ void contract(String name, LogStore Function() make) {
       expect(s[Keys.chargerStage]!.single.text, 'bulk');
       expect(s[Keys.packVoltage], isEmpty);
       expect(s.containsKey(Keys.chargerAmps), isFalse);
+    });
+
+    test(
+        'a terminal observation belongs to exactly one session per source mode',
+        () {
+      SessionRecord close(bool sim) {
+        final session = store.insertSession(SessionRecord(
+            type: SessionTypes.charge,
+            sim: sim,
+            startedAt: at(0),
+            lastSeenAt: at(20)));
+        return store.closeWithOutcome(
+            session.copyWith(endedAt: at(20), endReason: EndReasons.complete),
+            at(20));
+      }
+
+      expect(close(false).endReason, EndReasons.complete);
+      final duplicate = close(false);
+      expect(store.session(duplicate.id!)!.endReason, EndReasons.stopped);
+      expect(close(true).endReason, EndReasons.complete);
     });
 
     test('sessions: insert, update, open/latest/list, metrics', () {
@@ -89,6 +110,60 @@ void contract(String name, LogStore Function() make) {
 void main() {
   contract('MemoryLogStore', MemoryLogStore.new);
   contract('SqliteLogStore (memory)', SqliteLogStore.memory);
+
+  test(
+      'a v1 database preserves charge history and remembers outcome claims after restart',
+      () {
+    final dir = Directory.systemTemp.createTempSync('cart_log_upgrade');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/log.db';
+    var store = SqliteLogStore.open(path);
+    final original = store.insertSession(SessionRecord(
+        type: SessionTypes.charge,
+        sim: false,
+        startedAt: at(0),
+        lastSeenAt: at(20)));
+    store.close();
+    final v1 = sqlite3.open(path);
+    v1.execute('DROP TRIGGER unlink_charge_history');
+    for (final table in [
+      'history_gaps',
+      'history_records',
+      'history_cursors'
+    ]) {
+      v1.execute('DROP TABLE $table');
+    }
+    v1.execute('DROP TABLE charge_outcomes');
+    // A v1 sessions table had neither column.
+    v1.execute('ALTER TABLE sessions DROP COLUMN outcome_us');
+    v1.execute('ALTER TABLE sessions DROP COLUMN end_soc');
+    v1.userVersion = 1;
+    v1.dispose();
+    store = SqliteLogStore.open(path);
+    final open = store.openSession(SessionTypes.charge, sim: false)!;
+    expect(open.id, original.id);
+    store.closeWithOutcome(
+        open.copyWith(endedAt: at(20), endReason: EndReasons.complete),
+        at(20).add(const Duration(microseconds: 417)),
+        endSoc: 93);
+    store.close();
+    store = SqliteLogStore.open(path);
+    final next = store.insertSession(SessionRecord(
+        type: SessionTypes.charge,
+        sim: false,
+        startedAt: at(20),
+        lastSeenAt: at(25)));
+    final result = store.closeWithOutcome(
+        next.copyWith(endedAt: at(25), endReason: EndReasons.complete),
+        at(20).add(const Duration(microseconds: 417)));
+    expect(result.endReason, EndReasons.stopped);
+    expect(result.endSoc, isNull, reason: 'a replay owns no outcome');
+    final owner = store.session(original.id!)!;
+    expect(owner.endReason, EndReasons.complete);
+    expect(owner.outcomeAt, at(20).add(const Duration(microseconds: 417)));
+    expect(owner.endSoc, 93, reason: 'kept with the outcome, across reopen');
+    store.close();
+  });
 
   test('SqliteLogStore keeps data across reopen (file)', () {
     final dir = Directory.systemTemp.createTempSync('cart_log');

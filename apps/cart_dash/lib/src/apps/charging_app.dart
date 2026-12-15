@@ -47,6 +47,109 @@ String chargeStateLine({
       _ => 'AC unplugged',
     };
 
+/// What the charger is known to be doing. Only a fresh reading asserts
+/// charging, a stage, or being plugged in or unplugged; a stale or missing
+/// one is unknown (never the last value dressed as current). Works on the
+/// device-neutral `charger.*` keys, whatever charger publishes them.
+@immutable
+class ChargerReadout {
+  const ChargerReadout({
+    required this.statusKnown,
+    required this.charging,
+    required this.plugKnown,
+    required this.plugged,
+    required this.stage,
+    required this.released,
+    this.reportsCharging = false,
+    this.complete = false,
+    this.lastStatusAt,
+  });
+
+  factory ChargerReadout.of(BusModel bus) {
+    final c = bus[Keys.chargerCharging];
+    final ac = bus[Keys.chargerAcPresent];
+    final st = bus[Keys.chargerStage];
+    final statusKnown = c != null && c.isFresh && c.asBool != null;
+    final reports = statusKnown && c.asBool!;
+    final plugKnown = ac != null && ac.isFresh && ac.asBool != null;
+    final plugged = plugKnown && ac.asBool!;
+    // The two are polled apart: a fresh "unplugged" outranks a charging
+    // status from before it (no charge runs without AC).
+    final charging = reports && !(plugKnown && !plugged);
+    // Complete: the device's fresh outcome for a charge on this plug-in
+    // (not older than the plug-in the dash saw), while known idle and
+    // plugged in.
+    final o = bus[Keys.batteryChargeOutcome];
+    final since = bus.chargerPluggedAt;
+    final complete = statusKnown &&
+        !reports &&
+        plugged &&
+        o != null &&
+        o.isFresh &&
+        o.asString == ChargeOutcome.complete.name &&
+        (since == null || !o.timestamp.isBefore(since));
+    return ChargerReadout(
+      statusKnown: statusKnown,
+      reportsCharging: reports,
+      charging: charging,
+      plugKnown: plugKnown,
+      plugged: plugged,
+      stage: charging && st != null && st.isFresh ? st.asString : null,
+      released: bus.flag(Keys.chargerReleased) ?? false,
+      complete: complete,
+      lastStatusAt: c != null && !statusKnown ? c.timestamp : null,
+    );
+  }
+
+  /// A fresh charging flag.
+  final bool statusKnown;
+
+  /// The fresh status says charging (even if a newer AC reading says
+  /// unplugged: then [charging] is false, Stop stays available).
+  final bool reportsCharging;
+
+  /// Known to be charging now.
+  final bool charging;
+
+  /// The charge on this plug-in completed (see [ChargerReadout.of]).
+  final bool complete;
+
+  /// A fresh AC reading, and whether it says plugged in.
+  final bool plugKnown, plugged;
+
+  /// The stage, only while known to be charging and itself fresh.
+  final String? stage;
+  final bool released;
+
+  /// When the last (now stale) status was read; null when fresh or never.
+  final DateTime? lastStatusAt;
+
+  /// The status says not charging.
+  bool get idle => statusKnown && !reportsCharging;
+}
+
+/// The headline when [r] is not known: when it was last heard from.
+String unknownStatusLine(ChargerReadout r, DateTime now) {
+  final at = r.lastStatusAt;
+  return at == null
+      ? 'Charger status unknown'
+      : 'No charger status since ${shortDateText(at, now)}';
+}
+
+/// The charge state as a line: the stage while charging, else plugged in,
+/// complete, unplugged, or unknown.
+String chargeLine(ChargerReadout r, {DateTime? now}) {
+  if (r.released) return 'Released to phone';
+  if (!r.statusKnown) return unknownStatusLine(r, now ?? DateTime.now());
+  if (!r.charging && !r.plugKnown) return 'Not charging';
+  return chargeStateLine(
+      released: false,
+      stage: r.stage,
+      charging: r.charging,
+      plugged: r.plugged,
+      complete: r.complete);
+}
+
 /// Charging, graphics first. **Now:** what the charger is doing, the lit
 /// stage bar, four big figures (amps, volts, Ah in, time to full; their
 /// colours are the chart's legend) and the hero chart: this charge's volts
@@ -152,28 +255,28 @@ class _ChargingPaneState extends State<ChargingPane> {
     final bus = context.bus;
     final dash = context.dash;
     final port = ChargerCommandScope.of(context);
-    final stage = bus.text(Keys.chargerStage);
-    final charging = bus.flag(Keys.chargerCharging) ?? false;
-    final ac = bus.flag(Keys.chargerAcPresent) ?? false;
-    final released = bus.flag(Keys.chargerReleased) ?? false;
+    final r = ChargerReadout.of(bus);
+    final stage = r.stage;
+    final charging = r.charging;
     final soc = bus.displaySoc.value;
     final idx = phaseIndex(stage);
-    final complete = !charging && ac && (soc ?? 0) >= 99.5;
-    final line = chargeStateLine(
-        released: released,
-        stage: stage,
-        charging: charging,
-        plugged: ac,
-        complete: complete);
+    // Complete when the charge's device says so (battery.charge_outcome),
+    // never from a percentage: the charger shows 100 from plug-in.
+    final complete = r.complete;
+    final line = chargeLine(r, now: dash.now());
     final commands = port != null;
 
     String? reason(ChargerCommand c) {
       if (port == null) return 'not available here';
-      final r = port.blockedReason(c);
-      if (r != null) return r;
+      final why = port.blockedReason(c);
+      if (why != null) return why;
       if (c == ChargerCommand.start && charging) return 'already charging';
-      if (c == ChargerCommand.stop && !charging) return 'not charging';
-      if (c != ChargerCommand.stop && !ac) return 'not plugged in';
+      // Stop stays available while the status is unknown (the safe way).
+      if (c == ChargerCommand.stop && r.idle) return 'not charging';
+      if (c != ChargerCommand.stop && !r.statusKnown) {
+        return 'charger status unknown';
+      }
+      if (c != ChargerCommand.stop && !r.plugged) return 'not plugged in';
       return null;
     }
 
@@ -456,23 +559,21 @@ class _HeroFigure extends StatelessWidget {
 }
 
 /// The charge state in a few words (only what the stage doesn't say).
-String? chargingSubtitle(BuildContext context) {
-  final bus = context.bus;
-  final charging = bus.flag(Keys.chargerCharging) ?? false;
-  final ac = bus.flag(Keys.chargerAcPresent) ?? false;
-  final released = bus.flag(Keys.chargerReleased) ?? false;
-  if (released) return 'Released to phone';
-  if (charging) {
-    final s = chargeStateLine(
-        released: false,
-        stage: bus.text(Keys.chargerStage),
-        charging: true,
-        plugged: ac,
-        complete: false);
+String? chargingSubtitle(BuildContext context) =>
+    chargingSubtitleFor(context.bus);
+
+/// [chargingSubtitle] for [bus].
+String? chargingSubtitleFor(BusModel bus) {
+  final r = ChargerReadout.of(bus);
+  if (r.released) return 'Released to phone';
+  if (!r.statusKnown) return 'Status unknown';
+  if (r.charging) {
+    final s = chargeLine(r);
     return s == 'Charging' ? null : s;
   }
-  if (!ac) return 'AC unplugged';
-  return (bus.displaySoc.value ?? 0) >= 99.5 ? 'Charge complete' : 'Plugged in';
+  if (!r.plugKnown) return 'Not charging';
+  if (!r.plugged) return 'AC unplugged';
+  return r.complete ? 'Charge complete' : 'Plugged in';
 }
 
 /// Home widget. Unplugged: the state and when the last charge ended (the
@@ -487,7 +588,7 @@ class ChargingWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final bus = context.bus;
     final dash = context.dash;
-    final charging = bus.flag(Keys.chargerCharging) ?? false;
+    final charging = ChargerReadout.of(bus).charging;
     final since = dash.trip.meter.sinceCharge.startedAt;
     final amps = fixed(bus.number(Keys.chargerAmps), 1);
     final volts = fixed(bus.number(Keys.chargerVolts), 1);

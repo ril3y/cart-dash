@@ -411,6 +411,22 @@ void main() {
     final done = log().lastWhere((l) => l['outcome'] == 'completed');
     expect((done['data']! as Map)['framesSent'], 1);
   });
+
+  test('offset-on then offset-off: the pedal offset 0 -> 400 -> 0', () async {
+    final f = make();
+    now = now.add(const Duration(seconds: 1));
+    armIt();
+    send('offset-on', id: 'o1');
+    await f.poll();
+    expect(io.calibration.offset, 400);
+    expect(io.vector, kOwnerControllerProfile.reference);
+    expect(log().last['detail'], contains('pedal offset 4 %'));
+    armIt();
+    send('offset-off', id: 'o2');
+    await f.poll();
+    expect(io.calibration.offset, 0);
+    expect(io.writes, ['ThroOffset', 'ThroOffset']);
+  });
 }
 
 /// GoldenTuningIo whose reads can be held, to keep an operation running.

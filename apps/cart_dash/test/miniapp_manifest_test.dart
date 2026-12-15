@@ -34,14 +34,14 @@ void main() {
     });
 
     test('bus.read (all) is accepted', () {
-      final m = MiniAppManifest.parse(
-          _valid.replaceFirst('"bus.read.pack", "bus.read.drive.speed_mph"', '"bus.read"'));
+      final m = MiniAppManifest.parse(_valid.replaceFirst(
+          '"bus.read.pack", "bus.read.drive.speed_mph"', '"bus.read"'));
       expect(m.capabilities, ['bus.read']);
     });
 
     test('an asset-path icon is recognised', () {
-      final m =
-          MiniAppManifest.parse(_valid.replaceFirst('"battery_5_bar"', '"icon.webp"'));
+      final m = MiniAppManifest.parse(
+          _valid.replaceFirst('"battery_5_bar"', '"icon.webp"'));
       expect(m.iconIsAsset, isTrue);
     });
   });
@@ -64,7 +64,9 @@ void main() {
     });
 
     test('unknown field', () {
-      bad(_valid.replaceFirst('"entry": "ui.rfw"', '"entry": "ui.rfw", "extra": 1'),
+      bad(
+          _valid.replaceFirst(
+              '"entry": "ui.rfw"', '"entry": "ui.rfw", "extra": 1'),
           'unknown field(s): extra');
     });
 
@@ -84,7 +86,9 @@ void main() {
     });
 
     test('capabilities not an array', () {
-      bad(_valid.replaceFirst('["bus.read.pack", "bus.read.drive.speed_mph"]', '"bus.read"'),
+      bad(
+          _valid.replaceFirst(
+              '["bus.read.pack", "bus.read.drive.speed_mph"]', '"bus.read"'),
           'capabilities must be a JSON array');
     });
 
@@ -104,12 +108,12 @@ void main() {
     });
 
     test('entry not .rfw', () {
-      bad(_valid.replaceFirst('"ui.rfw"', '"ui.rfwtxt"'), 'must be a .rfw file');
+      bad(_valid.replaceFirst('"ui.rfw"', '"ui.rfwtxt"'),
+          'must be a .rfw file');
     });
 
     test('entry with a path escapes the folder', () {
-      bad(_valid.replaceFirst('"ui.rfw"', '"../ui.rfw"'),
-          'bare filename');
+      bad(_valid.replaceFirst('"ui.rfw"', '"../ui.rfw"'), 'bare filename');
     });
 
     test('empty name', () {

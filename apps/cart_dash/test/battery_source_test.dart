@@ -30,22 +30,22 @@ void main() {
       put(Keys.batterySocPct, 63.4);
       final m = BusModel(bus);
       expect(m.displaySoc.value, 63.4);
-      expect(m.displaySoc.fromCharger, isFalse);
       m.dispose();
     });
 
-    test('without one (or stale), the old charger/controller rule', () {
+    test("without one (or stale), the controller's; never the charger's", () {
       put(Keys.packSocPct, 42);
       put(Keys.chargerCharging, true);
-      put(Keys.chargerSocPct, 80);
+      put(Keys.chargerAcPresent, true);
+      put(Keys.chargerSocPct, 100);
       var m = BusModel(bus);
-      expect(m.displaySoc.value, 80);
-      expect(m.displaySoc.fromCharger, isTrue);
+      expect(m.displaySoc.value, 42,
+          reason: 'the Lester says 100 from plug-in (2026-12-14)');
       m.dispose();
       put(Keys.batterySocPct, 63.4);
       w.markStale(namespace: Namespace.battery);
       m = BusModel(bus);
-      expect(m.displaySoc.value, 80);
+      expect(m.displaySoc.value, 42);
       m.dispose();
     });
   });
