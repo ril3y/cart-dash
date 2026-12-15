@@ -6,7 +6,13 @@ import 'dart:math' as math;
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/charge_views.dart';
 import 'package:cart_dash/src/apps/settings_app.dart' show SettingsPane;
+import 'package:cart_dash/src/apps/trip_views.dart';
 import 'package:cart_dash/src/apps/trips_app.dart';
+import 'package:cart_dash/src/info_side.dart';
+import 'package:cart_dash/src/log/session_log.dart';
+import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/shell/driving_hud.dart' show DrivingHud;
+import 'package:cart_dash/src/time/wall_clock.dart';
 import 'package:cart_dash/src/trip/trip_meter.dart';
 import 'package:cart_log/cart_log.dart';
 import 'package:cart_ui/cart_ui.dart';
@@ -214,12 +220,25 @@ void main() {
     await pumpDash(tester, c);
     await tapKey(tester, 'trips.view.trends');
     expect(tester.takeException(), isNull);
-    final chart =
-        tester.widget<TimeSeriesChart>(find.byKey(const Key('trips.trends')));
-    expect([for (final l in chart.lines) l.points.length], [6, 6]);
+    TimeSeriesChart chart(String id) =>
+        tester.widget<TimeSeriesChart>(find.byKey(Key('trips.trends.$id')));
+    // One chart per figure, one scale each; a trip is a dot.
+    for (final id in ['whmi', 'volts']) {
+      expect(chart(id).lines, hasLength(1), reason: id);
+      expect(chart(id).lines.single.points, hasLength(6), reason: id);
+      expect(chart(id).lines.single.dots, isTrue, reason: id);
+    }
     // Each day sagged lower: the newest trip has the lowest voltage.
-    final v = chart.lines[1].points;
+    final v = chart('volts').lines.single.points;
     expect(v.last.v, lessThan(v.first.v));
+    // Date ticks fall on the owner's midnights, one a day.
+    final ticks = chart('volts').xTicks!(v.first.t - 1, v.last.t + 1);
+    expect(ticks, isNotEmpty);
+    for (final t in ticks) {
+      final w = displayClock
+          .wall(DateTime.fromMillisecondsSinceEpoch((t * 1000).round()));
+      expect((w.hour, w.minute), (0, 0));
+    }
     c.dispose();
   });
 
@@ -295,4 +314,265 @@ void main() {
           reason: 'regen stays below the line');
     }
   });
+
+  // ---- Review findings on the redesign (2026-12-15) -----------------------
+
+  testWidgets(
+      'first drive with speed only: Volts says it is missing and Speed '
+      'stays reachable', (tester) async {
+    final store = MemoryLogStore();
+    final start = kNow.subtract(const Duration(minutes: 10));
+    store.addSamples([
+      for (var s = 0; s < 600; s += 2)
+        SampleRow(Keys.speedMph, start.add(Duration(seconds: s)), value: 10)
+    ]);
+    store.insertSession(SessionRecord(
+        type: SessionTypes.trip,
+        sim: true,
+        startedAt: start,
+        startKnown: true,
+        lastSeenAt: kNow,
+        startSoc: 90));
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: SessionLog(store, clock: () => kNow));
+    c.sessionLog.recorder.tick(kNow);
+    await pumpDash(tester, c);
+    expect(find.byKey(const Key('trips.last')), findsNothing,
+        reason: 'no earlier trip');
+    await tapKey(tester, 'trips.chart.volts');
+    expect(find.text('No voltage readings on this trip yet'), findsOneWidget);
+    await tapKey(tester, 'trips.chart.speed');
+    final chart =
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('trips.chart')));
+    expect(chart.live, isTrue);
+    expect(chart.lines.first.points, isNotEmpty);
+    c.dispose();
+  });
+
+  test('a series is drawable only with two readings inside the gap', () {
+    SamplePoint at(int s, [double? v = 1]) =>
+        SamplePoint(kNow.add(Duration(seconds: s)), value: v);
+    expect(tripDrawable([at(0), at(60)]), isTrue);
+    expect(tripDrawable([at(0), at(121)]), isFalse, reason: 'gap breaks it');
+    expect(tripDrawable([at(0), at(10, null), at(20, double.nan)]), isFalse);
+    expect(
+        tripDrawable([at(0), at(60)],
+            from: kNow.add(const Duration(seconds: 30))),
+        isFalse,
+        reason: 'only one reading in the window');
+  });
+
+  for (final side in InfoSide.values) {
+    testWidgets('empty History and Trends stay clear of the HUD (${side.name})',
+        (tester) async {
+      final c = controllerFor(FakeBackend(values: cruising()),
+          app: 'builtin.trip',
+          sessionLog: SessionLog(MemoryLogStore(), clock: () => kNow),
+          settings: DashSettings.memory(infoSide: side));
+      await pumpDash(tester, c);
+      final hud = tester.getRect(find.byType(DrivingHud));
+      for (final (view, key) in [
+        ('history', 'trips.history.empty'),
+        ('trends', 'trips.trends.empty'),
+      ]) {
+        await tapKey(tester, 'trips.view.$view');
+        await tester.pump();
+        final text = tester.getRect(find.byKey(Key(key)));
+        expect(text.overlaps(hud), isFalse, reason: '$view: $text vs $hud');
+      }
+      c.dispose();
+    });
+  }
+
+  group('Trends date ticks', () {
+    tearDown(() => displayClock = const WallClock());
+    double sec(DateTime t) => t.millisecondsSinceEpoch / 1000;
+    DateTime at(double t) =>
+        DateTime.fromMillisecondsSinceEpoch((t * 1000).round());
+
+    test('midnights on the calendar across both DST changes', () {
+      displayClock = const WallClock(zoneId: 'America/New_York');
+      for (final (from, to) in [
+        (DateTime.utc(2026, 3, 5, 15), DateTime.utc(2026, 3, 11, 15)),
+        (DateTime.utc(2026, 10, 29, 15), DateTime.utc(2026, 11, 4, 15)),
+      ]) {
+        final ticks = tripDayTicks(sec(from), sec(to));
+        expect(ticks, hasLength(6));
+        for (final t in ticks) {
+          final w = displayClock.wall(at(t));
+          expect((w.hour, w.minute), (0, 0), reason: '$w');
+        }
+        final days = {for (final t in ticks) displayClock.wall(at(t)).day};
+        expect(days, hasLength(6), reason: 'one tick per calendar day');
+      }
+    });
+
+    test('two drives on one day get hour ticks with times', () {
+      displayClock = const WallClock(zoneId: 'America/New_York');
+      final a = sec(DateTime.utc(2026, 7, 1, 14)); // 10:00 EDT
+      final b = sec(DateTime.utc(2026, 7, 1, 18)); // 14:00 EDT
+      final ticks = tripDayTicks(a - 1800, b + 1800);
+      expect(ticks.length, inInclusiveRange(3, 24));
+      expect(tripTickText(ticks.first), contains(':'));
+    });
+
+    test('ten years of trips stay a bounded number of ticks', () {
+      final a = sec(DateTime.utc(2016));
+      final b = sec(DateTime.utc(2026));
+      expect(tripDayTicks(a, b).length, lessThanOrEqualTo(24));
+    });
+  });
+
+  testWidgets(
+      'Trends with sparse data: figures stay, each chart has its own '
+      'empty state, one trip is a dot', (tester) async {
+    final store = MemoryLogStore();
+    for (final (d, metrics) in [
+      (3, {TripMetrics.minVLoad: 47.9, TripMetrics.rPackMohm: 10.0}),
+      (2, {TripMetrics.minVLoad: 47.7, TripMetrics.rPackMohm: 30.0}),
+    ]) {
+      final start = kNow.subtract(Duration(days: d));
+      final s = store.insertSession(SessionRecord(
+          type: SessionTypes.trip,
+          sim: true,
+          startedAt: start,
+          startKnown: true,
+          lastSeenAt: start.add(const Duration(minutes: 20)),
+          endedAt: start.add(const Duration(minutes: 20)),
+          endReason: EndReasons.keyOff));
+      store.putMetrics(s.id!, metrics, version: const TripAnalyzer().version);
+    }
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: SessionLog(store, clock: () => kNow));
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    expect(tester.takeException(), isNull);
+    // Voltage-only trips: the volts chart, no empty Wh/mi axes.
+    expect(find.byKey(const Key('trips.trends.volts')), findsOneWidget);
+    expect(find.byKey(const Key('trips.trends.whmi')), findsNothing);
+    expect(find.byKey(const Key('trips.trends.whmi.none')), findsOneWidget);
+    // The resistance median of 10 and 30 is 20.
+    expect(
+        tester
+            .widget<Text>(find.byKey(const Key('trips.trend.Pack resistance')))
+            .data,
+        '≈ 20 mΩ');
+    expect(find.text('1 trip so far: a trend needs two'), findsNothing);
+    c.dispose();
+  });
+
+  test('median of an even count is the mean of the middle two', () {
+    expect(medianOf([]), isNull);
+    expect(medianOf([10]), 10);
+    expect(medianOf([10, 30]), 20);
+    expect(medianOf([1, 2, 9]), 2);
+  });
+
+  // ---- Round 2 review (2026-12-15) ------------------------------------------
+
+  SessionLog openTripOnly(DateTime from, DateTime to, {bool sim = true}) {
+    final store = MemoryLogStore();
+    store.addSamples([
+      for (var t = from; t.isBefore(to); t = t.add(const Duration(seconds: 2)))
+        SampleRow(Keys.speedMph, t, value: 10)
+    ]);
+    store.insertSession(SessionRecord(
+        type: SessionTypes.trip,
+        sim: sim,
+        startedAt: from,
+        startKnown: true,
+        lastSeenAt: kNow,
+        startSoc: 90));
+    return SessionLog(store, clock: () => kNow);
+  }
+
+  testWidgets('a window with nothing in it keeps the pickers (All comes back)',
+      (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip',
+        sessionLog: openTripOnly(kNow.subtract(const Duration(minutes: 100)),
+            kNow.subtract(const Duration(minutes: 90))));
+    c.sessionLog.recorder.tick(kNow);
+    await pumpDash(tester, c);
+    TimeSeriesChart chart() =>
+        tester.widget<TimeSeriesChart>(find.byKey(const Key('trips.chart')));
+    expect(chart().lines.first.points, isNotEmpty);
+    await tapKey(tester, 'charging.window.30');
+    expect(find.text('No speed readings in the last 30 m'), findsOneWidget);
+    expect(find.byKey(const Key('charging.window.all')), findsOneWidget);
+    await tapKey(tester, 'charging.window.all');
+    expect(chart().lines.first.points, isNotEmpty);
+    c.dispose();
+  });
+
+  testWidgets('a simulated trip is not "recording" once the controller is live',
+      (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip',
+        backendFactory: (cfg) => FakeBackend(config: cfg),
+        sessionLog: openTripOnly(
+            kNow.subtract(const Duration(minutes: 10)), kNow,
+            sim: true));
+    c.sessionLog.recorder.tick(kNow);
+    await pumpDash(tester, c);
+    expect(c.sessionLog.currentTrip?.sim, isTrue);
+    // Live controller, key state not known yet: the detector holds the
+    // simulated trip open for now.
+    await c.applySources(const SourceConfig(excar: SourceMode.bridge));
+    c.sessionLog.recorder.tick(kNow);
+    await tester.pump();
+    expect(c.simulated, isFalse);
+    expect(c.sessionLog.currentTrip?.sim, isTrue, reason: 'still open');
+    final status =
+        tester.widget<Text>(find.byKey(const Key('trips.status'))).data!;
+    expect(status, isNot(contains('Recording')));
+    expect(find.byKey(const Key('trips.chart')), findsNothing);
+    expect(find.byKey(const Key('trips.none')), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('a failed last-trip lookup says so and recovers by itself',
+      (tester) async {
+    final store = _FlakyStore();
+    final start = kNow.subtract(const Duration(days: 1));
+    store.insertSession(SessionRecord(
+        type: SessionTypes.trip,
+        sim: true,
+        startedAt: start,
+        startKnown: true,
+        lastSeenAt: start.add(const Duration(minutes: 20)),
+        endedAt: start.add(const Duration(minutes: 20)),
+        endReason: EndReasons.keyOff));
+    store.failLastTrip = 1 << 20; // failing until the store recovers
+    // Key off: the recorder is idle, so no log change rebuilds the view.
+    final c = controllerFor(
+        FakeBackend(values: {...parked(), Keys.ctrlLink: 'off'}),
+        app: 'builtin.trip',
+        sessionLog: SessionLog(store, clock: () => kNow));
+    await pumpDash(tester, c);
+    expect(find.text('Could not read the trip history: trying again'),
+        findsOneWidget);
+    store.failLastTrip = 0; // recovered; nothing else rebuilds the view
+    final rev = c.sessionLog.revision;
+    await tester.pump(const Duration(seconds: 6));
+    expect(c.sessionLog.revision, rev, reason: 'the log stayed idle');
+    expect(find.byKey(const Key('trips.last')), findsOneWidget);
+    c.dispose();
+  });
+}
+
+/// Fails the last-trip lookup (the only `sessions` call with limit 2) the
+/// next [failLastTrip] times.
+class _FlakyStore extends MemoryLogStore {
+  int failLastTrip = 0;
+
+  @override
+  List<SessionRecord> sessions(String type,
+      {required bool sim, int limit = 200}) {
+    if (limit == 2 && failLastTrip > 0) {
+      failLastTrip--;
+      throw StateError('store busy');
+    }
+    return super.sessions(type, sim: sim, limit: limit);
+  }
 }

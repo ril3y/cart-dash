@@ -38,6 +38,8 @@ class Shot {
       this.charges = false,
       this.trips = false,
       this.side = InfoSide.left,
+      this.ended = false,
+      this.beside = false,
       this.taps = const []});
   final String app;
   final Values values;
@@ -55,6 +57,12 @@ class Shot {
 
   /// Keys tapped before the shot.
   final List<String> taps;
+
+  /// With [trips]: every trip has ended (Trips › Now between drives).
+  final bool ended;
+
+  /// The app beside the stage (about 600 px), not full width.
+  final bool beside;
 
   /// The driver-info side (Settings › Display).
   final InfoSide side;
@@ -87,6 +95,20 @@ void main() {
         trips: true, taps: ['trips.view.history', 'trips.history.1']),
     'trip_trends': Shot('builtin.trip', (l) => parked(lights: l),
         trips: true, taps: ['trips.view.trends']),
+    // Between drives: Now shows the last trip, not empty axes.
+    'trip_last': Shot('builtin.trip', (l) => parked(lights: l),
+        trip: true, trips: true, ended: true),
+    // Beside the stage (about 600 px): each view stacks.
+    'trip_beside': Shot('builtin.trip', (l) => parked(lights: l),
+        trip: true, trips: true, beside: true),
+    'trip_history_beside': Shot('builtin.trip', (l) => parked(lights: l),
+        trips: true, beside: true, taps: ['trips.view.history']),
+    'trip_detail_beside': Shot('builtin.trip', (l) => parked(lights: l),
+        trips: true,
+        beside: true,
+        taps: ['trips.view.history', 'trips.history.1']),
+    'trip_trends_beside': Shot('builtin.trip', (l) => parked(lights: l),
+        trips: true, beside: true, taps: ['trips.view.trends']),
     'apps': Shot('builtin.apps', (l) => parked(lights: l)),
     'settings': const Shot('builtin.settings', withFault),
     'settings_faults': const Shot('builtin.settings', withFault,
@@ -153,13 +175,17 @@ void main() {
             trip: s.trip ? sampleTrip() : null,
             sessionLog: s.charges
                 ? sampleChargeLog()
-                : (s.trips ? sampleTripLog() : null),
+                : (s.trips ? sampleTripLog(open: !s.ended) : null),
             settings: DashSettings.memory(
                 theme: night ? ThemeChoice.auto : ThemeChoice.day,
                 infoSide: s.side));
         // One recorder step: it resumes the running charge.
         if (s.charges || s.trips) c.sessionLog.recorder.tick(kNow);
         await pumpDash(tester, c);
+        if (s.beside) {
+          c.registry.setFocus(s.app, false);
+          await tester.pump();
+        }
         for (final k in s.taps) {
           await tester.tap(find.byKey(Key(k)));
           await tester.pump();

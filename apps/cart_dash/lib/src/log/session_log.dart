@@ -408,10 +408,27 @@ class SessionLog extends ChangeNotifier {
     }
   }
 
+  /// The newest finished trip with its stored summary, or null when there
+  /// is none. Throws when the store fails, so a caller can tell a failure
+  /// from an empty history and try again. Cheaper than [trips]: never
+  /// summarizes the running trip.
+  TripEntry? lastClosedTrip({required bool sim}) {
+    for (final s in store.sessions(SessionTypes.trip, sim: sim, limit: 2)) {
+      if (!s.isOpen) return TripEntry(s, store.metrics(s.id!));
+    }
+    return null;
+  }
+
   /// A session's samples for [spec] (detail view); [keys] instead of the
   /// spec's when given. A session recorded before `battery.*` has those
   /// series filled from the keys it did record ([LegacyPackMap]).
   Map<String, List<SamplePoint>> samplesFor(SessionRecord s,
+          {ChartSpec spec = chart, Iterable<String>? keys}) =>
+      trySamplesFor(s, spec: spec, keys: keys) ?? const {};
+
+  /// [samplesFor], but null when the store failed (logged), so a caller
+  /// can retry instead of showing "nothing recorded".
+  Map<String, List<SamplePoint>>? trySamplesFor(SessionRecord s,
       {ChartSpec spec = chart, Iterable<String>? keys}) {
     try {
       final load = LegacyPackMap.withSources(s.type, keys ?? spec.keys);
@@ -419,7 +436,7 @@ class SessionLog extends ChangeNotifier {
           s.type, store.samples(load, s.startedAt, s.endedAt ?? _now()));
     } on Object catch (e) {
       debugPrint('cart_log: samples failed: $e');
-      return const {};
+      return null;
     }
   }
 

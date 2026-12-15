@@ -80,8 +80,10 @@ String figureText(WidgetTester tester, String key) => tester
     .text
     .toPlainText();
 
-String text(WidgetTester tester, String key) =>
-    tester.widget<Text>(find.byKey(Key(key))).data!;
+String text(WidgetTester tester, String key) {
+  final w = tester.widget<Text>(find.byKey(Key(key)));
+  return w.data ?? w.textSpan!.toPlainText();
+}
 
 class _CannotStart extends FakeBackend {
   _CannotStart(SourceConfig config) : super(config: config);
@@ -1139,11 +1141,12 @@ void main() {
               .style!
               .color,
           CartPalette.day.charge);
-      expect(text(tester, 'trip.basis'), contains('148 Wh/mi (last 10 mi)'));
+      expect(text(tester, 'trip.basis'),
+          contains('148 Wh/mi (recent metered driving)'));
       // Range once: on the basis line (Trips has focus, the stage is away
       // and the HUD has no range).
       final range =
-          RegExp(r'^Range (\d+) mi:').firstMatch(text(tester, 'trip.basis'));
+          RegExp(r'^Range (\d+) mi ').firstMatch(text(tester, 'trip.basis'));
       expect(range, isNotNull);
       expect(screenTexts(tester).where((t) => t.contains('${range![1]} mi')),
           hasLength(1));

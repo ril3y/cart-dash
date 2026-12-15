@@ -25,6 +25,7 @@ class ChartLine {
     this.zeroBased = false,
     this.decimals = 0,
     this.minSpan = 1,
+    this.dots = false,
   });
 
   final String label;
@@ -43,6 +44,11 @@ class ChartLine {
 
   /// Smallest span of the scale (so a flat line isn't blown up).
   final double minSpan;
+
+  /// One value per item (a trip, a charge), not a signal over time: each
+  /// point is a dot, joined by a thin straight line, with no fill or glow
+  /// (a smoothed curve between items would invent values between them).
+  final bool dots;
 }
 
 /// A tinted stretch of time with a label at its top (a charge stage).
@@ -79,6 +85,7 @@ class TimeSeriesChart extends StatefulWidget {
     this.boundsMaxX,
     this.minSpanSeconds = 120,
     this.viewId,
+    this.xTicks,
   });
 
   /// The scale one side's [lines] get: its lowest and highest tick and the
@@ -100,6 +107,12 @@ class TimeSeriesChart extends StatefulWidget {
 
   /// Label for an x tick (default: elapsed "1h", "30m" from [minX]).
   final String Function(double t)? xLabel;
+
+  /// Where the x ticks go, given the visible range (default: even steps
+  /// of time). Calendar days, say, are the caller's: only it knows the
+  /// owner's zone. Labels that would touch are thinned to every n-th
+  /// tick, whatever the source.
+  final List<double> Function(double minX, double maxX)? xTicks;
 
   /// A longer silence breaks the line (no data, not a flat value).
   final double gapSeconds;
@@ -274,7 +287,9 @@ class _TimeSeriesChartState extends State<TimeSeriesChart>
     );
     final (vMin, vMax) = _current;
     final model = _ChartModel.build(widget, vMin, vMax);
-    final hasData = model.lines.any((l) => l.segments.any((s) => s.length > 1));
+    // A line needs two points; a dot line (one value per item) one.
+    final hasData = model.lines
+        .any((l) => l.segments.any((s) => s.length > (l.line.dots ? 0 : 1)));
     final chart = Stack(
       fit: StackFit.expand,
       children: [
@@ -611,21 +626,63 @@ class _ChartPainter extends CustomPainter {
         align: side == ChartSide.left ? TextAlign.right : TextAlign.left,
       );
     }
-    // Time ticks.
+    // Time ticks. A label is drawn only if it clears the last one drawn
+    // (measured, so uneven ticks cannot overlap either); a tick without
+    // its label is not drawn. Far too many candidates are thinned first.
     final span = m.maxX - m.minX;
-    final step = _timeStep(span);
-    final first = (m.minX / step).ceil() * step;
-    for (var t = first; t <= m.maxX + 1e-6; t += step) {
+    var ticks = [
+      for (final t in w.xTicks?.call(m.minX, m.maxX) ?? _evenTicks(m))
+        if (t >= m.minX - 1e-6 && t <= m.maxX + 1e-6) t
+    ];
+    const maxCandidates = 200;
+    if (ticks.length > maxCandidates) {
+      final every = (ticks.length / maxCandidates).ceil();
+      ticks = [for (var i = 0; i < ticks.length; i += every) ticks[i]];
+    }
+    var lastRight = -double.infinity;
+    var drawn = 0;
+    // Skipped only for crowding the left edge: kept in case no other
+    // label is drawn (one trip at 10:29 has just a 10:00 tick).
+    double? edgeTick;
+    for (final t in ticks) {
       final x = r.left + (t - m.minX) / span * r.width;
+      if (x - r.left < 14 && t != m.minX) {
+        edgeTick ??= t;
+        continue;
+      }
+      final label = _xLabel(t);
+      // An empty label (a chart that leaves dates to the one under it)
+      // draws no tick either.
+      if (label.isEmpty) continue;
+      final tp = TextPainter(
+        text: TextSpan(text: label, style: style.axis),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      final left = x - tp.width / 2;
+      if (left < lastRight + 12) continue;
       canvas.drawLine(Offset(x, r.bottom), Offset(x, r.bottom + 5), grid);
-      if (x - r.left < 14 && t != m.minX) continue;
-      _text(
-        canvas,
-        _xLabel(t),
-        style.axis,
-        Offset(x, r.bottom + 15),
-        align: TextAlign.center,
-      );
+      tp.paint(canvas, Offset(left, r.bottom + 15 - tp.height / 2));
+      lastRight = x + tp.width / 2;
+      drawn++;
+    }
+    // No label at all would leave the axis without a time: draw the edge
+    // one, its text moved inside the plot.
+    if (drawn == 0 && edgeTick != null) {
+      final label = _xLabel(edgeTick);
+      if (label.isNotEmpty) {
+        final x = r.left + (edgeTick - m.minX) / span * r.width;
+        final tp = TextPainter(
+          text: TextSpan(text: label, style: style.axis),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout();
+        canvas.drawLine(Offset(x, r.bottom), Offset(x, r.bottom + 5), grid);
+        tp.paint(
+            canvas,
+            Offset(math.max(r.left, x - tp.width / 2),
+                r.bottom + 15 - tp.height / 2));
+      }
     }
 
     // Lines: fill, glow, then the stroke.
@@ -635,6 +692,10 @@ class _ChartPainter extends CustomPainter {
     );
     for (final l in m.lines) {
       final c = l.line.color;
+      if (l.line.dots) {
+        _dots(canvas, r, l);
+        continue;
+      }
       for (final seg in l.segments) {
         if (seg.length < 2) continue;
         final pts = [for (final p in seg) m.at(r, l.line.side, p)];
@@ -679,6 +740,35 @@ class _ChartPainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// One item per point: a thin straight line through the dots.
+  void _dots(Canvas canvas, Rect r, _ModelLine l) {
+    final c = l.line.color;
+    for (final seg in l.segments) {
+      final pts = [for (final p in seg) m.at(r, l.line.side, p)];
+      if (pts.length > 1) {
+        canvas.drawPath(
+          Path()..addPolygon(pts, false),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..strokeJoin = StrokeJoin.round
+            ..color = c.withValues(alpha: .4),
+        );
+      }
+      for (final o in pts) {
+        canvas.drawCircle(o, 5.5, Paint()..color = c);
+      }
+    }
+  }
+
+  static List<double> _evenTicks(_ChartModel m) {
+    final step = _timeStep(m.maxX - m.minX);
+    return [
+      for (var t = (m.minX / step).ceil() * step; t <= m.maxX + 1e-6; t += step)
+        t
+    ];
+  }
+
   static double _timeStep(double span) {
     const steps = [
       60.0,
@@ -692,6 +782,10 @@ class _ChartPainter extends CustomPainter {
       21600.0,
       43200.0,
       86400.0,
+      172800.0,
+      604800.0,
+      1209600.0,
+      2592000.0,
     ];
     for (final s in steps) {
       if (span / s <= 5) return s;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cart_core/cart_core.dart' show Keys;
@@ -20,6 +21,14 @@ import 'trip_app.dart' show energyText;
 /// Trips recorded from the simulator are listed only while the controller
 /// is simulated, real ones only while it is live.
 bool tripsSim(DashController dash) => dash.simulated;
+
+/// The trip being recorded, if it belongs to the active source (a
+/// simulated trip still open just after switching to the live controller
+/// is not "recording" here, and the other way round).
+SessionRecord? scopedTrip(DashController dash) {
+  final s = dash.sessionLog.currentTrip;
+  return s != null && s.sim == tripsSim(dash) ? s : null;
+}
 
 const double _mPerMile = 1609.344;
 
@@ -94,7 +103,7 @@ class TripStatusLine extends StatelessWidget {
     final log = dash.sessionLog;
     final p = context.palette;
     final t = context.type;
-    final open = log.currentTrip;
+    final open = scopedTrip(dash);
     final keep = distanceText(log.tripKeepMeters);
     final (String text, Color color) = switch (open) {
       final SessionRecord s when log.tripKept => (
@@ -161,75 +170,333 @@ class TripGapNotes extends StatelessWidget {
 }
 
 /// Trips › Now: the trip being recorded, speed or volts with amps, growing
-/// as it goes. Rebuilt when the log writes, not per bus update.
+/// as it goes; between drives, the last kept trip (with [onOpen] to its
+/// detail), so the space never holds empty axes. Rebuilt when the log
+/// writes, not per bus update.
 class LiveTripChart extends StatefulWidget {
-  const LiveTripChart({super.key});
+  const LiveTripChart({super.key, this.onOpen});
+
+  /// Opens a trip's detail (the last trip's "Details").
+  final void Function(TripEntry entry)? onOpen;
 
   @override
   State<LiveTripChart> createState() => _LiveTripChartState();
 }
 
+/// Whether [pts] has a line to draw: two readings with a value, from
+/// [from] on, no further apart than the chart's gap rule (a longer
+/// silence breaks the line, see [TimeSeriesChart.gapSeconds]).
+bool tripDrawable(Iterable<SamplePoint> pts,
+    {DateTime? from, Duration gap = const Duration(seconds: 120)}) {
+  DateTime? prev;
+  for (final p in pts) {
+    final v = p.value;
+    if (v == null || !v.isFinite) continue;
+    if (from != null && p.at.isBefore(from)) continue;
+    if (prev != null && p.at.difference(prev) <= gap) return true;
+    prev = p.at;
+  }
+  return false;
+}
+
 class _LiveTripChartState extends State<LiveTripChart> {
   Widget? _built;
-  (int, CartPalette, TripChart, Duration?)? _builtFor;
+  (int, CartPalette, TripChart, Duration?, int?)? _builtFor;
+
+  // The last finished trip, per log revision (not per bus update). A
+  // failed lookup is not cached: [_retry] tries again shortly, so it
+  // recovers with the recorder idle (no log change to rebuild on).
+  (int, bool)? _lastFor;
+  TripEntry? _last;
+  bool _lastFailed = false;
+  Timer? _retry;
+
+  void _retrySoon() {
+    _retry ??= Timer(const Duration(seconds: 5), () {
+      _retry = null;
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
+
+  // Its samples, read once per trip; a failed read is retried.
+  int? _samplesId;
+  Map<String, List<SamplePoint>>? _lastSamples;
 
   // The owner's picks; kept while the app runs.
   static TripChart _chart = TripChart.speed;
   static Duration? _window;
+
+  TripEntry? _lastClosed(SessionLog log, bool sim) {
+    final key = (log.revision, sim);
+    if (_lastFor != key) {
+      try {
+        _last = log.lastClosedTrip(sim: sim);
+        _lastFailed = false;
+        _lastFor = key;
+      } on Object catch (e) {
+        debugPrint('trips: last trip lookup failed: $e');
+        _last = null;
+        _lastFailed = true;
+        _lastFor = null;
+        _retrySoon();
+      }
+    }
+    return _last;
+  }
 
   @override
   Widget build(BuildContext context) {
     final dash = context.dash;
     final log = dash.sessionLog;
     final palette = context.palette;
-    return Column(children: [
-      Row(children: [
-        TripChartPicker(
-            chart: _chart, onChanged: (c) => setState(() => _chart = c)),
-        const Spacer(),
-        ChartWindowPicker(
-            window: _window, onChanged: (w) => setState(() => _window = w)),
-      ]),
-      const SizedBox(height: 4),
-      Expanded(
-        child: ListenableBuilder(
-          listenable: log,
-          builder: (context, _) {
-            final key = (log.revision, palette, _chart, _window);
-            if (_builtFor == key && _built != null) return _built!;
-            _builtFor = key;
-            final now = dash.now();
-            final spec = _spec(_chart);
-            final open = log.currentTrip;
-            return _built = SessionChart(
-              chartKey: const Key('trips.chart'),
-              spec: spec,
-              colors: tripLineColor,
-              minWindow: const Duration(minutes: 10),
-              session: open ??
-                  SessionRecord(
-                      type: SessionTypes.trip,
-                      sim: false,
-                      startedAt: now,
-                      lastSeenAt: now),
-              samples: open == null
-                  ? const {}
-                  : {for (final k in spec.keys) k: log.liveTrip(k)},
-              end: now,
-              live: open != null,
-              window: _window,
-              emptyText: open == null
-                  ? 'The trip shows here while driving'
-                  : 'Recording the trip…',
-            );
-          },
-        ),
-      ),
-    ]);
+    return ListenableBuilder(
+      listenable: log,
+      builder: (context, _) {
+        final now = dash.now();
+        final from = _window == null ? null : now.subtract(_window!);
+        bool drawable(TripChart c, {DateTime? from}) =>
+            _spec(c).keys.any((k) => tripDrawable(log.liveTrip(k), from: from));
+        // The trip being recorded (this source's), once either chart has
+        // something to draw over the whole trip: the window does not decide
+        // this, so picking a window never takes the pickers away. Until
+        // then (key on, not moved yet), the last finished trip.
+        final current = scopedTrip(dash);
+        final open =
+            current != null && TripChart.values.any(drawable) ? current : null;
+        final last = open == null ? _lastClosed(log, tripsSim(dash)) : null;
+        if (open == null && last == null) {
+          if (_lastFailed) {
+            return const _NoTripYet(failed: true);
+          }
+          return _NoTripYet(recording: current != null);
+        }
+        final what = _chart == TripChart.speed ? 'speed' : 'voltage';
+        final window = ChartWindowPicker.choices
+            .firstWhere((c) => c.$2 == _window, orElse: () => ('', null))
+            .$1;
+        final empty = drawable(_chart, from: from)
+            ? 'Recording the trip…'
+            : drawable(_chart)
+                ? 'No $what readings in the last $window'
+                : 'No $what readings on this trip yet';
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (last != null)
+                _LastTripLine(entry: last, onOpen: widget.onOpen),
+              Row(children: [
+                TripChartPicker(
+                    chart: _chart,
+                    onChanged: (c) => setState(() => _chart = c)),
+                const Spacer(),
+                ChartWindowPicker(
+                    window: _window,
+                    onChanged: (w) => setState(() => _window = w)),
+              ]),
+              const SizedBox(height: 4),
+              Expanded(
+                  child: open != null
+                      ? _liveChart(log, palette, open, now, empty: empty)
+                      : _lastChart(log, palette, last!, now)),
+            ]);
+      },
+    );
+  }
+
+  Widget _liveChart(
+      SessionLog log, CartPalette palette, SessionRecord open, DateTime now,
+      {required String empty}) {
+    final key = (log.revision, palette, _chart, _window, open.id);
+    if (_builtFor == key && _built != null) return _built!;
+    _builtFor = key;
+    final spec = _spec(_chart);
+    return _built = SessionChart(
+      chartKey: const Key('trips.chart'),
+      spec: spec,
+      colors: tripLineColor,
+      minWindow: const Duration(minutes: 10),
+      session: open,
+      samples: {for (final k in spec.keys) k: log.liveTrip(k)},
+      end: now,
+      live: true,
+      window: _window,
+      emptyText: empty,
+    );
+  }
+
+  Widget _lastChart(
+      SessionLog log, CartPalette palette, TripEntry last, DateTime now) {
+    final s = last.session;
+    if (_samplesId != s.id || _lastSamples == null) {
+      _samplesId = s.id;
+      _lastSamples = log.trySamplesFor(s, keys: log.tripAnalyzer.inputs);
+      _builtFor = null;
+    }
+    final samples = _lastSamples;
+    final key = (-1, palette, _chart, _window, s.id);
+    if (_builtFor == key && _built != null) return _built!;
+    // A failed read is not cached: it is tried again shortly.
+    _builtFor = samples == null ? null : key;
+    if (samples == null) _retrySoon();
+    return _built = SessionChart(
+      chartKey: const Key('trips.chart'),
+      spec: _spec(_chart),
+      colors: tripLineColor,
+      minWindow: const Duration(minutes: 10),
+      session: s,
+      samples: samples ?? const {},
+      end: s.endedAt ?? now,
+      window: _window,
+      emptyText: samples == null
+          ? "Could not read this trip's readings"
+          : 'Nothing recorded for this chart',
+    );
   }
 }
 
-/// Trips › History: every kept trip, newest first.
+/// "Last trip · Dec 7 3:57 · 2.4 mi", and Details.
+class _LastTripLine extends StatelessWidget {
+  const _LastTripLine({required this.entry, required this.onOpen});
+  final TripEntry entry;
+  final void Function(TripEntry entry)? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final s = entry.session;
+    final mi = entry.miles;
+    final open = onOpen;
+    return SizedBox(
+      height: 44,
+      child: Row(children: [
+        Expanded(
+          child: Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                    text: 'Last trip  ',
+                    style: t.small.copyWith(
+                        color: p.textDim, fontWeight: FontWeight.w700)),
+                TextSpan(
+                    text: [
+                      chargeDateText(s.startedAt, context.dash.now()),
+                      if (mi != null) '${mi.toStringAsFixed(1)} mi',
+                    ].join(' · '),
+                    style: t.small
+                        .copyWith(color: p.text, fontWeight: FontWeight.w700)),
+              ]),
+              key: const Key('trips.last'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+        ),
+        if (open != null)
+          TextButton(
+            key: const Key('trips.last.open'),
+            style: TextButton.styleFrom(
+                foregroundColor: p.accent,
+                minimumSize: const Size(48, 44),
+                padding: const EdgeInsets.only(left: 12, right: 4)),
+            onPressed: () => open(entry),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text('Details',
+                  style: t.small
+                      .copyWith(color: p.accent, fontWeight: FontWeight.w700)),
+              const Icon(Icons.chevron_right_rounded, size: 24),
+            ]),
+          ),
+      ]),
+    );
+  }
+}
+
+/// Before the first kept trip: what will show here, no empty axes.
+class _NoTripYet extends StatelessWidget {
+  const _NoTripYet({this.recording = false, this.failed = false});
+
+  /// A trip has started but has no readings to draw yet.
+  final bool recording;
+
+  /// The trip history could not be read (it is tried again shortly).
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    return Center(
+      key: const Key('trips.none'),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.route_rounded, size: 40, color: p.textFaint),
+          const SizedBox(height: 12),
+          Text(
+              failed
+                  ? 'Could not read the trip history: trying again'
+                  : recording
+                      ? 'The chart starts with the first readings'
+                      : 'Your drive shows here as you go',
+              textAlign: TextAlign.center,
+              style: t.body.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          Text(
+              'Speed, volts and amps from key on to key off, then the route '
+              'and figures under History.',
+              textAlign: TextAlign.center,
+              style: t.small.copyWith(color: p.textDim)),
+        ]),
+      ),
+    );
+  }
+}
+
+const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _months = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/// "Today", "Yesterday", "Sun Dec 7" (the owner's zone).
+String tripDayText(DateTime at, DateTime now) {
+  final a = displayClock.wall(at), n = displayClock.wall(now);
+  final days = DateTime.utc(n.year, n.month, n.day)
+      .difference(DateTime.utc(a.year, a.month, a.day))
+      .inDays;
+  if (days == 0) return 'Today';
+  if (days == 1) return 'Yesterday';
+  return '${_weekdays[a.weekday - 1]} ${_months[a.month - 1]} ${a.day}'
+      '${a.year == n.year ? '' : ', ${a.year}'}';
+}
+
+/// History's columns: start, time, distance, Wh/mi, lowest volts.
+class _HistoryColumns extends StatelessWidget {
+  const _HistoryColumns(this.cells);
+  final List<Widget> cells;
+
+  static const _flex = [3, 2, 2, 3, 2];
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        for (final (i, c) in cells.indexed)
+          Expanded(
+              flex: _flex[i],
+              child: Align(
+                  alignment:
+                      i == 0 ? Alignment.centerLeft : Alignment.centerRight,
+                  child: c)),
+        const SizedBox(width: 40),
+      ]);
+}
+
+/// Trips › History: every kept trip, newest first, under its day, in
+/// columns that line up (start, time, distance, Wh/mi, lowest voltage
+/// under load).
 class TripHistoryList extends StatelessWidget {
   const TripHistoryList({super.key, required this.onOpen});
   final void Function(TripEntry entry) onOpen;
@@ -245,89 +512,138 @@ class TripHistoryList extends StatelessWidget {
         final now = dash.now();
         final list = dash.sessionLog.trips(sim: tripsSim(dash));
         if (list.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.only(top: 40),
-            child: Text(
-              'No trips recorded yet.\nEvery drive from key on to key off is '
-              'logged once it passes '
-              '${distanceText(dash.sessionLog.tripKeepMeters)}.',
-              key: const Key('trips.history.empty'),
-              style: t.small,
+          return HudAvoid(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 40),
+              child: Text(
+                'No trips recorded yet.\nEvery drive from key on to key off '
+                'is logged once it passes '
+                '${distanceText(dash.sessionLog.tripKeepMeters)}.',
+                key: const Key('trips.history.empty'),
+                style: t.small,
+              ),
             ),
           );
         }
+        // Day headings between the rows: a String, or the trip's index.
+        final items = <Object>[];
+        String? day;
+        for (final (i, e) in list.indexed) {
+          final d = tripDayText(e.session.startedAt, now);
+          if (d != day) items.add(day = d);
+          items.add(i);
+        }
+        final head = t.caption.copyWith(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.4,
+            color: p.textFaint);
+        final num = t.numberM.copyWith(fontSize: 20);
+        final unit = t.caption.copyWith(color: p.textDim);
+        Widget figure(String? v, String u, {Color? color}) => Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                  text: v ?? '—',
+                  style: num.copyWith(
+                      color: v == null ? p.textFaint : (color ?? p.text))),
+              TextSpan(text: ' $u', style: unit),
+            ]),
+            maxLines: 1);
+        // Under the HUD, full width (not a strip beside it all the way
+        // down).
         return HudAvoid(
-            child: ListView.separated(
-          key: const Key('trips.history'),
-          padding: EdgeInsets.zero,
-          itemCount: list.length,
-          separatorBuilder: (_, __) => Divider(height: 1, color: p.line),
-          itemBuilder: (context, i) {
-            final e = list[i];
-            final s = e.session;
-            final open = s.isOpen;
-            final dur = durationText(
-                (open ? now : s.endedAt!).difference(s.startedAt).inMinutes);
-            final mi = e.miles;
-            final w = e.whPerMile;
-            return InkWell(
-              key: Key('trips.history.$i'),
-              onTap: () => onOpen(e),
-              child: SizedBox(
-                height: 76,
-                child: Row(children: [
-                  Container(
-                    width: 6,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: open ? p.accent : p.accent.withValues(alpha: .35),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+            mode: HudAvoidMode.below,
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: 28,
+                    child: _HistoryColumns([
+                      Text('START', style: head),
+                      Text('TIME', style: head),
+                      Text('DISTANCE', style: head),
+                      Text('ENERGY', style: head),
+                      Text('LOWEST', style: head),
+                    ]),
                   ),
-                  const SizedBox(width: 14),
                   Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(chargeDateText(s.startedAt, now),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style:
-                                t.body.copyWith(fontWeight: FontWeight.w700)),
-                        Text(
-                            [
-                              if (open) 'Driving now',
-                              dur ?? '—',
-                              if (mi != null) '${mi.toStringAsFixed(1)} mi',
-                            ].join(' · '),
-                            maxLines: 1,
-                            style: t.small
-                                .copyWith(color: open ? p.accent : p.textDim)),
-                      ],
+                    child: ListView.builder(
+                      key: const Key('trips.history'),
+                      padding: const EdgeInsets.only(bottom: 16),
+                      itemCount: items.length,
+                      itemBuilder: (context, k) {
+                        final item = items[k];
+                        if (item is String) {
+                          return Container(
+                            height: 44,
+                            alignment: Alignment.bottomLeft,
+                            padding: const EdgeInsets.only(bottom: 6),
+                            decoration: BoxDecoration(
+                                border:
+                                    Border(bottom: BorderSide(color: p.line))),
+                            child: Text(item,
+                                style: t.small.copyWith(
+                                    color: p.textDim,
+                                    fontWeight: FontWeight.w700)),
+                          );
+                        }
+                        final i = item as int;
+                        final e = list[i];
+                        final s = e.session;
+                        final open = s.isOpen;
+                        final dur = durationText((open ? now : s.endedAt!)
+                            .difference(s.startedAt)
+                            .inMinutes);
+                        final mi = e.miles;
+                        final w = e.whPerMile;
+                        return InkWell(
+                          key: Key('trips.history.$i'),
+                          onTap: () => onOpen(e),
+                          child: Container(
+                            height: 60,
+                            decoration: BoxDecoration(
+                                border:
+                                    Border(bottom: BorderSide(color: p.line))),
+                            child: Stack(
+                                alignment: Alignment.centerRight,
+                                children: [
+                                  _HistoryColumns([
+                                    Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(displayClock.time(s.startedAt),
+                                              maxLines: 1,
+                                              style: num.copyWith(
+                                                  fontWeight: FontWeight.w700)),
+                                          if (open)
+                                            Text('Driving now',
+                                                maxLines: 1,
+                                                style: t.caption.copyWith(
+                                                    color: p.accent,
+                                                    fontWeight:
+                                                        FontWeight.w700)),
+                                        ]),
+                                    Text(dur ?? '—',
+                                        maxLines: 1,
+                                        style: num.copyWith(
+                                            color: dur == null
+                                                ? p.textFaint
+                                                : p.text)),
+                                    figure(mi?.toStringAsFixed(1), 'mi'),
+                                    figure(w?.round().toString(), 'Wh/mi'),
+                                    figure(fixed(e.minVolts, 1), 'V'),
+                                  ]),
+                                  Icon(Icons.chevron_right_rounded,
+                                      color: p.textFaint),
+                                ]),
+                          ),
+                        );
+                      },
                     ),
                   ),
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(w == null ? '— Wh/mi' : '${w.round()} Wh/mi',
-                          style: t.numberM.copyWith(
-                              color: w == null ? p.textFaint : p.text)),
-                      Text(
-                          e.minVolts == null
-                              ? ''
-                              : 'low ${fixed(e.minVolts, 1)} V',
-                          style: t.caption),
-                    ],
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(Icons.chevron_right_rounded, color: p.textFaint),
-                ]),
-              ),
-            );
-          },
-        ));
+                ]));
       },
     );
   }
@@ -393,84 +709,102 @@ class _TripDetailViewState extends State<TripDetailView> {
     const energy = {'current', 'voltage'};
     // (label, value, colour, needs): a figure is listed only when the
     // sources it needs were recorded (see the gaps below the grid).
-    final facts = <(String, String?, Color?, Set<String>)>[
+    final facts = <(String, String?, Color?, Set<String>, String)>[
       (
         'Distance',
         dist == null ? null : distanceText(dist),
         null,
-        const {'distance'}
+        const {'distance'},
+        'Drive'
       ),
       (
         'Duration',
         durationText(end.difference(s.startedAt).inSeconds / 60),
         null,
-        const {}
+        const {},
+        'Drive'
       ),
       (
         'Moving time',
         v(TripMetrics.movingS, (x) => durationText(x / 60)!),
         null,
-        const {'speed'}
+        const {'speed'},
+        'Drive'
       ),
       (
         'Average speed',
         v(TripMetrics.avgMph, (x) => '${x.toStringAsFixed(1)} mph'),
         null,
-        const {'speed', 'distance'}
+        const {'speed', 'distance'},
+        'Drive'
       ),
       (
         'Top speed',
         v(TripMetrics.maxMph, (x) => '${x.round()} mph'),
         p.accent,
-        const {'speed'}
+        const {'speed'},
+        'Drive'
       ),
       (
         'Wh/mi',
         v(TripMetrics.whPerMi, (x) => '${x.round()}'),
         null,
-        const {...energy, 'distance'}
+        const {...energy, 'distance'},
+        'Energy'
       ),
-      ('Energy used', energyText(m[TripMetrics.whOut]), null, energy),
-      ('Regen', energyText(m[TripMetrics.whRegen]), p.charge, energy),
-      ('Net', energyText(m[TripMetrics.whNet]), null, energy),
+      ('Energy used', energyText(m[TripMetrics.whOut]), null, energy, 'Energy'),
+      ('Regen', energyText(m[TripMetrics.whRegen]), p.charge, energy, 'Energy'),
+      ('Net', energyText(m[TripMetrics.whNet]), null, energy, 'Energy'),
       (
         'Ah out',
         v(TripMetrics.ahOut, (x) => '${x.toStringAsFixed(1)} Ah'),
         null,
-        energy
+        energy,
+        'Energy'
       ),
       (
         'Peak current',
         v(TripMetrics.peakA, (x) => '${x.round()} A'),
         p.warn,
-        const {'current'}
+        const {'current'},
+        'Energy'
       ),
       (
         'Lowest under load',
         v(TripMetrics.minVLoad, (x) => '${x.toStringAsFixed(1)} V'),
         null,
-        energy
+        energy,
+        'Battery'
       ),
-      ('Pack resistance', r == null ? null : '≈ ${r.round()} mΩ', null, energy),
+      (
+        'Pack resistance',
+        r == null ? null : '≈ ${r.round()} mΩ',
+        null,
+        energy,
+        'Battery'
+      ),
       (
         'State of charge',
         soc1 == null
             ? null
             : '${soc0 == null ? '' : '${fixed(soc0)} → '}${fixed(soc1)} %',
         null,
-        const {'soc'}
+        const {'soc'},
+        'Battery'
       ),
       (
         'Motor temp',
         v(TripMetrics.motorTempMax, (x) => '${x.round()} °C max'),
         null,
-        const {'temps'}
+        const {'temps'},
+        'Temperatures'
       ),
       (
         'Controller temp',
         v(TripMetrics.ctrlTempMax, (x) => '${x.round()} °C max'),
         null,
-        const {'temps'}
+        const {'temps'},
+        'Temperatures'
       ),
     ];
     final shown = [
@@ -479,6 +813,52 @@ class _TripDetailViewState extends State<TripDetailView> {
     ];
     final route = routeOf(_samples);
     final spec = _spec(_chart);
+    final map = route.length < 2
+        ? Container(
+            key: const Key('trips.route.none'),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+                color: p.surface, borderRadius: BorderRadius.circular(16)),
+            child: Text('No route: GPS had no fix on this trip',
+                style: t.small.copyWith(color: p.textFaint)),
+          )
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: TripRouteMap(route: route));
+    final pickers = Row(children: [
+      TripChartPicker(
+          chart: _chart, onChanged: (c) => setState(() => _chart = c)),
+      const Spacer(),
+      ChartWindowPicker(
+          window: _window, onChanged: (w) => setState(() => _window = w)),
+    ]);
+    final chart = SessionChart(
+        chartKey: const Key('trips.chart'),
+        spec: spec,
+        colors: tripLineColor,
+        minWindow: const Duration(minutes: 10),
+        session: s,
+        samples: _samples,
+        end: end,
+        live: open,
+        window: _window,
+        emptyText: 'Nothing recorded for this chart');
+    final notes = [
+      if (r != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+              'Pack resistance is an estimate from '
+              '${m[TripMetrics.rSteps]?.round()} quick current steps '
+              '(−ΔV/ΔI): pack, cables and connections. Watch its trend.',
+              style: t.caption),
+        ),
+      if (gaps.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        const SectionLabel('Not recorded on this trip'),
+        TripGapNotes(gaps: gaps),
+      ],
+    ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneHeader(
           key: const Key('trips.detail'),
@@ -493,86 +873,133 @@ class _TripDetailViewState extends State<TripDetailView> {
                       '${dist == null ? '' : ' · ${distanceText(dist)}'}'
                       '${m[TripMetrics.distanceSource] == 2 ? ' (GPS)' : ''}',
               style: t.small.copyWith(color: open ? p.accent : p.textDim))),
-      const SizedBox(height: 8),
+      const SizedBox(height: 10),
       Expanded(
-        // The route, the chart and the figures scroll under the HUD: they
-        // keep beside it.
-        child: HudAvoid(
-            child: ListView(padding: EdgeInsets.zero, children: [
-          SizedBox(
-            height: 190,
-            child: route.length < 2
-                ? Container(
-                    key: const Key('trips.route.none'),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                        color: p.surface,
-                        borderRadius: BorderRadius.circular(16)),
-                    child: Text('No route: GPS had no fix on this trip',
-                        style: t.small.copyWith(color: p.textFaint)),
-                  )
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: TripRouteMap(route: route)),
-          ),
-          if (route.length >= 2) const _SpeedLegend(),
-          const SizedBox(height: 8),
-          Row(children: [
-            TripChartPicker(
-                chart: _chart, onChanged: (c) => setState(() => _chart = c)),
-            const Spacer(),
-            ChartWindowPicker(
-                window: _window, onChanged: (w) => setState(() => _window = w)),
-          ]),
-          SizedBox(
-            height: 220,
-            child: SessionChart(
-                chartKey: const Key('trips.chart'),
-                spec: spec,
-                colors: tripLineColor,
-                minWindow: const Duration(minutes: 10),
-                session: s,
-                samples: _samples,
-                end: end,
-                live: open,
-                window: _window,
-                emptyText: 'Nothing recorded for this chart'),
-          ),
-          const SizedBox(height: 12),
-          Wrap(runSpacing: 14, children: [
-            for (final (label, value, color, _) in shown)
+        child: LayoutBuilder(builder: (context, box) {
+          // Wide (the focus layout): the route over the chart on the left,
+          // the figures beside them, all on one screen. Beside the stage
+          // they stack and scroll.
+          if (box.maxWidth >= kWidePane) {
+            return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: HudAvoid(
+                      mode: HudAvoidMode.below,
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(flex: 5, child: map),
+                            if (route.length >= 2) const _SpeedLegend(),
+                            const SizedBox(height: 10),
+                            pickers,
+                            Expanded(flex: 6, child: chart),
+                            const SizedBox(height: 8),
+                          ]),
+                    ),
+                  ),
+                  const SizedBox(width: 32),
+                  SizedBox(
+                    width: 360,
+                    child: HudAvoid(
+                      mode: HudAvoidMode.below,
+                      child: ListView(
+                          key: const Key('trips.figures'),
+                          padding: const EdgeInsets.only(bottom: 16),
+                          children: [_TripFigures(shown), ...notes]),
+                    ),
+                  ),
+                ]);
+          }
+          return HudAvoid(
+              child: ListView(padding: EdgeInsets.zero, children: [
+            SizedBox(height: 190, child: map),
+            if (route.length >= 2) const _SpeedLegend(),
+            const SizedBox(height: 8),
+            pickers,
+            SizedBox(height: 220, child: chart),
+            const SizedBox(height: 16),
+            _TripFigures(shown),
+            ...notes,
+            const SizedBox(height: 12),
+          ]));
+        }),
+      ),
+    ]);
+  }
+}
+
+/// A trip's figures under their headings (Drive, Energy, Battery,
+/// Temperatures), two or more to a row.
+class _TripFigures extends StatelessWidget {
+  const _TripFigures(this.facts);
+  final List<(String, String?, Color?, Set<String>, String)> facts;
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = <String, List<(String, String?, Color?)>>{};
+    for (final (label, value, color, _, group) in facts) {
+      (groups[group] ??= []).add((label, value, color));
+    }
+    return LayoutBuilder(builder: (context, box) {
+      const gap = 16.0;
+      final cols = math.max(2, (box.maxWidth / 170).floor());
+      final w = (box.maxWidth - gap * (cols - 1)) / cols;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (i, g) in groups.entries.indexed) ...[
+          if (i > 0) const SizedBox(height: 14),
+          SectionLabel(g.key),
+          Wrap(spacing: gap, runSpacing: 10, children: [
+            for (final (label, value, color) in g.value)
               SizedBox(
-                width: 170,
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(label, style: t.caption),
-                      Text(value ?? '—',
-                          key: Key('trips.fact.$label'),
-                          maxLines: 1,
-                          style: t.numberM.copyWith(
-                              color: value == null
-                                  ? p.textFaint
-                                  : (color ?? p.text))),
-                    ]),
-              ),
+                  width: w,
+                  child: TripFigure(
+                      label: label,
+                      value: value,
+                      color: color,
+                      valueKey: Key('trips.fact.$label'))),
           ]),
-          if (r != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                  'Pack resistance is an estimate from '
-                  '${m[TripMetrics.rSteps]?.round()} quick current steps '
-                  '(−ΔV/ΔI): pack, cables and connections. Watch its trend.',
-                  style: t.caption),
-            ),
-          if (gaps.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            const SectionLabel('Not recorded on this trip'),
-            TripGapNotes(gaps: gaps),
-          ],
-          const SizedBox(height: 12),
-        ])),
+        ],
+      ]);
+    });
+  }
+}
+
+/// A label over its figure; a missing figure is a faint dash, not zero.
+class TripFigure extends StatelessWidget {
+  const TripFigure(
+      {super.key,
+      required this.label,
+      required this.value,
+      this.color,
+      this.valueKey,
+      this.large = false});
+  final String label;
+  final String? value;
+  final Color? color;
+  final Key? valueKey;
+
+  /// The headline size (Trends).
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.type;
+    final v = value;
+    final style = large ? t.numberL : t.numberM;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label,
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: t.caption),
+      const SizedBox(height: 2),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(v ?? '—',
+            key: valueKey,
+            maxLines: 1,
+            style: style.copyWith(
+                color: v == null ? p.textFaint : (color ?? p.text))),
       ),
     ]);
   }
@@ -720,13 +1147,74 @@ class _SpeedLegend extends StatelessWidget {
   }
 }
 
+double _sec(DateTime t) => t.millisecondsSinceEpoch / 1000;
+
+/// Trends date ticks from [a] to [b] (epoch seconds), on the owner's
+/// calendar ([displayClock]): midnights, every 1, 2, 7, 14, 28 … days so
+/// there are at most [maxTicks]; under two days, whole hours instead
+/// (every 1, 2, 3, 6 or 12), so trips on one day still get an axis. Each
+/// tick is built from its calendar date, so DST changes cannot shift it.
+List<double> tripDayTicks(double a, double b, {int maxTicks = 24}) {
+  if (!(b > a)) return const [];
+  DateTime at(double t) =>
+      DateTime.fromMillisecondsSinceEpoch((t * 1000).round());
+  final w0 = displayClock.wall(at(a));
+  final span = b - a;
+  if (span < 2 * 86400) {
+    final step = [1, 2, 3, 6, 12]
+        .firstWhere((h) => span / (h * 3600) <= maxTicks, orElse: () => 24);
+    final out = <double>[];
+    for (var h = 0;; h += step) {
+      final t = _sec(displayClock.instantOf(w0.year, w0.month, w0.day, h));
+      if (t > b) break;
+      if (t >= a) out.add(t);
+    }
+    return out;
+  }
+  var stride = 1;
+  for (final d in [1, 2, 7, 14]) {
+    stride = d;
+    if (span / (d * 86400) <= maxTicks) break;
+    stride = 28;
+  }
+  while (span / (stride * 86400) > maxTicks) {
+    stride *= 2;
+  }
+  final out = <double>[];
+  for (var d = 0;; d += stride) {
+    final t = _sec(displayClock.instantOf(w0.year, w0.month, w0.day + d));
+    if (t > b) break;
+    if (t >= a) out.add(t);
+  }
+  return out;
+}
+
+/// A Trends tick's label: the date at midnight ("Oct 16"), else the time.
+String tripTickText(double t) {
+  final at = DateTime.fromMillisecondsSinceEpoch((t * 1000).round());
+  final w = displayClock.wall(at);
+  if (w.hour == 0 && w.minute == 0) return '${_months[w.month - 1]} ${w.day}';
+  return displayClock.time(at);
+}
+
+/// The median of [sorted] (the mean of the middle two for an even count).
+double? medianOf(List<double> sorted) {
+  if (sorted.isEmpty) return null;
+  final n = sorted.length;
+  return n.isOdd ? sorted[n ~/ 2] : (sorted[n ~/ 2 - 1] + sorted[n ~/ 2]) / 2;
+}
+
 /// Trips › Trends: Wh/mi and the lowest voltage under load per trip (the
 /// start of the battery-health story: a pack that sags lower for the same
-/// driving is ageing), and the resistance estimate's median.
+/// driving is ageing), and the resistance estimate's median. One chart
+/// per figure, on one date axis: each keeps its own scale with nothing to
+/// match up, and each trip is a dot (no curve between trips). The figures
+/// show whatever was measured; each chart says on its own when it has
+/// nothing yet, or only one trip.
 class TripTrendsView extends StatelessWidget {
   const TripTrendsView({super.key});
 
-  /// Trips on the chart (newest).
+  /// Trips on the chart (the newest finished ones).
   static const count = 30;
 
   @override
@@ -737,14 +1225,14 @@ class TripTrendsView extends StatelessWidget {
     return ListenableBuilder(
       listenable: dash.sessionLog,
       builder: (context, _) {
-        final trips = [
-          for (final e in dash.sessionLog
-              .trips(sim: tripsSim(dash), limit: count)
-              .reversed)
+        // One more than [count]: the running trip may be the newest.
+        final closed = [
+          for (final e
+              in dash.sessionLog.trips(sim: tripsSim(dash), limit: count + 1))
             if (!e.session.isOpen) e
         ];
-        double sec(TripEntry e) =>
-            e.session.startedAt.millisecondsSinceEpoch / 1000;
+        final trips = closed.take(count).toList().reversed.toList();
+        double sec(TripEntry e) => _sec(e.session.startedAt);
         final whmi = [
           for (final e in trips)
             if (e.whPerMile != null) ChartPoint(sec(e), e.whPerMile!)
@@ -758,90 +1246,181 @@ class TripTrendsView extends StatelessWidget {
             if (e.metrics[TripMetrics.rPackMohm] != null)
               e.metrics[TripMetrics.rPackMohm]!
         ]..sort();
+        if (trips.isEmpty) {
+          return HudAvoid(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 40),
+              child: Text(
+                  'No finished trips yet. Each trip adds its Wh/mi and its '
+                  'lowest voltage under load here.',
+                  key: const Key('trips.trends.empty'),
+                  style: t.small.copyWith(color: p.textDim)),
+            ),
+          );
+        }
         double? avg(List<ChartPoint> l) => l.isEmpty
             ? null
             : l.map((x) => x.v).reduce((a, b) => a + b) / l.length;
-        final minX = trips.isEmpty ? 0.0 : sec(trips.first);
-        final maxX = trips.isEmpty ? 1.0 : math.max(sec(trips.last), minX + 1);
-        final pad = (maxX - minX) * .04 + 1;
-        return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                  trips.isEmpty
-                      ? 'Trends need a few trips'
-                      : 'Last ${trips.length} trip${trips.length == 1 ? '' : 's'}',
-                  style: t.small.copyWith(color: p.textDim)),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 260,
-                child: TimeSeriesChart(
-                  key: const Key('trips.trends'),
-                  lines: [
-                    ChartLine(
-                        label: 'Wh/mi',
-                        unit: 'Wh/mi',
-                        color: p.accent,
-                        minSpan: 40,
-                        points: whmi),
-                    ChartLine(
-                        label: 'Low V',
-                        unit: 'V',
-                        side: ChartSide.right,
-                        color: p.warn,
-                        minSpan: 4,
-                        decimals: 1,
-                        points: volts),
-                  ],
-                  minX: minX - pad,
-                  maxX: maxX + pad,
-                  gapSeconds: double.infinity,
-                  xLabel: (x) => shortDateText(
-                      DateTime.fromMillisecondsSinceEpoch((x * 1000).round()),
-                      dash.now()),
-                  emptyText:
-                      'Wh/mi and the lowest voltage under load, per trip, '
-                      'once two trips have them',
-                ),
-              ),
-              const SizedBox(height: 14),
-              Wrap(runSpacing: 14, children: [
-                for (final (label, value, color) in [
-                  ('Average Wh/mi', avg(whmi)?.round().toString(), p.accent),
-                  (
-                    'Lowest under load',
-                    volts.isEmpty
-                        ? null
-                        : '${volts.map((x) => x.v).reduce(math.min).toStringAsFixed(1)} V',
-                    p.warn
-                  ),
-                  (
-                    'Pack resistance',
-                    rs.isEmpty ? null : '≈ ${rs[rs.length ~/ 2].round()} mΩ',
-                    p.text
-                  ),
-                ])
-                  SizedBox(
-                    width: 170,
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(label, style: t.caption),
-                          Text(value ?? '—',
-                              key: Key('trips.trend.$label'),
-                              maxLines: 1,
-                              style: t.numberM.copyWith(
-                                  color: value == null ? p.textFaint : color)),
-                        ]),
-                  ),
+        final minX = sec(trips.first);
+        final maxX = math.max(sec(trips.last), minX + 1);
+        final pad = (maxX - minX) * .04 + 1800;
+        Widget chart(String id, ChartLine line, String none,
+            {bool dates = true}) {
+          if (line.points.isEmpty) {
+            return Container(
+              key: Key('trips.trends.$id.none'),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  border: Border.all(color: p.line),
+                  borderRadius: BorderRadius.circular(12)),
+              child: Text(none,
+                  textAlign: TextAlign.center,
+                  style: t.small.copyWith(color: p.textFaint)),
+            );
+          }
+          return TimeSeriesChart(
+            key: Key('trips.trends.$id'),
+            lines: [line],
+            minX: minX - pad,
+            maxX: maxX + pad,
+            gapSeconds: double.infinity,
+            xTicks: tripDayTicks,
+            xLabel: dates ? tripTickText : (_) => '',
+          );
+        }
+
+        Widget title(String text, Color c, int n) => Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Row(children: [
+                Container(
+                    width: 10,
+                    height: 10,
+                    decoration:
+                        BoxDecoration(color: c, shape: BoxShape.circle)),
+                const SizedBox(width: 8),
+                Text(text,
+                    style: t.small.copyWith(fontWeight: FontWeight.w700)),
+                if (n == 1) ...[
+                  const SizedBox(width: 10),
+                  Text('1 trip so far: a trend needs two',
+                      style: t.caption.copyWith(color: p.textDim)),
+                ],
               ]),
-              const SizedBox(height: 12),
-              Text(
-                  'For the same kind of driving, rising Wh/mi or a lower voltage '
-                  'under load points at the pack (or tyres, brakes). The '
-                  'resistance is an estimate (median over trips).',
-                  style: t.caption),
-            ]);
+            );
+        final energy = chart(
+            'whmi',
+            ChartLine(
+                label: 'Wh/mi',
+                unit: 'Wh/mi',
+                color: p.accent,
+                minSpan: 40,
+                dots: true,
+                points: whmi),
+            'No trip has Wh/mi yet: it needs pack current and distance',
+            dates: volts.isEmpty);
+        final sag = chart(
+            'volts',
+            ChartLine(
+                label: 'Low V',
+                unit: 'V',
+                color: p.warn,
+                minSpan: 2,
+                decimals: 1,
+                dots: true,
+                points: volts),
+            'No trip has a voltage under load yet: it needs pack voltage '
+                'and current');
+        final lowest = volts.isEmpty
+            ? null
+            : '${volts.map((x) => x.v).reduce(math.min).toStringAsFixed(1)} V';
+        final r = medianOf(rs);
+        final figures = [
+          TripFigure(
+              label: 'Average energy use',
+              value: avg(whmi) == null ? null : '${avg(whmi)!.round()} Wh/mi',
+              color: p.accent,
+              large: true,
+              valueKey: const Key('trips.trend.Average Wh/mi')),
+          TripFigure(
+              label: 'Lowest under load',
+              value: lowest,
+              color: p.warn,
+              large: true,
+              valueKey: const Key('trips.trend.Lowest under load')),
+          TripFigure(
+              label: 'Pack resistance',
+              value: r == null ? null : '≈ ${r.round()} mΩ',
+              large: true,
+              valueKey: const Key('trips.trend.Pack resistance')),
+        ];
+        final note = Text(
+            'For the same kind of driving, rising Wh/mi or a lower voltage '
+            'under load points at the pack (or tyres, brakes). The '
+            "resistance is the median of the trips' estimates.",
+            style: t.caption);
+        final span =
+            trips.length == 1 ? 'Last trip' : 'Last ${trips.length} trips';
+        final energyTitle = title('Energy use per trip', p.accent, whmi.length);
+        final sagTitle =
+            title('Lowest voltage under load per trip', p.warn, volts.length);
+        return LayoutBuilder(builder: (context, box) {
+          if (box.maxWidth >= kWidePane) {
+            return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 250,
+                    child: HudAvoid(
+                      mode: HudAvoidMode.below,
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(span,
+                                style: t.small.copyWith(color: p.textDim)),
+                            for (final f in figures) ...[
+                              const SizedBox(height: 22),
+                              f,
+                            ],
+                            const Spacer(),
+                            note,
+                            const SizedBox(height: 12),
+                          ]),
+                    ),
+                  ),
+                  const SizedBox(width: 32),
+                  Expanded(
+                    child: HudAvoid(
+                      mode: HudAvoidMode.below,
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            energyTitle,
+                            Expanded(child: energy),
+                            const SizedBox(height: 10),
+                            sagTitle,
+                            Expanded(child: sag),
+                            const SizedBox(height: 6),
+                          ]),
+                    ),
+                  ),
+                ]);
+          }
+          return HudAvoid(
+              child: ListView(padding: EdgeInsets.zero, children: [
+            Text(span, style: t.small.copyWith(color: p.textDim)),
+            const SizedBox(height: 10),
+            Row(children: [for (final f in figures) Expanded(child: f)]),
+            const SizedBox(height: 18),
+            energyTitle,
+            SizedBox(height: 180, child: energy),
+            const SizedBox(height: 10),
+            sagTitle,
+            SizedBox(height: 200, child: sag),
+            const SizedBox(height: 12),
+            note,
+            const SizedBox(height: 12),
+          ]));
+        });
       },
     );
   }

@@ -108,6 +108,17 @@ class WallClock {
     return loc == null ? instant.toLocal() : tz.TZDateTime.from(instant, loc);
   }
 
+  /// The instant the wall clock in this zone reads [year]-[month]-[day]
+  /// [hour]:00 (out-of-range parts roll over, as in [DateTime]). A wall
+  /// time a DST change skips or repeats resolves as the zone database (or
+  /// the system) does.
+  DateTime instantOf(int year, int month, int day, [int hour = 0]) {
+    final loc = _location;
+    return loc == null
+        ? DateTime(year, month, day, hour)
+        : tz.TZDateTime(loc, year, month, day, hour);
+  }
+
   /// "5:01" (12-hour, no AM/PM, as a car clock) or "17:01".
   String time(DateTime instant) {
     final w = wall(instant);
