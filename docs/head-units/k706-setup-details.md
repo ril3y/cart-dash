@@ -1,4 +1,9 @@
-# From a stock QF head unit to a Cart Dash cart (ROCO K706 runbook)
+# K706 setup: the details
+
+> **Start with the short guide, [`k706-setup-guide.md`](k706-setup-guide.md).** This page is the
+> reference behind it: why each step is needed, what to check, how to undo it, the traps found on
+> the way, and the history of the owner's unit. Step numbers here are this page's own.
+
 
 This guide takes an unboxed Android golf-cart head unit on the **QF firmware** (here a ROCO K706,
 Unisoc UMS512 / "UIS7862") and turns it into the cart's dashboard. At the end, Cart Dash is the
@@ -178,8 +183,9 @@ Undo: enter `114477` again (Developer options hidden) and turn USB debugging off
 
 ## 2. Back up the whole unit first [QF] ✅
 
-Before changing anything, dump every partition. The firmware isn't available for download, so this
-backup is your only way back. You need the root adb shell from step 1. The dump includes `userdata`,
+Recommended before changing anything, though no later step depends on it: dump every partition. The
+firmware isn't available for download, so this backup is the best chance of a way back (restoring
+one has never been tried; see below). You need the root adb shell from step 1. The dump includes `userdata`,
 so make sure the computer has enough free space.
 
 ```sh
@@ -236,26 +242,23 @@ they are. Rebuild after step 12.
 Build from `cart-dash/apps/cart_dash`:
 
 ```sh
-flutter pub get
-flutter build apk --config-only
-cd android
-JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \
-  ./gradlew assembleRelease -Ptarget-platform=android-arm64 \
-  -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
-cd ..
-adb install -r build/app/outputs/apk/release/app-release.apk
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+adb shell sync
 adb shell am start -n $PKG/.MainActivity
 ```
 
 On Linux, or with another JDK install, point `JAVA_HOME` at any JDK 21 (on macOS:
 `$(/usr/libexec/java_home -v 21)`).
 
-- **Why Gradle directly.** `flutter build apk --release` fails a Google Play lint, because the app
-  targets **SDK 28 on purpose**: it can then manage Wi-Fi itself on Android 10. Skipping just the
-  `lintVital*` tasks is fine for sideloading.
-- **Signing.** The release build is signed with the machine's **debug key**
-  (`~/.android/debug.keystore`). Keep building on the same machine, or copy that keystore. A build
-  signed with a different key can't `install -r` over the old one.
+- **targetSdk 28 on purpose.** The app targets SDK 28 so it can manage Wi-Fi itself on Android 10.
+  Android's release lint calls that an error (`ExpiredTargetSdkVersion`), so the build disables that
+  one check; every other release lint check still runs.
+- **Signing.** Without a release key configured, the release build is signed with the machine's
+  **debug key** (`~/.android/debug.keystore`). Keep building on the same machine, or copy that
+  keystore. A build signed with a different key can't `install -r` over the old one. CI's APKs are
+  signed with the Cart Dash release key instead; moving a unit to it once: [`../ci.md`](../ci.md).
 - **Never uninstall.** Always update with `adb install -r`. Uninstalling (or `pm clear`) throws away
   three things:
   - the adb-only grants (step 5);
@@ -287,7 +290,7 @@ vendor Sound app, opened for a test) then comes to the front. The owner saw the 
 appear". After every install:
 
 ```sh
-adb install -r build/app/outputs/apk/release/app-release.apk
+adb install -r build/app/outputs/flutter-apk/app-release.apk
 adb shell am start -n $PKG/.MainActivity
 adb shell am stack list | grep taskId
 ```

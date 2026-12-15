@@ -26,7 +26,7 @@ The cart was parked and plugged in, with the Lester charger in its post-charge b
 | 13-settings.png | Settings |
 | 14-sound.png | Sound: presets, 10-band neutral EQ over the unit's 16 bands, balance/fader pad, loudness |
 
-Added later the same evening, one per build (see the setup guide's change log):
+Added later the same evening, one per build (see the change log in `docs/head-units/k706-setup-details.md`):
 
 | File | Screen |
 |---|---|

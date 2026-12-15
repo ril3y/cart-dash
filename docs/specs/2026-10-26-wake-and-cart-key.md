@@ -19,7 +19,7 @@ The owner wants three things:
   - Its MCU watches ACC, and needs **constant B+ (G2)** to sleep instead of losing power.
     It keeps the SoC suspended for the Car Settings "Sleep Time" (7 days on this unit), then
     (inferred) cuts it, so the next key-on is a cold boot.
-  - Whether G2 is constant on this cart is still unmeasured (setup guide to-do).
+  - Whether G2 is constant on this cart is still unmeasured (setup details to-do).
 - Android cannot wake itself from that sleep: no BLE or Wi-Fi (airplane mode), no touch
   (the touch controller is not a wakeup source). Only ACC (via the MCU) and the RTC can wake it.
   - **Anything that wakes the cart must be awake on its own,** or ACC must stay high.

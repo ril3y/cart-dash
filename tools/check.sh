@@ -60,6 +60,20 @@ step() { # step <label> <command...>
 
 uses_flutter() { grep -q 'sdk: flutter' "$1/pubspec.yaml"; }
 
+# 0. Resolve dependencies once per checkout, before formatting: dart format
+#    takes each file's language version from its package's resolved
+#    package_config, so on a fresh checkout it would otherwise format with
+#    a different style.
+for dir in "${pkgs[@]}"; do
+  if [[ ! -f "$dir/.dart_tool/package_config.json" ]]; then
+    if uses_flutter "$dir"; then
+      (cd "$dir" && flutter pub get >/dev/null) || failures+=("pub get $dir")
+    else
+      (cd "$dir" && dart pub get >/dev/null) || failures+=("pub get $dir")
+    fi
+  fi
+done
+
 # 1. Formatting (dart format; the language version in each pubspec picks
 #    the style).
 if ((fix)); then
@@ -68,15 +82,6 @@ fi
 step "format" dart format --output=none --set-exit-if-changed "${pkgs[@]}"
 
 for dir in "${pkgs[@]}"; do
-  # Resolve dependencies once per checkout (also refreshes stale ones).
-  if [[ ! -f "$dir/.dart_tool/package_config.json" ]]; then
-    if uses_flutter "$dir"; then
-      (cd "$dir" && flutter pub get >/dev/null) || failures+=("pub get $dir")
-    else
-      (cd "$dir" && dart pub get >/dev/null) || failures+=("pub get $dir")
-    fi
-  fi
-
   # 2. Static analysis; infos fail the build too.
   if uses_flutter "$dir"; then
     step "analyze $dir" bash -c "cd '$dir' && flutter analyze --no-pub"

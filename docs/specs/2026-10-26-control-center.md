@@ -217,4 +217,4 @@ Build after the info-side and top-bar rework lands, since both touch `status_bar
   `keepOut` are gone.
 - From an inner width of 1000 px, the controls (glance, tiles, sliders; 720 px) sit on the left and the
   notifications beside them, so the panel stays about 380 px tall. Narrower, it is one column as before.
-- The overscan from "System status bar" is applied on the owner's unit (setup guide, step 7).
+- The overscan from "System status bar" is applied on the owner's unit (setup details, `docs/head-units/k706-setup-details.md`, step 7).
