@@ -12,6 +12,18 @@ unit, restart the app, and it shows up in the picker.
 *Driving, Classic theme at night. This picture is a golden test image
 rendered from simulated data, as are the theme pictures further down.*
 
+## Contents
+
+- [On the cart](#on-the-cart): screenshots from the real head unit
+- [Themes](#themes)
+- [Documentation](#documentation): where to read next
+- [Hardware](#hardware): what it runs on today
+- [Layout](#layout): the packages and what each owns
+- [Checkout](#checkout), [Check](#check),
+  [Run on the Mac (simulated data)](#run-on-the-mac-simulated-data),
+  [Run on the Mac (real cart data)](#run-on-the-mac-real-cart-data)
+- [Safety](#safety)
+
 ## On the cart
 
 Screenshots from the real K706 head unit (1280 × 720) in the owner's cart,
@@ -39,20 +51,40 @@ format anyone can drop on the head unit. How to write one:
 |---|---|---|
 | ![Classic theme by day](apps/cart_dash/test/goldens/home_day.png) | ![Island theme at night](apps/cart_dash/test/goldens/island_night.png) | ![Synthwave theme at night](apps/cart_dash/test/goldens/synthwave_night.png) |
 
+## Documentation
+
+Start at the [docs index](docs/README.md). The main entry points:
+
+| You want to | Read |
+|---|---|
+| See the main screens on the real dash | [Tour](docs/tour.md) |
+| See what changed lately, as a checklist | [What's new](docs/whats-new/) |
+| Understand how the pieces fit | [Architecture](docs/architecture.md) |
+| Know what the dash may and may not do to the cart | [Safety](docs/safety.md) |
+| Look up a word (bus, scope, source mode, port, …) | [Glossary](docs/glossary.md) |
+| Set up a K706 head unit: adb, launcher, permissions | [K706 setup guide](docs/head-units/k706-setup-guide.md) |
+| Everything learned about the head unit: factory codes, vendor stack, wiring | [K706 notes](docs/head-units/k706.md) |
+| Learn how the owner's cart is wired | [Owner's cart](docs/carts/owner-cart.md) |
+| Write a theme | [Themes](docs/themes.md) |
+| Write a drop-in mini app | [Mini apps](docs/mini-apps.md) |
+| Find a bus key, a scope, a package or a build flag | [Reference](docs/reference/) |
+| Change code here (person or coding agent) | [AGENTS.md](AGENTS.md) |
+| See what is open and what landed | [Still to do](docs/still-to-do.md) |
+
 ## Hardware
 
 It is built and tested on one cart, and today it only supports that cart's
 parts:
 
-- a 2023 Bintelli 6-seater (model not confirmed; see `docs/carts/owner-cart.md`);
-- a QF-platform Android head unit, model K706, 1280x720 (`docs/head-units/k706.md`);
+- a 2023 Bintelli 6-seater (model not confirmed; see [`docs/carts/owner-cart.md`](docs/carts/owner-cart.md));
+- a QF-platform Android head unit, model K706, 1280x720 ([`docs/head-units/k706.md`](docs/head-units/k706.md));
 - a Tercel motor controller read over the EXCAR FTDI cable (read-only by default);
 - a Lester charger over Bluetooth LE;
 - optionally, a BattleMesh relay box on USB for lights and the mesh radio.
 
 Porting to another cart is not possible from the docs yet: there is no
 controller, charger or battery-monitor interface to implement. Where to
-start and what is planned: `docs/README.md`.
+start and what is planned: [`docs/README.md`](docs/README.md).
 
 Private.
 
@@ -95,7 +127,7 @@ tools/check.sh
 ```
 
 Format check, `analyze` and tests for the app and every package. Lint
-rules and suppression conventions: `docs/quality/README.md`.
+rules and suppression conventions: [`docs/quality/README.md`](docs/quality/README.md).
 
 ## Run on the Mac (simulated data)
 
@@ -133,4 +165,4 @@ decides Equalize itself) need a 1.5 s hold and are refused while the last
 known controller speed is non-zero (the dash cannot prove the cart is
 standing still); in sim mode they are only logged, with the live charger
 they are sent (after a one-time notice) and checked on the bus. Every way
-the app acts on the cart or the head unit: `docs/safety.md`.
+the app acts on the cart or the head unit: [`docs/safety.md`](docs/safety.md).

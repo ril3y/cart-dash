@@ -261,7 +261,7 @@ On Linux, or with another JDK install, point `JAVA_HOME` at any JDK 21 (on macOS
   - the adb-only grants (step 5);
   - the app's data: charge and trip history in `cart_log.db`, the chosen charger, the Home layout,
     and settings;
-  - once the stock launchers are disabled (step 7), the only home app.
+  - Cart Dash as Home (step 7): the stock fallback launcher takes over, and step 7 must be redone.
 - **Play Protect** blocks the first install ("Unsafe app blocked … built for an older version of
   Android"). On the unit, tap *More details → Install anyway*, or turn off *Verify apps over USB*
   in Developer options.
@@ -352,22 +352,54 @@ adb shell dumpsys location | grep "cart_dash: gps"
 
 This prints `Currently active`. `adb shell settings get secure location_mode` must print `3`.
 
-## 7. Make Cart Dash the home screen [QF] ✅ (⚠️ not yet checked across a reboot)
+## 7. Make Cart Dash the home screen [QF] ✅
 
 The vendor home key ignores Android's HOME role. It launches whatever package
 `persist.sys.qf.launcher` names. Cart Dash declares itself a HOME app and runs full-screen
 (immersive), so the vendor status bar disappears.
 
-Do this only after step 5 works. With the stock launchers disabled, recovery from a broken Cart
+Do this only after step 5 works. With most stock launchers disabled, recovery from a broken Cart
 Dash is over adb.
 
+**First, make sure a stock launcher is there as a fallback.** Never disable all of them. With every
+stock launcher disabled, the only other HOME activity is Android's `FallbackHome`, which shows
+"Android is starting…" for ever: the owner's unit stuck there at boot on 2026-11-23, with Cart Dash
+disabled. Details: [`k706.md`](k706.md), "Home button / launcher takeover". If you followed an
+older version of this guide that disabled all 11, this step re-enables one.
+
 ```sh
-# 1. Point the vendor home key and Android's home at Cart Dash
+# 1. Enable the fallback and check Android lists it as a HOME activity
+adb shell pm enable com.android.launcher.city
+adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+The list must include `com.android.launcher.city/com.android.launcher3.Launcher`. **If it doesn't,
+stop here** and keep every stock launcher enabled: every command below uses city as the fallback.
+Never disable Cart Dash without first checking that the fallback is still listed.
+
+**Then choose Cart Dash in the vendor's launcher picker.** This is the choice the firmware keeps: it
+sets `persist.sys.qf.launcher` (which the vendor Home key opens) and the config-service item
+`launcher_default_app` (in `/great/protect_dir/car.config`). Cart Dash opens the picker for you:
+**Settings › Data sources › Use Cart Dash as the home screen** (it starts
+`com.qf.carsettings/.activity.FactoryLauncherSelectActivity`). The tile only shows while Android's
+Home does not already resolve to Cart Dash, so do this before step 3 below. Without the picker, the
+same props by hand switch the Home key at once, but don't update `launcher_default_app`, and whether
+they survive a reboot alone was never tested:
+
+```sh
+# 2. Only if the picker isn't available: the vendor Home key, by hand
 adb shell setprop persist.sys.new_set_launcher 1
 adb shell setprop persist.sys.qf.launcher $PKG
+```
+
+**Then pin Android's own Home and disable the other stock launchers.**
+
+```sh
+# 3. Android's HOME intent (used at boot) opens Cart Dash with no chooser
 adb shell cmd package set-home-activity $PKG/.MainActivity
-# 2. Disable every stock launcher theme so nothing else can take Home (11 on the K706)
-adb shell 'for p in $(pm list packages com.android.launcher. | cut -d: -f2); do pm disable-user --user 0 $p; done'
+# 4. Disable the stock launcher themes except the fallback (10 of the 11 on the K706)
+adb shell 'for p in $(pm list packages com.android.launcher. | cut -d: -f2); do
+  [ "$p" = com.android.launcher.city ] || pm disable-user --user 0 $p; done'
 ```
 
 The 11 stock launchers on the K706 are city, gradient.black, simple.blue, morning.light,
@@ -375,32 +407,35 @@ water.droplets, swood.grain, black.blue, blue.light, star.blue, undercurrent and
 `com.android.launcher.*`. `com.sprd.powersavemodelauncher` is disabled by the firmware itself; leave
 it alone.
 
-**Check:**
+**Check.** There are two separate Homes, so check both:
 
-- The Home key opens Cart Dash.
-- `adb shell getprop persist.sys.qf.launcher` prints the Cart Dash package.
-- `adb shell pm list packages -d | grep -c com.android.launcher.` prints `11`.
-- `adb shell cmd package resolve-activity -a android.intent.action.MAIN -c android.intent.category.HOME`
-  shows `MainActivity` of the Cart Dash package with `isDefault=true`.
+- **The vendor Home key** opens whatever `persist.sys.qf.launcher` names. Press it: Cart Dash
+  opens, and `adb shell getprop persist.sys.qf.launcher` prints the Cart Dash package.
+- **Android's HOME intent:**
+  `adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME`
+  names the Cart Dash `MainActivity`. If it names `android/com.android.internal.app.ResolverActivity`,
+  Android has no preferred Home and would show a chooser: run step 3 again.
+- **The fallback:** `adb shell pm list packages -d | grep -c com.android.launcher.` prints `10`, and
+  `adb shell pm list packages -e com.android.launcher.` lists the one you kept.
+- After your first reboot, note what the screen shows straight after boot and whether the Home key
+  opens Cart Dash.
 
-⚠️ **Open:**
-
-- The vendor's own picker also updates the config-service item `launcher_default_app`. On the
-  owner's unit that item still says `com.android.launcher.city` (in `/great/protect_dir/car.config`,
-  checked 2026-10-27).
-- It isn't known whether the firmware resets `persist.sys.qf.launcher` from that item at boot. The
-  owner's unit hasn't been rebooted since the launchers were disabled.
-- After your first reboot, check the Home key. If it no longer opens Cart Dash, run block 1 again
-  and note what you saw.
+**Observed on the owner's unit (read-only, 2026-12-15).** `persist.sys.qf.launcher` and
+`launcher_default_app` (`current=`) both name Cart Dash; city is enabled and the other 10 disabled.
+Android's HOME intent resolves to the chooser: the `set-home-activity` pin set on 2026-11-23 is gone,
+and when or why it went is not known. What the screen showed straight after the unit's last boot was
+not recorded.
 
 Undo:
 
-```sh
-adb shell 'for p in $(pm list packages -d com.android.launcher. | cut -d: -f2); do pm enable $p; done'
-adb shell setprop persist.sys.qf.launcher com.android.launcher.city
-```
-
-Then pick the launcher in Car Settings or with `cmd package set-home-activity`.
+1. Re-enable the stock launchers:
+   ```sh
+   adb shell 'for p in $(pm list packages -d com.android.launcher. | cut -d: -f2); do pm enable $p; done'
+   ```
+2. In the vendor's launcher picker (Car Settings → launcher select), choose City (`com.android.launcher.city`). That
+   resets `launcher_default_app` and `persist.sys.qf.launcher`; `setprop` or `set-home-activity`
+   alone does not change `launcher_default_app`.
+3. Point Android's Home back: `adb shell cmd package set-home-activity com.android.launcher.city/com.android.launcher3.Launcher`.
 
 ### Keep Android's status bar and shade off the screen ✅ (owner's unit, 2026-10-27) [K706 values]
 
@@ -498,13 +533,18 @@ can't be reached.
 
 Undo: `setprop persist.sys.double_bt false` (or code `20231007`), then reboot.
 
-## 9. Time zone [QF] 🔜 (not done on the owner's unit: still `Asia/Shanghai`)
+## 9. Time zone [QF] ✅ (owner's unit: `persist.sys.timezone` read `America/New_York` on 2026-12-15)
 
-The clock (UTC) is right, but the zone ships as `Asia/Shanghai`. Nothing updates it: there's no SIM
-and no NITZ, even though "automatic time zone" is on.
+The zone ships as `Asia/Shanghai`. Android never updates it itself: there's no SIM and no NITZ,
+even though "automatic time zone" is on.
 
-- In Cart Dash, **Settings › Time & date**: pick your zone, then tap **"Set system zone to …"**. The
-  dash follows at once. Android and the vendor status bar follow after the next reboot.
+- **Automatic (the default).** With **Settings › Time & date › Automatic (GPS)** on, Cart Dash
+  takes the zone from the weather report for the cart's live GPS position and, when it differs
+  from the system zone, tries once per zone per run to write it. A success posts a "Time zone set
+  to …" notice. A simulated or saved position never changes it. Android and the
+  vendor status bar follow after the next reboot; the dash follows at once.
+- **By hand.** In the same page, pick your zone, then tap **"Set system zone to …"**. Picking a
+  zone by hand turns Automatic off.
 - The button writes `persist.sys.timezone`. That works only because SELinux is permissive **[K706]**.
 - The same over adb:
   ```sh
@@ -515,7 +555,8 @@ and no NITZ, even though "automatic time zone" is on.
 **Check:** `adb shell getprop persist.sys.timezone`. After a reboot, `adb shell date` shows local
 time.
 
-Undo: `adb shell setprop persist.sys.timezone Asia/Shanghai`, then reboot.
+Undo: first stop Cart Dash from writing it back: pick a zone by hand in **Settings › Time & date**
+(that turns Automatic off). Then `adb shell setprop persist.sys.timezone Asia/Shanghai`, and reboot.
 
 ## 10. Wi-Fi [QF] ✅
 
@@ -719,7 +760,7 @@ today's times.
 | "Unsafe app blocked" | Play Protect vs targetSdk 28 | *More details → Install anyway*, or turn off Verify apps over USB |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Built with a different debug key | Build with the original `~/.android/debug.keystore`. Uninstalling loses data and grants (step 4) |
 | A vendor screen (EQ, Car Settings) appears after an install | The back stack | The restart rule (step 4) |
-| Home key does nothing or opens the wrong app | `persist.sys.qf.launcher` was reset, or Cart Dash was uninstalled | Run step 7 block 1 again. If Cart Dash is gone: install it, or undo step 7 |
+| Home key does nothing or opens the wrong app | `persist.sys.qf.launcher` was reset, or Cart Dash was uninstalled | Choose Cart Dash again in the vendor launcher picker (step 7): Cart Dash's Settings › Data sources tile, or Car Settings → launcher select when that tile is hidden. If Cart Dash is gone: install it, or undo step 7 |
 | Stuck on "Device is starting" after a reboot, adb refused | Cart Dash's APK directory is missing (an install lost to a power cut: /data is f2fs and writes lag). Home resolves only to Settings' FallbackHome, and nothing turns adb back on | Get adb back by hand (step 1, `114477`; avoid `77889912`, trap 2). Check `adb shell pm path com.ril3y.cartdash.cart_dash`: empty means missing. Reinstall with `adb push` + `pm install -r`, then `adb shell sync`. Data survives. **Prevent it:** `adb shell sync` after every install, and don't cut power for a minute after an update |
 | Plugging in USB asks "open with Torque?" (or a TPMS or camera app) | Preloaded apps also claim USB serial devices | Torque is disabled on the owner's unit (change log, 2026-10-30). Otherwise pick Cart Dash and tick Always |
 | `adb install` hangs | Play Protect verification stalls | `adb push app.apk /data/local/tmp/` then `adb shell pm install -r /data/local/tmp/app.apk` |
@@ -739,16 +780,30 @@ today's times.
 In reverse order. Each step has its own undo above.
 
 ```sh
-# 9 Time zone
+# 9 Time zone (with Cart Dash's Automatic (GPS) zone off first; see step 9)
 adb shell setprop persist.sys.timezone Asia/Shanghai
 # 7 (optional part) Status-bar overscan: turn "Hide Android's status bar" off first, or:
 adb shell wm overscan reset
 # 8 Bluetooth: internal radio off, Dual BT off (or factory code 20231007)
 adb shell svc bluetooth disable
 adb shell setprop persist.sys.double_bt false
-# 7 Home: re-enable the stock launchers, point the home key back
+# 7 Home: re-enable the stock launchers
 adb shell 'for p in $(pm list packages -d com.android.launcher. | cut -d: -f2); do pm enable $p; done'
-adb shell setprop persist.sys.qf.launcher com.android.launcher.city
+```
+
+**Before going on, give Home back to a stock launcher**, while Cart Dash is still installed:
+
+1. On the unit, in Car Settings → launcher select (the vendor picker), choose City (`com.android.launcher.city`). That
+   alone resets `launcher_default_app` and `persist.sys.qf.launcher`.
+2. Point Android's Home at it:
+   `adb shell cmd package set-home-activity com.android.launcher.city/com.android.launcher3.Launcher`
+3. Verify both: the Home key opens the stock launcher, `adb shell getprop persist.sys.qf.launcher`
+   prints it, and `adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME`
+   names it.
+
+Only then remove Cart Dash:
+
+```sh
 # 5 Grants
 adb shell pm revoke $PKG android.permission.WRITE_SECURE_SETTINGS
 adb shell pm revoke $PKG android.permission.READ_LOGS
@@ -759,7 +814,7 @@ adb shell setprop persist.adb.tcp.port ""
 adb reboot
 ```
 
-After the reboot, pick the launcher in Car Settings. Then turn off USB debugging and enter `114477`
+After the reboot, check the Home key still opens the stock launcher. Then turn off USB debugging and enter `114477`
 to hide Developer options (step 1). Debugging leftovers on the owner's unit are in
 `/data/local/tmp`: `propwatch.sh`, `gpswatch.sh`, `a`, `b`, `pw_prev` and `pw_cur`. Remove them with
 `rm`, but **not** `libzbt-main*.so`, which belong to the firmware. A full restore is the partition
@@ -777,9 +832,6 @@ backup from step 2.
 
 ## Still to do 🔜
 
-- On the owner's unit:
-  - check Home after a reboot (step 7);
-  - set the time zone (step 9).
 - Put Cart Dash on the vendor's **sleep whitelist** so it isn't killed when the cart sleeps
   (`/great/sleep/sleep_whitelist`, one package per line, or Car Settings → Factory → Sleep White
   List). Handle the ACC on/off broadcasts.

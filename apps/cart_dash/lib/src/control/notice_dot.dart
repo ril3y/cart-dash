@@ -23,15 +23,16 @@ class NoticeDot extends StatelessWidget {
         final b = notices.badge;
         if (b == NoticeBadge.none) return const SizedBox.shrink();
         final safety = b == NoticeBadge.safety;
-        // Takes no width: it sits in the gap before the clock, so nothing
-        // in the bar moves when it comes and goes. (The whole bar opens
-        // the Control Center with a pull.)
+        // Takes no width: it is centred in the gap between the battery
+        // and the clock (on either side of the screen), so nothing in the
+        // bar moves when it comes and goes. (The whole bar opens the
+        // Control Center with a pull.)
         return SizedBox(
           width: 0,
           height: StatusBar.height,
           child: OverflowBox(
             maxWidth: 20,
-            alignment: Alignment.centerRight,
+            alignment: Alignment.center,
             child: Semantics(
               label: safety ? 'New alert' : 'New notifications',
               child: SizedBox(

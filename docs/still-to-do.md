@@ -130,14 +130,12 @@ Legend:
 
 ## Head unit (K706)
 
-- 🧑 **Time zone.** Android is still `Asia/Shanghai`, 12 h off. Cart Dash shows the right time
-  (`America/New_York` in its own settings), but Android and the vendor apps don't. Setup guide
-  step 9.
-- 🧑 **Home after a reboot:** check Cart Dash comes back as Home (setup guide step 7). Cart Dash is
-  the resolved Home today. If it ever isn't, Settings › Data sources shows **Use Cart Dash as the home
-  screen**, which opens the firmware's own launcher picker
-  (`com.qf.carsettings/.activity.FactoryLauncherSelectActivity`, present on the K706). That choice
-  persists across reboots; a raw setprop doesn't. (`1f9a6f1`)
+- ✅ **Time zone:** `persist.sys.timezone` read `America/New_York` on 2026-12-15 (setup guide
+  step 9). What wrote it is not recorded.
+- 🧑 **Android's Home pin:** on 2026-12-15 the vendor Home key's prop and `launcher_default_app`
+  both named Cart Dash, but Android's HOME intent resolved to the chooser (the `set-home-activity`
+  pin is gone). Re-pin with step 7's step 3, with the owner's OK, and note what shows straight
+  after the next boot.
 - 🛠 **Sleep whitelist and ACC:**
   - put Cart Dash on the vendor's sleep whitelist (`/great/sleep/sleep_whitelist`);
   - handle the `ACC_ON` / `ACC_OFF` / `READY_GO_SLEEP` broadcasts.
