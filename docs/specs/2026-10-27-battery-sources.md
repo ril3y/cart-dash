@@ -197,7 +197,7 @@ its estimate.
   over reactive_ble (`UniversalBle.setInstance`); no driver changes would be needed.
 - Android 10 scanning needs location permission and location on. Geolocator's permission call
   hangs on the K706, so check with `UniversalBle.hasPermissions()` first, or grant over adb (step 5
-  of the setup guide).
+  of the setup details, `docs/head-units/k706-setup-details.md`).
 - Dependencies are private git repos (`ref: main`). The build host needs GitHub credentials;
   alternatively use `path:` checkouts like charger-kit.
 - Toolchain: the bms packages need Dart ≥ 3.13.5 (this Mac has 3.13.5 / Flutter 3.47.7).

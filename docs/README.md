@@ -15,6 +15,7 @@ Start here. Pick the row that matches what you are doing.
 | See what changed in a session, as a checklist | `docs/whats-new/` |
 | See what is open and what landed | `docs/still-to-do.md` |
 | Set up a K706 head unit | `docs/head-units/k706-setup-guide.md` |
+| Get a built APK, make a release, or see what CI checks | `docs/ci.md` |
 | Learn how the owner's cart is wired | `docs/carts/owner-cart.md` |
 
 ## Can it run on my cart?

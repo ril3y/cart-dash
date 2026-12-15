@@ -130,7 +130,7 @@ Legend:
 
 ## Head unit (K706)
 
-- ✅ **Time zone:** `persist.sys.timezone` read `America/New_York` on 2026-12-15 (setup guide
+- ✅ **Time zone:** `persist.sys.timezone` read `America/New_York` on 2026-12-15 (setup details
   step 9). What wrote it is not recorded.
 - 🧑 **Android's Home pin:** on 2026-12-15 the vendor Home key's prop and `launcher_default_app`
   both named Cart Dash, but Android's HOME intent resolved to the chooser (the `set-home-activity`
@@ -145,7 +145,7 @@ Legend:
   reboot with `persist.sys.qf.usb.debug=true` and the port in device mode, so the controller cable
   had vanished.
   - Cart Dash doesn't set that flag. Something else did, and it took effect at the reboot.
-  - The fix was trap 2 in the setup guide.
+  - The fix was trap 2 in the setup details (`docs/head-units/k706-setup-details.md`).
   - Cart Dash should notice (`musb_mode` = `device`, or the flag true) and post a Control Center
     notice with the fix, instead of silently showing "—".
 

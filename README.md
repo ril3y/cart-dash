@@ -63,6 +63,7 @@ Start at the [docs index](docs/README.md). The main entry points:
 | Know what the dash may and may not do to the cart | [Safety](docs/safety.md) |
 | Look up a word (bus, scope, source mode, port, …) | [Glossary](docs/glossary.md) |
 | Set up a K706 head unit: adb, launcher, permissions | [K706 setup guide](docs/head-units/k706-setup-guide.md) |
+| Get a built APK, make a release, or see what CI checks | [CI and releases](docs/ci.md) |
 | Everything learned about the head unit: factory codes, vendor stack, wiring | [K706 notes](docs/head-units/k706.md) |
 | Learn how the owner's cart is wired | [Owner's cart](docs/carts/owner-cart.md) |
 | Write a theme | [Themes](docs/themes.md) |
@@ -125,6 +126,9 @@ git clone git@github.com:ril3y/charger-kit.git
 ```
 tools/check.sh
 ```
+
+GitHub Actions runs the same gate on every push and builds a test APK;
+version tags become signed releases: [`docs/ci.md`](docs/ci.md).
 
 Format check, `analyze` and tests for the app and every package. Lint
 rules and suppression conventions: [`docs/quality/README.md`](docs/quality/README.md).
