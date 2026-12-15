@@ -8,6 +8,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var speech: SpeechChannel? = null
     private var screen: ScreenChannel? = null
     private var location: LocationChannel? = null
     private var shade: ShadeChannel? = null
@@ -42,7 +43,7 @@ class MainActivity : FlutterActivity() {
         TimeChannel(this, messenger)
         AdbChannel(app, messenger)
         // Messages: Hear (text to speech) and the DM chime.
-        SpeechChannel(app, messenger)
+        speech = SpeechChannel(app, messenger)
         // Needs the Activity: it starts the launcher chooser (QF picker or
         // the Home-role dialog) for the owner.
         LauncherChannel(this, messenger)
@@ -61,6 +62,8 @@ class MainActivity : FlutterActivity() {
     // The engine is going: release its USB ports (never blocks; the device
     // is released on UsbChannel's own threads).
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        speech?.dispose()
+        speech = null
         usb?.dispose()
         usb = null
         super.cleanUpFlutterEngine(flutterEngine)

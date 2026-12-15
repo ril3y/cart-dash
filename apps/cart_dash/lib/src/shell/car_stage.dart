@@ -274,7 +274,8 @@ class ShellScenery extends StatelessWidget {
         key: const Key('shell.scenery'),
         child: LayoutBuilder(builder: (context, box) {
           final frame = frameFor(box.biggest, side);
-          if (context.themePack.scene == StageScene.grid) {
+          // Only a scene lit by the real sun follows the sky.
+          if (!context.themePack.scene.followsSky) {
             return StageBackdrop(frame: frame);
           }
           final sky = context.dash.sky;
@@ -415,7 +416,8 @@ class _ArchSoc extends StatelessWidget {
     final t = context.type;
     // 32 px until 2026-10-26; about 15 % larger since (owner: wider
     // driver info).
-    final big = t.numberL.copyWith(fontSize: 36);
+    // The charge % glows with the theme (it rarely changes).
+    final big = t.numberL.copyWith(fontSize: 36, shadows: p.glowFor(p.text));
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Container(
         width: 38,
@@ -595,7 +597,11 @@ class _ChargeReadout extends StatelessWidget {
                 unit: '%',
                 gap: '',
                 stale: soc.stale,
-                style: t.speed.copyWith(fontSize: 128),
+                // The theme's glow on the charge %, which rarely changes;
+                // the moving speed does not glow (its cost is unmeasured
+                // on the head unit).
+                style:
+                    t.speed.copyWith(fontSize: 128, shadows: p.glowFor(p.text)),
                 unitStyle: t.speed.copyWith(fontSize: 50, color: p.text)),
           ),
         ),
@@ -788,6 +794,9 @@ class _PowerLinePainter extends CustomPainter {
       old.w.down != w.down;
 }
 
+/// How opaque the backing behind the odometer is.
+const double odoBackingAlpha = .7;
+
 class _OdoReadout extends StatelessWidget {
   const _OdoReadout();
 
@@ -801,7 +810,7 @@ class _OdoReadout extends StatelessWidget {
         fontSize: 11,
         fontWeight: FontWeight.w700,
         letterSpacing: 3,
-        color: p.textFaint);
+        color: p.textDim);
     Widget rule() => Container(
         width: 28,
         height: 1,
@@ -812,36 +821,48 @@ class _OdoReadout extends StatelessWidget {
       value: km == null ? null : km / kmPerMile,
       snap: stale,
       snapDelta: kSnapMiles,
+      // A soft backing in the page colour: the small words stay readable
+      // over any theme's scene, its grid lines included
+      // ([odoBackingAlpha], tested against every scene).
       builder: (context, mi) => Semantics(
         label: 'Odometer',
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          // ── ODOMETER ──, hairlines fading in towards the word.
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            rule(),
-            const SizedBox(width: 10),
-            Text('ODOMETER', style: caption),
-            const SizedBox(width: 7),
-            Transform.flip(flipX: true, child: rule()),
-          ]),
-          const SizedBox(height: 2),
-          Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                ValueText(fixed(mi, 1),
-                    key: const Key('stage.odo'),
-                    stale: stale,
-                    style: context.type.numberM
-                        .copyWith(fontSize: 22, color: p.textDim)),
-                const SizedBox(width: 5),
-                Text('mi',
-                    style: context.type.caption.copyWith(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: p.textFaint)),
+        child: DecoratedBox(
+          key: const Key('stage.odoBacking'),
+          decoration: BoxDecoration(
+              color: p.background.withValues(alpha: odoBackingAlpha),
+              borderRadius: BorderRadius.circular(10)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              // ── ODOMETER ──, hairlines fading in towards the word.
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                rule(),
+                const SizedBox(width: 10),
+                Text('ODOMETER', style: caption),
+                const SizedBox(width: 7),
+                Transform.flip(flipX: true, child: rule()),
               ]),
-        ]),
+              const SizedBox(height: 2),
+              Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    ValueText(fixed(mi, 1),
+                        key: const Key('stage.odo'),
+                        stale: stale,
+                        style: context.type.numberM
+                            .copyWith(fontSize: 22, color: p.textDim)),
+                    const SizedBox(width: 5),
+                    Text('mi',
+                        style: context.type.caption.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: p.textDim)),
+                  ]),
+            ]),
+          ),
+        ),
       ),
     );
   }

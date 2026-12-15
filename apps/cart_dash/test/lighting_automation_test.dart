@@ -1,6 +1,8 @@
 // Lighting's per-light rules over the accessory port, with the clock and the
 // darkness injected (no real time). No headlight rules: the cart's own hand
 // control switches them (owner, 2026-10-27).
+import 'dart:async';
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/lighting_app.dart';
 import 'package:cart_dash/src/dash_controller.dart';
@@ -97,6 +99,22 @@ const _ropeDark = {
 
 void main() {
   group('rules', () {
+    test(
+        'review 2026-12-14 (Codex probe) old lighting tick stops after source shutdown',
+        () async {
+      final r = Rig(rules: const {
+        kRunningLights: LightRules(on: {LightOn.key}),
+        kRope: LightRules(on: {LightOn.key}),
+      });
+      final hold = r.b.accessories.pending = Completer<void>();
+      final pending = r.tick();
+      expect(r.calls, hasLength(1));
+      r.auto.cancelPendingTick();
+      hold.complete();
+      await pending;
+      expect(r.calls, hasLength(1));
+    });
+
     test('default: running lights on at key-on (the first ready)', () async {
       final r = Rig();
       await r.tick();
@@ -159,10 +177,35 @@ void main() {
       ]);
     });
 
-    test('a stale charger is not charging', () async {
+    test(
+        'review 2026-12-14 (Codex probe) charging pack overrides absent charger readings',
+        () async {
       final r = Rig();
-      r.b.put({Keys.chargerAcPresent: true}, stale: {Keys.chargerAcPresent});
+      r.b.put({
+        Keys.chargerAcPresent: null,
+        Keys.chargerCharging: null,
+        Keys.batteryPlugged: null,
+        Keys.batteryState: 'charging'
+      }, updatePack: false);
       await r.tick();
+      expect(r.auto.inputs!.charging, isTrue);
+      expect(r.calls, isEmpty);
+      expect(automationLines(r.auto), ['Running lights · off while charging']);
+    });
+
+    test(
+        'review 2026-12-14 (Codex probe) unknown plug status defers on rules until confirmed unplugged',
+        () async {
+      final r = Rig();
+      r.b.put({Keys.batteryPlugged: false, Keys.batteryState: 'resting'},
+          stale: {Keys.batteryPlugged}, updatePack: false);
+      await r.tick();
+      expect(r.auto.inputs!.charging, isNull);
+      expect(automationLines(r.auto),
+          ['Running lights · charge status unavailable']);
+      expect(r.calls, isEmpty);
+      await r.put({Keys.batteryPlugged: false});
+      expect(r.auto.inputs!.charging, isFalse);
       expect(r.running, isTrue);
     });
 

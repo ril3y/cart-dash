@@ -1,6 +1,9 @@
 # Head unit abstraction (HeadUnit master class + selection)
 
-**Status:** SLICE 1 BUILT, 2026-10-26 (see "Slice 1 built" at the end). Originally DESIGN, 2026-10-26. Produced by a multi-agent design pass (3 competing designs, scored and synthesized). Not built yet. Unit facts it relies on are in `docs/head-units/k706.md`.
+> **Status: partly built.** Last checked against code: 2026-12-14, `feature/live-data` at `b3c5d7c`.
+> Slice 1 is built (see "Slice 1 built" at the end). The built `HeadUnit` class and its capability list differ from the sketch below: the code in `apps/cart_dash/lib/src/head_unit/` is the reference.
+
+**Original status:** DESIGN, 2026-10-26. Produced by a multi-agent design pass (3 competing designs, scored and synthesized). Unit facts it relies on are in `docs/head-units/k706.md`.
 
 ## Scores
 

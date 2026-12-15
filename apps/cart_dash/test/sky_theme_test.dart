@@ -261,8 +261,9 @@ void main() {
       expect(identical(ThemePack.classic.day, CartPalette.day), isTrue);
       expect(identical(ThemePack.classic.night, CartPalette.night), isTrue);
       expect(ThemePack.classic.scene, StageScene.grid);
-      expect(ThemePack.byId('nope'), ThemePack.classic);
-      expect(ThemePack.byId(null), ThemePack.classic);
+      final themes = ThemeRegistry();
+      expect(themes.byId('nope'), ThemePack.classic);
+      expect(themes.byId(null), ThemePack.classic);
       expect(DashSettings.memory().themePack, ThemePack.classic);
     });
 

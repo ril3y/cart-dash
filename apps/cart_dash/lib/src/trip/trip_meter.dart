@@ -29,7 +29,7 @@ class TripSample {
   /// `pack.voltage`.
   final double? packVolts;
 
-  /// `pack.current` as shown (after `CartProfile.packSign`): draw positive,
+  /// The pack current as shown (sign already applied by cart_core): draw positive,
   /// regen negative.
   final double? packAmps;
 

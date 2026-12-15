@@ -482,6 +482,137 @@ void main() {
     c.dispose();
   });
 
+  testWidgets(
+      'history: a dated charge on an unchecked charger clock says so; a '
+      'checked clock shows the corrected time', (tester) async {
+    PastCharge dated(String id) => PastCharge(
+        device: 'lester:SN1',
+        recordId: id,
+        order: 5,
+        outcome: 'complete',
+        endedAt: kNow.subtract(const Duration(days: 1)),
+        time: HistoryTime.device,
+        duration: const Duration(minutes: 60));
+    Future<DashController> show(_FakeHistory src) async {
+      final b = FakeBackend(
+          values: parked(),
+          config: const SourceConfig(charger: SourceMode.live))
+        ..historySources = [src];
+      final c = controllerFor(b,
+          app: 'builtin.charging',
+          sessionLog: SessionLog.memory(clock: () => kNow));
+      await pumpDash(tester, c);
+      await c.sessionLog.tickHistory(); // baseline
+      src.ready = false;
+      await c.sessionLog.tickHistory();
+      src.ready = true;
+      await c.sessionLog.tickHistory();
+      await tester.tap(find.byKey(const Key('charging.view.history')));
+      await tester.pump();
+      return c;
+    }
+
+    var c = await show(_FakeHistory([dated('a')], clockChecked: false));
+    expect(
+        find.text('1 h 00 m · complete · from charger history, charger '
+            'clock not checked'),
+        findsOneWidget);
+    final deviceTitle = tester
+        .widget<Text>(find.byKey(const Key('charging.history.0.title')))
+        .data;
+    c.dispose();
+    await tester.pumpWidget(const SizedBox());
+
+    // The charger's clock runs 3 h behind: the row shows the real time.
+    c = await show(_FakeHistory([dated('b')], clockOffset: -3));
+    expect(
+        find.text('1 h 00 m · complete · from charger history'), findsOneWidget,
+        reason: 'missed: nothing the dash saw at the real time');
+    final realTitle = tester
+        .widget<Text>(find.byKey(const Key('charging.history.0.title')))
+        .data;
+    expect(
+        realTitle,
+        chargeDateText(
+            kNow.subtract(const Duration(days: 1, hours: -3, minutes: 60)),
+            kNow));
+    expect(realTitle, isNot(deviceTitle));
+    c.dispose();
+  });
+
+  testWidgets(
+      'review 2026-12-14 (Codex probe) failed sync and store read keep good rows and show separate times',
+      (tester) async {
+    var now = kNow;
+    final src = _FakeHistory([_undated(2)]);
+    final b = FakeBackend(
+        values: parked(), config: const SourceConfig(charger: SourceMode.live))
+      ..historySources = [src];
+    final store = _ReadFailureStore();
+    final log = SessionLog(store, clock: () => now);
+    final c = controllerFor(b, app: 'builtin.charging', sessionLog: log);
+    await pumpDash(tester, c);
+    await tester.tap(find.byKey(const Key('charging.view.history')));
+    await tester.pump();
+    expect(find.textContaining('awaiting first sync'), findsOneWidget);
+    await log.tickHistory();
+    src.revision++;
+    await log.tickHistory();
+    await tester.pump();
+    expect(find.text('Time unknown · charge #2'), findsOneWidget);
+    final synced = now;
+    now = now.add(const Duration(minutes: 2));
+    src.revision++;
+    src.fail = true;
+    store.failRecords = true;
+    await log.tickHistory();
+    await tester.pump();
+    final info = log.historyStatus.single.status!;
+    expect(info.lastSuccess, synced);
+    expect(info.lastFailure, now);
+    expect(find.textContaining('last sync failure'), findsOneWidget);
+    expect(find.textContaining('last synced'), findsOneWidget);
+    expect(find.textContaining('Device records unavailable'), findsOneWidget);
+    expect(find.text('Time unknown · charge #2'), findsOneWidget);
+    now = now.add(const Duration(minutes: 2));
+    final failure = info.lastFailure;
+    src.fail = false;
+    store.failRecords = false;
+    await log.tickHistory();
+    await tester.pump();
+    expect(log.historyStatus.single.status!.lastFailure, failure);
+    expect(log.historyStatus.single.status!.lastSuccess, now);
+    expect(find.textContaining('Device records unavailable'), findsNothing);
+    final recovered = now;
+    now = now.add(const Duration(minutes: 2));
+    await log.tickHistory();
+    expect(log.historyStatus.single.status!.lastSuccess, recovered);
+    c.dispose();
+  });
+  testWidgets(
+      'review 2026-12-14 (Codex probe) a failed first store read is unavailable, a successful empty read is empty',
+      (tester) async {
+    final store = _ReadFailureStore()..failRecords = true;
+    final c = controllerFor(
+        FakeBackend(
+            values: parked(),
+            config: const SourceConfig(charger: SourceMode.live)),
+        app: 'builtin.charging',
+        sessionLog: SessionLog(store, clock: () => kNow));
+    await pumpDash(tester, c);
+    await tester.tap(find.byKey(const Key('charging.view.history')));
+    await tester.pump();
+    expect(find.textContaining('Device records unavailable'), findsOneWidget);
+    expect(find.textContaining('No charges recorded yet'), findsNothing);
+    store.failRecords = false;
+    await tester.tap(find.byKey(const Key('charging.view.now')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('charging.view.history')));
+    await tester.pump();
+    expect(find.textContaining('No charges recorded yet'), findsOneWidget);
+    c.dispose();
+  });
+
   testWidgets('history is empty until a charge is recorded', (tester) async {
     final b = FakeBackend(values: parked());
     final c = controllerFor(b, app: 'builtin.charging');
@@ -527,9 +658,23 @@ PastCharge _undated(int n) => PastCharge(
     duration: const Duration(minutes: 30));
 
 class _FakeHistory implements ChargeHistorySource {
-  _FakeHistory(this.records, {this.coverage = HistoryCoverage.contiguous});
+  _FakeHistory(this.records,
+      {this.coverage = HistoryCoverage.contiguous,
+      bool clockChecked = true,
+      int clockOffset = 0})
+      : clockCheck = !clockChecked
+            ? null
+            : DeviceClockCheck(
+                deviceAt: kNow.add(Duration(hours: clockOffset)),
+                realAt: kNow,
+                uncertainty: const Duration(minutes: 2),
+                basis: 'test');
   final List<PastCharge> records;
   final HistoryCoverage coverage;
+
+  /// Sent with every read, as the Lester does while idle on a verified
+  /// dash clock (null: the device clock is never checked).
+  final DeviceClockCheck? clockCheck;
 
   @override
   bool ready = true;
@@ -542,15 +687,35 @@ class _FakeHistory implements ChargeHistorySource {
   @override
   int revision = 0;
 
+  bool fail = false;
   @override
-  Future<HistoryBatch> read(String? cursor, {int max = 50}) async => cursor ==
-          null
-      ? const HistoryBatch(
-          records: [], nextCursor: 'c0', coverage: HistoryCoverage.baseline)
-      : cursor == 'c0'
-          ? HistoryBatch(records: records, nextCursor: 'c1', coverage: coverage)
-          : const HistoryBatch(
-              records: [],
-              nextCursor: 'c1',
-              coverage: HistoryCoverage.contiguous);
+  Future<HistoryBatch> read(String? cursor, {int max = 50}) async {
+    if (fail) throw StateError('device offline');
+    return cursor == null
+        ? HistoryBatch(
+            records: const [],
+            nextCursor: 'c0',
+            coverage: HistoryCoverage.baseline,
+            clockCheck: clockCheck)
+        : cursor == 'c0'
+            ? HistoryBatch(
+                records: records,
+                nextCursor: 'c1',
+                coverage: coverage,
+                clockCheck: clockCheck)
+            : HistoryBatch(
+                records: const [],
+                nextCursor: 'c1',
+                coverage: HistoryCoverage.contiguous,
+                clockCheck: clockCheck);
+  }
+}
+
+class _ReadFailureStore extends MemoryLogStore {
+  bool failRecords = false;
+  @override
+  List<StoredCharge> historyRecords({HistoryScope? scope, bool? simulated}) {
+    if (failRecords && scope == null) throw StateError('record query failed');
+    return super.historyRecords(scope: scope, simulated: simulated);
+  }
 }

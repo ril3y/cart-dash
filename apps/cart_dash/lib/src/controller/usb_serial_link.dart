@@ -8,6 +8,7 @@ import 'package:cart_core/serial_link.dart'
         SerialConnector,
         SerialLink,
         SerialLinkAbsentException,
+        SerialLinkSetupFailed,
         TuningWriteFrame,
         TuningWriteLink,
         assertReadOnlyFrame,
@@ -46,9 +47,11 @@ class UsbCableAbsentException extends UsbSerialException
 /// `TcpSerialLink`.
 ///
 /// Every [write] goes through [assertReadOnlyFrame] FIRST, so the only bytes
-/// that can ever reach the controller are single, canonical, whitelisted
-/// read-only FreeMASTER frames. No other bytes, no BREAK — like
-/// `TcpSerialLink`, this guarantee is enforced in code, not by convention.
+/// [write] can send are single, canonical, whitelisted read-only FreeMASTER
+/// frames. No other bytes, no BREAK — like `TcpSerialLink`, this is
+/// enforced in code, not by convention. The one other path, [writeTuning],
+/// exists only in a build made with `CARTDASH_CONTROLLER_WRITES` and sends
+/// only frames [assertTuningWriteFrame] accepts (docs/safety.md).
 ///
 /// **Never hangs.** A write is bounded by [writeTimeout] (and each transfer
 /// in the kernel by cart_usb). A write that fails or gets no answer closes
@@ -96,6 +99,7 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
           'FTDI controller cable (VID/PID $hex) not found; is it plugged '
           'into the head unit?');
     }
+    _opened.add((host, match.first.id));
     final port = await host.open(match.first.id, UsbPortKind.ftdi);
     if (port == null) {
       // Null when the USB permission is denied or the port is already
@@ -104,20 +108,28 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
           'USB permission denied or port busy for $hex (grant the USB '
           'dialog on the head unit, then retry)');
     }
+    final link = UsbSerialLink.raw(
+      inputStream: port.input,
+      writeBytes: port.write,
+      closePort: port.close,
+    );
     try {
       // 38400 8N1, DTR + RTS asserted — mirrors the Python bridge's
       // open_serial.
       await port.setLineCoding(38400);
       await port.setLines(dtr: true, rts: true);
     } on Object catch (e) {
-      await port.close();
-      throw UsbSerialException('USB line setup failed for $hex: $e');
+      final failed = UsbSerialException('USB line setup failed for $hex: $e');
+      try {
+        await link.close();
+      } on Object {
+        // Not released: hand it over so the core closes it again before
+        // any other open (review 2026-12-14).
+        throw SerialLinkSetupFailed(link, failed);
+      }
+      throw failed;
     }
-    return UsbSerialLink.raw(
-      inputStream: port.input,
-      writeBytes: port.write,
-      closePort: port.close,
-    );
+    return link;
   }
 
   /// One write: no answer in this = the cable (or controller) is hung.
@@ -131,7 +143,15 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
   final _rx = RxBuffer();
   late final StreamSubscription<Uint8List> _sub;
   bool _closed = false;
-  bool _closing = false;
+  bool _cancelled = false;
+
+  /// The port's close in flight (shared by concurrent calls); cleared when
+  /// it fails, so the next close asks again.
+  Future<void>? _closingPort;
+
+  /// The port answered its close: released. (Natively the release runs on
+  /// the channel's one worker thread, ahead of any later open.)
+  bool _released = false;
 
   bool get isClosed => _closed;
 
@@ -145,7 +165,8 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
       await _writeBytes(data).timeout(writeTimeout);
     } on Object catch (e) {
       // Failed or hung: this link is done; cart_core reconnects.
-      unawaited(close());
+      // The owner closes it again (and keeps it until that succeeds).
+      unawaited(close().then((_) {}, onError: (Object _) {}));
       throw UsbSerialException(e is TimeoutException || e is UsbTimeout
           ? 'controller cable stopped taking data'
           : 'USB write failed: $e');
@@ -155,7 +176,7 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
   /// The one narrow write (drive modes). Only in a build made with
   /// [kControllerWrites]; otherwise refused before anything is sent. Even
   /// then the frame must be exactly what the tuning encoder makes for one
-  /// of its four targets ([assertTuningWriteFrame]).
+  /// of its targets in `kTuningTargets` ([assertTuningWriteFrame]).
   @override
   Future<void> writeTuning(TuningWriteFrame f) async {
     if (!kControllerWrites) {
@@ -166,7 +187,8 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
     try {
       await _writeBytes(f.bytes).timeout(writeTimeout);
     } on Object catch (e) {
-      unawaited(close());
+      // The owner closes it again (and keeps it until that succeeds).
+      unawaited(close().then((_) {}, onError: (Object _) {}));
       throw UsbSerialException(e is TimeoutException || e is UsbTimeout
           ? 'controller cable stopped taking data'
           : 'USB write failed: $e');
@@ -182,21 +204,47 @@ class UsbSerialLink implements SerialLink, TuningWriteLink {
 
   @override
   Future<void> close() async {
-    if (_closing) return;
-    _closed = _closing = true;
-    // Not awaited: a port's event stream may never answer a cancel.
-    unawaited(_sub.cancel());
+    if (_released) return;
+    _closed = true;
+    if (!_cancelled) {
+      _cancelled = true;
+      // Not awaited: a port's event stream may never answer a cancel.
+      unawaited(_sub.cancel());
+    }
+    final pending = _closingPort ??= _closePort().timeout(closeTimeout);
     try {
-      await _closePort().timeout(closeTimeout);
-    } on Object {
-      // Already closed / unplugged, or hung: it closes on its own threads.
+      await pending;
+      _released = true;
+    } on Object catch (e) {
+      // Not known to be released (the channel failed, or no answer in
+      // time): say so, so the owner keeps it and asks again.
+      if (identical(_closingPort, pending)) _closingPort = null;
+      throw UsbSerialException('USB port close failed: $e');
     }
   }
 }
 
 /// The app's EXCAR `live` seam: hand this to `CartCore.create(serialConnector:
 /// ...)` (via `makeBackend`). Opaque, like `tcpBridgeConnector`; it only ever
-/// opens a [UsbSerialLink], which is read-only by construction.
-const SerialConnector usbSerialConnector = SerialConnector(_openUsb);
+/// opens a [UsbSerialLink], which is read-only by construction in the
+/// default build (see [UsbSerialLink.writeTuning] for the writes build).
+///
+/// Its release check runs at the end of a core stop: every cable device
+/// [UsbSerialLink.connect] tried to open must be free (no open still
+/// unanswered, no port unreleased), or the stop fails and is retried.
+const SerialConnector usbSerialConnector =
+    SerialConnector(_openUsb, release: releaseUsbSerial);
+
+/// The (host, device) pairs [UsbSerialLink.connect] has tried to open.
+final Set<(CartUsb, int)> _opened = {};
+
+/// Settles every cable device [UsbSerialLink.connect] tried to open; throws
+/// (and keeps the rest for the next call) while any may still be held.
+Future<void> releaseUsbSerial() async {
+  for (final d in [..._opened]) {
+    await d.$1.settle(d.$2);
+    _opened.remove(d);
+  }
+}
 
 Future<SerialLink> _openUsb() => UsbSerialLink.connect();

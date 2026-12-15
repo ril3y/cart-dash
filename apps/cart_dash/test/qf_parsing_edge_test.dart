@@ -79,7 +79,7 @@ void main() {
         'durationMs': 1000,
       });
       expect(f.s.position, Duration.zero);
-      // A zero length (a stream) leaves the last progress alone.
+      // A zero length (a stream) clears the progress.
       await f.add({
         'type': 'props',
         'connected': true,

@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart';
+import 'package:cart_core/serial_link.dart' show SerialLinkSetupFailed;
+import 'package:excar_driver/excar_driver.dart'
+    show ExcarControllerConfig, SerialLink;
 import 'package:fake_async/fake_async.dart';
 import 'package:lester_protocol/lester_protocol.dart' show SimulatedCharger;
 import 'package:test/test.dart';
@@ -33,6 +37,48 @@ class FakeReceiver implements LocationSource {
 
 void main() {
   group('GpsBusSource', () {
+    test(
+        'review 2026-12-14: a fix 4.2 s old when delivered is stamped that '
+        'old and lost 0.8 s later; the receiver clock is never used', () {
+      fakeAsync((async) {
+        final clock = async.getClock(DateTime(2026, 12, 7, 14));
+        final bus = VehicleBus();
+        final rx = FakeReceiver();
+        GpsBusSource(rx, bus.claimWriter(), clock: clock.now).start();
+        // The receiver's time is real (GPS) time, a week ahead of the
+        // dash's stopped clock.
+        rx.emit(LocationFix(
+            lat: 33.4,
+            lon: -84.6,
+            at: DateTime(2026, 12, 14, 14),
+            ageAtReceipt: const Duration(milliseconds: 4200)));
+        expect(bus.value(Keys.gpsFix), isTrue);
+        expect(bus.latest(Keys.gpsLat)!.timestamp,
+            clock.now().subtract(const Duration(milliseconds: 4200)));
+        async.elapse(const Duration(milliseconds: 700));
+        expect(bus.value(Keys.gpsFix), isTrue);
+        async.elapse(const Duration(milliseconds: 200));
+        expect(bus.value(Keys.gpsFix), isFalse);
+      });
+    });
+
+    test('review 2026-12-14: a fix older than lostAfter on delivery is no fix',
+        () {
+      fakeAsync((async) {
+        final clock = async.getClock(DateTime(2026, 12, 14, 14));
+        final bus = VehicleBus();
+        final rx = FakeReceiver();
+        GpsBusSource(rx, bus.claimWriter(), clock: clock.now).start();
+        rx.emit(LocationFix(
+            lat: 33.4,
+            lon: -84.6,
+            at: clock.now(),
+            ageAtReceipt: const Duration(seconds: 6)));
+        expect(bus.value(Keys.gpsFix), isFalse);
+        expect(bus.latest(Keys.gpsLat), isNull);
+      });
+    });
+
     test('mirrors fixes onto gps.*; gps.fix only on change', () {
       fakeAsync((async) {
         final clock = async.getClock(DateTime(2026, 10, 17, 14));
@@ -149,5 +195,228 @@ void main() {
       await core.stop();
       expect(rx.stopped, isTrue);
     });
+
+    test(
+        'review 2026-12-14 (Codex probe): a link that opens during stop and '
+        'fails to close keeps the stop from succeeding until it closes',
+        () async {
+      final opening = Completer<SerialLink>();
+      final link = _StubbornLink();
+      var connecting = false;
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.live),
+          assets: assets,
+          simCharger:
+              SimulatedCharger(responseDelay: const Duration(milliseconds: 1)),
+          serialConnector: SerialConnector(() {
+            connecting = true;
+            return opening.future;
+          }));
+      core.start();
+      await pumpEventQueue();
+      expect(connecting, isTrue, reason: 'the open is under way');
+      final stopping = core.stop();
+      // The connector answers after stop began.
+      opening.complete(link);
+      await expectLater(stopping, throwsA(isA<StateError>()),
+          reason: 'the port may still be held');
+      expect(link.closed, isFalse);
+      await expectLater(core.stop(), throwsA(isA<StateError>()),
+          reason: 'still held: a retry fails too');
+      link.busy = false;
+      await core.stop(); // now it closes
+      expect(link.closed, isTrue);
+      final n = link.closes;
+      await core.stop();
+      expect(link.closes, n, reason: 'finished: no further closes');
+    });
+
+    test(
+        'review 2026-12-14 (Codex probe): no reconnect while an old link '
+        'may still hold the port; it resumes once that one closes', () async {
+      final links = <_StubbornLink>[];
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.live),
+          assets: assets,
+          simCharger:
+              SimulatedCharger(responseDelay: const Duration(milliseconds: 1)),
+          reconnectDelay: const Duration(milliseconds: 5),
+          silentRetryDelay: const Duration(milliseconds: 5),
+          controllerConfig: const ExcarControllerConfig(
+              responseTimeout: Duration(milliseconds: 5)),
+          serialConnector: SerialConnector(() async {
+            final l = _StubbornLink();
+            links.add(l);
+            return l;
+          }));
+      core.start();
+      // The silent link fails to identify; its close fails too.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(links, hasLength(1), reason: 'held: no second open');
+      expect(links.single.closes, greaterThan(1), reason: 'close retried');
+      links.single.busy = false;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(links.first.closed, isTrue);
+      expect(links.length, greaterThan(1), reason: 'reconnecting again');
+      for (final l in links) {
+        l.busy = false;
+      }
+      await core.stop();
+    });
+
+    test(
+        'review 2026-12-14 (Codex probe): a port that failed setup and '
+        'release is kept: no other open, stop fails until it closes', () async {
+      final held = _StubbornLink();
+      var opens = 0;
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.live),
+          assets: assets,
+          simCharger:
+              SimulatedCharger(responseDelay: const Duration(milliseconds: 1)),
+          reconnectDelay: const Duration(milliseconds: 5),
+          serialConnector: SerialConnector(() async {
+            opens++;
+            if (opens == 1) {
+              throw SerialLinkSetupFailed(held, StateError('line setup'));
+            }
+            return _StubbornLink()..busy = false;
+          }));
+      core.start();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(opens, 1, reason: 'held: no second open');
+      expect(held.closes, greaterThan(0));
+      await expectLater(core.stop(), throwsA(isA<StateError>()),
+          reason: 'shutdown reports the unresolved release');
+      held.busy = false;
+      await core.stop();
+      expect(held.closed, isTrue);
+      expect(opens, 1);
+    });
+
+    test(
+        'review 2026-12-14 (Codex probe): a stop during a successful close '
+        'retry opens nothing new', () async {
+      final gate = Completer<void>();
+      final links = <_StubbornLink>[];
+      var opens = 0;
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.live),
+          assets: assets,
+          simCharger:
+              SimulatedCharger(responseDelay: const Duration(milliseconds: 1)),
+          reconnectDelay: const Duration(milliseconds: 5),
+          serialConnector: SerialConnector(() async {
+            opens++;
+            if (links.isNotEmpty) {
+              return _StubbornLink()..busy = false;
+            }
+            final l = _StubbornLink()..gate = gate.future;
+            links.add(l);
+            throw SerialLinkSetupFailed(l, StateError('line setup'));
+          }));
+      core.start();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // The loop is now waiting on the old link's close retry.
+      final l = links.single..busy = false;
+      final stopping = core.stop();
+      gate.complete();
+      await stopping;
+      expect(l.closed, isTrue);
+      await pumpEventQueue();
+      expect(opens, 1, reason: 'stop landed: no new open');
+    });
+
+    test(
+        'review 2026-12-14 (Codex round 4): stop runs the connector release '
+        'check and fails until it passes', () async {
+      var held = true;
+      var checks = 0;
+      final core = CartCore.create(
+          config: const SourceConfig(excar: SourceMode.live),
+          assets: assets,
+          simCharger:
+              SimulatedCharger(responseDelay: const Duration(milliseconds: 1)),
+          reconnectDelay: const Duration(milliseconds: 5),
+          serialConnector:
+              SerialConnector(() async => throw StateError('open timed out'),
+                  release: () async {
+            checks++;
+            if (held) throw StateError('late port still held');
+          }));
+      core.start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await expectLater(core.stop(), throwsA(isA<StateError>()));
+      held = false;
+      await core.stop();
+      expect(checks, 2);
+      await core.stop();
+      expect(checks, 2, reason: 'finished: not checked again');
+    });
+
+    test('a part that fails to stop: the rest still stop, a retry finishes',
+        () async {
+      final rx = _FailingStop();
+      final sim =
+          SimulatedCharger(responseDelay: const Duration(milliseconds: 1));
+      final core = CartCore.create(
+          config: const SourceConfig(),
+          assets: assets,
+          simCharger: sim,
+          location: () => rx);
+      core.start();
+      // Two callers at once share the one stop.
+      final a = core.stop(), b = core.stop();
+      await expectLater(a, throwsA(isA<StateError>()));
+      await expectLater(b, throwsA(isA<StateError>()));
+      expect(rx.stops, 1);
+      // The parts after GPS were not skipped by its failure (the last one,
+      // the sim lights, is closed).
+      expect(() => core.simLights!.toggle(), throwsStateError);
+      // A second call retries only what did not stop, and then succeeds.
+      await core.stop();
+      expect(rx.stops, 2);
+      await core.stop();
+      expect(rx.stops, 2, reason: 'finished: nothing left to stop');
+    });
   });
+}
+
+/// A receiver whose first stop fails.
+class _FailingStop extends FakeReceiver {
+  int stops = 0;
+  @override
+  Future<void> stop() async {
+    stops++;
+    if (stops == 1) throw StateError('receiver busy');
+    await super.stop();
+  }
+}
+
+/// A controller link whose close fails while [busy] (the handle may
+/// still be open), as a USB port can.
+class _StubbornLink implements SerialLink {
+  bool busy = true;
+  int closes = 0;
+  bool closed = false;
+
+  /// When set, a close waits for it before answering.
+  Future<void>? gate;
+  @override
+  Future<void> close() async {
+    closes++;
+    final g = gate;
+    if (g != null && !closed) await g;
+    if (busy) throw StateError('port busy');
+    closed = true;
+  }
+
+  @override
+  Future<void> flush() async {}
+  @override
+  Future<Uint8List> read(
+          {required Duration timeout, int maxBytes = 512}) async =>
+      Uint8List(0);
+  @override
+  Future<void> write(Uint8List data) async {}
 }

@@ -21,6 +21,8 @@ export 'src/smooth.dart';
 export 'src/sparkline.dart';
 export 'src/stage.dart';
 export 'src/stage_bar.dart';
+export 'src/synthwave_scene.dart';
+export 'src/theme_file.dart';
 export 'src/theme_pack.dart';
 export 'src/time_series_chart.dart';
 export 'src/tokens.dart';

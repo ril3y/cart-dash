@@ -161,6 +161,37 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets(
+        'review 2026-12-14 (Codex probe) live read failures and '
+        'disconnects keep the last read time and hide cached groups',
+        (tester) async {
+      final b = await open(tester, ControllerTab.live);
+      final group = find.byKey(const Key('controller.live.group.Monitor'));
+      await tester.pump();
+      expect(group, findsOneWidget);
+      final last = find.textContaining('Last successful read');
+      expect(last, findsOneWidget);
+      final stamp = tester.widget<Text>(last).data;
+      b.liveReadout = null;
+      await tester.pump(ControllerStore.livePeriod);
+      await tester.pump();
+      expect(find.textContaining('Read failed'), findsOneWidget);
+      expect(group, findsNothing);
+      expect(tester.widget<Text>(last).data, stamp);
+      b.liveReadout = sampleLive();
+      await tester.pump(ControllerStore.livePeriod);
+      await tester.pump();
+      expect(group, findsOneWidget);
+      expect(find.textContaining('Read failed'), findsNothing);
+      b.put({Keys.ctrlLink: 'disconnected'});
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.textContaining('Controller disconnected'), findsOneWidget);
+      expect(group, findsNothing);
+      expect(tester.widget<Text>(last).data, stamp);
+      await finish(tester);
+    });
+
     testWidgets('Settings: battery protection first, groups, help on tap',
         (tester) async {
       await open(tester, ControllerTab.settings);

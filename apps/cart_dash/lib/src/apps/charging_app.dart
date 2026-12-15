@@ -244,8 +244,10 @@ class _ChargingPaneState extends State<ChargingPane> {
         header,
         const SizedBox(height: 8),
         Expanded(
-            // The list scrolls under the HUD: it keeps beside it.
+            // Under the HUD, full width (not a strip beside it all the
+            // way down).
             child: HudAvoid(
+                mode: HudAvoidMode.below,
                 child: ChargeHistoryList(
                     onOpen: (e) => setState(() => _detail = e)))),
       ]);

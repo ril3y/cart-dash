@@ -154,6 +154,20 @@ class AppRegistry extends ChangeNotifier {
     if (i == j) return;
     ids.removeAt(i);
     ids.insert(j, id);
+    _setOrder(ids);
+  }
+
+  /// Swaps adjacent visible entries while preserving hidden apps' slots.
+  void swap(String first, String second) {
+    final ids = [for (final a in all) a.id];
+    final i = ids.indexOf(first), j = ids.indexOf(second);
+    if (i < 0 || j < 0 || i == j) return;
+    ids[i] = second;
+    ids[j] = first;
+    _setOrder(ids);
+  }
+
+  void _setOrder(List<String> ids) {
     final unknown = _order.where((x) => !_apps.containsKey(x));
     _order = [...ids, ...unknown];
     _changed();

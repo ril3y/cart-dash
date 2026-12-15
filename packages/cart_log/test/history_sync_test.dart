@@ -56,8 +56,10 @@ PastCharge charge(String id,
         {String device = 'charger',
         int? end = 60,
         int order = 1,
-        String outcome = 'complete'}) =>
+        String outcome = 'complete',
+        String? era}) =>
     PastCharge(
+      era: era,
       recordId: id,
       device: device,
       order: order,
@@ -80,8 +82,10 @@ SessionRecord observed(LogStore store,
     {int start = 0,
     int? end = 60,
     String reason = EndReasons.complete,
-    bool sim = false}) {
+    bool sim = false,
+    bool? clock = true}) {
   final s = store.insertSession(SessionRecord(
+    clockConfirmed: clock,
     type: SessionTypes.charge,
     sim: sim,
     startedAt: at(start),
@@ -105,6 +109,22 @@ Future<void> reconnect(HistorySync sync, FakeHistory source, int minute) async {
 
 const primary = (device: 'charger', pack: mainPack, simulated: false);
 
+/// The device clock checked and right, before and after the test's
+/// times (bracketed: no drift allowance).
+final rightClock = [
+  for (final m in [-1440, 14400])
+    DeviceClockCheck(
+        deviceAt: at(m),
+        realAt: at(m),
+        uncertainty: Duration.zero,
+        basis: 'test')
+];
+void checkedClock(LogStore store, HistoryScope scope) {
+  for (final c in rightClock) {
+    store.addClockCheck(scope, c);
+  }
+}
+
 void historyContract(String name, LogStore Function() make) {
   group(name, () {
     late LogStore store;
@@ -112,6 +132,9 @@ void historyContract(String name, LogStore Function() make) {
     late HistorySync sync;
     setUp(() {
       store = make();
+      // The contract below is about matching: the device clock is checked
+      // and right. Clock checks themselves are tested separately.
+      checkedClock(store, primary);
       src = FakeHistory();
       sync = HistorySync(store, [src]);
     });
@@ -321,11 +344,245 @@ void historyContract(String name, LogStore Function() make) {
       expect(store.session(trip.id!)!.isOpen, isTrue);
     });
 
+    group('device clock checks', () {
+      const scope = (device: 'clocked', pack: mainPack, simulated: false);
+      late FakeHistory dev;
+      DeviceClockCheck behind(int realMinute, {int hours = 3, int u = 60}) =>
+          DeviceClockCheck(
+              deviceAt: at(realMinute).subtract(Duration(hours: hours)),
+              realAt: at(realMinute),
+              uncertainty: Duration(seconds: u),
+              basis: 'elapsed');
+      setUp(() async {
+        await sync.dispose();
+        dev = FakeHistory(device: 'clocked');
+        sync = HistorySync(store, [dev]);
+      });
+      PastCharge slow(String id, int realEnd) =>
+          charge(id, device: 'clocked', end: realEnd - 180);
+
+      test('unverified: never missed, never linked', () async {
+        dev.reply(page('1', [slow('a', 600)]));
+        await sync.tick(at(700));
+        expect(store.historyRecords(scope: scope).single.disposition,
+            HistoryDisposition.unresolved);
+      });
+
+      test('a check corrects the device time: the charge links', () async {
+        final live = observed(store, start: 540, end: 600);
+        dev.reply(HistoryBatch(
+            records: [slow('a', 600)],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: behind(650)));
+        await sync.tick(at(700));
+        final row = store.historyRecords(scope: scope).single;
+        expect(row.disposition, HistoryDisposition.linked);
+        expect(row.sessionId, live.id);
+      });
+
+      test('a later check on an idle read re-plans earlier records', () async {
+        dev.reply(page('1', [slow('a', 600), slow('b', 900)]));
+        await sync.tick(at(1000));
+        final live = observed(store, start: 540, end: 600);
+        store.reconcileHistory(scope);
+        expect(store.historyRecords(scope: scope).map((r) => r.disposition),
+            everyElement(HistoryDisposition.unresolved));
+        // Reconnect: nothing new, the cursor stays, a check comes along.
+        dev.reply(HistoryBatch(
+            records: const [],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: behind(1000)));
+        await reconnect(sync, dev, 1100);
+        expect(store.clockChecks(scope), hasLength(1));
+        final byId = {
+          for (final r in store.historyRecords(scope: scope))
+            r.charge.recordId: r
+        };
+        expect(byId['a']!.disposition, HistoryDisposition.linked);
+        expect(byId['a']!.sessionId, live.id);
+        expect(byId['b']!.disposition, HistoryDisposition.missed);
+      });
+
+      test('a session on a frozen dash clock is never matched or contradicted',
+          () async {
+        // Codex case: the dash slept with its clock frozen, so it recorded
+        // this charge three days behind. The charger's record, corrected,
+        // has the real time.
+        observed(store, start: 540 - 4320, end: 600 - 4320, clock: false);
+        dev.reply(HistoryBatch(
+            records: [slow('a', 600)],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: behind(650)));
+        await sync.tick(at(700));
+        final row = store.historyRecords(scope: scope).single;
+        expect(row.disposition, HistoryDisposition.unresolved,
+            reason: 'never a second, missed charge');
+        expect(row.sessionId, isNull);
+      });
+
+      test('an unconfirmed session aligned in time is still not linked',
+          () async {
+        observed(store, start: 540, end: 600, clock: null);
+        dev.reply(HistoryBatch(
+            records: [slow('a', 600)],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: behind(650)));
+        await sync.tick(at(700));
+        expect(store.historyRecords(scope: scope).single.disposition,
+            HistoryDisposition.unresolved);
+      });
+
+      test('an unconfirmed session that could be it blocks a link as well',
+          () async {
+        // Codex probe: one unconfirmed row three days behind, then a
+        // confirmed one at the real time. Either could be the charge.
+        observed(store, start: 540 - 4320, end: 600 - 4320, clock: false);
+        observed(store, start: 540, end: 600);
+        dev.reply(HistoryBatch(
+            records: [slow('a', 600)],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: behind(650)));
+        await sync.tick(at(700));
+        final row = store.historyRecords(scope: scope).single;
+        expect(row.disposition, HistoryDisposition.unresolved);
+        expect(row.sessionId, isNull);
+      });
+
+      test('an open session is no boundary: its last-seen is not its end',
+          () async {
+        observed(store, start: 0, end: 60, clock: false);
+        // Confirmed but still open, last seen long before the record.
+        observed(store, start: 100, end: null);
+        dev.reply(HistoryBatch(
+            records: [slow('a', 600)],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: behind(650)));
+        await sync.tick(at(700));
+        expect(store.historyRecords(scope: scope).single.disposition,
+            HistoryDisposition.unresolved,
+            reason: 'the unconfirmed one before it could still be this charge');
+      });
+
+      test('eras are kept by both stores and must match', () async {
+        final live = observed(store, start: 540, end: 600);
+        dev.reply(HistoryBatch(
+            records: [
+              charge('a', device: 'clocked', end: 600 - 180, era: 'e1'),
+            ],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: DeviceClockCheck(
+                deviceAt: at(650).subtract(const Duration(hours: 3)),
+                realAt: at(650),
+                uncertainty: const Duration(seconds: 60),
+                basis: 'elapsed',
+                era: 'e1')));
+        await sync.tick(at(700));
+        final row = store.historyRecords(scope: scope).single;
+        expect(row.charge.era, 'e1');
+        expect(store.clockChecks(scope).single.era, 'e1');
+        expect(row.sessionId, live.id);
+      });
+
+      test('a confirmed session between rules an unconfirmed one out',
+          () async {
+        observed(store, start: 0, end: 60, clock: false); // before both
+        observed(store, start: 120, end: 180); // confirmed, still before
+        dev.reply(HistoryBatch(
+            records: [slow('a', 600)],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: behind(650)));
+        await sync.tick(at(700));
+        expect(store.historyRecords(scope: scope).single.disposition,
+            HistoryDisposition.missed);
+      });
+
+      test('conflicting checks at the same device time: unresolved either way',
+          () {
+        final noon = at(720);
+        DeviceClockCheck c(int realHour) => DeviceClockCheck(
+            deviceAt: noon,
+            realAt: noon.add(Duration(hours: realHour)),
+            uncertainty: const Duration(minutes: 2),
+            basis: 'elapsed');
+        final a = c(0), b = c(3);
+        expect(clockCorrectionFor(noon, null, [a, b]), isNull);
+        expect(clockCorrectionFor(noon, null, [b, a]), isNull);
+        expect(
+            clockCorrectionFor(
+                noon.add(const Duration(hours: 1)), null, [b, a]),
+            isNull);
+      });
+
+      test('a check speaks only for its own era', () {
+        final c = DeviceClockCheck(
+            deviceAt: at(600),
+            realAt: at(600),
+            uncertainty: Duration.zero,
+            basis: 'elapsed',
+            era: 'e1');
+        expect(clockCorrectionFor(at(600), 'e1', [c]), isNotNull);
+        expect(clockCorrectionFor(at(600), 'e0', [c]), isNull);
+        expect(clockCorrectionFor(at(600), null, [c]), isNull);
+      });
+
+      test('a charger 3 h fast is corrected and links', () async {
+        final live = observed(store, start: 540, end: 600);
+        dev.reply(HistoryBatch(
+            records: [charge('fast', device: 'clocked', end: 600 + 180)],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: behind(650, hours: -3)));
+        await sync.tick(at(700));
+        final row = store.historyRecords(scope: scope).single;
+        expect(row.disposition, HistoryDisposition.linked);
+        expect(row.sessionId, live.id);
+      });
+
+      test('a corrected end after every check is not explained: unresolved',
+          () async {
+        dev.reply(HistoryBatch(
+            records: [slow('late', 900)],
+            nextCursor: '1',
+            coverage: HistoryCoverage.contiguous,
+            clockCheck: behind(650)));
+        await sync.tick(at(1000));
+        expect(store.historyRecords(scope: scope).single.disposition,
+            HistoryDisposition.unresolved);
+      });
+
+      test('checks that disagree around a record leave it unresolved', () {
+        // A reset between: 3 h behind before, 1 h behind after.
+        store.addClockCheck(scope, behind(400));
+        store.addClockCheck(scope, behind(800, hours: 1));
+        expect(clockCorrectionFor(at(500), null, store.clockChecks(scope)),
+            isNull);
+        // Far from the newer one, the older one alone speaks, with drift.
+        final old = clockCorrectionFor(at(0).subtract(const Duration(days: 3)),
+            null, store.clockChecks(scope));
+        expect(old?.offset, const Duration(hours: -3));
+        expect(old!.uncertainty, greaterThan(const Duration(minutes: 3)));
+        // Too far for the drift budget: unverified.
+        expect(
+            clockCorrectionFor(at(0).subtract(const Duration(days: 12)), null,
+                store.clockChecks(scope)),
+            isNull);
+      });
+    });
+
     test(
         'records from two sources link independently without adding reported Ah to live totals',
         () async {
       await sync.dispose();
       final bms = FakeHistory(device: 'bms');
+      checkedClock(store, (device: 'bms', pack: mainPack, simulated: false));
       sync = HistorySync(store, [src, bms]);
       final live = observed(store);
       src.reply(page('charger:1', [charge('cycle')]));

@@ -99,6 +99,38 @@ class FakeLink implements LesterHistoryLink {
   Future<HistoryRecord> record(int index) async {
     if (failWith != null) throw failWith!;
     reads++;
+    final hook = afterRecord;
+    if (hook != null) {
+      afterRecord = null;
+      final r = _at(index);
+      hook();
+      return r;
+    }
+    return _at(index);
+  }
+
+  /// Runs once, after the first record read (the charger changing state
+  /// while a page is being read).
+  void Function()? afterRecord;
+
+  /// Status 16 (null: firmware without it).
+  int? minutesSince;
+
+  /// Runs once, after the minutes read.
+  void Function()? afterMinutes;
+  Exception? minutesFail;
+
+  @override
+  Future<int?> minutesSinceLastCharge() async {
+    if (minutesFail != null) throw minutesFail!;
+    final m = minutesSince;
+    final hook = afterMinutes;
+    afterMinutes = null;
+    hook?.call();
+    return m;
+  }
+
+  HistoryRecord _at(int index) {
     final kept = total < 220 ? total : 220;
     if (index >= kept || index >= log.length) {
       throw RangeError.index(index, log, 'history');
@@ -162,7 +194,7 @@ void main() {
   late LesterChargeHistory h;
   void use(List<HistoryRecord> log, {int? total}) {
     link = FakeLink(log, total: total);
-    h = LesterChargeHistory(link, clock: () => now);
+    h = LesterChargeHistory(link);
   }
 
   /// Reads until no more, returning every record.
@@ -327,6 +359,69 @@ void main() {
       expect(cursorOf(base.nextCursor)['n'], 3);
     });
 
+    test(
+        'round 2: a charge starting during the read (idle -> charging): '
+        'nothing kept; the running record is not consumed', () async {
+      use([rec(1)]);
+      final base = await h.read(null);
+      link.add([rec(2, minutes: 0, ah: 0)]); // just started, 0 minutes
+      link.afterTotal = () => link.charging = true;
+      await expectLater(h.read(base.nextCursor), throwsStateError);
+      // Retried while charging: the running record waits.
+      final b = await h.read(base.nextCursor);
+      expect(b.records, isEmpty);
+      expect(b.ignored, 0);
+      // It ends with its final contents: imported once.
+      link
+        ..log = [rec(1), rec(2)]
+        ..charging = false
+        ..chargesEnded += 1;
+      final c = await h.read(b.nextCursor);
+      expect([for (final r in c.records) r.recordId], ['e0-2']);
+    });
+
+    test(
+        'round 2: the head held back while charging (count unchanged) is not '
+        'a reset; no duplicate when idle returns', () async {
+      use([rec(1)]);
+      final base = await h.read(null);
+      link.add([rec(2)]);
+      final a = await h.read(base.nextCursor);
+      expect([for (final r in a.records) r.recordId], ['e0-2']);
+      // Charging again, but the count is still 2 (polled apart).
+      link.charging = true;
+      final b = await h.read(a.nextCursor);
+      expect(b.records, isEmpty);
+      expect(b.coverage, HistoryCoverage.contiguous);
+      expect(cursorOf(b.nextCursor)['n'], 2, reason: 'the cursor is kept');
+      link.charging = false;
+      final c = await h.read(b.nextCursor);
+      expect(c.records, isEmpty, reason: 'e0-2 is not imported again');
+      link.add([rec(3)]);
+      final d = await h.read(c.nextCursor);
+      expect([for (final r in d.records) r.recordId], ['e0-3']);
+    });
+
+    test(
+        'round 3: idle, charging, idle within one read: retried from the '
+        'old cursor; the finished charge imported once', () async {
+      use([rec(1)]);
+      final base = await h.read(null);
+      link.add([rec(2, minutes: 0, ah: 0)]);
+      // After the zero-minute row is read, the charge runs and finishes.
+      link.afterRecord = () {
+        link
+          ..log = [rec(1), rec(2)]
+          ..chargesEnded += 1;
+      };
+      await expectLater(h.read(base.nextCursor), throwsStateError);
+      final b = await h.read(base.nextCursor);
+      expect([for (final r in b.records) r.recordId], ['e0-2']);
+      expect(b.ignored, 0);
+      final c = await h.read(b.nextCursor);
+      expect(c.records, isEmpty);
+    });
+
     test('a charge ending on the link bumps the revision', () {
       use([rec(1)]);
       final r0 = h.revision;
@@ -460,12 +555,15 @@ void main() {
   });
 
   group('time confidence', () {
-    test('undated, in the future, before the previous one, or fine', () async {
+    test('undated, ahead of the dash, before the previous one, or fine',
+        () async {
       use([rec(1, at: DateTime(2026, 12, 13, 12))]);
       final base = await h.read(null);
       link.add([
         rec(2), // undated
-        rec(3, at: DateTime(2026, 12, 15, 9)), // after the dash's now
+        // After the dash's now: a fast clock, which a clock check explains
+        // (review 2026-12-14), so not a disagreement by itself.
+        rec(3, at: DateTime(2026, 12, 15, 9)),
         rec(4, at: DateTime(2026, 12, 12, 9)), // before #1's end
         rec(5, at: DateTime(2026, 12, 14, 8)),
       ]);
@@ -474,11 +572,12 @@ void main() {
         for (final r in b.records) r.time
       ], [
         HistoryTime.unknown,
-        HistoryTime.disagrees,
+        HistoryTime.device,
         HistoryTime.disagrees,
         HistoryTime.device,
       ]);
       expect(b.records.first.endedAt, isNull);
+      expect(b.records.map((r) => r.era), everyElement('e0'));
     });
   });
 
@@ -528,6 +627,118 @@ void main() {
         expect(r.ampHours, c.ahEstimate, reason: '#${r.order}');
         expect(r.ah == HistoryAh.derived, c.ahIsDerived, reason: '#${r.order}');
       }
+    });
+  });
+
+  group('clock check (charger clock design)', () {
+    // The charger's clock runs 3 h 7 min behind real time.
+    final real = DateTime(2026, 12, 14, 20, 30);
+    final deviceEnd = DateTime(2026, 12, 14, 16, 53); // = real end - 3:07
+    FakeLink link0() => FakeLink([
+          rec(1, at: DateTime(2026, 12, 12, 8)),
+          rec(2, at: deviceEnd),
+        ])
+          ..minutesSince = 30;
+    LesterChargeHistory history(FakeLink l, {DateTime? trusted}) =>
+        LesterChargeHistory(l, trustedNow: () => trusted);
+
+    test('idle, trusted clock: newest end paired with its minute count',
+        () async {
+      final b = await history(link0(), trusted: real).read(null);
+      final c = b.clockCheck!;
+      expect(c.basis, 'elapsed');
+      expect(c.deviceAt, deviceEnd);
+      expect(c.realAt, DateTime(2026, 12, 14, 20));
+      expect(c.offset, -const Duration(hours: 3, minutes: 7));
+      expect(c.uncertainty,
+          greaterThanOrEqualTo(LesterChargeHistory.clockCheckResolution));
+      expect(c.realFor(deviceEnd), DateTime(2026, 12, 14, 20));
+    });
+
+    test('no check: clock unverified, charging, old firmware, saturated',
+        () async {
+      final unverified = link0();
+      expect((await history(unverified).read(null)).clockCheck, isNull,
+          reason: 'dash clock not verified');
+      expect(unverified.reads, 1, reason: 'and no extra charger reads');
+      expect(
+          (await history(link0()..charging = true, trusted: real).read(null))
+              .clockCheck,
+          isNull);
+      expect(
+          (await history(link0()..minutesSince = null, trusted: real)
+                  .read(null))
+              .clockCheck,
+          isNull);
+      expect(
+          (await history(link0()..minutesSince = 0xFFFF, trusted: real)
+                  .read(null))
+              .clockCheck,
+          isNull);
+    });
+
+    test('no check when a charge ends or starts during it', () async {
+      final ended = link0();
+      ended.afterMinutes = () => ended.add([rec(3, at: deviceEnd)]);
+      expect(
+          (await history(ended, trusted: real).read(null)).clockCheck, isNull);
+      final started = link0();
+      started.afterMinutes = () => started.charging = true;
+      expect((await history(started, trusted: real).read(null)).clockCheck,
+          isNull);
+    });
+
+    test('no check for an undated newest record; a failure keeps the batch',
+        () async {
+      final undated = FakeLink([rec(1, at: deviceEnd), rec(2)])
+        ..minutesSince = 30;
+      expect((await history(undated, trusted: real).read(null)).clockCheck,
+          isNull);
+      final failing = link0()..minutesFail = Exception('timeout');
+      final b = await history(failing, trusted: real).read(null);
+      expect(b.clockCheck, isNull);
+      expect(b.coverage, HistoryCoverage.baseline);
+    });
+
+    test('no check when the reference clock jumps during the read', () async {
+      // Codex probe: a three-day jump while the minutes are being read.
+      final l = link0();
+      var jumped = false;
+      l.afterMinutes = () => jumped = true;
+      final h = LesterChargeHistory(l,
+          trustedNow: () => jumped ? real.add(const Duration(days: 3)) : real);
+      expect((await h.read(null)).clockCheck, isNull);
+    });
+
+    test('the check carries the era, and never crosses an unseen reset',
+        () async {
+      final l = link0();
+      final h = history(l, trusted: real);
+      final b = await h.read(null);
+      expect(b.clockCheck?.era, 'e0');
+      // The log is reset after this read: the count drops below the
+      // cursor. The next read sees it (a new era), and its check says so.
+      l
+        ..log = [rec(1, at: deviceEnd)]
+        ..total = 1;
+      final next = await h.read(b.nextCursor);
+      expect(next.coverage, HistoryCoverage.gap);
+      expect(next.clockCheck?.era, 'e1');
+    });
+
+    test('checks compare by their uncertainties', () {
+      DeviceClockCheck at(int offsetS, {int u = 120}) => DeviceClockCheck(
+          deviceAt: deviceEnd.add(Duration(seconds: offsetS)),
+          realAt: deviceEnd,
+          uncertainty: Duration(seconds: u),
+          basis: 'elapsed');
+      expect(at(0).disagreesWith(at(200)), isFalse);
+      expect(at(0).disagreesWith(at(300)), isTrue);
+      expect(at(0).covers(deviceEnd.add(const Duration(days: 14))), isTrue);
+      expect(at(0).covers(deviceEnd.add(const Duration(days: 15))), isFalse);
+      final j = at(60).toJson();
+      expect(DeviceClockCheck.fromJson(j)?.offset, const Duration(minutes: 1));
+      expect(DeviceClockCheck.fromJson({'basis': 'x'}), isNull);
     });
   });
 }

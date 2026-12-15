@@ -235,6 +235,11 @@ abstract interface class MeshMessagePort {
   /// mark-all).
   Future<void> markRead(String conv, DateTime through);
 
+  /// The owner heard the one inbound row [id] (Hear): the store marks just
+  /// that row read, and the box gets `inbox read <rec>` for its record
+  /// alone when it is from the current box boot.
+  Future<void> markHeard(int id);
+
   /// Saves (or with a null [name] removes) a petname, then mirrors it to
   /// the box's favourites (`fav add`/`fav del`) while 16 or fewer.
   Future<void> setPetname(String node, String? name, {bool starred = false});

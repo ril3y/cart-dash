@@ -5,6 +5,7 @@
 // the app (no-scroll layout, hit-tested handles, entry points). Nothing
 // here talks to a head unit.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -319,6 +320,35 @@ void main() {
       sync.dispose();
     });
 
+    testWidgets(
+        'review 2026-12-14 (Codex probe) delayed EQ yields to newest profile',
+        (tester) async {
+      final s = DashSettings.memory();
+      final release = Completer<void>();
+      final eq = <String>[];
+      final a = QfHeadUnitAudio(
+          dspType: 0,
+          send: (frame) async {
+            if (frame.first == 0x80) {
+              eq.add(hex(frame));
+              if (eq.length == 2) await release.future;
+            }
+            return true;
+          });
+      final sync =
+          SoundSync(a, s, reapplyAfter: const [], throttle: Duration.zero)
+            ..start();
+      await tester.pump(const Duration(milliseconds: 1));
+      s.soundProfile = SoundProfile.flat.withPreset(kSoundPresets[1]);
+      await tester.pump(const Duration(milliseconds: 1));
+      s.soundProfile = SoundProfile.flat;
+      await tester.pump(const Duration(milliseconds: 1));
+      release.complete();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(eq, hasLength(3));
+      expect(eq.last, eq.first);
+      sync.dispose();
+    });
     testWidgets('every edit goes out, throttled, the last one always',
         (tester) async {
       final s = DashSettings.memory();
@@ -340,6 +370,22 @@ void main() {
     });
   });
 
+  testWidgets('review 2026-12-14 (Codex probe) reorder across hidden Sound',
+      (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()), app: 'builtin.apps');
+    final reg = c.registry;
+    reg.move(kSoundAppId, -99);
+    reg.move(kHomeAppId, -99);
+    final ids = reg.all.map((a) => a.id).toList();
+    final target = ids[2];
+    await pumpDash(tester, c);
+    await tester.tap(find.byKey(const Key('apps.edit')));
+    await tester.pump();
+    await tester.tap(find.byKey(Key('apps.$target.up')));
+    await tester.pump();
+    expect(reg.all.take(3).map((a) => a.id), [target, kSoundAppId, kHomeAppId]);
+    c.dispose();
+  });
   group('Sound app', () {
     /// The Sound pane alone, at the content pane's size today (512 wide)
     /// or the focus layout's (~1000 wide).

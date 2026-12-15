@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cart_core/cart_core.dart' show AccessoryHold, Keys;
-import 'package:cart_ui/cart_ui.dart' show ThemePack;
 import 'package:flutter/material.dart';
 import 'package:media_source/media_source.dart';
 
@@ -125,7 +124,7 @@ List<ControlTile> controlTiles({
       label: 'Theme',
       state: s.themePack.name,
       onTap: () {
-        const all = ThemePack.all;
+        final all = s.themes.all;
         final i = all.indexWhere((t) => t.id == s.themePack.id);
         s.themePack = all[(i + 1) % all.length];
       },

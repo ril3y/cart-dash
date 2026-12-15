@@ -6,6 +6,7 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_core/io.dart' show tcpBridgeConnector;
 import 'package:cart_log/sqlite.dart';
 import 'package:cart_mesh/cart_mesh.dart' show usbMeshConnector;
+import 'package:cart_ui/cart_ui.dart' show ThemeRegistry;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -46,6 +47,7 @@ import 'src/relay/relay_store.dart';
 import 'src/settings.dart';
 import 'src/sky/sky_context.dart';
 import 'src/system/home_key.dart';
+import 'src/themes/theme_loader.dart';
 import 'src/tides/tide_service.dart';
 import 'src/time/clock_check.dart';
 import 'src/trip/trip_tracker.dart';
@@ -69,6 +71,8 @@ const _env = {
 const _gpsSource = String.fromEnvironment('GPS_SOURCE');
 
 Future<void> main() async {
+  // Made after the session log, which asks it whether the clock is right.
+  ClockCheck? clockCheckRef;
   WidgetsFlutterBinding.ensureInitialized();
   // What we run on, detected from the unit itself (the Mac dev host off
   // Android). Every hardware choice below comes from it.
@@ -80,8 +84,28 @@ Future<void> main() async {
   final profile =
       CartProfile.parse(await rootBundle.loadString(CartProfile.assetPath));
   final prefs = SharedPreferencesAsync();
+  // Themes: the built-in ones, then theme files (docs/themes.md).
+  final themes = ThemeRegistry();
+  await loadThemeFiles(themes,
+      assets: () async =>
+          (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets(),
+      loadAsset: rootBundle.loadString,
+      // Dropped-in theme files. On Android, the app's own folder on shared
+      // storage (Android/data/<package>/files/themes): the app reads it
+      // with no storage permission, and adb push reaches it. Elsewhere, the
+      // app's support folder.
+      dropIn: kIsWeb
+          ? null
+          : () async {
+              final base = Platform.isAndroid
+                  ? await getExternalStorageDirectory()
+                  : await getApplicationSupportDirectory();
+              return base == null ? null : Directory('${base.path}/themes');
+            });
   final settings = await DashSettings.load(prefs,
-      defaultColor: profile.defaultColor, defaultInfoSide: profile.infoSide);
+      defaultColor: profile.defaultColor,
+      defaultInfoSide: profile.infoSide,
+      themes: themes);
   // Discovered drop-in mini-apps register as AppEntrys alongside the
   // built-ins, so they appear in the Apps grid and can be enabled/ordered
   // like any other app (built-ins stay locked; mini-apps are user-toggleable).
@@ -93,8 +117,6 @@ Future<void> main() async {
   final trip = await TripTracker.load(prefs, tripConfigFor(profile));
   final faultLog = await FaultLog.load(prefs);
   final controllerStore = await ControllerStore.load(prefs);
-  // The sun's last good position (rounded), for when there is no fix.
-  final sky = await SkyContext.load(prefs);
   // Control Center: Cart Dash's own notifications (a saved ring).
   final notices = await NoticeCenter.load(prefs);
   // Messages: quick replies, chime, wake; Hear and the chime (Android).
@@ -144,7 +166,9 @@ Future<void> main() async {
     // kept in memory.
     try {
       sessionLog = SessionLog(SqliteLogStore.open('$support/cart_log.db'),
-          invertPackCurrent: profile.invertPackCurrent);
+          invertPackCurrent: profile.invertPackCurrent,
+          // Unconfirmed until the clock check below exists and confirms.
+          clockConfirmed: () => clockCheckRef?.confirmed ?? false);
     } on Object catch (e) {
       debugPrint('cart_log: no database ($e); recording in memory');
     }
@@ -176,9 +200,10 @@ Future<void> main() async {
   final weatherHttp = http.Client();
   // The real time for weather and tides: the K706's system clock stops
   // while the cart is off; its hardware clock does not.
-  final clockCheck = ClockCheck(unit.systemTime());
+  final clockCheck = clockCheckRef = ClockCheck(unit.systemTime());
   // Before anything picks "now" (bounded: 2 s at most).
   await clockCheck.first();
+  final sky = await SkyContext.load(prefs, clock: clockCheck.now);
   final tides = TideService.shared = TideService.onDisk(now: clockCheck.now);
   final weather = WeatherService(
       clock: clockCheck.now,
@@ -222,6 +247,10 @@ Future<void> main() async {
       lights: c.excar == SourceMode.sim ? null : sensedLights.input,
       // The simulated box's traffic never reaches the real history.
       messages: c.relay == RelayMode.live ? messages : MemoryMessageStore(),
+      // Device clock checks only on a dash clock the RTC just confirmed.
+      // The hardware clock carried on monotonically: right even when the
+      // system clock is minutes off or set during a read.
+      trustedClock: clockCheck.verifiedNow,
       tuningStore: tuningStore);
   // Where the cart is wired to the unit (QF), default to live
   // hardware (the controller over USB, the charger over BLE); elsewhere the
@@ -306,10 +335,11 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
     RelayBoxStore? relayStore,
     LightsInput? lights,
     MessageStore? messages,
+    DateTime? Function()? trustedClock,
     TuningBaselineStore? tuningStore}) {
   if (c.excar == SourceMode.replay) {
-    throw UnsupportedError('Controller replay: captures are not bundled '
-        'in the app yet (use dart run tool/watch_bus.dart for replay)');
+    throw UnsupportedError(
+        'Controller replay: captures are not bundled in the app yet');
   }
   if (c.charger != SourceMode.sim && c.charger != SourceMode.live) {
     throw UnsupportedError('Charger ${c.charger.name} is not wired yet');
@@ -333,6 +363,7 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
       relayStore: relayStore,
       lights: lights,
       messageStore: messages,
+      trustedClock: trustedClock,
       // Drive-mode writes exist only in a build made with
       // --dart-define=CARTDASH_CONTROLLER_WRITES=true, and only on the real
       // controller.

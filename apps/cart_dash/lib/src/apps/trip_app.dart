@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
+import '../log/session_log.dart' show TripEntry;
 import '../shell/pane.dart';
 import '../trip/trip_tracker.dart';
 import '../widgets/glance.dart';
@@ -28,7 +29,10 @@ String? energyText(double? wh) {
 /// a brush does not reset it (hold buttons stay reserved for charger
 /// commands).
 class TripNowView extends StatelessWidget {
-  const TripNowView({super.key});
+  const TripNowView({super.key, this.onOpen});
+
+  /// Opens a trip's detail (the last trip, between drives).
+  final void Function(TripEntry entry)? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -106,16 +110,16 @@ class TripNowView extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 28),
-                          const Expanded(
+                          Expanded(
                               child: HudAvoid(
                                   mode: HudAvoidMode.below,
-                                  child: LiveTripChart())),
+                                  child: LiveTripChart(onOpen: onOpen))),
                         ]),
                   )
                 else ...[
                   ...table,
                   const SizedBox(height: 6),
-                  const Expanded(child: LiveTripChart()),
+                  Expanded(child: LiveTripChart(onOpen: onOpen)),
                 ],
                 const SizedBox(height: 6),
                 Row(children: [
@@ -241,8 +245,10 @@ class _ResetRow extends StatelessWidget {
   }
 }
 
-/// What the range is based on, and with Trips full width (the stage, whose
-/// arch shows the range, away) the range itself.
+/// The range and what it rests on, in words: "Range 35 mi" (with Trips
+/// full width: the stage, whose arch shows it, is away), then the usable
+/// energy and the Wh/mi it is divided by, and where that Wh/mi comes
+/// from.
 class _RangeBasis extends StatelessWidget {
   const _RangeBasis({required this.meter});
   final TripMeter meter;
@@ -250,27 +256,34 @@ class _RangeBasis extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dash = context.dash;
+    final p = context.palette;
+    final t = context.type;
     final soc = context.bus.displaySoc;
     final range =
         !dash.focusLayout || soc.stale ? null : meter.rangeMiles(soc.value);
     final usable = energyText(meter.config.usableWh);
     final w = meter.rangeWhPerMile.round();
-    final basis = meter.recentWhPerMile == null
-        ? '$w Wh/mi (default until a mile is driven)'
-        : '$w Wh/mi (last ${meter.config.rangeWindowMiles.round()} mi)';
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(Icons.info_outline_rounded,
-          size: 20, color: context.palette.textDim),
-      const SizedBox(width: 8),
-      Expanded(
-        child: Text(
-            '${range == null ? 'Range' : 'Range ${fixed(range)} mi'}: '
-            'SOC × $usable usable ÷ $basis',
-            key: const Key('trip.basis'),
-            maxLines: 2,
-            style: context.type.caption),
-      ),
-    ]);
+    final from = meter.recentWhPerMile == null
+        ? 'a default until a mile is driven'
+        : 'recent metered driving';
+    return Text.rich(
+        TextSpan(children: [
+          if (range != null) ...[
+            TextSpan(
+                text: 'Range ',
+                style: t.small
+                    .copyWith(color: p.textDim, fontWeight: FontWeight.w700)),
+            TextSpan(
+                text: '${fixed(range)} mi',
+                style: t.body.copyWith(fontWeight: FontWeight.w700)),
+            TextSpan(text: '   ', style: t.caption),
+          ],
+          TextSpan(
+              text: '$usable usable at $w Wh/mi ($from)',
+              style: t.caption.copyWith(color: p.textDim)),
+        ]),
+        key: const Key('trip.basis'),
+        maxLines: 2);
   }
 }
 

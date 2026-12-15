@@ -4,6 +4,7 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/bus_model.dart';
 import 'package:cart_dash/src/control/control_center.dart';
+import 'package:cart_dash/src/dash_controller.dart' show AppHost;
 import 'package:cart_dash/src/head_unit/audio/sim_audio.dart';
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
 import 'package:cart_dash/src/info_side.dart';
@@ -513,5 +514,34 @@ void main() {
     expect(HudPowerBar.share(-9, 10, 5), -1, reason: 'clamped');
     expect(HudPowerBar.share(0, 10, 5), 0);
     expect(HudPowerBar.share(3, 0, 5), 0, reason: 'no scale, no bar');
+  });
+
+  // The owner's rule (2026-12-15): a list that starts at the top of the
+  // body runs under the HUD at full width, not in a strip beside it all
+  // the way down.
+  group('a list from the top runs under the HUD, full width', () {
+    for (final side in InfoSide.values) {
+      testWidgets('Charging › History (${side.name})', (tester) async {
+        final c = await pumpDash(
+            tester,
+            controllerFor(FakeBackend(values: cruising()),
+                app: 'builtin.charging',
+                sessionLog: sampleChargeLog(),
+                settings: sided(side)));
+        await tester.tap(find.byKey(const Key('charging.view.history')));
+        await tester.pump();
+        await tester.pump();
+        final hud = hudRect(tester);
+        final list = tester.getRect(find.byKey(const Key('charging.history')));
+        // The app's content bounds: what the pane gives the app.
+        final content = tester.getRect(find.byType(AppHost));
+        expect(list.top, greaterThanOrEqualTo(hud.bottom), reason: 'under it');
+        expect(list.left, moreOrLessEquals(content.left),
+            reason: 'full width: $list in $content');
+        expect(list.right, moreOrLessEquals(content.right),
+            reason: 'full width: $list in $content');
+        c.dispose();
+      });
+    }
   });
 }

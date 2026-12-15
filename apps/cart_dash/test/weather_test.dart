@@ -1,6 +1,7 @@
 // Weather logic: provider parsing (recorded NWS and Open-Meteo samples),
 // alert levels, announce-once and expiry, the never-modal-while-moving
 // rule, the status slot, polling and back-off, caching and staleness.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -264,6 +265,8 @@ void main() {
     late List<http.Request> requests;
     MockClient client(
         {bool outside = false,
+        bool badObservation = false,
+        bool fastDailyFailure = false,
         bool failPointAlerts = false,
         bool failZoneAlerts = false,
         bool failZones = false}) {
@@ -292,12 +295,17 @@ void main() {
           }
           f = 'nws_points_keywest.json';
         } else if (path.endsWith('/forecast/hourly')) {
+          if (fastDailyFailure) {
+            await Future<void>.delayed(const Duration(milliseconds: 30));
+          }
           f = 'nws_hourly_keywest.json';
         } else if (path.endsWith('/forecast')) {
+          if (fastDailyFailure) return http.Response('busy', 503);
           f = 'nws_forecast_keywest.json';
         } else if (path.endsWith('/stations')) {
           f = 'nws_stations_keywest.json';
         } else if (path.contains('/observations/latest')) {
+          if (badObservation) return http.Response('{"properties":{}}', 200);
           f = 'nws_observation_keyw.json';
         } else if (path.startsWith('/gridpoints/')) {
           f = 'nws_grid_keywest.json';
@@ -348,6 +356,22 @@ void main() {
           throwsA(anything));
     });
 
+    test(
+        'review 2026-12-14 (Codex probe) parallel daily failure is handled immediately',
+        () async {
+      await expectLater(
+          NwsProvider(client(fastDailyFailure: true))
+              .forecast(kKeyWest, kWxNow),
+          throwsA(isA<WeatherHttpException>()));
+    });
+    test(
+        'review 2026-12-14 (Codex probe) malformed station leaves forecast available',
+        () async {
+      final report = await NwsProvider(client(badObservation: true))
+          .forecast(kKeyWest, kWxNow);
+      expect(report.hourly, isNotEmpty);
+      expect(report.now.observed, isFalse);
+    });
     test('forecast: User-Agent, rounded point, one report', () async {
       final nws = NwsProvider(client(), clock: () => kWxNow);
       final at = GeoPoint.rounded(24.55512, -81.78034);
@@ -419,6 +443,21 @@ void main() {
       expect(r.daily.first.highC, 27.8);
     });
 
+    test('review 2026-12-14 (Codex probe) empty fallback cannot replace cache',
+        () {
+      expect(
+          () => parseOpenMeteo({}, at: kNassau, now: kWxNow, fetchedAt: kWxNow),
+          throwsFormatException);
+    });
+    test('review 2026-12-14 (Codex probe) unknown NWS units stay unavailable',
+        () {
+      final q = {'unitCode': 'wmoUnit:m', 'value': 42};
+      expect(NwsParse.tempC(q), isNull);
+      expect(NwsParse.speedKmh(q), isNull);
+      expect(NwsParse.gridTempC(42, 'wmoUnit:m'), isNull);
+      expect(NwsParse.gridSpeedKmh(42, 'wmoUnit:m'), isNull);
+      expect(NwsParse.windText('10 knots'), isNull);
+    });
     test('WMO codes', () {
       expect(wmoCondition(0), WeatherCondition.clear);
       expect(wmoCondition(2), WeatherCondition.partlyCloudy);
@@ -427,7 +466,8 @@ void main() {
       expect(wmoCondition(81), WeatherCondition.rain);
       expect(wmoCondition(95), WeatherCondition.storm);
       expect(wmoCondition(75), WeatherCondition.snow);
-      expect(wmoCondition(null), WeatherCondition.cloudy);
+      expect(wmoCondition(null), isNull);
+      expect(wmoCondition(999), isNull);
     });
 
     test('request: metric, unix time, rounded point, no key', () {
@@ -845,6 +885,22 @@ void main() {
   });
 
   group('cache and staleness', () {
+    test(
+        'review 2026-12-14 (Codex probe) delayed cache write preserves newest snapshot',
+        () async {
+      final store = _DelayedFirstWrite();
+      final w = fakeWeather(clock: () => kWxNow, store: store);
+      w.setFix(24.5, -81.8);
+      w.units = const WeatherUnits(temp: TempUnit.c);
+      await pumpEventQueue();
+      store.release.complete();
+      await pumpEventQueue();
+      w.dispose();
+      final restored = fakeWeather(clock: () => kWxNow, store: store);
+      await restored.load();
+      expect(restored.units.temp, TempUnit.c);
+      restored.dispose();
+    });
     test('round trip: report, alerts, units, last fix', () async {
       final store = MemoryWeatherStore();
       final w = fakeWeather(
@@ -918,4 +974,17 @@ void main() {
     expect(m.windText(38.88), '39 km/h');
     expect(u.deg(null), '—');
   });
+}
+
+class _DelayedFirstWrite extends MemoryWeatherStore {
+  final release = Completer<void>();
+  bool first = true;
+  @override
+  Future<void> write(Map<String, Object?> data) async {
+    if (first) {
+      first = false;
+      await release.future;
+    }
+    await super.write(data);
+  }
 }

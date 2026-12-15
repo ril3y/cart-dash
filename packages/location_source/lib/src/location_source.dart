@@ -8,6 +8,7 @@ class LocationFix {
     this.speedMps,
     this.accuracyM,
     this.altitudeM,
+    this.ageAtReceipt,
   });
 
   /// WGS84 degrees.
@@ -25,6 +26,10 @@ class LocationFix {
 
   /// When the receiver took the fix.
   final DateTime at;
+
+  /// Elapsed time since observation when delivered, if measured by the source.
+  /// Independent of changes to the wall clock.
+  final Duration? ageAtReceipt;
 
   @override
   String toString() => 'LocationFix(±${accuracyM?.toStringAsFixed(0)} m)';

@@ -111,16 +111,38 @@ final class ChargerConnector {
 /// like [BridgeConnector]: an app builds one around its platform link and
 /// hands it to [CartCore.create]; cart_core stays free of any plugin import
 /// and has no public member that returns the link.
+///
+/// [release], when given, is the platform's own check that nothing it
+/// opened for the controller still holds the port (for example an open
+/// that answered after the core gave up on it, so no link ever reached the
+/// core). A stop runs it after every link is closed and fails if it throws,
+/// so a successful stop means the port is free.
 final class SerialConnector {
-  const SerialConnector(Future<SerialLink> Function() open) : _open = open;
+  const SerialConnector(Future<SerialLink> Function() open,
+      {Future<void> Function()? release})
+      : _open = open,
+        _release = release;
 
   final Future<SerialLink> Function() _open;
+  final Future<void> Function()? _release;
 }
 
 /// What a [SerialConnector]'s link throws when the cable is not there at
 /// all (not plugged in), as opposed to present but busy or refused:
 /// `ctrl.link` then says `none` instead of `lost`.
 abstract interface class SerialLinkAbsentException implements Exception {}
+
+/// What a [SerialConnector] throws when it acquired a port, could not set
+/// it up, and could not close it either: [held] may still hold the port.
+/// The core keeps it and closes it again (as for any link whose close
+/// failed) before it opens another, and a stop fails until it closes.
+class SerialLinkSetupFailed implements Exception {
+  SerialLinkSetupFailed(this.held, this.cause);
+  final SerialLink held;
+  final Object cause;
+  @override
+  String toString() => 'SerialLinkSetupFailed: $cause (port not released)';
+}
 
 /// The one object that owns the drivers. Everything else in the app reads
 /// [bus]; only the built-in Charging screen receives [intentIssuer].
@@ -135,8 +157,10 @@ class CartCore {
     required GpsBusSource gps,
     required RelayBox relay,
     required Future<SerialLink> Function() excarLinkFactory,
+    Future<void> Function()? excarRelease,
     required CartAssets assets,
     required DateTime Function() clock,
+    DateTime? Function()? trustedClock,
     required this.reconnectDelay,
     required this.silentRetryDelay,
     required void Function(String line) log,
@@ -166,9 +190,11 @@ class CartCore {
         _gps = gps,
         _relay = relay,
         _excarLinkFactory = excarLinkFactory,
+        _excarRelease = excarRelease,
         _linkLog = LinkLog(log, clock: clock),
         _assets = assets,
         _now = clock,
+        _trustedClock = trustedClock,
         _simCharger = simCharger,
         _script = chargingScript,
         _controllerConfig = controllerConfig,
@@ -207,8 +233,9 @@ class CartCore {
   ///   six relays; [simRelayNode] to supply one) or `live` (needs
   ///   [meshConnector] from `cart_mesh`). [relayStore] keeps the binding,
   ///   the accessory map and the last-on set; [messageStore] the message
-  ///   history (default: in memory). With the relay box on and no
-  ///   [lights] input, `body.lights` follows the headlight relay.
+  ///   history (default: in memory). `body.lights` never follows a relay:
+  ///   with no [lights] input it has no value on real controller data
+  ///   (owner, 2026-10-27).
   static CartCore create({
     required SourceConfig config,
     required CartAssets assets,
@@ -221,6 +248,7 @@ class CartCore {
     LocationSource Function()? location,
     Duration Function()? simElapsed,
     DateTime Function()? clock,
+    DateTime? Function()? trustedClock,
     Duration? chargerPollInterval,
     Duration simChargeLength = const Duration(minutes: 3),
     Duration reconnectDelay = const Duration(seconds: 2),
@@ -249,6 +277,7 @@ class CartCore {
 
     // ---- controller link -------------------------------------------------
     final Future<SerialLink> Function() excarLink;
+    Future<void> Function()? excarRelease;
     switch (config.excar) {
       case SourceMode.sim:
         final seed = assets.simSeedJson ??
@@ -275,6 +304,7 @@ class CartCore {
             (throw ArgumentError('EXCAR live (USB serial) needs a '
                 'serialConnector (the app provides the FTDI link)'));
         excarLink = connect._open;
+        excarRelease = connect._release;
     }
 
     // ---- charger transport -----------------------------------------------
@@ -376,8 +406,10 @@ class CartCore {
       gps: GpsBusSource(gps, writer, clock: now),
       relay: relay,
       excarLinkFactory: excarLink,
+      excarRelease: excarRelease,
       assets: assets,
       clock: now,
+      trustedClock: trustedClock,
       reconnectDelay: reconnectDelay,
       silentRetryDelay: silentRetryDelay,
       log: log ?? (line) => developer.log(line, name: 'cart_core.controller'),
@@ -434,11 +466,16 @@ class CartCore {
   final GpsBusSource _gps;
   final RelayBox _relay;
   final Future<SerialLink> Function() _excarLinkFactory;
+  final Future<void> Function()? _excarRelease;
 
   /// Reconnect attempts and their reasons, at a low rate.
   final LinkLog _linkLog;
   final CartAssets _assets;
   final DateTime Function() _now;
+
+  /// Real time while the dash's clock is verified, else null (device clock
+  /// checks are taken only then).
+  final DateTime? Function()? _trustedClock;
   final SimulatedCharger? _simCharger;
   final ChargingScript? _script;
   final ExcarControllerConfig _controllerConfig;
@@ -450,6 +487,30 @@ class CartCore {
   final PackModel _pack;
   List<InputMap>? _inputMaps;
   SerialLink? _excarLink;
+
+  /// Controller links whose close failed: they may still hold the port, so
+  /// a stop does not finish (and nothing else may open one) until they
+  /// close.
+  final Set<SerialLink> _unclosedLinks = {};
+
+  /// Closes [_unclosedLinks] again; true when none is left.
+  Future<bool> _releaseLinks() async {
+    for (final link in [..._unclosedLinks]) {
+      await _closeLink(link);
+    }
+    return _unclosedLinks.isEmpty;
+  }
+
+  Future<void> _closeLink(SerialLink link) async {
+    try {
+      await link.close();
+      _unclosedLinks.remove(link);
+    } on Object catch (e) {
+      _unclosedLinks.add(link);
+      _linkLog.note('lost', 'link close failed: $e');
+    }
+  }
+
   Timer? _sweep;
   Timer? _scriptTimer;
   bool _started = false;
@@ -469,7 +530,7 @@ class CartCore {
   /// charger link; a simulated charger has no real history to import.
   late final List<ChargeHistorySource> historySources = [
     if (_charger.mode != SourceMode.sim)
-      LesterChargeHistory(_charger, clock: _now),
+      LesterChargeHistory(_charger, trustedNow: _trustedClock),
   ];
 
   bool get chargerReleased => _charger.released;
@@ -514,6 +575,19 @@ class CartCore {
   Future<void> _runExcar() async {
     final source = 'excar.${config.excar.name}';
     while (_started) {
+      // An earlier link whose close failed may still hold the port: no new
+      // one until it closes (retried each round).
+      final released = await _releaseLinks();
+      // stop() may have landed while a close was being retried.
+      if (!_started) break;
+      if (!released) {
+        _linkLog.note('lost', 'waiting for the old link to close');
+        await Future.any([
+          Future<void>.delayed(reconnectDelay),
+          _stopSignal.future,
+        ]);
+        continue;
+      }
       SerialLink? link;
       try {
         link = await _excarLinkFactory();
@@ -546,6 +620,15 @@ class CartCore {
         } else {
           _linkLog.note('lost', 'identify failed: ${src.lastError}');
         }
+      } on SerialLinkSetupFailed catch (e) {
+        // Acquired but neither set up nor released: ours to close.
+        _unclosedLinks.add(e.held);
+        _linkLog.note('lost', '$e');
+        if (_started) {
+          _writer.put(Keys.ctrlLink, 'lost',
+              quality: config.excar.quality, source: source, at: _now());
+          _writer.markStale(source: source);
+        }
       } on SerialLinkAbsentException {
         // No cable: nothing to read.
         _linkLog.note('none', 'no cable');
@@ -567,11 +650,7 @@ class CartCore {
         }
       } finally {
         _excarLink = null;
-        try {
-          await link?.close();
-        } on Object {
-          // Already closed.
-        }
+        if (link != null) await _closeLink(link);
       }
       if (!_started) break;
       final silent = bus.latest(Keys.ctrlLink)?.value == 'off';
@@ -661,14 +740,16 @@ class CartCore {
 
   /// Battery health from the charge history with `charger_health`.
   ///
-  /// Sim: demo history from a separate in-memory simulator. Other modes
-  /// need the read-only history sync (not built yet) and throw
-  /// [UnsupportedError].
+  /// Sim: demo history from a separate in-memory simulator (no
+  /// [BatteryHealthView.observedLifetimeCharges]). Live: the charge
+  /// history itself is read by [historySources] into the charge log, but
+  /// a health analysis over it is not wired yet, so this throws
+  /// [UnsupportedError] (unavailable, not a failed read).
   Future<BatteryHealthView> batteryHealth(
       {List<WateringLog> watering = const []}) async {
     if (config.charger != SourceMode.sim) {
-      throw UnsupportedError('battery health needs the charge-history sync, '
-          'which is not built yet; only sim history is wired');
+      throw UnsupportedError('a battery health analysis of the live '
+          "charger's history is not available yet");
     }
     final (history, total) = await simulatedChargeHistory();
     return evaluateBatteryHealth(
@@ -694,30 +775,71 @@ class CartCore {
   /// or connecting: the loop re-checks after each await, the source's stop
   /// is sticky, and the current link is closed so a pending connect fails
   /// fast instead of polling on.
-  Future<void> stop() async {
-    if (!_started) return;
+  /// Stops everything, every part even when an earlier one fails (the
+  /// first failure is rethrown at the end). Calling it again while it runs
+  /// joins that stop; calling it after a failure retries only the parts
+  /// that did not stop, so the hardware is free once a call returns
+  /// normally (a second call never pretends otherwise).
+  Future<void> stop() {
+    if (_stopFinished || (!_started && !_stopBegun)) return Future.value();
+    return _stopping ??= _stopAll().whenComplete(() => _stopping = null);
+  }
+
+  bool _stopBegun = false;
+  bool _stopFinished = false;
+  Future<void>? _stopping;
+  final Set<String> _stopDone = {};
+
+  Future<void> _stopAll() async {
     _started = false;
+    _stopBegun = true;
     _stopped = true;
     if (!_stopSignal.isCompleted) _stopSignal.complete();
     _sweep?.cancel();
     _scriptTimer?.cancel();
     _excar?.stop();
-    try {
-      await _excarLink?.close();
-    } on Object {
-      // Already closed.
+    Object? failure;
+    StackTrace? trace;
+    Future<void> step(String part, Future<void>? Function() run) async {
+      if (_stopDone.contains(part)) return;
+      try {
+        await run();
+        _stopDone.add(part);
+      } on Object catch (e, s) {
+        failure ??= e;
+        trace ??= s;
+      }
     }
-    await _excarLoop;
-    await _excar?.close();
-    await _lights.stop();
-    await _relay.stop();
-    await _gps.stop();
-    await _battery?.stop();
-    await _packFusion.stop();
-    await _charger.dispose();
-    await _gate.dispose();
-    await _simCharger?.dispose();
-    await simLights?.dispose();
+
+    // Close the current link to end the loop; the loop closes whatever it
+    // opened (also one that finished opening during this stop).
+    await step('excar link', () async {
+      final link = _excarLink;
+      if (link != null) await _closeLink(link);
+    });
+    await step('excar loop', () => _excarLoop);
+    // Only a successful close frees the port: retry any that failed.
+    await step('excar links', () async {
+      for (final link in [..._unclosedLinks]) {
+        await link.close();
+        _unclosedLinks.remove(link);
+      }
+      // Anything the platform opened that never became a link.
+      await _excarRelease?.call();
+    });
+    await step('excar', () => _excar?.close());
+    await step('lights', _lights.stop);
+    await step('relay', _relay.stop);
+    await step('gps', _gps.stop);
+    await step('battery', () => _battery?.stop());
+    await step('pack', _packFusion.stop);
+    await step('charger', _charger.dispose);
+    await step('gate', _gate.dispose);
+    await step('sim charger', () => _simCharger?.dispose());
+    await step('sim lights', () => simLights?.dispose());
+    final f = failure;
+    if (f != null) Error.throwWithStackTrace(f, trace!);
+    _stopFinished = true;
   }
 }
 

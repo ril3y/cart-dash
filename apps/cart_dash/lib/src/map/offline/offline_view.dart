@@ -65,9 +65,13 @@ class _OfflineMapsViewState extends State<OfflineMapsView> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneHeader(title: 'Offline maps', back: true, onBack: widget.onBack),
       Expanded(
-        child: ListenableBuilder(
-          listenable: Listenable.merge([maps, dash.wifi?.state]),
-          builder: (context, _) => _body(context, dash, maps),
+        // Under the HUD, full width.
+        child: HudAvoid(
+          mode: HudAvoidMode.below,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([maps, dash.wifi?.state]),
+            builder: (context, _) => _body(context, dash, maps),
+          ),
         ),
       ),
     ]);

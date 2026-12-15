@@ -128,7 +128,7 @@ void main() {
   });
 
   test(
-      'a box that opens fine but never answers (the head unit\'s USB stuck): '
+      "a box that opens fine but never answers (the head unit's USB stuck): "
       'after two unanswered resets every open says so, until a byte comes', () {
     fakeAsync((fa) {
       final host = HangHost([for (var i = 0; i < 8; i++) HangPort('p$i')]);

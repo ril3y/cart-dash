@@ -237,6 +237,14 @@ void main() {
       c.dispose();
     });
 
+    test(
+        'review 2026-12-14 (Codex probe) the offline map coordinate chip '
+        'waits for a position in both states', () {
+      const gps = GpsView();
+      expect(gps.coordinateText(full: true), 'No GPS fix');
+      expect(gps.coordinateText(full: false), 'No GPS fix');
+    });
+
     testWidgets('never had a fix: just "No GPS", no map', (tester) async {
       final b = FakeBackend(values: {
         ...parked(),

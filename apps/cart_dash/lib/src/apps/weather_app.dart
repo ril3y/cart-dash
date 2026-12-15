@@ -120,52 +120,66 @@ class _WeatherPaneState extends State<WeatherPane> {
     final report = w.report;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       header,
-      if (report == null) ...[
+      if (report == null)
         // Alerts are fetched on their own: shown with or without a
-        // forecast.
-        ..._alertRows(w),
-        Expanded(child: WeatherEmptyState(weather: w)),
-      ] else
+        // forecast. Under the HUD, full width; several cards scroll, the
+        // empty state fills what is left.
         Expanded(
-          // The list passes under the HUD: it keeps beside it.
           child: HudAvoid(
+            mode: HudAvoidMode.below,
+            child: CustomScrollView(
+              key: const Key('weather.noReport'),
+              slivers: [
+                SliverList.list(children: _alertRows(w)),
+                SliverFillRemaining(
+                    hasScrollBody: false, child: WeatherEmptyState(weather: w)),
+              ],
+            ),
+          ),
+        )
+      else
+        Expanded(
+          // A list from the top of the body: under the HUD, full width
+          // (not a strip beside it all the way down).
+          child: HudAvoid(
+              mode: HudAvoidMode.below,
               child: ListView(
-            key: const Key('weather.list'),
-            padding: const EdgeInsets.only(bottom: 12),
-            children: [
-              _StatusLine(weather: w, report: report),
-              const SizedBox(height: 10),
-              ..._alertRows(w),
-              if (!w.alertsSupported)
-                const _Note(
-                    key: Key('weather.noAlerts'),
-                    icon: Icons.info_outline_rounded,
-                    text: 'Official alerts are not available here '
-                        '(outside the National Weather Service area).'),
-              _NowBlock(
-                  current: w.current!,
-                  units: w.units,
-                  stale: w.stale,
-                  now: w.now),
-              const SizedBox(height: 18),
-              const SectionLabel('Next 24 hours'),
-              SizedBox(
-                key: const Key('weather.hourly'),
-                height: 150,
-                child: HourlyChart(
-                    points: report.hoursFrom(w.now), units: w.units),
-              ),
-              const SizedBox(height: 22),
-              const SectionLabel('7 days'),
-              _DailyList(
-                  days: report.daysFrom(displayClock.wall(w.now)),
-                  units: w.units),
-              const SizedBox(height: 14),
-              Text('Source: ${report.source.label}',
-                  key: const Key('weather.source'),
-                  style: context.type.caption),
-            ],
-          )),
+                key: const Key('weather.list'),
+                padding: const EdgeInsets.only(bottom: 12),
+                children: [
+                  _StatusLine(weather: w, report: report),
+                  const SizedBox(height: 10),
+                  ..._alertRows(w),
+                  if (!w.alertsSupported)
+                    const _Note(
+                        key: Key('weather.noAlerts'),
+                        icon: Icons.info_outline_rounded,
+                        text: 'Official alerts are not available here '
+                            '(outside the National Weather Service area).'),
+                  _NowBlock(
+                      current: w.current!,
+                      units: w.units,
+                      stale: w.stale,
+                      now: w.now),
+                  const SizedBox(height: 18),
+                  const SectionLabel('Next 24 hours'),
+                  SizedBox(
+                    key: const Key('weather.hourly'),
+                    height: 150,
+                    child: HourlyChart(
+                        points: report.hoursFrom(w.now), units: w.units),
+                  ),
+                  const SizedBox(height: 22),
+                  const SectionLabel('7 days'),
+                  _DailyList(
+                      days: report.daysFrom(displayClock.wall(w.now)),
+                      units: w.units),
+                  const SizedBox(height: 14),
+                  Text('Source: ${report.source.label}',
+                      key: const Key('weather.source'),
+                      style: context.type.caption),
+                ],
+              )),
         ),
     ]);
   }
@@ -585,76 +599,83 @@ class AlertDetailView extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneHeader(title: 'Weather alert', back: true, onBack: onBack),
       Expanded(
-        child: ListView(key: const Key('weather.alertDetail'), children: [
-          Text(a.event,
-              key: const Key('weather.alert.event'),
-              style: t.title.copyWith(color: c, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          Row(children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                  color: c, borderRadius: BorderRadius.circular(14)),
-              child: Text(
-                  active
-                      ? switch (a.level) {
-                          AlertLevel.warning => 'WARNING',
-                          AlertLevel.advisory => 'WATCH / ADVISORY',
-                          _ => 'STATEMENT',
-                        }
-                      : 'NO LONGER IN EFFECT',
-                  style: t.caption.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.2)),
-            ),
-            if (a.marine) ...[
-              const SizedBox(width: 10),
-              Text('For the nearby waters', style: t.small),
-            ],
-          ]),
-          const SizedBox(height: 12),
-          if (a.headline.isNotEmpty)
-            Text(a.headline,
-                key: const Key('weather.alert.headline'),
-                style: t.body.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 12),
-          if (a.area.isNotEmpty) ...[
-            const SectionLabel('Area'),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(a.area,
-                  key: const Key('weather.alert.area'),
-                  style: t.small.copyWith(color: p.text)),
-            ),
-          ],
-          if (from != null)
-            FactRow(
-                key: const Key('weather.alert.from'),
-                label: 'From',
-                value: alertTimeText(from)),
-          FactRow(
-              key: const Key('weather.alert.until'),
-              label: 'Until',
-              value: a.until == null ? 'Not given' : alertTimeText(a.until!)),
-          const SizedBox(height: 14),
-          if (a.description.isNotEmpty) ...[
-            const SectionLabel('What'),
-            Text(_unwrap(a.description),
-                key: const Key('weather.alert.description'), style: t.body),
-            const SizedBox(height: 14),
-          ],
-          if (a.instruction.isNotEmpty) ...[
-            const SectionLabel('What to do'),
-            Text(_unwrap(a.instruction),
-                key: const Key('weather.alert.instruction'),
-                style: t.body.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 14),
-          ],
-          Text('Source: National Weather Service · ${a.sender}',
-              key: const Key('weather.alert.source'), style: t.caption),
-          const SizedBox(height: 16),
-        ]),
+        // Under the HUD, full width: the event and its chip never sit
+        // behind it.
+        child: HudAvoid(
+            mode: HudAvoidMode.below,
+            child: ListView(key: const Key('weather.alertDetail'), children: [
+              Text(a.event,
+                  key: const Key('weather.alert.event'),
+                  style:
+                      t.title.copyWith(color: c, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Row(children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                      color: c, borderRadius: BorderRadius.circular(14)),
+                  child: Text(
+                      active
+                          ? switch (a.level) {
+                              AlertLevel.warning => 'WARNING',
+                              AlertLevel.advisory => 'WATCH / ADVISORY',
+                              _ => 'STATEMENT',
+                            }
+                          : 'NO LONGER IN EFFECT',
+                      style: t.caption.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2)),
+                ),
+                if (a.marine) ...[
+                  const SizedBox(width: 10),
+                  Text('For the nearby waters', style: t.small),
+                ],
+              ]),
+              const SizedBox(height: 12),
+              if (a.headline.isNotEmpty)
+                Text(a.headline,
+                    key: const Key('weather.alert.headline'),
+                    style: t.body.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              if (a.area.isNotEmpty) ...[
+                const SectionLabel('Area'),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(a.area,
+                      key: const Key('weather.alert.area'),
+                      style: t.small.copyWith(color: p.text)),
+                ),
+              ],
+              if (from != null)
+                FactRow(
+                    key: const Key('weather.alert.from'),
+                    label: 'From',
+                    value: alertTimeText(from)),
+              FactRow(
+                  key: const Key('weather.alert.until'),
+                  label: 'Until',
+                  value:
+                      a.until == null ? 'Not given' : alertTimeText(a.until!)),
+              const SizedBox(height: 14),
+              if (a.description.isNotEmpty) ...[
+                const SectionLabel('What'),
+                Text(_unwrap(a.description),
+                    key: const Key('weather.alert.description'), style: t.body),
+                const SizedBox(height: 14),
+              ],
+              if (a.instruction.isNotEmpty) ...[
+                const SectionLabel('What to do'),
+                Text(_unwrap(a.instruction),
+                    key: const Key('weather.alert.instruction'),
+                    style: t.body.copyWith(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 14),
+              ],
+              Text('Source: National Weather Service · ${a.sender}',
+                  key: const Key('weather.alert.source'), style: t.caption),
+              const SizedBox(height: 16),
+            ])),
       ),
     ]);
   }
@@ -680,48 +701,50 @@ class WeatherSettingsView extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneHeader(title: 'Weather settings', back: true, onBack: onBack),
       Expanded(
+        // Under the HUD, full width.
         child: HudAvoid(
+            mode: HudAvoidMode.below,
             child: ListView(children: [
-          const SectionLabel('Temperature'),
-          SegmentedButton<TempUnit>(
-            key: const Key('weather.units.temp'),
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: TempUnit.f, label: Text('°F')),
-              ButtonSegment(value: TempUnit.c, label: Text('°C')),
-            ],
-            selected: {u.temp},
-            onSelectionChanged: (s) =>
-                weather.units = weather.units.copyWith(temp: s.first),
-          ),
-          const SizedBox(height: 18),
-          const SectionLabel('Wind'),
-          SegmentedButton<WindUnit>(
-            key: const Key('weather.units.wind'),
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: WindUnit.mph, label: Text('mph')),
-              ButtonSegment(value: WindUnit.kmh, label: Text('km/h')),
-            ],
-            selected: {u.wind},
-            onSelectionChanged: (s) =>
-                weather.units = weather.units.copyWith(wind: s.first),
-          ),
-          const SizedBox(height: 24),
-          const SectionLabel('Privacy'),
-          Text(
-              "The cart's position is rounded to about 1 km before it is "
-              'sent to the National Weather Service (US) or Open-Meteo '
-              '(elsewhere). The last forecast and position stay on this '
-              'unit.',
-              style: t.small),
-          const SizedBox(height: 14),
-          Text(
-              'Weather and alerts refresh on any connection, the phone '
-              'hotspot included: alerts every 5 minutes, the forecast '
-              'every 30.',
-              style: t.small),
-        ])),
+              const SectionLabel('Temperature'),
+              SegmentedButton<TempUnit>(
+                key: const Key('weather.units.temp'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: TempUnit.f, label: Text('°F')),
+                  ButtonSegment(value: TempUnit.c, label: Text('°C')),
+                ],
+                selected: {u.temp},
+                onSelectionChanged: (s) =>
+                    weather.units = weather.units.copyWith(temp: s.first),
+              ),
+              const SizedBox(height: 18),
+              const SectionLabel('Wind'),
+              SegmentedButton<WindUnit>(
+                key: const Key('weather.units.wind'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: WindUnit.mph, label: Text('mph')),
+                  ButtonSegment(value: WindUnit.kmh, label: Text('km/h')),
+                ],
+                selected: {u.wind},
+                onSelectionChanged: (s) =>
+                    weather.units = weather.units.copyWith(wind: s.first),
+              ),
+              const SizedBox(height: 24),
+              const SectionLabel('Privacy'),
+              Text(
+                  "The cart's position is rounded to about 1 km before it is "
+                  'sent to the National Weather Service (US) or Open-Meteo '
+                  '(elsewhere). The last forecast and position stay on this '
+                  'unit.',
+                  style: t.small),
+              const SizedBox(height: 14),
+              Text(
+                  'Weather and alerts refresh on any connection, the phone '
+                  'hotspot included: alerts every 5 minutes, the forecast '
+                  'every 30.',
+                  style: t.small),
+            ])),
       ),
     ]);
   }

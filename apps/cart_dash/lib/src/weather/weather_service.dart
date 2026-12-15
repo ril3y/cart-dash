@@ -687,10 +687,32 @@ class WeatherService extends ChangeNotifier {
     if (tracker.pendingIds.length != before) _changed(save: true);
   }
 
+  Map<String, Object?>? _pendingSave;
+  bool _saving = false;
+
+  Future<void> _saveLatest() async {
+    _pendingSave = _toJson();
+    if (_saving) return;
+    _saving = true;
+    try {
+      while (_pendingSave != null) {
+        final snapshot = _pendingSave!;
+        _pendingSave = null;
+        try {
+          await _store.write(snapshot);
+        } on Object catch (error) {
+          debugPrint('weather cache: $error');
+        }
+      }
+    } finally {
+      _saving = false;
+    }
+  }
+
   void _changed({bool save = false}) {
     if (_disposed) return;
     notifyListeners();
-    if (save) unawaited(_store.write(_toJson()));
+    if (save) unawaited(_saveLatest());
   }
 
   @override

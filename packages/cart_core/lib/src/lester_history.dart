@@ -30,6 +30,10 @@ abstract interface class LesterHistoryLink {
 
   /// History record [index]: 0 is the newest cycle.
   Future<HistoryRecord> record(int index);
+
+  /// Minutes since the charger's last charge cycle ended, by its own
+  /// count (no clock involved); null when its firmware cannot say.
+  Future<int?> minutesSinceLastCharge();
 }
 
 /// A Lester charger's own history of charges, as a [ChargeHistorySource]:
@@ -51,19 +55,38 @@ abstract interface class LesterHistoryLink {
 ///   -> fault; unplugged or manual stop -> interrupted; Progressive dV/dt
 ///   alone (this charger's normal end) -> complete; anything else,
 ///   including limits or a mix with them -> unknown. The raw bits are kept.
+/// - **Clock check** (charger clock design, 2026-12-14): while idle, the
+///   newest record's end (the charger's clock) is paired with "minutes
+///   since the last charge" (its own count) taken on a dash clock that is
+///   known to be right ([trustedNow]), all within one stable snapshot.
+///   That pairing goes out as [HistoryBatch.clockCheck]; records keep the
+///   charger's own times.
 class LesterChargeHistory implements ChargeHistorySource {
   LesterChargeHistory(this._link,
-      {DateTime Function()? clock, this.pack = mainPack})
-      : _now = clock ?? DateTime.now;
+      {DateTime? Function()? trustedNow, this.pack = mainPack})
+      : _trustedNow = trustedNow ?? _never;
 
   final LesterHistoryLink _link;
-  final DateTime Function() _now;
+
+  /// The real time, or null while the dash's clock is not verified (then
+  /// no clock check is taken).
+  final DateTime? Function() _trustedNow;
+  static DateTime? _never() => null;
+
+  /// The device's minute stamps and the minute count, both truncated.
+  static const clockCheckResolution = Duration(minutes: 2);
+
+  /// More than this between the reference clock and the stopwatch over one
+  /// read: the reference clock was set, so no check.
+  static const _clockJump = Duration(seconds: 2);
+
+  static String _era(int epoch) => 'e$epoch';
+
+  /// The status field is 16 bits; its top value means "longer ago".
+  static const _minutesMax = 0xFFFF;
 
   /// The charger keeps its newest records only (as charger-kit reads it).
   static const ringSize = 220;
-
-  /// A device date this far past the dash's clock disagrees with it.
-  static const clockSlack = Duration(minutes: 5);
 
   @override
   final String pack;
@@ -89,8 +112,70 @@ class LesterChargeHistory implements ChargeHistorySource {
 
   @override
   Future<HistoryBatch> read(String? cursor, {int max = 50}) async {
+    final batch = await _read(cursor, max: max);
+    final at = _Cursor.parse(batch.nextCursor);
+    final check = at == null ? null : await _clockCheck(at);
+    if (check == null) return batch;
+    return HistoryBatch(
+        records: batch.records,
+        nextCursor: batch.nextCursor,
+        coverage: batch.coverage,
+        ignored: batch.ignored,
+        more: batch.more,
+        clockCheck: check);
+  }
+
+  /// The charger clock against real time, or null when it can't be taken
+  /// now (dash clock unverified, charging, old firmware, no dated record,
+  /// or the snapshot moved). Never fails the read.
+  Future<DeviceClockCheck?> _clockCheck(_Cursor at) async {
+    final charging = _link.charging;
+    final ended = _link.chargesEnded;
+    if (!_link.ready || (charging ?? true)) return null;
+    if (_trustedNow() == null) return null;
+    try {
+      final total = await _link.totalCycles();
+      // A reset the read has not seen: the check would cross eras.
+      if (total <= 0 || total < at.cycle) return null;
+      final newest = await _link.record(0);
+      if (newest.chargeId != total & 0xFFFF) return null;
+      final deviceEnd = endedAt(newest);
+      if (deviceEnd == null) return null;
+      final before = _trustedNow();
+      final sw = Stopwatch()..start();
+      final minutes = await _link.minutesSinceLastCharge();
+      final real = _trustedNow();
+      sw.stop();
+      if (minutes == null || minutes < 0 || minutes >= _minutesMax) {
+        return null;
+      }
+      if (before == null || real == null) return null;
+      // The reference clock must have run with the stopwatch: a clock set
+      // during the read (network time, a resume) makes the pairing wrong.
+      if ((real.difference(before) - sw.elapsed).abs() > _clockJump) {
+        return null;
+      }
+      // The same charge must still be the newest, and still idle.
+      if (await _link.totalCycles() != total ||
+          (_link.charging ?? true) ||
+          _link.chargesEnded != ended) {
+        return null;
+      }
+      return DeviceClockCheck(
+          deviceAt: deviceEnd,
+          realAt: real.subtract(Duration(minutes: minutes)),
+          uncertainty: clockCheckResolution + sw.elapsed,
+          basis: 'elapsed',
+          era: _era(at.epoch));
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<HistoryBatch> _read(String? cursor, {required int max}) async {
     final dev = device;
     final charging = _link.charging;
+    final ended = _link.chargesEnded;
     if (!_link.ready || dev == null || charging == null) {
       throw StateError('charger not ready');
     }
@@ -112,7 +197,7 @@ class LesterChargeHistory implements ChargeHistorySource {
       }
       final r = await _link.record(skip);
       if (r.chargeId != head & 0xFFFF) _moved();
-      await _same(total);
+      await _same(total, charging, ended);
       return HistoryBatch(
           records: const [],
           nextCursor: _Cursor(0, head, r.chargeId).encode(),
@@ -122,7 +207,9 @@ class LesterChargeHistory implements ChargeHistorySource {
     var epoch = at.epoch;
     var from = at.cycle; // the last cycle handled
     var gap = false;
-    if (head < from) {
+    // A reset only when the charger's own count went back: the newest
+    // record held back while charging (head one behind) is not one.
+    if (total < from) {
       // The count went back: the charger's log was reset.
       epoch++;
       from = 0;
@@ -167,7 +254,7 @@ class LesterChargeHistory implements ChargeHistorySource {
       final cycle = head - (e.key - skip);
       if (e.value.chargeId != cycle & 0xFFFF) _moved();
     }
-    await _same(total);
+    await _same(total, charging, ended);
 
     // Classified in cycle order (16-bit ids wrap: a running-total Ah needs
     // the real neighbour), keyed by cycle.
@@ -212,9 +299,14 @@ class LesterChargeHistory implements ChargeHistorySource {
   Never _moved() =>
       throw StateError('charge history moved during the read: retry');
 
-  /// The cycle count is still [total] (the snapshot held).
-  Future<void> _same(int total) async {
+  /// The cycle count is still [total], the charging status still
+  /// [charging] and no charge ended since ([ended]): the snapshot held. A
+  /// charge starting mid-read would make the newest record a running one
+  /// read as if finished; one that also ended (idle, charging, idle) shows
+  /// only in the ended count.
+  Future<void> _same(int total, bool charging, int ended) async {
     if (await _link.totalCycles() != total) _moved();
+    if (_link.charging != charging || _link.chargesEnded != ended) _moved();
   }
 
   /// [r] numbered by its cycle instead of its 16-bit id.
@@ -255,8 +347,9 @@ class LesterChargeHistory implements ChargeHistorySource {
     final HistoryTime time;
     if (end == null) {
       time = HistoryTime.unknown;
-    } else if (end.isAfter(_now().add(clockSlack)) ||
-        (prevEnd != null && end.isBefore(prevEnd))) {
+    } else if (prevEnd != null && end.isBefore(prevEnd)) {
+      // Out of order with its neighbour. (A date ahead of the dash is not
+      // wrong by itself: a fast clock is an offset clock checks explain.)
       time = HistoryTime.disagrees;
     } else {
       time = HistoryTime.device;
@@ -282,6 +375,7 @@ class LesterChargeHistory implements ChargeHistorySource {
       startVolts: r.beginVolts,
       endVolts: r.endVolts,
       reason: reasons.isEmpty ? null : reasons.join(', '),
+      era: _era(epoch),
       raw: {
         'chargeId': r.chargeId,
         'termination': r.termination,

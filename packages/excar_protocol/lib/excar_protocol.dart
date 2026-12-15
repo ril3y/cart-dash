@@ -1,4 +1,6 @@
-/// Read-only FreeMASTER v3 framing for EXCAR / Bintelli controllers.
+/// FreeMASTER v3 framing for EXCAR / Bintelli controllers: read-only
+/// commands, plus the reviewed tuning-write encoder in `tuning_write.dart`
+/// (reachable only in a `CARTDASH_CONTROLLER_WRITES` build; docs/safety.md).
 ///
 /// Every frame this library can produce goes through [encodeCommand], which
 /// refuses opcodes outside [kReadOnlyOpcodes]. There is no write API.

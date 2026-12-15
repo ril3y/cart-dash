@@ -78,6 +78,11 @@ abstract class DashBackend {
   Future<void> dispose();
 }
 
+/// A backend whose shutdown can be retried after an error. Every successful
+/// return from [dispose] confirms that all hardware has been released,
+/// including resources a prior attempt could not release.
+abstract interface class RetryableBackendShutdown implements DashBackend {}
+
 /// An opaque hold in progress (finger down on a hold-to-confirm button).
 abstract final class ChargerHold {
   ChargerCommand get command;
@@ -131,7 +136,7 @@ class GateCommandPort implements ChargerCommandPort {
 
 /// [DashBackend] over the one [CartCore]. The core is private: nothing that
 /// reaches the backend can reach the issuer or the gate.
-class CoreBackend implements DashBackend {
+class CoreBackend implements RetryableBackendShutdown {
   CoreBackend(CartCore core) : _core = core;
 
   final CartCore _core;
@@ -158,6 +163,7 @@ class CoreBackend implements DashBackend {
           RelayBoxStore? relayStore,
           LightsInput? lights,
           MessageStore? messageStore,
+          DateTime? Function()? trustedClock,
           bool controllerWrites = false,
           bool probeTest = false,
           TuningBaselineStore? tuningStore}) =>
@@ -177,6 +183,7 @@ class CoreBackend implements DashBackend {
           relayStore: relayStore,
           lights: lights,
           messageStore: messageStore,
+          trustedClock: trustedClock,
           controllerWrites: controllerWrites,
           probeTest: probeTest,
           tuningStore: tuningStore,

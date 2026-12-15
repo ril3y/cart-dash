@@ -445,13 +445,40 @@ class MeshService implements MeshMessagePort {
           !_boxRead.add((epoch, rec))) {
         continue;
       }
-      try {
-        await _box.session!.run(_guard.inboxRead(rec), lane: CommandLane.poll);
-      } on SessionNotReady {
-        return;
-      } on CommandError {
-        return;
-      }
+      if (!await _boxReadOne(epoch, rec)) return;
+    }
+  }
+
+  @override
+  Future<void> markHeard(int id) async {
+    final m = _store.message(id);
+    if (m == null || m.dir != MessageDir.inbound) return;
+    _store.markMessageRead(id);
+    final rec = m.rec;
+    final box = _boxId();
+    final epoch = _store.sync(box)?.epoch ?? 0;
+    if (!_box.canCommand ||
+        rec == null ||
+        m.box != box ||
+        m.epoch != epoch ||
+        !_boxRead.add((epoch, rec))) {
+      return;
+    }
+    await _boxReadOne(epoch, rec);
+  }
+
+  /// `inbox read <rec>` (already noted in [_boxRead]); a failure forgets
+  /// the note so a later read sends it again. False when it failed.
+  Future<bool> _boxReadOne(int epoch, int rec) async {
+    try {
+      await _box.session!.run(_guard.inboxRead(rec), lane: CommandLane.poll);
+      return true;
+    } on SessionNotReady {
+      _boxRead.remove((epoch, rec));
+      return false;
+    } on CommandError {
+      _boxRead.remove((epoch, rec));
+      return false;
     }
   }
 

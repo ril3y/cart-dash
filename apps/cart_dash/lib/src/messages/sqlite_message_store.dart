@@ -40,7 +40,7 @@ class SqliteMessageStore implements MessageStore {
   factory SqliteMessageStore.memory({DateTime Function()? clock}) =>
       SqliteMessageStore._(sqlite3.openInMemory(), clock ?? DateTime.now);
 
-  static const schemaVersion = 1;
+  static const schemaVersion = 2;
 
   final Database _db;
   final DateTime Function() _now;
@@ -50,8 +50,22 @@ class SqliteMessageStore implements MessageStore {
   void _migrate() {
     _db.execute('PRAGMA journal_mode=WAL');
     _db.execute('PRAGMA synchronous=NORMAL');
-    if (_db.userVersion >= 1) return;
-    _db.execute('BEGIN');
+    final version = _db.userVersion;
+    if (version >= schemaVersion) return;
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      if (version == 0) _createV1();
+      _db.execute(
+          'ALTER TABLE messages ADD COLUMN heard INTEGER NOT NULL DEFAULT 0');
+      _db.userVersion = schemaVersion;
+      _db.execute('COMMIT');
+    } on Object {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  void _createV1() {
     // Times in epoch ms.
     _db.execute('''
       CREATE TABLE IF NOT EXISTS messages(
@@ -91,8 +105,6 @@ class SqliteMessageStore implements MessageStore {
         epoch INTEGER NOT NULL,
         cursor INTEGER NOT NULL,
         high_water INTEGER NOT NULL)''');
-    _db.execute('COMMIT');
-    _db.userVersion = schemaVersion;
   }
 
   /// Drops what is past the retention rules (§8.7): broadcasts after 30
@@ -272,6 +284,36 @@ class SqliteMessageStore implements MessageStore {
     _changed();
   }
 
+  @override
+  void markMessageRead(int id) {
+    _db.execute(
+        'UPDATE messages SET heard = 1 WHERE id = ? AND dir = ? AND heard = 0',
+        [id, MessageDir.inbound.name]);
+    if (_db.updatedRows > 0) _changed();
+  }
+
+  @override
+  bool isUnread(MeshMessage m) => _db.select('''
+      SELECT 1 FROM messages m LEFT JOIN conversations c ON c.conv = m.conv
+      WHERE m.id = ? AND m.dir = ? AND m.heard = 0
+        AND (c.last_read_at IS NULL OR m.at > c.last_read_at)''',
+      [m.id, MessageDir.inbound.name]).isNotEmpty;
+
+  @override
+  List<MeshMessage> unreadForHear(String conv, {int limit = 5}) {
+    if (limit <= 0) return const [];
+    final rows = _db.select('''
+      SELECT m.* FROM messages m
+      LEFT JOIN conversations c ON c.conv = m.conv
+      WHERE m.conv = ? AND m.dir = ? AND m.heard = 0
+        AND (c.last_read_at IS NULL OR m.at > c.last_read_at)
+        AND (m.conv != ? OR EXISTS (
+          SELECT 1 FROM petnames p WHERE p.node = UPPER(m.peer)))
+      ORDER BY m.at, m.id LIMIT ?''',
+        [conv, MessageDir.inbound.name, kEveryone, limit]);
+    return [for (final r in rows) _row(r)];
+  }
+
   Row? _conv(String conv) {
     final r = _db.select('SELECT * FROM conversations WHERE conv = ?', [conv]);
     return r.isEmpty ? null : r.first;
@@ -306,7 +348,7 @@ class SqliteMessageStore implements MessageStore {
 
   int _unread(String conv, int? lastRead) => _db.select(
       'SELECT COUNT(*) AS n FROM messages WHERE conv = ? AND dir = ? '
-      'AND at > ?',
+      'AND heard = 0 AND at > ?',
       [conv, MessageDir.inbound.name, lastRead ?? -1]).first['n'] as int;
 
   @override
@@ -348,7 +390,7 @@ class SqliteMessageStore implements MessageStore {
   int _unreadWhere(String where) => _db.select('''
       SELECT COUNT(*) AS n FROM messages m
       LEFT JOIN conversations c ON c.conv = m.conv
-      WHERE m.dir = ? AND $where AND m.at > COALESCE(c.last_read_at, -1)''',
+      WHERE m.dir = ? AND m.heard = 0 AND $where AND m.at > COALESCE(c.last_read_at, -1)''',
       [MessageDir.inbound.name]).first['n'] as int;
 
   @override

@@ -16,6 +16,9 @@ abstract class SerialLink {
   /// Discards received-but-unread bytes (PurgeComm RX before every send).
   Future<void> flush();
 
+  /// Releases the link. Calling it again after it returned is harmless.
+  /// It throws only when the link may still hold the port (then the owner
+  /// keeps it and closes it again before anything else may open one).
   Future<void> close();
 }
 

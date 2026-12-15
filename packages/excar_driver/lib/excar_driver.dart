@@ -1,6 +1,6 @@
-/// Read-only EXCAR / Bintelli controller driver (pure Dart, no dart:io).
-///
-/// There is no API that writes controller memory. See README.md.
+/// EXCAR / Bintelli controller driver (pure Dart, no dart:io). Read-only,
+/// except one reviewed RAM-only tuning write ([TuningWriteLink]) that only a
+/// build with `CARTDASH_CONTROLLER_WRITES` can reach (docs/safety.md).
 library;
 
 export 'src/blocks.dart';

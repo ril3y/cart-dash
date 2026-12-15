@@ -134,15 +134,79 @@ void main() {
     expect(w.state.value.internet, isFalse, reason: 'not connected');
   });
 
-  test('a refused scan arrives as an empty list', () async {
+  test(
+      'review 2026-12-14 (Codex probe) failed association read clears the address until recovery',
+      () async {
     final w = await open();
-    sink.success({
-      'type': 'scan',
-      'results': <Object?>[],
-      'error': 'Scan results unavailable (SecurityException)',
-    });
+    final success = {
+      'type': 'state',
+      'enabled': true,
+      'ssid': 'Garage',
+      'ip': '10.0.0.1'
+    };
+    sink.success(success);
+    await pumpEventQueue();
+    expect(w.state.value.ip, '10.0.0.1');
+    sink.success({'type': 'stateUnavailable'});
+    await pumpEventQueue();
+    expect(w.state.value.available, isFalse);
+    expect(w.state.value.ip, isNull);
+    expect(w.state.value.connected, isFalse);
+    sink.success({...success, 'ip': '10.0.0.2'});
+    await pumpEventQueue();
+    expect(w.state.value.available, isTrue);
+    expect(w.state.value.ip, '10.0.0.2');
+  });
+
+  test(
+      'review 2026-12-14 (Codex probe) independent scan failure clears on successful empty scan',
+      () async {
+    final w = await open();
+    sink.success({'type': 'state', 'enabled': true, 'error': 'Join refused'});
+    sink.success(
+        {'type': 'scan', 'results': <Object?>[], 'error': 'Scan denied'});
     await pumpEventQueue();
     expect(w.networks.value, isEmpty);
+    expect(w.scanError, 'Scan denied');
+    expect(w.state.value.error, 'Join refused');
+    sink.success({'type': 'scan', 'results': <Object?>[]});
+    await pumpEventQueue();
+    expect(w.scanError, isNull);
+    expect(w.state.value.error, 'Join refused');
+  });
+
+  test(
+      'review 2026-12-14 (Codex probe) associated BSSID determines security before deduplication',
+      () async {
+    final w = await open();
+    const assoc = WifiState(ssid: 'Guest', bssid: 'AA:00:00:00:00:01');
+    sink.success({
+      'type': 'scan',
+      'results': [
+        {
+          'ssid': 'Guest',
+          'bssid': 'aa:00:00:00:00:01',
+          'rssi': -80,
+          'caps': '[ESS]'
+        },
+        {
+          'ssid': 'Guest',
+          'bssid': 'aa:00:00:00:00:02',
+          'rssi': -20,
+          'caps': '[WPA2-PSK]'
+        },
+      ]
+    });
+    await pumpEventQueue();
+    expect(w.networks.value.single.security, WifiSecurity.wpa);
+    expect(w.securityFor(assoc), WifiSecurity.open);
+    expect(
+        w.securityFor(
+            const WifiState(ssid: 'Guest', bssid: 'aa:00:00:00:00:03')),
+        isNull);
+    sink.success({'type': 'scan', 'results': <Object?>[]});
+    await pumpEventQueue();
+    expect(w.securityFor(assoc), isNull);
   });
 
   test(

@@ -90,10 +90,12 @@ class _SourcesSectionState extends State<_SourcesSection> {
         const SizedBox(width: 12),
         FilledButton(
           key: const Key('settings.applySources'),
-          onPressed: changed
+          onPressed: changed && !dash.switchingSources
               ? () async {
                   await dash.applySources(d);
-                  if (mounted) setState(() => _draft = null);
+                  if (mounted && dash.sourceError == null) {
+                    setState(() => _draft = null);
+                  }
                 }
               : null,
           child: const Text('Apply'),

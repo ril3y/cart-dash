@@ -114,6 +114,32 @@ class ClockCheck extends ChangeNotifier {
     return g != null && !_resumedSinceGood && _monotonic() - g <= trustFor;
   }
 
+  /// The system clock (what the bus and the logs stamp) is right within
+  /// [confirmSkew], by a verified reading: records made now have
+  /// comparable times. Stricter than [quality] ok, which tolerates more
+  /// skew before it tells the owner.
+  ///
+  /// Compared live (the system clock now against [verifiedNow]), so a
+  /// system clock set just after a good reading is caught at once.
+  bool get confirmed {
+    final real = verifiedNow();
+    return real != null && _systemNow().difference(real).abs() <= confirmSkew;
+  }
+
+  /// Real time from the hardware clock carried on monotonically, while
+  /// [verified]; null otherwise. Independent of the system clock (which may
+  /// be off by minutes and still "ok", or set at any moment): what device
+  /// clock checks are taken against.
+  DateTime? verifiedNow() {
+    final a = _anchor;
+    if (a == null || !verified) return null;
+    return a.add(_monotonic() - _anchorMono);
+  }
+
+  /// The most skew [confirmed] allows (well inside history matching's
+  /// 2-minute tolerance).
+  static const confirmSkew = Duration(seconds: 30);
+
   /// This unit has a hardware clock (it gave a good reading once), and it
   /// has gone unverified: no good reading within [trustFor], or none
   /// [readTimeout] after a resume. Units without one never report this.

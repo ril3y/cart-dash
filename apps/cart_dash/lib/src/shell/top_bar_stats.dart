@@ -443,7 +443,7 @@ final List<TopBarStat> skyStats = [
       if (s == null) return null;
       final next = s.sunUp ? s.nextSunset : s.nextSunrise;
       if (next == null) return null;
-      final mins = next.difference(dash.now().toUtc()).inMinutes;
+      final mins = next.difference(dash.clockCheck.now().toUtc()).inMinutes;
       return StatLine(
           icon: s.sunUp ? Icons.wb_twilight_rounded : Icons.wb_sunny_outlined,
           text: durationText(mins) ?? '—');

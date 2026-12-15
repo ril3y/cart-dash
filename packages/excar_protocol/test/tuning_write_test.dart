@@ -65,8 +65,7 @@ void main() {
         throwsA(isA<TuningWriteRefused>()));
   });
 
-  test('the link guard accepts only canonical frames for the five targets',
-      () {
+  test('the link guard accepts only canonical frames for the five targets', () {
     final ok = encodeTuningWrite(fwdSpeedLimit, 6271);
     expect(assertTuningWriteFrame(ok.bytes).target, fwdSpeedLimit);
 
@@ -80,8 +79,8 @@ void main() {
     final over = encodeTuningWrite(fwdSpeedLimit, 6271).bytes.toList();
     over[8] = 0x80; // 6272 = 0x1880
     over[10] = checksum(over.sublist(1, 10));
-    expect(() => assertTuningWriteFrame(over),
-        throwsA(isA<TuningWriteRefused>()));
+    expect(
+        () => assertTuningWriteFrame(over), throwsA(isA<TuningWriteRefused>()));
     // A read frame, trailing bytes, two frames.
     expect(() => assertTuningWriteFrame(encodeCommand(cmdGetInfo)),
         throwsA(isA<TuningWriteRefused>()));

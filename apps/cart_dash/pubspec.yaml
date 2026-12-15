@@ -88,6 +88,9 @@ flutter:
     - assets/cart/
     # US ZIP centres for Map > Offline maps (Census Gazetteer, public domain).
     - assets/map/
+    # Theme files (docs/themes.md); more can be dropped into the app's
+    # support folder under themes/.
+    - assets/themes/
     # Bundled sample mini-app(s); copied to the app-support scan dir on first
     # run by installBundledMiniApps (see lib/src/miniapps/loader.dart).
     - sample_miniapps/pack_peek/

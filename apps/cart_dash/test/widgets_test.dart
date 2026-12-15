@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/battery_app.dart';
 import 'package:cart_dash/src/apps/charging_app.dart';
+import 'package:cart_dash/src/backend.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/bus_model.dart';
 import 'package:cart_dash/src/cart_profile.dart';
@@ -78,8 +80,71 @@ String figureText(WidgetTester tester, String key) => tester
     .text
     .toPlainText();
 
-String text(WidgetTester tester, String key) =>
-    tester.widget<Text>(find.byKey(Key(key))).data!;
+String text(WidgetTester tester, String key) {
+  final w = tester.widget<Text>(find.byKey(Key(key)));
+  return w.data ?? w.textSpan!.toPlainText();
+}
+
+class _CannotStart extends FakeBackend {
+  _CannotStart(SourceConfig config) : super(config: config);
+
+  @override
+  void start() => throw StateError('driver failed to start');
+}
+
+class _FailedAttachment extends FakeBackend {
+  @override
+  RelayStatus get relayStatus => throw StateError('relay view unavailable');
+}
+
+class _DelayedStop extends FakeBackend {
+  final stopping = Completer<void>();
+  @override
+  Future<void> dispose() async {
+    await stopping.future;
+    await super.dispose();
+  }
+}
+
+class _FailedStop extends FakeBackend {
+  _FailedStop({this.failStart = false});
+  final bool failStart;
+  int stops = 0;
+
+  @override
+  void start() {
+    if (failStart) throw StateError('failed to start');
+    super.start();
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (++stops == 1) throw StateError('hardware close failed');
+    // Some drivers return immediately once a stop has been attempted.
+  }
+}
+
+class _RetryableStop extends FakeBackend implements RetryableBackendShutdown {
+  int failures = 2;
+  int stops = 0;
+  @override
+  Future<void> dispose() async {
+    stops++;
+    if (failures-- > 0) throw StateError('hardware still held');
+    await super.dispose();
+  }
+}
+
+DashController _sourceController(DashBackend first, BackendFactory make) =>
+    DashController(
+        backend: first,
+        settings: DashSettings.memory(),
+        registry: AppRegistry.memory(builtInApps()),
+        profile: loadProfile(),
+        clock: () => kNow,
+        initialApp: 'builtin.settings',
+        initialSettingsPage: 'sources',
+        backendFactory: make);
 
 void main() {
   group('status bar', () {
@@ -1076,11 +1141,12 @@ void main() {
               .style!
               .color,
           CartPalette.day.charge);
-      expect(text(tester, 'trip.basis'), contains('148 Wh/mi (last 10 mi)'));
+      expect(text(tester, 'trip.basis'),
+          contains('148 Wh/mi (recent metered driving)'));
       // Range once: on the basis line (Trips has focus, the stage is away
       // and the HUD has no range).
       final range =
-          RegExp(r'^Range (\d+) mi:').firstMatch(text(tester, 'trip.basis'));
+          RegExp(r'^Range (\d+) mi ').firstMatch(text(tester, 'trip.basis'));
       expect(range, isNotNull);
       expect(screenTexts(tester).where((t) => t.contains('${range![1]} mi')),
           hasLength(1));
@@ -1181,9 +1247,11 @@ void main() {
   });
 
   group('battery', () {
-    testWidgets('log watering: date row, confirm, saved, health re-read',
+    testWidgets(
+        'review 2026-12-14 (Codex probe) demo watering saves the date and excludes its count',
         (tester) async {
-      final b = FakeBackend(values: parked(), health: sampleHealth());
+      final b = FakeBackend(
+          values: parked(), health: sampleHealth(observedCount: 30));
       final c =
           await pumpDash(tester, controllerFor(b, app: 'builtin.battery'));
       expect(find.text('C'), findsOneWidget);
@@ -1196,9 +1264,75 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(c.settings.watering, hasLength(1));
       expect(c.settings.watering.single.at, DateTime(2026, 10, 17));
-      expect(c.settings.watering.single.chargeCount, 30);
+      expect(c.settings.watering.single.chargeCount, isNull);
       expect(b.healthRequests, hasLength(2));
       expect(b.healthRequests.last, hasLength(1));
+      c.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) only a current live maintenance count belongs to today',
+        (tester) async {
+      final b = FakeBackend(
+          config: const SourceConfig(charger: SourceMode.live),
+          values: parked(),
+          health: sampleHealth(observedCount: 408));
+      final c =
+          await pumpDash(tester, controllerFor(b, app: 'builtin.battery'));
+      Future<void> save() async {
+        await tester.tap(find.byKey(const Key('battery.logWater')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('battery.logWater.confirm')));
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(find.byKey(const Key('battery.waterDate')));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.byType(DatePickerDialog)))
+          .pop(DateTime(2026, 10, 15));
+      await tester.pumpAndSettle();
+      await save();
+      expect(c.settings.watering.single.at, DateTime(2026, 10, 15));
+      expect(c.settings.watering.single.chargeCount, isNull);
+      await save();
+      expect(
+          c.settings.watering.where((w) => w.chargeCount == 408), hasLength(1));
+      c.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) failed health read retries and recovers without changing source',
+        (tester) async {
+      final backend = _FlakyHealth();
+      final c = await pumpDash(
+          tester, controllerFor(backend, app: 'builtin.battery'));
+      expect(find.text('Battery health check failed'), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('battery.grade')), findsOneWidget);
+      c.dispose();
+    });
+    testWidgets(
+        'review 2026-12-14 (Codex probe) successful empty health history reports zero charges',
+        (tester) async {
+      final view = BatteryHealthView(
+          grade: null,
+          gradeLabel: 'Not enough history yet',
+          needs: const [],
+          findings: const [],
+          wateringLine: '',
+          wateringOverdue: false,
+          equalizeLine: '',
+          cycles: const [],
+          at: kNow,
+          source: 'Test pack',
+          totalCharges: 0);
+      final c = await pumpDash(
+          tester,
+          controllerFor(FakeBackend(values: parked(), health: view),
+              app: 'builtin.battery'));
+      expect(find.text('0 charges logged'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
       c.dispose();
     });
 
@@ -1215,8 +1349,7 @@ void main() {
       final c = await pumpDash(tester,
           controllerFor(FakeBackend(values: parked()), app: 'builtin.battery'));
       expect(find.byType(BatteryPane), findsOneWidget);
-      expect(
-          find.text('Battery health needs the charge history'), findsOneWidget);
+      expect(find.text('Battery health analysis unavailable'), findsOneWidget);
       c.dispose();
     });
   });
@@ -1426,6 +1559,187 @@ void main() {
       await tester.pump();
       expect(c.backend, same(b));
       expect(find.text('charger live is M2'), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) failed startup shows '
+        'disconnected until retry starts a working backend', (tester) async {
+      final original = FakeBackend(values: parked());
+      const target = SourceConfig(scenario: SimScenario.charging);
+      final rejected = _CannotStart(target);
+      final working = FakeBackend(config: target, values: equalizing());
+      final candidates = [rejected, working].iterator;
+      final dash = DashController(
+        backend: original,
+        settings: DashSettings.memory(),
+        registry: AppRegistry.memory(builtInApps()),
+        profile: loadProfile(),
+        clock: () => kNow,
+        initialApp: 'builtin.settings',
+        initialSettingsPage: 'sources',
+        backendFactory: (_) {
+          candidates.moveNext();
+          return candidates.current;
+        },
+      );
+      await pumpDash(tester, dash);
+      await original.setChargerReleased(true);
+      await dash.applySources(target);
+      await tester.pump();
+      expect(original.disposed, isTrue);
+      expect(rejected.disposed, isTrue);
+      expect(find.text('Data sources disconnected'), findsOneWidget);
+      expect(find.textContaining('driver failed to start'), findsOneWidget);
+      expect(find.byKey(const Key('settings.sourceStatus')), findsNothing);
+      expect(dash.settings.sources, isNull);
+      await tester.tap(find.text('Retry source switch'));
+      await tester.pump();
+      expect(dash.backend, same(working));
+      expect(working.started, isTrue);
+      expect(working.chargerReleased, isTrue);
+      expect(dash.settings.sources!.scenario, target.scenario);
+      expect(find.text('Data sources disconnected'), findsNothing);
+      dash.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) previous sources '
+        'recreates the last working configuration', (tester) async {
+      const failed = SourceConfig(charger: SourceMode.live);
+      final first = FakeBackend(values: parked());
+      final restored = FakeBackend(values: parked());
+      final requested = <SourceConfig>[];
+      final dash = DashController(
+        backend: first,
+        settings: DashSettings.memory(),
+        registry: AppRegistry.memory(builtInApps()),
+        profile: loadProfile(),
+        clock: () => kNow,
+        backendFactory: (cfg) {
+          requested.add(cfg);
+          return cfg.charger == SourceMode.live ? _CannotStart(cfg) : restored;
+        },
+      );
+      await pumpDash(tester, dash);
+      await dash.applySources(failed);
+      await tester.pump();
+      await tester.tap(find.text('Use previous sources'));
+      await tester.pump();
+      expect(requested.map((s) => s.charger),
+          [failed.charger, first.config.charger]);
+      expect(dash.backend, same(restored));
+      expect(restored.started, isTrue);
+      expect(dash.sourceError, isNull);
+      expect(dash.sourcesDisconnected, isFalse);
+      dash.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) pending shutdown retains '
+        'the dialog route without a disconnected flash', (tester) async {
+      final first = _DelayedStop();
+      final next = FakeBackend();
+      final c = _sourceController(first, (_) => next);
+      await pumpDash(tester, c);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(showDialog<void>(
+          context: navigator.overlay!.context,
+          builder: (_) => const AlertDialog(content: Text('Open diagnostic'))));
+      await tester.pumpAndSettle();
+      final pending = c.applySources(next.config);
+      await tester.pump();
+      expect(find.text('Data sources disconnected'), findsNothing);
+      expect(find.text('Open diagnostic'), findsOneWidget);
+      expect(next.started, isFalse);
+      expect(c.messageAlerts.view, isNull);
+      first.stopping.complete();
+      await pending;
+      await tester.pump();
+      expect(tester.state<NavigatorState>(find.byType(Navigator)),
+          same(navigator));
+      expect(find.text('Open diagnostic'), findsOneWidget);
+      c.dispose();
+    });
+
+    for (final duringCandidateCleanup in [false, true]) {
+      testWidgets(
+          'review 2026-12-14 (Codex probe) an uncertain '
+          '${duringCandidateCleanup ? "candidate" : "old driver"} shutdown '
+          'cannot authorize a new owner', (tester) async {
+        final broken = _FailedStop(failStart: duringCandidateCleanup);
+        final next = FakeBackend();
+        var builds = 0;
+        final c = _sourceController(
+            duringCandidateCleanup ? FakeBackend() : broken, (_) {
+          builds++;
+          return duringCandidateCleanup && builds == 1 ? broken : next;
+        });
+        await pumpDash(tester, c);
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        await c.applySources(const SourceConfig());
+        await tester.pump();
+        expect(find.text('Restart Cart Dash to reconnect the data sources.'),
+            findsOneWidget);
+        expect(find.text('Retry source switch'), findsNothing);
+        expect(
+            tester.state<NavigatorState>(
+                find.byType(Navigator, skipOffstage: false)),
+            same(navigator));
+        await c.retrySources();
+        await c.usePreviousSources();
+        expect(broken.stops, 1);
+        expect(builds, 1);
+        expect(next.started, isFalse);
+        c.dispose();
+      });
+    }
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) a retryable shutdown must '
+        'confirm hardware release before any replacement starts',
+        (tester) async {
+      final old = _RetryableStop();
+      final tries = <FakeBackend>[];
+      final c = _sourceController(old, (_) {
+        final next = FakeBackend();
+        tries.add(next);
+        return next;
+      });
+      await pumpDash(tester, c);
+      await c.applySources(const SourceConfig());
+      await c.retrySources();
+      expect(old.stops, 2);
+      expect(tries.every((b) => b.disposed && !b.started), isTrue);
+      await c.retrySources();
+      expect(old.stops, 3);
+      expect(old.disposed, isTrue);
+      expect(tries.last.started, isTrue);
+      expect(c.sourcesDisconnected, isFalse);
+      c.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14 (Codex probe) a failed binding stops '
+        'the partly adopted backend before reconnecting', (tester) async {
+      final broken = _FailedAttachment();
+      final working = FakeBackend();
+      var attempts = 0;
+      final c = _sourceController(
+          FakeBackend(), (_) => attempts++ == 0 ? broken : working);
+      await pumpDash(tester, c);
+      await c.applySources(broken.config);
+      await tester.pump();
+      expect(broken.started, isTrue);
+      expect(broken.disposed, isTrue);
+      expect(c.messageAlerts.view, isNull);
+      expect(find.text('Data sources disconnected'), findsOneWidget);
+      await c.retrySources();
+      await tester.pump();
+      expect(c.backend, same(working));
+      expect(c.messageAlerts.view, same(working.mesh.view));
+      expect(working.started, isTrue);
+      expect(c.sourcesDisconnected, isFalse);
       c.dispose();
     });
 
@@ -1680,4 +1994,18 @@ void main() {
     expect(inner.size, kHeadUnitSize);
     expect(tester.getSize(find.byType(SizedBox).last), kHeadUnitSize);
   });
+}
+
+class _FlakyHealth extends FakeBackend {
+  _FlakyHealth() : super(values: parked(), health: sampleHealth());
+  bool failed = false;
+  @override
+  Future<BatteryHealthView> batteryHealth(
+      {List<WateringLog> watering = const []}) async {
+    if (!failed) {
+      failed = true;
+      throw StateError('history connection timed out');
+    }
+    return super.batteryHealth(watering: watering);
+  }
 }

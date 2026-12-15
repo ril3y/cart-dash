@@ -756,32 +756,36 @@ class _StationChooserState extends State<StationChooser> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       header,
       Expanded(
-        child: ListView(children: [
-          row(
-            key: const Key('tides.chooser.auto'),
-            title: 'Nearest station',
-            subtitle: auto && current != null
-                ? 'Now: ${current.displayName}'
-                : 'Picked from the cart’s GPS',
-            on: auto,
-            onTap: () {
-              unawaited(tides.choose(null));
-              widget.onDone();
-            },
-          ),
-          for (final (s, km) in rows)
-            row(
-              key: Key('tides.chooser.${s.id}'),
-              title: s.displayName,
-              subtitle: '${milesText(km)} · '
-                  '${s.reference ? 'Reference' : 'Subordinate'} · ${s.id}',
-              on: !auto && current == s,
-              onTap: () {
-                unawaited(tides.choose(s));
-                widget.onDone();
-              },
-            ),
-        ]),
+        // Under the HUD, full width: the first row's label and tick
+        // never sit behind it.
+        child: HudAvoid(
+            mode: HudAvoidMode.below,
+            child: ListView(key: const Key('tides.chooser'), children: [
+              row(
+                key: const Key('tides.chooser.auto'),
+                title: 'Nearest station',
+                subtitle: auto && current != null
+                    ? 'Now: ${current.displayName}'
+                    : 'Picked from the cart’s GPS',
+                on: auto,
+                onTap: () {
+                  unawaited(tides.choose(null));
+                  widget.onDone();
+                },
+              ),
+              for (final (s, km) in rows)
+                row(
+                  key: Key('tides.chooser.${s.id}'),
+                  title: s.displayName,
+                  subtitle: '${milesText(km)} · '
+                      '${s.reference ? 'Reference' : 'Subordinate'} · ${s.id}',
+                  on: !auto && current == s,
+                  onTap: () {
+                    unawaited(tides.choose(s));
+                    widget.onDone();
+                  },
+                ),
+            ])),
       ),
     ]);
   }

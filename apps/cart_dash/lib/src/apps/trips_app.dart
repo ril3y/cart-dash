@@ -14,11 +14,14 @@ enum TripsView { now, history, trends }
 /// it passes the owner's minimum length, Settings › Trips).
 ///
 /// - **Now:** this drive and since charge (the trip meter), then the trip
-///   being recorded as a chart.
-/// - **History:** kept trips, newest first (date, duration, distance,
-///   Wh/mi, lowest voltage under load); a trip opens its route, chart and
-///   summary.
-/// - **Trends:** Wh/mi and lowest voltage per trip.
+///   being recorded as a chart (between drives, the last trip).
+/// - **History:** kept trips, newest first, under their day, in columns
+///   (start, time, distance, Wh/mi, lowest voltage under load); a trip
+///   opens its route, chart and figures.
+/// - **Trends:** Wh/mi and lowest voltage per trip, one chart each.
+///
+/// Laid out for the 16:9 head unit: full width, columns side by side on
+/// one screen; beside the stage (about 600 px) they stack and scroll.
 ///
 /// Figures whose source the controller does not publish are named as
 /// missing, never shown as zero.
@@ -49,15 +52,14 @@ class _TripsPaneState extends State<TripsPane> {
       ),
       Expanded(
         child: switch (_view) {
-          TripsView.now => const TripNowView(),
+          TripsView.now =>
+            TripNowView(onOpen: (e) => setState(() => _detail = e)),
           TripsView.history => Padding(
               padding: const EdgeInsets.only(top: 8),
               child:
                   TripHistoryList(onOpen: (e) => setState(() => _detail = e))),
           TripsView.trends => const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: HudAvoid(
-                  child: SingleChildScrollView(child: TripTrendsView()))),
+              padding: EdgeInsets.only(top: 8), child: TripTrendsView()),
         },
       ),
     ]);

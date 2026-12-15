@@ -61,6 +61,7 @@ class BatteryHealthView {
     required this.totalCharges,
     required this.source,
     required this.at,
+    this.observedLifetimeCharges,
   });
 
   /// A..D, or null when there is not enough history to judge.
@@ -80,6 +81,12 @@ class BatteryHealthView {
   /// Oldest first.
   final List<CycleSample> cycles;
   final int totalCharges;
+
+  /// The lifetime charge count as a real device reported it (a live
+  /// charger's cycle counter); null when no device said, as for demo
+  /// history. Only this may be saved as the cart's count; [totalCharges]
+  /// can be worked out from whatever history was read.
+  final int? observedLifetimeCharges;
 
   /// Where the history came from, e.g. `charger.sim (demo history)`.
   final String source;

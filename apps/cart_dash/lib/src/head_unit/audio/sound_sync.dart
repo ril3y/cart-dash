@@ -76,19 +76,40 @@ class SoundSync extends ChangeNotifier {
     });
   }
 
+  Completer<void>? _sending;
+  bool _requested = false;
+  bool _force = false;
+
   Future<void> _send({required bool force}) async {
     if (_disposed) return;
-    _lastSendStart = _clock();
-    final r = await audio.apply(settings.soundProfile, force: force);
-    if (_disposed) return;
-    if (r.ok) {
-      if (r.sent > 0 || force) _lastSentAt = _clock();
-      _lastError = null;
-    } else {
-      _lastError = r.error;
-      debugPrint('sound: ${r.error}');
+    _requested = true;
+    _force |= force;
+    final active = _sending;
+    if (active != null) return active.future;
+    final done = _sending = Completer<void>();
+    try {
+      while (_requested && !_disposed) {
+        final forceFrame = _force;
+        final profile = settings.soundProfile;
+        _requested = false;
+        _force = false;
+        _lastSendStart = _clock();
+        try {
+          final r = await audio.apply(profile, force: forceFrame);
+          if (_disposed || settings.soundProfile != profile) continue;
+          if (r.ok && (r.sent > 0 || forceFrame)) _lastSentAt = _clock();
+          _lastError = r.error;
+        } on Object catch (error) {
+          if (_disposed || settings.soundProfile != profile) continue;
+          _lastError = error.toString();
+        }
+        if (_lastError != null) debugPrint('sound: $_lastError');
+        notifyListeners();
+      }
+    } finally {
+      _sending = null;
+      done.complete();
     }
-    notifyListeners();
   }
 
   @override

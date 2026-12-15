@@ -72,13 +72,216 @@ void main() {
     expect(n.methods.last, 'close');
   });
 
-  test('a close the platform never answers returns anyway', () async {
+  test('a close the platform never answers: bounded, and reported', () async {
     final n = FakeNative();
     final p = (await usb().open(1, UsbPortKind.cdc))!;
     n.answer = (c) => Completer<Object?>().future;
     final sw = Stopwatch()..start();
-    await p.close();
+    // Review 2026-12-14: not known to be released, so the owner hears it.
+    await expectLater(p.close(), throwsA(isA<UsbTimeout>()));
     expect(sw.elapsed, lessThan(const Duration(seconds: 1)));
+    expect(p.isOpen, isFalse);
+  });
+
+  test(
+      'review 2026-12-14 (Codex probe): an open answered after the caller '
+      'gave up is closed, and nothing reopens the device until it is',
+      () async {
+    final n = FakeNative();
+    final u = usb(
+        t: const UsbTimeouts(
+            control: Duration(milliseconds: 100),
+            write: Duration(milliseconds: 100),
+            slack: Duration(milliseconds: 100),
+            close: Duration(milliseconds: 200),
+            open: Duration(milliseconds: 50)));
+    final late = Completer<Object?>();
+    var held = true;
+    n.answer = (c) async => switch (c.method) {
+          'open' => late.future,
+          'close' when held =>
+            throw PlatformException(code: 'busy', message: 'held'),
+          _ => null,
+        };
+    int opens() => n.methods.where((m) => m == 'open').length;
+    expect(await u.open(1, UsbPortKind.ftdi), isNull, reason: 'gave up');
+    // Unanswered: a second open is busy, without asking native.
+    expect(await u.open(1, UsbPortKind.ftdi), isNull);
+    expect(opens(), 1);
+    // The late answer: handle 7, whose close fails.
+    late.complete(7);
+    await pumpEventQueue();
+    expect(
+        n.calls.where((c) => c.method == 'close').single.arguments, {'h': 7});
+    expect(await u.open(1, UsbPortKind.ftdi), isNull, reason: 'still held');
+    expect(opens(), 1);
+    expect(n.methods.where((m) => m == 'close'), hasLength(2),
+        reason: 'the stray close was retried');
+    // Released: the next open goes through.
+    held = false;
+    n.answer = (c) async => c.method == 'open' ? 8 : null;
+    final p = await u.open(1, UsbPortKind.ftdi);
+    expect(p?.handle, 8);
+    expect(opens(), 2);
+  });
+
+  group('review 2026-12-14 (Codex round 4): one holder per device', () {
+    UsbTimeouts fastOpen() => const UsbTimeouts(
+        control: Duration(milliseconds: 100),
+        write: Duration(milliseconds: 100),
+        slack: Duration(milliseconds: 100),
+        close: Duration(milliseconds: 200),
+        open: Duration(milliseconds: 50));
+
+    test('overlapping opens: one native open; the other device is free',
+        () async {
+      final n = FakeNative();
+      final u = usb(t: fastOpen());
+      final first = Completer<Object?>();
+      n.answer = (c) async => switch (c.method) {
+            'open' when (c.arguments as Map)['id'] == 42 => first.future,
+            'open' => 9,
+            _ => null,
+          };
+      int opens(int id) => n.calls
+          .where((c) => c.method == 'open' && (c.arguments as Map)['id'] == id)
+          .length;
+      // Two at once: the second is refused without a native open.
+      final a = u.open(42, UsbPortKind.ftdi), b = u.open(42, UsbPortKind.ftdi);
+      expect(await b, isNull);
+      expect(await a, isNull, reason: 'timed out');
+      expect(opens(42), 1);
+      // Another device opens meanwhile.
+      expect((await u.open(43, UsbPortKind.cdc))?.handle, 9);
+      expect(u.holds(42), isTrue);
+      // The late handle is closed; only then is 42 free again.
+      first.complete(7);
+      await pumpEventQueue();
+      expect(u.holds(42), isFalse);
+      n.answer = (c) async => c.method == 'open' ? 8 : null;
+      expect((await u.open(42, UsbPortKind.ftdi))?.handle, 8);
+      expect(opens(42), 2);
+    });
+
+    test('a close in progress holds the device; a reopen joins it', () async {
+      final n = FakeNative();
+      final u = usb();
+      final p = (await u.open(42, UsbPortKind.ftdi))!;
+      final release = Completer<Object?>();
+      n.answer = (c) => switch (c.method) {
+            'close' => release.future,
+            'open' => Future.value(8),
+            _ => Future.value(),
+          };
+      final dropping = p.close(); // unawaited, as the relay transport does
+      final reopening = u.open(42, UsbPortKind.ftdi);
+      await pumpEventQueue();
+      expect(n.methods.where((m) => m == 'open'), hasLength(1),
+          reason: 'no second open before the release');
+      release.complete(null);
+      await dropping;
+      expect((await reopening)?.handle, 8);
+      expect(n.methods.where((m) => m == 'close'), hasLength(1),
+          reason: 'the reopen joined the close in progress');
+    });
+
+    test(
+        'settle: reports an unanswered open, then a failed late release, '
+        'then succeeds', () async {
+      final n = FakeNative();
+      final u = usb(t: fastOpen());
+      final late = Completer<Object?>();
+      var held = true;
+      n.answer = (c) async => switch (c.method) {
+            'open' => late.future,
+            'close' when held =>
+              throw PlatformException(code: 'busy', message: 'held'),
+            _ => null,
+          };
+      expect(await u.open(42, UsbPortKind.ftdi), isNull);
+      await expectLater(u.settle(42), throwsA(isA<UsbIoError>()));
+      late.complete(7);
+      await pumpEventQueue();
+      await expectLater(u.settle(42), throwsA(isA<UsbIoError>()),
+          reason: 'the late port did not release');
+      held = false;
+      await u.settle(42);
+      expect(u.holds(42), isFalse);
+      await u.settle(42); // nothing held: returns
+    });
+  });
+
+  group('review 2026-12-14 (Codex probe): close confirms the release', () {
+    test('two callers share one attempt; a failure is retried, then done',
+        () async {
+      final n = FakeNative();
+      final p = (await usb().open(1, UsbPortKind.cdc))!;
+      var held = true;
+      n.answer = (c) async {
+        if (c.method != 'close') return null;
+        if (held) throw PlatformException(code: 'busy', message: 'held');
+        return null;
+      };
+      final a = p.close(), b = p.close();
+      await expectLater(a, throwsA(isA<UsbIoError>()));
+      await expectLater(b, throwsA(isA<UsbIoError>()));
+      expect(n.methods.where((m) => m == 'close'), hasLength(1));
+      held = false;
+      await p.close();
+      expect(n.methods.where((m) => m == 'close'), hasLength(2));
+      await p.close();
+      expect(n.methods.where((m) => m == 'close'), hasLength(2),
+          reason: 'released: nothing more to ask');
+    });
+
+    test('a device whose port did not release is not opened again', () async {
+      final n = FakeNative();
+      final u = usb();
+      final p = (await u.open(1, UsbPortKind.ftdi))!;
+      var held = true;
+      n.answer = (c) async => switch (c.method) {
+            'open' => 8,
+            'close' when held =>
+              throw PlatformException(code: 'busy', message: 'held'),
+            _ => null,
+          };
+      await expectLater(p.close(), throwsA(isA<UsbIoError>()));
+      expect(await u.open(1, UsbPortKind.ftdi), isNull);
+      expect(n.methods.where((m) => m == 'open'), hasLength(1));
+      // Another device is not held up by it.
+      expect(await u.open(2, UsbPortKind.cdc), isNotNull);
+      held = false;
+      expect((await u.open(1, UsbPortKind.ftdi))?.handle, 8,
+          reason: 'the retried close released it');
+    });
+
+    test('a port that ended on its own still asks the native side', () async {
+      final n = FakeNative();
+      final u = usb();
+      final p = (await u.open(1, UsbPortKind.cdc))!;
+      u.onEvent({'t': 'closed', 'h': 7, 'why': 'detached'});
+      expect(p.isOpen, isFalse);
+      await p.close();
+      expect(n.methods.last, 'close',
+          reason: 'ended is not released: native answers when it is');
+    });
+
+    test('a failed call closes in the background; the owner joins it',
+        () async {
+      final n = FakeNative();
+      final p = (await usb().open(1, UsbPortKind.cdc))!;
+      final release = Completer<Object?>();
+      n.answer = (c) => switch (c.method) {
+            'write' => Future.error(PlatformException(code: 'io')),
+            'close' => release.future,
+            _ => Future.value(),
+          };
+      await expectLater(p.write(Uint8List(1)), throwsA(isA<UsbIoError>()));
+      final owner = p.close();
+      release.complete(null);
+      await owner;
+      expect(n.methods.where((m) => m == 'close'), hasLength(1));
+    });
   });
 
   test('CDC never gets 1200 baud', () async {

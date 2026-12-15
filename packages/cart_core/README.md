@@ -1,6 +1,8 @@
 # cart_core
 
-The only Cart Dash package that imports drivers: charger-kit's
+The package that owns the drivers (with its Flutter halves `cart_ble` and
+`cart_mesh`, and the driver packages themselves, the only packages allowed
+to import them): charger-kit's
 `lester_protocol` (path `../../../charger-kit/packages/lester_protocol`) and
 `excar_driver` / `excar_protocol` / `excar_tables`. Everything else reads the
 `VehicleBus`. `test/import_boundary_test.dart` fails if any other package in
@@ -21,8 +23,8 @@ store and captures private).
 
 | | sim | replay | bridge | live |
 |---|---|---|---|---|
-| EXCAR | `SimulatedExcarLink` from the owner's seed | `ReplayLink` over `.hex` captures | `TcpSerialLink` to `tools/excar_tcp_bridge.py` (`io.dart`) | M2 (throws) |
-| Charger | `SimulatedCharger` (firmware string `1.1.6`) | M0: throws | M0: throws | an injected `ChargerTransport` (lester_ble from the app) |
+| EXCAR | `SimulatedExcarLink` from the owner's seed | `ReplayLink` over `.hex` captures | `TcpSerialLink` to `tools/excar_tcp_bridge.py` (`io.dart`) | the app's FTDI cable through a `SerialConnector` (`apps/cart_dash/lib/src/controller/usb_serial_link.dart`) |
+| Charger | `SimulatedCharger` (firmware string `1.1.6`) | throws | throws | a `ChargerConnector` from the app (`packages/cart_ble`) |
 
 Quality: sim -> `sim`, replay -> `replay`, bridge/live -> `live`; anything
 the driver marks stale, or that ages out, -> `stale`.
@@ -57,8 +59,9 @@ a second (simulators only).
   direction, last known value, even stale) or while the charger is
   released. **Sim mode logs the command and sends nothing.** Live mode
   also needs the app's notice accepted, a ready link and Charger Link's
-  state rules (Start: idle, AC present, no fault but `short`, battery
-  >= 12 V; Stop: charging), then sends through the session's
+  state rules, judged on fresh charger readings (Start: idle, AC present,
+  no reported LED fault other than `short`, battery >= 12 V; a missing or
+  stale fault reading does not block by itself; Stop: charging), then sends through the session's
   `ChargerClient` (`startCharge` / `stopCharge`, behind the library's
   allowlist) and waits up to 30 s for `charger.charging` to flip on the
   bus, logging `sent`, then `confirmed` / `notConfirmed` (or `failed`).
@@ -75,10 +78,12 @@ a second (simulators only).
 
 ## body.lights
 
-`LightsInput` -> `body.lights`. M0 uses `SimLightsToggle`
-(`CartCore.simLights`). The real source later is the head unit's ILL input,
-reported as the `com.qf.action.headlight_state` broadcast through
-`cart_platform` (verify in M1).
+`LightsInput` -> `body.lights`. In sim it is `SimLightsToggle`
+(`CartCore.simLights`). On the head unit it is the ILL input, read from the
+`sys.qf.vehicle.headlight_state` property through `HeadUnit.headlightInput()`
+(`apps/cart_dash/lib/src/head_unit/units/qf/qf_headlight.dart`). With no
+lights input, `body.lights` has no value: it never follows the relay box's
+headlight relay (the owner ruled that out).
 
 ## Read-only views for the app
 
@@ -92,9 +97,13 @@ reported as the `com.qf.action.headlight_state` broadcast through
 - `batteryHealth(watering:)`: `charger_health` over the charge history ->
   `BatteryHealthView` (grade A-D from the worst finding, watering and
   equalize lines, cycle series). Sim: demo history from a separate
-  in-memory `SimulatedCharger` read with the normal history request; other
-  modes throw until the read-only history sync exists (M2).
+  in-memory `SimulatedCharger` read with the normal history request. Live:
+  the backend offers the charger's history (`historySources`); the app
+  imports it into `cart_log` only while `kChargeHistoryImport` is on
+  (`apps/cart_dash/lib/src/dash_controller.dart`; on since 2026-12-15).
+  No health analysis over it is wired yet, so this throws
+  `UnsupportedError`.
 
 ## Tests
 
-`dart test`: 42 tests.
+`dart test`.

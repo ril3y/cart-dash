@@ -54,13 +54,6 @@ class _WifiPageState extends State<WifiPage> {
 
   Future<void> _forget(WifiNetwork n) => widget.wifi.forget(n.ssid);
 
-  static bool _securedNow(String ssid, List<WifiNetwork> nets) {
-    for (final n in nets) {
-      if (n.ssid == ssid) return n.secured;
-    }
-    return false;
-  }
-
   @override
   Widget build(BuildContext context) {
     final w = widget.wifi;
@@ -81,6 +74,7 @@ class _WifiPageState extends State<WifiPage> {
   Widget _body(BuildContext context, WifiState s, List<WifiNetwork> nets) {
     final p = context.palette;
     final t = context.type;
+    final security = widget.wifi.securityFor(s);
     final others = [
       for (final n in nets)
         if (n.ssid != s.ssid) n
@@ -94,7 +88,7 @@ class _WifiPageState extends State<WifiPage> {
         Switch(
           key: const Key('wifi.enabled'),
           value: s.enabled,
-          onChanged: (v) => widget.wifi.setEnabled(v),
+          onChanged: s.available ? (v) => widget.wifi.setEnabled(v) : null,
         ),
       ]),
       if (s.error != null)
@@ -112,7 +106,7 @@ class _WifiPageState extends State<WifiPage> {
           ssid: s.ssid!,
           bars: s.rssi == null ? 0 : wifiBars(s.rssi!),
           // The padlock only when the scan says how it is secured.
-          secured: _securedNow(s.ssid!, nets),
+          secured: security != null && security != WifiSecurity.open,
           detail: [
             if (s.internet != null) s.internet! ? 'Internet' : 'No internet',
             if (s.ip != null) s.ip!,
@@ -138,6 +132,10 @@ class _WifiPageState extends State<WifiPage> {
             child: const Text('Scan'),
           ),
         ]),
+        if (widget.wifi.scanError case final error?)
+          Text(error,
+              key: const Key('wifi.scanError'),
+              style: t.small.copyWith(color: p.warn)),
         for (final n in others)
           _NetworkRow(
             key: Key('wifi.net.${n.ssid}'),
@@ -287,8 +285,6 @@ class WifiDetailsDialog extends StatelessWidget {
       valueListenable: state, builder: (context, s, _) => _build(context, s));
 
   Widget _build(BuildContext context, WifiState s) {
-    // A dialog route sits above the dash's CartTheme: use the app theme,
-    // like the password dialog.
     final t = Theme.of(context).textTheme;
     final here = s.enabled && s.ssid == ssid;
     final rows = <(String, String?)>[
@@ -329,7 +325,10 @@ class WifiDetailsDialog extends StatelessWidget {
               Padding(
                 key: const Key('wifi.details.gone'),
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text('No longer connected to this network.',
+                child: Text(
+                    s.available
+                        ? 'No longer connected to this network.'
+                        : 'Connection details unavailable.',
                     style: t.bodyLarge),
               ),
             for (final (label, value) in rows)

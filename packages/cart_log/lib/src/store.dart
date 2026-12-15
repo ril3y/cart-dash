@@ -64,6 +64,13 @@ abstract interface class LogStore {
       HistoryBatch batch, DateTime now);
   bool reconcileHistory(HistoryScope scope);
 
+  /// [scope]'s device clock checks, oldest first.
+  List<DeviceClockCheck> clockChecks(HistoryScope scope);
+
+  /// Keeps [check] (unless it repeats the newest one, [clockCheckIsNew])
+  /// and re-plans [scope]'s records with it. True when anything changed.
+  bool addClockCheck(HistoryScope scope, DeviceClockCheck check);
+
   /// Row counts (diagnostics).
   ({int samples, int sessions, int signals}) counts();
 
@@ -239,7 +246,8 @@ class MemoryLogStore implements LogStore {
           startVolts: c.startVolts,
           endVolts: c.endVolts,
           reason: c.reason,
-          raw: raw);
+          raw: raw,
+          era: c.era);
       additions.add(StoredCharge(
           scope: scope,
           charge: charge,
@@ -261,6 +269,22 @@ class MemoryLogStore implements LogStore {
     }
     _cursors[scope] = batch.nextCursor;
     _ignored[scope] = historyIgnored(scope) + batch.ignored;
+    return true;
+  }
+
+  final _checks = <HistoryScope, List<DeviceClockCheck>>{};
+
+  @override
+  List<DeviceClockCheck> clockChecks(HistoryScope scope) =>
+      List.unmodifiable(_checks[scope] ?? const []);
+
+  @override
+  bool addClockCheck(HistoryScope scope, DeviceClockCheck check) {
+    final list = _checks.putIfAbsent(scope, () => []);
+    if (!clockCheckIsNew(list.lastOrNull, check)) return false;
+    list.add(check);
+    if (list.length > kMaxClockChecks) list.removeAt(0);
+    reconcileHistory(scope);
     return true;
   }
 

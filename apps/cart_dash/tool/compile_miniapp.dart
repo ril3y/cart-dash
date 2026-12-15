@@ -33,7 +33,8 @@ void main(List<String> args) {
   }
 
   try {
-    final library = parseLibraryFile(src.readAsStringSync(), sourceIdentifier: srcPath);
+    final library =
+        parseLibraryFile(src.readAsStringSync(), sourceIdentifier: srcPath);
     File(outPath).writeAsBytesSync(encodeLibraryBlob(library));
     stdout.writeln('compile_miniapp: wrote $outPath');
   } on Object catch (e) {

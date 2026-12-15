@@ -1,6 +1,9 @@
 # Hardware profiles: from hardcoded hardware to three data layers
 
-**Status:** DESIGN, 2026-10-26. Analysis and migration plan only; no code has changed. Builds on
+> **Status: partly built.** Last checked against code: 2026-12-14, `feature/live-data` at `b3c5d7c`.
+> Slices 0, 1 and 10 are built (slice 0: the `controller` and `inputs` blocks of the cart profile); the rest is still design. Row 49 (the wrong ILL comment) has been fixed since. The file:line citations below are pinned to `82c56a9` and may have moved. What is left is tracked in `docs/still-to-do.md`.
+
+**Original status:** DESIGN, 2026-10-26. Analysis and migration plan only; no code has changed. Builds on
 `docs/specs/head-unit-abstraction.md` (the HeadUnit class and its detection; read its "Owner
 decisions (2026-10-26)" section first), `docs/head-units/k706.md`, `docs/carts/owner-cart.md` and
 `docs/controller/input-mapping-2026-10-26.md`. File:line citations are against `feature/live-data`

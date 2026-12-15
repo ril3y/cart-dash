@@ -1,8 +1,10 @@
 name: excar_protocol
 description: >-
-  Read-only FreeMASTER (legacy serial v3) framing for EXCAR/Bintelli motor
-  controllers: 0x2B framing and stuffing, checksum, a single read-opcode
-  whitelist, request builders and a reply state machine. Pure Dart.
+  FreeMASTER (legacy serial v3) framing for EXCAR/Bintelli motor
+  controllers: 0x2B framing and stuffing, checksum, the read-opcode
+  whitelist, request builders and a reply state machine, plus the encoder
+  and frame check for the one tuning write (WRITEMEM_EX to the parameters in
+  kTuningTargets only). Pure Dart.
 version: 0.1.0
 publish_to: none
 

@@ -189,7 +189,8 @@ class ExcarInfo {
   final ReadMode readMode;
 }
 
-/// Read-only FreeMASTER client for the EXCAR controller.
+/// FreeMASTER client for the EXCAR controller: reads, plus the one reviewed
+/// tuning write ([TuningWriteLink]) in a writes build (docs/safety.md).
 ///
 /// Port of `bintelli-excar/python/excar/controller.py` + `session.py`:
 /// - read mode: known firmware goes straight to READMEM_EX; an unknown one
@@ -346,7 +347,7 @@ class ExcarController {
 
   // ------------------------------------------------- the one write ------
 
-  /// Sends one tuning write ([encodeTuningWrite]: four TFW-P0301 parameters,
+  /// Sends one tuning write ([encodeTuningWrite]: the TFW-P0301 parameters in `kTuningTargets`,
   /// RAM only) and returns the controller's reply (status only; check
   /// [ExcarResponse.ok], INVCMD means nothing was written).
   ///

@@ -7,8 +7,9 @@ void main() {
     expect(identical(ThemePack.classic.day, CartPalette.day), isTrue);
     expect(identical(ThemePack.classic.night, CartPalette.night), isTrue);
     expect(ThemePack.classic.scene, StageScene.grid);
-    expect(ThemePack.byId('island'), ThemePack.island);
-    expect(ThemePack.byId('gone'), ThemePack.classic);
+    final themes = ThemeRegistry();
+    expect(themes.byId('island'), ThemePack.island);
+    expect(themes.byId('gone'), ThemePack.classic);
   });
 
   test('Island keeps the accent clear of the charge green', () {

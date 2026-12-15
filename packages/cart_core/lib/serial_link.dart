@@ -25,4 +25,5 @@ export 'package:excar_driver/excar_driver.dart'
 export 'package:excar_protocol/tuning_write.dart'
     show TuningWriteFrame, assertTuningWriteFrame, TuningWriteRefused;
 
-export 'src/cart_core.dart' show SerialConnector, SerialLinkAbsentException;
+export 'src/cart_core.dart'
+    show SerialConnector, SerialLinkAbsentException, SerialLinkSetupFailed;

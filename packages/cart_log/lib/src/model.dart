@@ -75,6 +75,7 @@ class SessionRecord {
     this.source,
     this.outcomeAt,
     this.endSoc,
+    this.clockConfirmed,
   });
 
   /// Store row id; null until inserted.
@@ -111,6 +112,13 @@ class SessionRecord {
   final DateTime? outcomeAt;
   final double? endSoc;
 
+  /// The dash's own clock was confirmed right (against its hardware clock)
+  /// every time this session's times were written: true only then. False
+  /// once any write was unconfirmed; null when not tracked (older rows,
+  /// stores without a clock check). Device history is matched only to
+  /// confirmed sessions.
+  final bool? clockConfirmed;
+
   bool get isOpen => endedAt == null;
 
   /// Start to end (or to last seen while open).
@@ -126,6 +134,7 @@ class SessionRecord {
     double? startSoc,
     DateTime? outcomeAt,
     double? endSoc,
+    bool? clockConfirmed,
     bool reopen = false,
   }) =>
       SessionRecord(
@@ -141,6 +150,7 @@ class SessionRecord {
         source: source,
         outcomeAt: reopen ? null : (outcomeAt ?? this.outcomeAt),
         endSoc: reopen ? null : (endSoc ?? this.endSoc),
+        clockConfirmed: clockConfirmed ?? this.clockConfirmed,
       );
 
   @override

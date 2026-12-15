@@ -5,8 +5,10 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/tides_app.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/shell/driving_hud.dart';
 import 'package:cart_dash/src/tides/tide_model.dart';
 import 'package:cart_dash/src/tides/tide_service.dart';
 import 'package:cart_dash/src/tides/tide_store.dart';
@@ -64,9 +66,14 @@ Map<String, Object?> values({bool night = false, bool fix = true}) => {
     };
 
 Future<void> openTides(WidgetTester tester,
-    {bool night = false, bool fix = true, bool reduce = false}) async {
+    {bool night = false,
+    bool fix = true,
+    bool reduce = false,
+    InfoSide side = InfoSide.left}) async {
   final c = controllerFor(FakeBackend(values: values(night: night, fix: fix)),
-      app: 'builtin.tides', theme: night ? ThemeChoice.auto : ThemeChoice.day);
+      app: 'builtin.tides',
+      settings: DashSettings.memory(
+          theme: night ? ThemeChoice.auto : ThemeChoice.day, infoSide: side));
   await pumpDash(tester, c);
   await tester.pump(const Duration(milliseconds: 300));
   _open = c;
@@ -335,6 +342,28 @@ void main() {
           matchesGoldenFile('goldens/tides_nofix_day.png'));
     });
 
+    for (final side in InfoSide.values) {
+      tidesTest('the chooser clears the HUD (${side.name})', (tester) async {
+        installTides(
+            table: sampleTable(),
+            stations: sampleStations(),
+            prefs: TidePrefs(lastLat: kHarbor.lat, lastLon: kHarbor.lon));
+        await openTides(tester, side: side);
+        await tester.tap(find.byKey(const Key('tides.station')));
+        await tester.pump();
+        await tester.pump(); // HudAvoid measures after the first frame.
+        expect(find.byType(DrivingHud), findsOneWidget);
+        expect(find.text('Nearest station'), findsOneWidget);
+        expect(
+            find.descendant(
+                of: find.byKey(const Key('tides.chooser')),
+                matching: find.byIcon(Icons.check_rounded)),
+            findsOneWidget);
+        expect(
+            behindHud(tester, find.byKey(const Key('tides.chooser'))), isEmpty);
+      });
+    }
+
     tidesTest('tides chooser (day)', (tester) async {
       installTides(
           table: sampleTable(),
@@ -343,6 +372,7 @@ void main() {
       await openTides(tester);
       await tester.tap(find.byKey(const Key('tides.station')));
       await tester.pump();
+      await tester.pump(); // HudAvoid measures after the first frame.
       await expectLater(find.byType(MaterialApp),
           matchesGoldenFile('goldens/tides_chooser_day.png'));
     });

@@ -21,6 +21,7 @@ import 'package:cart_dash/src/messages/message_settings.dart';
 import 'package:cart_dash/src/messages/message_speech.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
+import 'package:cart_dash/src/shell/driving_hud.dart';
 import 'package:cart_dash/src/time/clock_check.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:cart_dash/src/weather/weather_service.dart';
@@ -29,6 +30,7 @@ import 'package:cart_dash/src/wifi/wifi_source.dart';
 import 'package:cart_log/cart_log.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:location_source/location_source.dart';
 import 'package:media_source/media_source.dart';
@@ -93,7 +95,7 @@ class FakeBackend implements DashBackend {
   int historyReads = 0;
 
   void put(Map<String, Object?> values,
-      {Set<String> stale = const {}, DateTime? at}) {
+      {Set<String> stale = const {}, DateTime? at, bool updatePack = true}) {
     for (final e in values.entries) {
       if (e.key == Keys.bodyLights) _lights = e.value == true;
       _w.publish(Signal(
@@ -106,7 +108,7 @@ class FakeBackend implements DashBackend {
         source: 'test',
       ));
     }
-    _pack.update(at ?? kNow);
+    if (updatePack) _pack.update(at ?? kNow);
   }
 
   @override
@@ -313,7 +315,7 @@ FaultHistoryView sampleHistory() => FaultHistoryView(
       ],
     );
 
-BatteryHealthView sampleHealth() => BatteryHealthView(
+BatteryHealthView sampleHealth({int? observedCount}) => BatteryHealthView(
       grade: 'C',
       gradeLabel: BatteryHealthView.labelFor('C'),
       findings: const [
@@ -343,6 +345,7 @@ BatteryHealthView sampleHealth() => BatteryHealthView(
               postCharge: i == 15),
       ],
       totalCharges: 30,
+      observedLifetimeCharges: observedCount,
       source: 'charger.sim (demo history)',
       at: kNow,
     );
@@ -437,6 +440,7 @@ DashController controllerFor(
   MediaSource? media,
   AlbumArtService? albumArt,
   SessionLog? sessionLog,
+  BackendFactory? backendFactory,
   SoundSync? sound,
   WeatherService? weather,
   ClockCheck? clockCheck,
@@ -467,6 +471,7 @@ DashController controllerFor(
       phoneBluetooth: phoneBluetooth,
       offlineMaps: offlineMaps,
       sessionLog: sessionLog,
+      backendFactory: backendFactory,
       sound: sound,
       weather: weather,
       clockCheck: clockCheck,
@@ -1012,6 +1017,9 @@ class FakeMeshPort implements MeshMessagePort {
   }
 
   @override
+  Future<void> markHeard(int id) async => store.markMessageRead(id);
+
+  @override
   Future<void> markRead(String conv, DateTime through) async {
     reads.add(conv);
     store.setLastRead(conv, through);
@@ -1221,4 +1229,37 @@ class GoldenTuningIo implements TuningIo {
         deadband: calibration.deadband, max: calibration.max, offset: raw);
     return const TuningWriteOutcome(TuningWriteResult.ok);
   }
+}
+
+/// Words and icons under [within] whose glyphs meet the driving HUD's
+/// rect: each as "text at rect". Empty when nothing hides behind it (or
+/// there is no HUD).
+List<String> behindHud(WidgetTester tester, Finder within) {
+  final huds = find.byType(DrivingHud);
+  if (huds.evaluate().isEmpty) return const [];
+  final hud = tester.getRect(huds);
+  final out = <String>[];
+  for (final e in find
+      .descendant(
+          of: within,
+          matching: find.byWidgetPredicate((w) =>
+              (w is RichText && w.text.toPlainText().trim().isNotEmpty) ||
+              w is Icon))
+      .evaluate()) {
+    final box = e.renderObject;
+    if (box is! RenderBox || !box.hasSize || !box.attached) continue;
+    var local = Offset.zero & box.size;
+    if (box is RenderParagraph) {
+      final boxes = box.getBoxesForSelection(TextSelection(
+          baseOffset: 0, extentOffset: box.text.toPlainText().length));
+      if (boxes.isEmpty) continue;
+      local =
+          boxes.map((b) => b.toRect()).reduce((a, b) => a.expandToInclude(b));
+    }
+    final r = MatrixUtils.transformRect(box.getTransformTo(null), local);
+    if (r.isEmpty || !r.overlaps(hud)) continue;
+    final w = e.widget;
+    out.add('${w is RichText ? w.text.toPlainText() : w} at $r');
+  }
+  return out;
 }

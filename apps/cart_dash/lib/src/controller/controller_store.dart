@@ -66,6 +66,8 @@ class ControllerStore extends ChangeNotifier {
   ControllerReadout? _lastRead;
   bool _lastReadFull = true;
   int _fastCount = 0;
+  int _linkGeneration = 0;
+  bool _liveCurrent = false;
   Object? _settingsError, _liveError;
   bool _readingSettings = false, _readingLive = false;
   DashBackend? _backend;
@@ -104,6 +106,8 @@ class ControllerStore extends ChangeNotifier {
   bool get lastReadFull => _lastReadFull;
   Object? get settingsError => _settingsError;
   Object? get liveError => _liveError;
+  bool get liveConnected => _lastLink == 'connected';
+  bool get liveCurrent => _liveCurrent;
   bool get readingSettings => _readingSettings;
   ControllerInfoView? get info => _backend?.controllerInfo;
 
@@ -136,6 +140,8 @@ class ControllerStore extends ChangeNotifier {
     _backend = backend;
     _bus = bus;
     _simulated = backend.config.excar == SourceMode.sim;
+    _linkGeneration++;
+    _readingLive = _liveCurrent = false;
     _lastLink = null;
     _live = null;
     _lastRead = null;
@@ -162,11 +168,16 @@ class ControllerStore extends ChangeNotifier {
 
   void _onBus() {
     final link = _bus?.text(Keys.ctrlLink);
-    if (link == 'connected' && _lastLink != 'connected') {
+    if (_lastLink == link) return;
+    _lastLink = link;
+    _linkGeneration++;
+    _liveCurrent = false;
+    if (liveConnected) {
+      _liveError = null;
       unawaited(readSettings());
       if (_watchers > 0) unawaited(_pollLive());
     }
-    _lastLink = link;
+    _notify();
   }
 
   Future<void> readSettings() async {
@@ -248,12 +259,14 @@ class ControllerStore extends ChangeNotifier {
     final sw = Stopwatch()..start();
     // Fast mode: the dense groups only, except every [fullEvery]th poll
     // (and whenever there is no full readout to merge into yet).
+    final generation = _linkGeneration;
     final fast = _fastWatchers > 0;
     final n = fast ? _fastCount++ : 0;
-    final partial = fast && _live != null && n % fullEvery != 0;
+    final partial = fast && _liveCurrent && _live != null && n % fullEvery != 0;
     try {
       final l = await b.readControllerLive(groups: partial ? fastGroups : null);
-      if (!identical(b, _backend)) return;
+      if (!identical(b, _backend) || _linkGeneration != generation) return;
+      _liveCurrent = true;
       _lastRead = l;
       _lastReadFull = !partial;
       _live = partial ? _merge(_live!, l) : l;
@@ -262,7 +275,10 @@ class ControllerStore extends ChangeNotifier {
       _rateFrom ??= DateTime.now();
       _recordReadTime(sw.elapsed, l.values.length, partial: partial);
     } on Object catch (e) {
-      if (identical(b, _backend)) _liveError = e;
+      if (identical(b, _backend) && _linkGeneration == generation) {
+        _liveCurrent = false;
+        _liveError = e;
+      }
     } finally {
       if (identical(b, _backend)) _readingLive = false;
       _notify();

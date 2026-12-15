@@ -1,8 +1,10 @@
 import 'dart:async';
-import 'dart:typed_data';
 
-import 'package:cart_core/serial_link.dart' show ForbiddenFrameException;
+import 'package:cart_core/serial_link.dart'
+    show ForbiddenFrameException, SerialLinkSetupFailed;
 import 'package:cart_dash/src/controller/usb_serial_link.dart';
+import 'package:cart_usb/cart_usb.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A fake FTDI port: feed RX with [rx], collect writes in [written]. No
@@ -125,6 +127,33 @@ void main() {
           link.write(getInfo), throwsA(isA<UsbSerialException>()));
     });
 
+    test(
+        'review 2026-12-14 (Codex probe): a failed port close is reported, '
+        'and the next close asks again', () async {
+      var held = true;
+      var closes = 0;
+      final rx = StreamController<Uint8List>();
+      addTearDown(rx.close);
+      final link = UsbSerialLink.raw(
+          inputStream: rx.stream,
+          writeBytes: (_) async {},
+          closePort: () async {
+            closes++;
+            if (held) throw StateError('still held');
+          });
+      // Two callers at once share one attempt, and both hear it failed.
+      final a = link.close(), b = link.close();
+      await expectLater(a, throwsA(isA<UsbSerialException>()));
+      await expectLater(b, throwsA(isA<UsbSerialException>()));
+      expect(closes, 1);
+      expect(link.isClosed, isTrue, reason: 'no more writes either way');
+      held = false;
+      await link.close();
+      expect(closes, 2);
+      await link.close();
+      expect(closes, 2, reason: 'released: nothing more to ask');
+    });
+
     test('a write that never completes: times out, closes the port', () async {
       // The cable (or a hung USB device) stops taking data: the write is
       // bounded, the link closes, and cart_core reconnects.
@@ -149,7 +178,9 @@ void main() {
               'controller cable stopped taking data')));
       expect(sw.elapsed, lessThan(const Duration(seconds: 1)));
       expect(link.isClosed, isTrue);
-      await link.close();
+      // Its close never answered: bounded, and reported (review
+      // 2026-12-14), so the owner keeps it rather than opening another.
+      await expectLater(link.close(), throwsA(isA<UsbSerialException>()));
       expect(closed, isTrue);
       expect(sw.elapsed, lessThan(const Duration(seconds: 1)));
       await expectLater(
@@ -177,5 +208,86 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(link.isClosed, isTrue);
     });
+  });
+
+  test(
+      'review 2026-12-14 (Codex probe): line setup and close both fail: the '
+      'port is handed over, and connect does not open the cable again',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const ch = MethodChannel('test/usb-connect');
+    final methods = <String>[];
+    var held = true;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ch, (c) async {
+      methods.add(c.method);
+      return switch (c.method) {
+        'devices' => [
+            {'id': 1, 'vid': kFtdiVendorId, 'pid': kFtdiProductId},
+          ],
+        'open' => 7,
+        'lineCoding' => throw PlatformException(code: 'io'),
+        'close' when held => throw PlatformException(code: 'busy'),
+        _ => null,
+      };
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ch, null));
+    final usb =
+        CartUsb(channel: ch, events: const EventChannel('test/usb-connect/e'));
+    SerialLinkSetupFailed? failed;
+    try {
+      await UsbSerialLink.connect(usb: usb);
+    } on SerialLinkSetupFailed catch (e) {
+      failed = e;
+    }
+    expect(failed, isNotNull, reason: 'the unreleased port is handed over');
+    // A second connect: the device is still held, so no second open.
+    await expectLater(
+        UsbSerialLink.connect(usb: usb), throwsA(isA<UsbSerialException>()));
+    expect(methods.where((m) => m == 'open'), hasLength(1));
+    // The owner's retry releases it.
+    held = false;
+    await failed!.held.close();
+    expect(methods.where((m) => m == 'close').length, greaterThan(1));
+  });
+
+  test(
+      'review 2026-12-14 (Codex round 4): after a timed-out open, the '
+      'release check fails until the late port is released', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const ch = MethodChannel('test/usb-late');
+    final late = Completer<Object?>();
+    var held = true;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ch, (c) async {
+      return switch (c.method) {
+        'devices' => [
+            {'id': 3, 'vid': kFtdiVendorId, 'pid': kFtdiProductId},
+          ],
+        'open' => late.future,
+        'close' when held => throw PlatformException(code: 'busy'),
+        _ => null,
+      };
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ch, null));
+    final usb = CartUsb(
+        channel: ch,
+        events: const EventChannel('test/usb-late/e'),
+        timeouts: const UsbTimeouts(open: Duration(milliseconds: 50)));
+    await expectLater(
+        UsbSerialLink.connect(usb: usb), throwsA(isA<UsbSerialException>()));
+    // Stop now: the open is still unanswered.
+    await expectLater(releaseUsbSerial(), throwsA(isA<UsbIoError>()));
+    late.complete(7);
+    await pumpEventQueue();
+    await expectLater(releaseUsbSerial(), throwsA(isA<UsbIoError>()),
+        reason: 'the late port did not release');
+    held = false;
+    await releaseUsbSerial();
+    expect(usb.holds(3), isFalse);
   });
 }

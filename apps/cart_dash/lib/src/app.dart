@@ -52,7 +52,7 @@ class DashApp extends StatelessWidget {
                 };
                 final pack = controller.settings.themePack;
                 final palette = pack.palette(night: night);
-                const shell = ShellScaffold();
+
                 return MaterialApp(
                   title: 'Cart Dash',
                   debugShowCheckedModeBanner: false,
@@ -61,21 +61,41 @@ class DashApp extends StatelessWidget {
                   // route: a dialog (on the root navigator) is then under
                   // the idle timer's touch listener and the saver's shield
                   // like everything else, and sees the dash's theme.
-                  builder: (context, navigator) => BusScope(
-                    model: controller.bus,
-                    child: CartTheme(
-                        palette: palette,
-                        pack: pack,
-                        // Material: the saver's text (above the
-                        // navigator now) needs a text baseline.
-                        child: Material(
-                            type: MaterialType.transparency,
-                            child: DimLayer(child: navigator!))),
-                  ),
-                  home: Material(
-                    type: MaterialType.transparency,
-                    child: frame ? const HeadUnitFrame(child: shell) : shell,
-                  ),
+                  builder: (context, navigator) {
+                    final screen = BusScope(
+                      model: controller.bus,
+                      child: CartTheme(
+                          palette: palette,
+                          pack: pack,
+                          // Material: the saver's text (above the
+                          // navigator now) needs a text baseline.
+                          child: Material(
+                              type: MaterialType.transparency,
+                              child: Stack(fit: StackFit.expand, children: [
+                                // Retain the Navigator and its routes even when a stopped
+                                // source makes all underlying controls unavailable.
+                                Offstage(
+                                  offstage: controller.sourcesDisconnected,
+                                  child: ExcludeFocus(
+                                    excluding: controller.sourcesDisconnected ||
+                                        controller.switchingSources,
+                                    child: TickerMode(
+                                      enabled: !controller.sourcesDisconnected,
+                                      child: AbsorbPointer(
+                                        absorbing: controller.switchingSources,
+                                        child: DimLayer(child: navigator!),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (controller.sourcesDisconnected)
+                                  _DisconnectedSources(controller),
+                              ]))),
+                    );
+                    return frame ? HeadUnitFrame(child: screen) : screen;
+                  },
+                  home: const Material(
+                      type: MaterialType.transparency, child: ShellScaffold()),
                 );
               },
             ),
@@ -84,6 +104,36 @@ class DashApp extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DisconnectedSources extends StatelessWidget {
+  const _DisconnectedSources(this.controller);
+  final DashController controller;
+
+  @override
+  Widget build(BuildContext context) => Center(
+          child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Data sources disconnected'),
+          if (controller.sourceError != null) Text(controller.sourceError!),
+          if (controller.sourceRestartRequired)
+            const Text('Restart Cart Dash to reconnect the data sources.')
+          else ...[
+            FilledButton(
+              onPressed:
+                  controller.switchingSources ? null : controller.retrySources,
+              child: const Text('Retry source switch'),
+            ),
+            TextButton(
+              onPressed: controller.switchingSources
+                  ? null
+                  : controller.usePreviousSources,
+              child: const Text('Use previous sources'),
+            ),
+          ],
+        ],
+      ));
 }
 
 /// Re-checks the fixed day/night schedule once a minute, and calls

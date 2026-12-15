@@ -18,14 +18,19 @@ const ferry = '3E11A0C27D6B5F02';
 class FakeSpeech implements MessageSpeech {
   FakeSpeech({bool available = true}) : _available = ValueNotifier(available);
   final ValueNotifier<bool> _available;
-  final spoken = <List<String>>[];
+  final spoken = <String>[];
+  Future<bool> Function(String)? playback;
   int chimes = 0;
   @override
   ValueListenable<bool> get available => _available;
   @override
   Future<void> load() async {}
   @override
-  Future<void> speak(List<String> lines) async => spoken.add(lines);
+  Future<bool> speak(String line) async {
+    spoken.add(line);
+    return await playback?.call(line) ?? true;
+  }
+
   @override
   Future<void> stop() async {}
   @override

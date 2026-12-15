@@ -358,6 +358,52 @@ void main() {
           ['b.one@0:0,0:2x1', 'a.two@0:0,1:1x1', 'a.three@0:0,2:2x1']);
     });
 
+    test(
+        'review 2026-12-14 (Codex probe) a malformed sibling preserves '
+        'valid custom placements and seen ids', () async {
+      for (final key in [HomeLayout.key, HomeLayout.legacyKey]) {
+        await prefs.remove(HomeLayout.key);
+        await prefs.setString(
+            key,
+            jsonEncode({
+              'placements': [
+                null,
+                {'widget': 'a.two', 'row': 2, 'size': 'small'},
+                {'widget': 32},
+                {'widget': 'gone.custom', 'col': 1},
+              ],
+              'seen': [4, 'a.two'],
+            }));
+        final layout =
+            await HomeLayout.load(prefs, AppRegistry.memory(apps()), defaults);
+        expect(
+            layout.placements.map((p) => p.widgetId), ['a.two', 'gone.custom']);
+        expect(layout.isNew('a.two'), isFalse);
+        expect(layout.isNew('a.one'), isTrue);
+        layout.dispose();
+      }
+    });
+
+    test(
+        'review 2026-12-14 (Codex probe) unreadable top-level data '
+        'survives loading and opening the picker', () async {
+      for (final raw in ['{', '{"placements":7}', '[null]']) {
+        await prefs.setString(HomeLayout.key, raw);
+        final registry = AppRegistry.memory(apps());
+        final layout = await HomeLayout.load(prefs, registry, defaults);
+        expect(ids(layout), ['a.one', 'b.one']);
+        layout.markSeen();
+        await Future<void>.delayed(Duration.zero);
+        expect(await prefs.getString(HomeLayout.key), raw);
+        layout.add('a.two');
+        await Future<void>.delayed(Duration.zero);
+        final again = await HomeLayout.load(prefs, registry, defaults);
+        expect(ids(again), contains('a.two'));
+        again.dispose();
+        layout.dispose();
+      }
+    });
+
     test('unreadable storage falls back to the defaults', () async {
       await prefs.setString(HomeLayout.key, '{"placements": 7');
       final l =

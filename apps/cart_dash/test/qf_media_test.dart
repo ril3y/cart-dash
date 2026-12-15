@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:cart_dash/src/bluetooth/phone_bluetooth.dart';
 import 'package:cart_dash/src/head_unit/units/qf/qf_media.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_source/media_source.dart';
 
@@ -88,6 +89,24 @@ void main() {
 
     await f.props(playState: 2, positionMs: 94000, durationMs: 250941);
     expect(f.s.playing, isFalse, reason: 'the firmware says paused');
+    await f.dispose();
+  });
+
+  test(
+      'review 2026-12-14 (Codex probe) a track change and a stream with '
+      'unknown length clear the old timing', () async {
+    final f = _Fake();
+    await f.info('Song A', artist: 'Band');
+    await f.props(positionMs: 150000, durationMs: 180000);
+    await f.info('Song A', artist: 'Band');
+    expect(f.s.position, const Duration(seconds: 150));
+    await f.info('Live radio', artist: 'Radio');
+    expect(f.s.track!.duration, Duration.zero);
+    expect(f.s.position, Duration.zero);
+    await f.props(positionMs: 2000, durationMs: 9000);
+    await f.props(positionMs: 3000, durationMs: 0);
+    expect(f.s.track!.duration, Duration.zero);
+    expect(f.s.position, Duration.zero);
     await f.dispose();
   });
 
@@ -215,6 +234,60 @@ void main() {
     expect(m.state.value.phones.single.name, 'ipizzle');
     m.dispose();
     await events.close();
+  });
+
+  test(
+      'review 2026-12-14 (Codex probe) a transport error or completion '
+      'clears the connected phone and track', () async {
+    final f = _Fake();
+    await f.props(playState: 1);
+    await f.info('Old Track');
+    f.events.addError(StateError('transport failure'));
+    await pumpEventQueue();
+    expect(f.s.source, isNull);
+    expect(f.s.track, isNull);
+    expect(f.s.playing, isFalse);
+    // An injected stream can recover without closing.
+    await f.info('New Track');
+    expect(f.s.track!.title, 'New Track');
+    await f.events.close();
+    expect(f.s.source, isNull);
+    expect(f.s.track, isNull);
+    f.source.dispose();
+  });
+
+  testWidgets(
+      'review 2026-12-14 (Codex probe) the platform media channel '
+      'reopens after failure and stops retrying on disposal', (tester) async {
+    const channel = MethodChannel('cartdash/qfbt/events');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var starts = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'listen') starts++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final m = QfMediaSource(send: (_) async {});
+    await tester.pump();
+    expect(starts, 1);
+    await messenger.handlePlatformMessage(
+        channel.name, channel.codec.encodeErrorEnvelope(code: 'lost'), (_) {});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    expect(starts, 2);
+    await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeSuccessEnvelope({'type': 'info', 'title': 'Back'}),
+        (_) {});
+    await tester.pump();
+    expect(m.state.value.track!.title, 'Back');
+    await messenger.handlePlatformMessage(channel.name, null, (_) {});
+    await tester.pump();
+    expect(m.state.value.track, isNull);
+    m.dispose();
+    await tester.pump(const Duration(seconds: 10));
+    expect(starts, 2);
   });
 
   test('a channel error does not break the source', () async {

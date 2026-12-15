@@ -22,7 +22,8 @@ void main() {
         sim: false,
         startedAt: start,
         startKnown: true,
-        lastSeenAt: end));
+        lastSeenAt: end,
+        clockConfirmed: true));
     store.closeWithOutcome(
         session.copyWith(endedAt: end, endReason: EndReasons.complete), end,
         endSoc: 93);
@@ -34,6 +35,7 @@ void main() {
     v2.execute('DROP TABLE history_cursors');
     v2.execute('DROP TABLE history_records');
     v2.execute('DROP TABLE history_gaps');
+    v2.execute('DROP TABLE history_clock_checks');
     v2.userVersion = 2;
     v2.dispose();
 
@@ -59,6 +61,14 @@ void main() {
         coverage: HistoryCoverage.contiguous,
         nextCursor: '5',
         ignored: 2);
+    // A local (device) time and a UTC (real) one, both kept as they are.
+    final check = DeviceClockCheck(
+        deviceAt: end.toLocal(),
+        realAt: end,
+        uncertainty: const Duration(seconds: 90),
+        basis: 'elapsed');
+    expect(store.addClockCheck(source, check), isTrue);
+    expect(store.addClockCheck(source, check), isFalse, reason: 'a repeat');
     expect(store.applyHistoryBatch(source, null, batch, readAt), isTrue);
     const next = HistoryBatch(
         records: [],
@@ -72,6 +82,13 @@ void main() {
     addTearDown(store.close);
     expect(store.applyHistoryBatch(source, null, batch, readAt), isFalse);
     expect(store.historyCursor(source), 'epoch-2');
+    final kept = store.clockChecks(source).single;
+    expect(kept.deviceAt, check.deviceAt);
+    expect(kept.deviceAt.isUtc, isFalse);
+    expect(kept.realAt, end);
+    expect(kept.realAt.isUtc, isTrue);
+    expect(kept.uncertainty, check.uncertainty);
+    expect(kept.basis, 'elapsed');
     expect(store.historyIgnored(source), 6);
     final gap = store.historyGaps().single;
     expect(gap.afterCursor, '5');
@@ -81,6 +98,7 @@ void main() {
     expect(row.importedAt, readAt);
     expect(row.scope, source);
     expect(row.sessionId, session.id);
+    expect(store.session(session.id!)?.clockConfirmed, isTrue);
     expect(row.disposition, HistoryDisposition.linked);
     expect(row.coverage, HistoryCoverage.contiguous);
     final r = row.charge;
@@ -152,5 +170,44 @@ void main() {
     expect(store.historyRecords(), hasLength(2));
     expect(store.historyGaps(), hasLength(1));
     expect(store.historyIgnored(source), 1);
+  });
+
+  test('v3 upgrade voids verdicts made without clock evidence', () {
+    final dir = Directory.systemTemp.createTempSync('cart_log_v3');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/log.sqlite';
+    var store = SqliteLogStore.open(path);
+    final record = PastCharge(
+        device: source.device,
+        recordId: 'cycle-9',
+        outcome: 'complete',
+        endedAt: end,
+        time: HistoryTime.device,
+        duration: const Duration(minutes: 20));
+    store.applyHistoryBatch(
+        source,
+        null,
+        HistoryBatch(
+            records: [record],
+            coverage: HistoryCoverage.contiguous,
+            nextCursor: '9'),
+        readAt);
+    store.close();
+    // As v3 left it: a "missed" verdict, no clock evidence tables.
+    final v3 = sqlite3.open(path);
+    v3.execute("UPDATE history_records SET disposition = 'missed'");
+    v3.execute('DROP TABLE history_clock_checks');
+    v3.userVersion = 3;
+    v3.dispose();
+
+    store = SqliteLogStore.open(path);
+    addTearDown(store.close);
+    // Immediately, offline: nothing claims a verdict without evidence.
+    final row = store.historyRecords().single;
+    expect(row.disposition, HistoryDisposition.unresolved);
+    expect(row.sessionId, isNull);
+    expect(row.charge.recordId, 'cycle-9');
+    expect(store.historyCursor(source), '9');
+    expect(store.clockChecks(source), isEmpty);
   });
 }
