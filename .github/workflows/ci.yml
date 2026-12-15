@@ -1,0 +1,259 @@
+# Cart Dash CI: the quality gate on every push and pull request, a test APK
+# for every push, and a signed GitHub Release for every version tag (v0.2.0).
+# What it does and why: docs/ci.md.
+#
+# The release key lives only in the `release` environment, which only `v*`
+# tags may use. The job that holds it checks out no code and runs no build
+# scripts: it signs the APK the build job made.
+
+name: CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  # The Flutter the repo is developed and its goldens recorded with.
+  FLUTTER_VERSION: "3.47.7"
+  JAVA_VERSION: "21"
+  # The charger-kit commit every job builds against (cart-dash uses it by
+  # relative path). Raise it on purpose when charger-kit changes.
+  CHARGER_KIT_REF: 8c61bf4f711ad7ddf06e9e8c3335aaafd09722bb
+  # The Cart Dash release certificate (public; docs/ci.md).
+  RELEASE_CERT_SHA256: 8467642f276826da21eee779e1651d2511ce1b8f6bbc92ee934c9f56b7d2d5fc
+  PACKAGE: com.ril3y.cartdash.cart_dash
+
+jobs:
+  check:
+    name: Check (format, analyze, tests)
+    # A pull request from a fork gets no secrets, so it can't read
+    # charger-kit; only same-repository changes run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: cart-dash
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ril3y/charger-kit
+          ref: ${{ env.CHARGER_KIT_REF }}
+          ssh-key: ${{ secrets.CHARGER_KIT_DEPLOY_KEY }}
+          persist-credentials: false
+          path: charger-kit
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Quality gate
+        working-directory: cart-dash
+        # Goldens are recorded on macOS; on Linux they render and their
+        # reference images are checked, but pixels are not compared
+        # (test/flutter_test_config.dart). The goldens job compares them.
+        env:
+          CARTDASH_GOLDENS: render-only
+        run: tools/check.sh
+
+  goldens:
+    name: Goldens (macOS, pixel-compared)
+    # macOS minutes cost ten times Linux minutes on a private repo, so only
+    # for releases and on demand.
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: cart-dash
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ril3y/charger-kit
+          ref: ${{ env.CHARGER_KIT_REF }}
+          ssh-key: ${{ secrets.CHARGER_KIT_DEPLOY_KEY }}
+          persist-credentials: false
+          path: charger-kit
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Golden tests
+        working-directory: cart-dash
+        run: tools/check.sh cart_ui cart_dash
+
+  apk:
+    name: Build APK
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: cart-dash
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ril3y/charger-kit
+          ref: ${{ env.CHARGER_KIT_REF }}
+          ssh-key: ${{ secrets.CHARGER_KIT_DEPLOY_KEY }}
+          persist-credentials: false
+          path: charger-kit
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Version
+        id: version
+        working-directory: cart-dash/apps/cart_dash
+        run: |
+          version="$(sed -n 's/^version: *//p' pubspec.yaml)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error::pubspec version is not x.y.z+n"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The default build: no --dart-define, so controller writes and the
+      # probe test stay compiled out (docs/safety.md). No release key here:
+      # it is signed with the runner's throwaway debug key.
+      - name: Build
+        working-directory: cart-dash/apps/cart_dash
+        run: flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
+      - name: Name the APK
+        id: apk
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          file="cart-dash-${VERSION%%+*}-${GITHUB_SHA::7}-test.apk"
+          mkdir -p out
+          cp cart-dash/apps/cart_dash/build/app/outputs/flutter-apk/app-release.apk "out/$file"
+          (cd out && sha256sum "$file" > "$file.sha256")
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-apk
+          path: out/
+          retention-days: 30
+
+  sign:
+    name: Sign the release APK
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [check, goldens, apk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The release key's secrets exist only here; only v* tags may use it.
+    environment: release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-apk
+          path: in
+      - name: Check the tag and the APK
+        env:
+          VERSION: ${{ needs.apk.outputs.version }}
+        run: |
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          echo "BUILD_TOOLS=$tools" >> "$GITHUB_ENV"
+          shopt -s nullglob
+          apks=(in/*-test.apk)
+          if (( ${#apks[@]} != 1 )); then
+            echo "::error::expected exactly one test APK, found ${#apks[@]}"
+            exit 1
+          fi
+          echo "IN_APK=${apks[0]}" >> "$GITHUB_ENV"
+          name="${VERSION%%+*}" code="${VERSION##*+}"
+          if [[ "${GITHUB_REF_NAME#v}" != "$name" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the app version $name"
+            exit 1
+          fi
+          badging="$("$tools/aapt2" dump badging "${apks[0]}" | head -1)"
+          expected="package: name='$PACKAGE' versionCode='$code' versionName='$name'"
+          if [[ "$badging" != "$expected"* ]]; then
+            echo "::error::the APK is not $expected"
+            exit 1
+          fi
+      - name: Sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CARTDASH_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CARTDASH_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CARTDASH_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CARTDASH_KEY_PASSWORD }}
+        run: |
+          umask 077
+          ks="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$ks"' EXIT
+          base64 -d <<<"$KEYSTORE_BASE64" > "$ks"
+          # A fresh folder holds only what this job signs and checks.
+          mkdir signed
+          name="$(basename "${IN_APK%-test.apk}").apk"
+          "$BUILD_TOOLS/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "signed/$name" "$IN_APK"
+          rm -f "signed/$name.idsig"
+          echo "OUT_NAME=$name" >> "$GITHUB_ENV"
+      - name: Check the signature
+        run: |
+          certs="$("$BUILD_TOOLS/apksigner" verify --print-certs "signed/$OUT_NAME")"
+          echo "$certs"
+          signers="$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' <<<"$certs")"
+          digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$certs")"
+          if [[ "$signers" != 1 || "$digest" != "$RELEASE_CERT_SHA256" ]]; then
+            echo "::error::the APK is not signed by exactly the Cart Dash release certificate"
+            exit 1
+          fi
+          (cd signed && sha256sum "$OUT_NAME" > "$OUT_NAME.sha256")
+          ls signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-apk
+          path: |
+            signed/*.apk
+            signed/*.apk.sha256
+          retention-days: 90
+
+  release:
+    name: GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-apk
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          apks=(out/*.apk) sums=(out/*.apk.sha256)
+          if (( ${#apks[@]} != 1 || ${#sums[@]} != 1 )); then
+            echo "::error::expected one APK and one checksum"
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "${apks[0]}" "${sums[0]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Cart Dash $GITHUB_REF_NAME" \
+            --notes "Release APK for arm64 Android head units, signed with the Cart Dash release key. Default build: controller writes are compiled out (docs/safety.md). Install with adb install -r. A unit running a debug-signed build must move to the release key once first: docs/ci.md."

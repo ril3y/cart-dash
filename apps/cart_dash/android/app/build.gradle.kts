@@ -1,8 +1,39 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing inputs (see `signingConfigs` below). One source only:
+// the four CARTDASH_* environment variables if any of them is set (CI),
+// otherwise android/key.properties if it exists. A source must give all
+// four values, or the build stops (values are never printed). With
+// neither, the release build is signed with the debug key.
+data class ReleaseKey(val store: String, val storePassword: String, val alias: String, val keyPassword: String)
+
+val releaseKey: ReleaseKey? = run {
+    val envNames = listOf("CARTDASH_KEYSTORE", "CARTDASH_KEYSTORE_PASSWORD", "CARTDASH_KEY_ALIAS", "CARTDASH_KEY_PASSWORD")
+    val propNames = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    val fromEnv = envNames.map { System.getenv(it) }
+    val propsFile = rootProject.file("key.properties")
+    val (source, values, names) = when {
+        fromEnv.any { it != null } -> Triple("environment", fromEnv, envNames)
+        propsFile.exists() -> {
+            val p = Properties().apply { propsFile.inputStream().use { load(it) } }
+            Triple("key.properties", propNames.map { p.getProperty(it) }, propNames)
+        }
+        else -> return@run null
+    }
+    val missing = names.filterIndexed { i, _ -> values[i].isNullOrBlank() }
+    if (missing.isNotEmpty()) {
+        throw GradleException("Release signing from $source is incomplete; missing: ${missing.joinToString()}")
+    }
+    val store = file(values[0]!!)
+    if (!store.isFile) throw GradleException("Release signing from $source: keystore file not found")
+    ReleaseKey(store.path, values[1]!!, values[2]!!, values[3]!!)
 }
 
 android {
@@ -34,6 +65,12 @@ android {
         versionName = flutter.versionName
     }
 
+    // targetSdk 28 is deliberate (see defaultConfig), so release lint must not
+    // fail the build on it. Every other lint check still runs.
+    lint {
+        disable += "ExpiredTargetSdkVersion"
+    }
+
     // UsbReset (src/main/cpp): the USB port reset for the relay box.
     externalNativeBuild {
         cmake {
@@ -41,11 +78,25 @@ android {
         }
     }
 
+    // Release signing: the release key when configured ([releaseKey] above),
+    // otherwise this machine's debug key, as before. An APK can only update an
+    // installed app signed with the same key, so a unit moves from one key to
+    // the other once (docs/ci.md).
+    signingConfigs {
+        releaseKey?.let { k ->
+            create("release") {
+                storeFile = file(k.store)
+                storePassword = k.storePassword
+                keyAlias = k.alias
+                keyPassword = k.keyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 }
