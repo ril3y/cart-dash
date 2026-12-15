@@ -155,10 +155,8 @@ class _MapPaneState extends State<MapPane> {
   Widget build(BuildContext context) {
     final dash = context.dash;
     if (_offline) {
-      // A list and its own header: it keeps beside the HUD.
-      return HudAvoid(
-          child:
-              OfflineMapsView(onBack: () => setState(() => _offline = false)));
+      // Its header keeps beside the HUD; its body runs under it.
+      return OfflineMapsView(onBack: () => setState(() => _offline = false));
     }
     return ListenableBuilder(
         listenable: dash.offlineMaps, builder: (context, _) => _pane(context));

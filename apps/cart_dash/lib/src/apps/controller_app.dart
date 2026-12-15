@@ -55,8 +55,9 @@ class _ControllerPaneState extends State<ControllerPane> {
             back: true,
             onBack: _close),
         Expanded(
-          // The tools' own rows start under the header: beside the HUD.
+          // The tools' own rows: under the HUD, full width.
           child: HudAvoid(
+            mode: HudAvoidMode.below,
             child: switch (tool) {
               _Tool.mapping => InputMappingPage(onClose: _close),
               _Tool.recorder => RecorderPage(onClose: _close),
