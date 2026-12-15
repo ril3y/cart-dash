@@ -6,6 +6,7 @@ import 'package:cart_dash/src/apps/weather_app.dart';
 import 'package:cart_dash/src/bus_model.dart';
 import 'package:cart_dash/src/control/control_center.dart';
 import 'package:cart_dash/src/control/notice_center.dart';
+import 'package:cart_dash/src/control/notice_dot.dart';
 import 'package:cart_dash/src/control/notice_producers.dart';
 import 'package:cart_dash/src/control/panel_brightness.dart';
 import 'package:cart_dash/src/control/shade_guard.dart';
@@ -13,6 +14,7 @@ import 'package:cart_dash/src/control/system_bars.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/faults/fault_log.dart';
 import 'package:cart_dash/src/head_unit/audio/sim_audio.dart';
+import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/head_unit/audio/sound_page.dart' show kSoundAppId;
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
 import 'package:cart_dash/src/log/session_log.dart';
@@ -852,6 +854,33 @@ void main() {
       await pullOpen(tester);
       expect(c.notices.badge, NoticeBadge.none);
       expect(find.byKey(const Key('status.notices.safety')), findsNothing);
+      c.dispose();
+    });
+
+    testWidgets('the badge sits in the gap: clear of the clock and battery',
+        (tester) async {
+      final c = await pumpDash(tester,
+          controllerFor(FakeBackend(values: parked()), media: FakeMedia()));
+      c.notices.post(
+          kind: 'weather',
+          title: 'Tornado Warning',
+          severity: NoticeSeverity.safety);
+      for (final side in InfoSide.values) {
+        c.settings.infoSide = side;
+        await tick(tester);
+        final dot = tester.getRect(find.descendant(
+            of: find.byKey(const Key('status.notices.safety')),
+            matching: find.byType(Container)));
+        expect(dot.width, NoticeDot.size);
+        for (final other in const ['status.clock', 'status.battery']) {
+          final r = tester.getRect(find.byKey(Key(other)));
+          final gap = dot.left >= r.right
+              ? dot.left - r.right
+              : r.left - dot.right;
+          expect(gap, greaterThanOrEqualTo(3),
+              reason: '$side: the dot meets $other ($dot vs $r)');
+        }
+      }
       c.dispose();
     });
 
