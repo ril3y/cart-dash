@@ -1,8 +1,45 @@
 # Cart Dash
 
-A Flutter launcher and dashboard for a golf cart's Android head unit: live
-motor-controller data, charger and battery state, lighting, trips, charge
-history, messages over a LoRa mesh, and mini apps.
+A Flutter launcher and dashboard for a golf cart's Android head unit. It
+replaces the head unit's home screen with a driver display: speed and
+charge on a lit arch over the cart, live motor-controller and charger data,
+lighting, trips, charge history, mesh messages, maps, weather, tides and
+mini apps. Themes are a first-class feature: drop a theme file on the head
+unit, restart the app, and it shows up in the picker.
+
+![Cart Dash while driving: 25 mph, 88% charge, 31 miles of range](apps/cart_dash/test/goldens/home_moving_night.png)
+
+*Driving, Classic theme at night. This picture is a golden test image
+rendered from simulated data, as are the theme pictures further down.*
+
+## On the cart
+
+Screenshots from the real K706 head unit (1280 × 720) in the owner's cart,
+parked and plugged in. More screens, with notes: [the tour](docs/tour.md).
+
+| | |
+|---|---|
+| ![Apps: every built-in app and mini app](docs/tour/apps.jpg) | ![Theme & display: the theme picker, day and night, driver info side](docs/tour/settings_display.jpg) |
+| **Apps.** Built-in apps and mini apps. | **Theme & display.** The theme picker, day and night, and which side the driver info sits on. |
+| ![Trips › Now: this drive, totals since the last charge, speed chart](docs/tour/trips.jpg) | ![Trips › Trends: energy use and lowest voltage per trip](docs/tour/trips_trends.jpg) |
+| **Trips.** This drive, totals since the last charge, and the range estimate in words. | **Trip trends.** Energy use and the lowest voltage under load, per trip. |
+| ![Charging › Now: plugged in, charger stages, readings and the last charge's chart](docs/tour/charging.jpg) | ![Controller: live motor-controller readings](docs/tour/controller.jpg) |
+| **Charging.** The charger over Bluetooth LE: its stage, live readings, and the voltage and current of the last charge. | **Controller.** Live readings over the EXCAR cable (read-only by default). |
+| ![Lighting: the cart's lights through the relay box](docs/tour/lighting.jpg) | ![Pack Peek: a mini app loaded at run time](docs/tour/packpeek.jpg) |
+| **Lighting.** The cart's lights through the relay box, with automatic rules. | **Pack Peek.** A sample mini app, loaded as data. |
+
+## Themes
+
+A theme is a palette for day and night plus a scene behind the cart.
+Classic and Island are built in; Synthwave ships as a theme file, the same
+format anyone can drop on the head unit. How to write one:
+[docs/themes.md](docs/themes.md).
+
+| Classic | Island | Synthwave |
+|---|---|---|
+| ![Classic theme by day](apps/cart_dash/test/goldens/home_day.png) | ![Island theme at night](apps/cart_dash/test/goldens/island_night.png) | ![Synthwave theme at night](apps/cart_dash/test/goldens/synthwave_night.png) |
+
+## Hardware
 
 It is built and tested on one cart, and today it only supports that cart's
 parts:
