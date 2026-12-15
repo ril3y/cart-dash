@@ -63,8 +63,8 @@ void main() {
 
   test('skips a manifest needing a newer host', () async {
     final d = _folder(tmp, 'future');
-    File('${d.path}/manifest.json').writeAsStringSync(
-        _sampleManifest.replaceFirst('"minHostVersion": 1', '"minHostVersion": 99'));
+    File('${d.path}/manifest.json').writeAsStringSync(_sampleManifest
+        .replaceFirst('"minHostVersion": 1', '"minHostVersion": 99'));
     File('${d.path}/ui.rfw').writeAsBytesSync(_sampleBlob);
     final r = await const MiniAppLoader().scan([tmp]);
     expect(r.loaded, isEmpty);

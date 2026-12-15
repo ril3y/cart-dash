@@ -334,6 +334,8 @@ void main() {
       Keys.chargerAcPresent: true,
       Keys.chargerSocPct: 100,
       Keys.chargerStage: 'done',
+      Keys.packSocPct: 100.0,
+      Keys.batteryChargeOutcome: 'complete',
     });
     final c = controllerFor(b, theme: ThemeChoice.day);
     await pumpDash(tester, c);

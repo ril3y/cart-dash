@@ -60,7 +60,8 @@ class _MiniAppPaneState extends State<MiniAppPane> {
   void initState() {
     super.initState();
     _runtime.update(kCoreLibrary, createCoreWidgets());
-    _runtime.update(kCartDashLibrary, cartDashWidgets(assetFolder: widget.folder));
+    _runtime.update(
+        kCartDashLibrary, cartDashWidgets(assetFolder: widget.folder));
     try {
       _runtime.update(_appLibrary, decodeLibraryBlob(widget.blob));
     } on Object catch (e) {
@@ -138,8 +139,7 @@ class _MiniAppPaneState extends State<MiniAppPane> {
                 child: RemoteWidget(
                   runtime: _runtime,
                   data: _content,
-                  widget:
-                      const FullyQualifiedWidgetName(_appLibrary, 'root'),
+                  widget: const FullyQualifiedWidgetName(_appLibrary, 'root'),
                   onEvent: _onEvent,
                 ),
               ),

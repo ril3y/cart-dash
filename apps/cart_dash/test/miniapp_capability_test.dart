@@ -55,7 +55,8 @@ void main() {
     test('rejects a write-shaped or unknown scope', () {
       expect(() => ReadScope.parse('bus.write.pack'), throwsFormatException);
       expect(() => ReadScope.parse('bus.read.rocket'), throwsFormatException);
-      expect(() => ReadScope.parse('bus.read.pack.nope'), throwsFormatException);
+      expect(
+          () => ReadScope.parse('bus.read.pack.nope'), throwsFormatException);
     });
   });
 
