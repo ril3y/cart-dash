@@ -95,9 +95,12 @@ class _MiniAppPaneState extends State<MiniAppPane> {
       branch[name] = <String, Object?>{
         // Numbers are normalised to double so RFW `data.*.value` typing (and
         // the gauges) always see a double, never an int.
-        'value': v.value is num ? (v.value as num).toDouble() : v.value,
+        if (v.value != null)
+          'value': v.value is num ? (v.value as num).toDouble() : v.value,
         'text': v.text,
-        'unit': v.unit,
+        // RFW data cannot hold null: a key with no unit (accessory.*) or
+        // no value leaves the field out (review 2026-12-14).
+        if (v.unit != null) 'unit': v.unit,
         'stale': v.stale,
         'present': v.present,
       };

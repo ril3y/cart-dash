@@ -46,13 +46,14 @@ import 'wifi/wifi_source.dart';
 /// one has stopped.
 typedef BackendFactory = DashBackend Function(SourceConfig config);
 
-/// The one built-in app that receives the charger command port.
 /// Import charges the cart's devices recorded themselves (the charger's
-/// own history). Off in builds until the charger-clock check is in
-/// (2026-12-14): its times cannot yet be trusted to match the dash's own
-/// charges. Tests switch it on.
-bool kChargeHistoryImport = false;
+/// own history). On since 2026-12-15 (owner): each read also measures the
+/// charger's clock, and a record is only matched to a dash charge, or
+/// called missed, when such a check covers it; otherwise it stays
+/// unresolved. Tests may switch it off.
+bool kChargeHistoryImport = true;
 
+/// The one built-in app that receives the charger command port.
 const String kChargingAppId = 'builtin.charging';
 
 /// The one built-in app (with its Home widget) that receives the accessory
