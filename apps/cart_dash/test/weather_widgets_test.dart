@@ -13,6 +13,7 @@ import 'package:cart_dash/src/widgets/widget_spec.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:location_source/location_source.dart' show simLoop;
 
 import 'helpers.dart';
 import 'weather_helpers.dart';
@@ -125,6 +126,114 @@ void main() {
       c.dispose();
     });
 
+    testWidgets(
+        'review 2026-12-14 (sun in a storm): a cached clear observation, then '
+        "a failed update hours later: this hour's forecast is shown, the "
+        'failure is said, and a report past its forecast is a last report',
+        (tester) async {
+      var t = kWxNow;
+      final p = FakeWeatherProvider();
+      final w = fakeWeather(clock: () => t, primary: p);
+      w.setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      expect(w.current!.kind, CurrentKind.observed);
+      // Three hours on, every update failing.
+      t = t.add(const Duration(hours: 3));
+      p.fail = Exception('HTTP 503');
+      await w.tick();
+      final hour = w.report!.hourly.firstWhere((h) =>
+          !h.start.isAfter(t) &&
+          h.start.add(const Duration(hours: 1)).isAfter(t));
+      expect(w.current!.kind, CurrentKind.forecast);
+      expect(w.current!.now.condition, hour.condition);
+      final c = await _dash(tester, w);
+      expect(_text(tester, 'weather.status'),
+          'Key West, FL · updated 3 h ago · update failed');
+      expect(_text(tester, 'weather.kind'), 'Forecast for this hour');
+      expect(_text(tester, 'weather.condition'), hour.condition.label);
+      expect(find.byKey(const Key('weather.art')), findsOneWidget);
+
+      // Ten days on: past the whole forecast. No live art, said as such.
+      t = kWxNow.add(const Duration(days: 10));
+      expect(w.current!.kind, CurrentKind.lastKnown);
+      await w.tick(); // fails again; the pane redraws
+      await tester.pump();
+      expect(find.byKey(const Key('weather.art')), findsNothing);
+      expect(find.byKey(const Key('weather.art.none')), findsOneWidget);
+      expect(_text(tester, 'weather.kind'), startsWith('Last report '));
+      c.dispose();
+    });
+
+    test(
+        'review 2026-12-14 (Codex probe): a provider on a skewed clock: '
+        'receipt is stamped on the service clock, and survives a reload',
+        () async {
+      final p = FakeWeatherProvider()..clockSkew = const Duration(days: -7);
+      final store = MemoryWeatherStore();
+      final w = fakeWeather(clock: () => kWxNow, primary: p, store: store);
+      w.setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      expect(w.report!.fetchedAt, kWxNow);
+      expect(w.stale, isFalse);
+      final again = fakeWeather(clock: () => kWxNow, store: store);
+      await again.load();
+      expect(again.report!.fetchedAt.isAtSameMomentAs(kWxNow), isTrue);
+      w.dispose();
+      again.dispose();
+    });
+
+    testWidgets(
+        'review 2026-12-14: alerts show even when the forecast never came',
+        (tester) async {
+      final (lat, lon) = simLoop()[4];
+      final p = FakeWeatherProvider(alertList: [
+        wxAlert('Tornado Warning',
+            id: 't', ends: kWxNow.add(const Duration(hours: 1)))
+      ])
+        ..fail = null;
+      final w = fakeWeather(clock: () => kWxNow, primary: p)..setFix(lat, lon);
+      // The forecast fails; alerts answer.
+      p.failForecastOnly = Exception('HTTP 503');
+      await w.tick();
+      expect(w.report, isNull);
+      final c = await _dash(tester, w);
+      expect(find.byKey(const Key('weather.alert.t')), findsOneWidget);
+      c.dispose();
+    });
+
+    testWidgets('the Home widget follows the same choice', (tester) async {
+      var t = kWxNow;
+      final w = fakeWeather(clock: () => t, primary: FakeWeatherProvider());
+      w.setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      t = t.add(const Duration(days: 10));
+      final spec = builtInApps()
+          .expand((a) => a.widgets)
+          .firstWhere((x) => x.id == 'builtin.weather.now');
+      final host = AppEntry(
+        id: 'test.board',
+        label: 'Board',
+        icon: Icons.crop_square,
+        pane: (context) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+              width: 248,
+              height: 180,
+              child: spec.builder(context, GridSpan.small)),
+        ),
+      );
+      final c = await _dash(tester, w,
+          app: 'test.board',
+          registry: AppRegistry.memory([...builtInApps(), host]));
+      expect(find.byKey(const Key('weather.widget.art.none')), findsOneWidget);
+      expect(
+          tester
+              .widget<Text>(find.byKey(const Key('weather.widget.condition')))
+              .data,
+          startsWith('Last report '));
+      c.dispose();
+    });
+
     testWidgets('outside NWS: Open-Meteo, alerts not available here',
         (tester) async {
       final w = fakeWeather(
@@ -156,6 +265,184 @@ void main() {
       expect(_text(tester, 'weather.gust'), '39 km/h');
       expect(w.units, const WeatherUnits(temp: TempUnit.c, wind: WindUnit.kmh));
       c.dispose();
+    });
+  });
+
+  group('review 2026-12-14: alerts follow the cart', () {
+    WeatherService svc(FakeWeatherProvider p) =>
+        fakeWeather(clock: () => kWxNow, primary: p);
+
+    test('moved far away: not in force here, nor announced; said apart',
+        () async {
+      final p = FakeWeatherProvider(alertList: [
+        wxAlert('Tornado Warning',
+            id: 't', ends: kWxNow.add(const Duration(hours: 1)))
+      ]);
+      final w = svc(p)..setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      expect(w.active.map((a) => a.id), ['t']);
+      w.setFix(kNassau.lat, kNassau.lon);
+      expect(w.alertsElsewhere, isTrue);
+      expect(w.active, isEmpty);
+      expect(w.activeElsewhere.map((a) => a.id), ['t']);
+      w.dispose();
+    });
+
+    test('an answer that arrives after the cart moved on is dropped', () async {
+      final p = FakeWeatherProvider(alertList: [wxAlert('Tornado Warning')]);
+      final w = svc(p)..setFix(kKeyWest.lat, kKeyWest.lon);
+      p.beforeAlertsAnswer = () => w.setFix(kNassau.lat, kNassau.lon);
+      await w.tick();
+      expect(w.active, isEmpty);
+      expect(w.activeElsewhere, isEmpty, reason: 'never kept');
+      w.dispose();
+    });
+
+    test(
+        'a partial check publishes what it found at once and keeps the '
+        'unexpired ones it may have missed; retried', () async {
+      final old = wxAlert('Coastal Flood Advisory',
+          id: 'flood', ends: kWxNow.add(const Duration(hours: 6)));
+      final p = FakeWeatherProvider(alertList: [old]);
+      var t = kWxNow;
+      final w = fakeWeather(clock: () => t, primary: p)
+        ..setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      // Next check: only part answers, with a new warning.
+      t = t.add(const Duration(minutes: 20));
+      p
+        ..partial = true
+        ..alertList = [
+          wxAlert('Tornado Warning',
+              id: 'new', ends: t.add(const Duration(hours: 1)))
+        ];
+      await w.tick();
+      expect(w.active.map((a) => a.id).toSet(), {'new', 'flood'});
+      expect(w.alertsIncomplete, isTrue);
+      expect(w.alertsTrack.failures, 1);
+      w.dispose();
+    });
+  });
+
+  group('review 2026-12-14 round 2: kept-over alerts', () {
+    test(
+        '(Codex probe) partial answers on three ~7.8 km moves: the old '
+        'warning stays where it was confirmed, not with the cart', () async {
+      final p = FakeWeatherProvider(alertList: [
+        wxAlert('Tornado Warning',
+            id: 't', ends: kWxNow.add(const Duration(hours: 3)))
+      ]);
+      final w = fakeWeather(clock: () => kWxNow, primary: p)
+        ..setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      p
+        ..partial = true
+        ..alertList = [];
+      for (var i = 1; i <= 3; i++) {
+        w.setFix(kKeyWest.lat + 0.07 * i, kKeyWest.lon);
+        w.alertsTrack.reset();
+        await w.tick();
+        expect(w.active.map((a) => a.id), i == 1 ? ['t'] : isEmpty,
+            reason: 'step $i: ${(7.8 * i).round()} km from where confirmed');
+      }
+      expect(w.allAlerts, isEmpty,
+          reason: 'not kept by a check over 10 km from where confirmed');
+      w.dispose();
+    });
+
+    test('(Codex probe) a partial answer cancelling a held warning ends it',
+        () async {
+      final p = FakeWeatherProvider(alertList: [
+        wxAlert('Tornado Warning',
+            id: 't', ends: kWxNow.add(const Duration(hours: 3)))
+      ]);
+      final w = fakeWeather(clock: () => kWxNow, primary: p)
+        ..setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      p
+        ..partial = true
+        ..alertList = [
+          wxAlert('Tornado Warning',
+              id: 'c', messageType: 'Cancel', references: ['t'])
+        ];
+      w.alertsTrack.reset();
+      await w.tick();
+      expect(w.active, isEmpty);
+      w.dispose();
+    });
+
+    test(
+        '(Codex probe) a no-end warning from a first partial answer is '
+        'shown (its own confirmation time), for an hour', () async {
+      var t = kWxNow;
+      final p = FakeWeatherProvider(
+          alertList: [wxAlert('Tornado Warning', id: 't', noEnd: true)])
+        ..partial = true;
+      final w = fakeWeather(clock: () => t, primary: p)
+        ..setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      expect(w.active.map((a) => a.id), ['t']);
+      t = t.add(const Duration(minutes: 61));
+      expect(w.active, isEmpty);
+      w.dispose();
+    });
+
+    test(
+        '(Codex probe) the clock set back three days: a no-end warning '
+        'confirmed "in the future" is not recent', () async {
+      var t = kWxNow;
+      final p = FakeWeatherProvider(
+          alertList: [wxAlert('Tornado Warning', id: 't', noEnd: true)]);
+      final w = fakeWeather(clock: () => t, primary: p)
+        ..setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      expect(w.active.map((a) => a.id), ['t']);
+      t = t.subtract(const Duration(days: 3));
+      expect(w.active, isEmpty);
+      w.dispose();
+    });
+
+    test(
+        '(Codex follow-up) the clock set back: the last check is stale, '
+        'its age unknown', () async {
+      var t = kWxNow;
+      final w = fakeWeather(
+          clock: () => t, primary: FakeWeatherProvider(alertList: const []))
+        ..setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      expect((w.alertsStale, w.alertsCheckAgeUnknown), (false, false));
+      t = t.subtract(const Duration(days: 3));
+      expect((w.alertsStale, w.alertsCheckAgeUnknown), (true, true));
+      w.dispose();
+    });
+
+    test(
+        '(Codex probe) incomplete coverage and per-alert evidence survive '
+        'a restart', () async {
+      final store = MemoryWeatherStore();
+      final p = FakeWeatherProvider(alertList: [
+        wxAlert('Tornado Warning',
+            id: 't', ends: kWxNow.add(const Duration(hours: 3)))
+      ]);
+      final w = fakeWeather(clock: () => kWxNow, primary: p, store: store)
+        ..setFix(kKeyWest.lat, kKeyWest.lon);
+      await w.tick();
+      p
+        ..partial = true
+        ..alertList = [];
+      w.setFix(kKeyWest.lat + 0.07, kKeyWest.lon);
+      w.alertsTrack.reset();
+      await w.tick();
+      expect(w.alertsIncomplete, isTrue);
+      final again = fakeWeather(clock: () => kWxNow, store: store);
+      await again.load();
+      expect(again.alertsIncomplete, isTrue);
+      // Kept at Key West, not where the partial answer was asked.
+      again.setFix(kKeyWest.lat + 0.14, kKeyWest.lon);
+      expect(again.active, isEmpty);
+      expect(again.activeElsewhere.map((a) => a.id), ['t']);
+      w.dispose();
+      again.dispose();
     });
   });
 

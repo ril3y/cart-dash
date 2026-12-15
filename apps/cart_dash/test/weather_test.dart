@@ -63,6 +63,119 @@ void main() {
       expect(d[1].text, isNotEmpty);
     });
 
+    test(
+        'daily: a 0 % (or missing) rain chance before a rainy period '
+        'does not fail the forecast (2026-12-14: sun shown in a storm)', () {
+      Map<String, Object?> period(String start, bool day, Object? pop) => {
+            'startTime': start,
+            'isDaytime': day,
+            'temperature': 60,
+            'temperatureUnit': 'F',
+            'probabilityOfPrecipitation': {
+              'unitCode': 'wmoUnit:percent',
+              'value': pop
+            },
+            'shortForecast': day ? 'Sunny' : 'Thunderstorms',
+            'icon': day
+                ? 'https://api.weather.gov/icons/land/day/few?size=medium'
+                : 'https://api.weather.gov/icons/land/night/tsra,80?size=medium',
+          };
+      for (final first in [null, 0]) {
+        final d = NwsParse.daily({
+          'properties': {
+            'periods': [
+              period('2026-12-14T06:00:00-05:00', true, first),
+              period('2026-12-14T18:00:00-05:00', false, 80),
+            ]
+          }
+        });
+        expect(d.single.popPct, 80, reason: 'first period pop $first');
+      }
+    });
+
+    test(
+        'review 2026-12-14: "now" is chosen for the moment shown, never '
+        'from the future', () {
+      final r = sampleWeather();
+      expect(r.current(kWxNow).kind, CurrentKind.observed);
+      // Later, no new report: this hour's forecast.
+      final later = kWxNow.add(const Duration(hours: 5));
+      final c = r.current(later);
+      expect(c.kind, CurrentKind.forecast);
+      expect(c.now.at.isAfter(later), isFalse);
+      expect(c.now.at.add(const Duration(hours: 1)).isAfter(later), isTrue);
+      // Past the forecast: the last report, as such.
+      expect(r.current(kWxNow.add(const Duration(days: 10))).kind,
+          CurrentKind.lastKnown);
+      // A clock three days behind: the observation is "from the future".
+      expect(r.current(kWxNow.subtract(const Duration(days: 3))).kind,
+          CurrentKind.lastKnown);
+      // The provider too: built on a clock 3 days behind, it does not take
+      // the station observation (from its future) as now.
+      final behind = kWxNow.subtract(const Duration(days: 3));
+      final obs = sampleWeather().now;
+      final b = sampleWeather(now: behind);
+      expect(b.now.at, isNot(obs.at));
+      expect(b.current(behind).kind, CurrentKind.lastKnown);
+    });
+
+    test(
+        'review 2026-12-14 (Codex probe): with no station, the forecast is '
+        'never "Observed", and the next hour takes over (also after a '
+        'reload); a legacy save is not an observation', () {
+      final r = sampleWeather(station: false);
+      expect(r.now.observed, isFalse);
+      final h0 = r.hourly.firstWhere((h) =>
+          !h.start.isAfter(kWxNow) &&
+          h.start.add(const Duration(hours: 1)).isAfter(kWxNow));
+      final next = h0.start.add(const Duration(hours: 1, minutes: 10));
+      for (final rep in [
+        r,
+        WeatherReport.fromJson(
+            jsonDecode(jsonEncode(r.toJson())) as Map<String, Object?>),
+      ]) {
+        final c = rep.current(next);
+        expect(c.kind, CurrentKind.forecast);
+        expect(c.now.at, h0.start.add(const Duration(hours: 1)));
+      }
+      // A station observation is, and stays so after a reload.
+      final o = sampleWeather();
+      expect(o.now.observed, isTrue);
+      expect(
+          WeatherReport.fromJson(
+                  jsonDecode(jsonEncode(o.toJson())) as Map<String, Object?>)
+              .current(kWxNow)
+              .kind,
+          CurrentKind.observed);
+      // Saved before provenance: not treated as observed.
+      final legacy = o.toJson();
+      (legacy['now']! as Map).remove('observed');
+      expect(WeatherReport.fromJson(legacy).current(kWxNow).kind,
+          CurrentKind.forecast);
+    });
+
+    test('a saved fetch time is UTC, and an old zone-less one still loads', () {
+      final r = sampleWeather();
+      final j = r.toJson();
+      expect(j['fetchedAt'], endsWith('Z'));
+      expect(WeatherReport.fromJson(j).fetchedAt, r.fetchedAt);
+      j['fetchedAt'] = '2026-12-05T22:37:48.790466';
+      expect(WeatherReport.fromJson(j).fetchedAt,
+          DateTime(2026, 12, 5, 22, 37, 48, 790, 466));
+    });
+
+    test('polling: a clock that went back makes the next try due', () {
+      final p = PollTrack()..ok(kWxNow);
+      expect(
+          p.due(kWxNow.add(const Duration(minutes: 1)),
+              const Duration(minutes: 30)),
+          isFalse);
+      expect(
+          p.due(kWxNow.subtract(const Duration(days: 3)),
+              const Duration(minutes: 30)),
+          isTrue);
+    });
+
     test('gridpoint layers by valid time (ISO durations)', () {
       final g = wxFixture('nws_grid_keywest.json');
       expect(NwsParse.isoDuration('PT3H'), const Duration(hours: 3));
@@ -149,11 +262,24 @@ void main() {
 
   group('NwsProvider over HTTP (recorded responses)', () {
     late List<http.Request> requests;
-    MockClient client({bool outside = false}) {
+    MockClient client(
+        {bool outside = false,
+        bool failPointAlerts = false,
+        bool failZoneAlerts = false,
+        bool failZones = false}) {
       requests = [];
       return MockClient((req) async {
         requests.add(req);
         final path = req.url.path;
+        final isPointAlerts = path == '/alerts/active' &&
+            req.url.queryParameters.containsKey('point');
+        final isZoneAlerts = path == '/alerts/active' &&
+            req.url.queryParameters.containsKey('zone');
+        if ((failPointAlerts && isPointAlerts) ||
+            (failZoneAlerts && isZoneAlerts) ||
+            (failZones && path == '/zones')) {
+          return http.Response('busy', 503);
+        }
         String? f;
         if (path.startsWith('/points/')) {
           if (outside) {
@@ -197,6 +323,31 @@ void main() {
       });
     }
 
+    test(
+        'review 2026-12-14: alerts: one part failing returns what the '
+        'others found, marked incomplete; all failing throws', () async {
+      const at = GeoPoint(24.56, -81.78);
+      final zoneFails =
+          await NwsProvider(client(failZoneAlerts: true), clock: () => kWxNow)
+              .alerts(at);
+      expect(zoneFails.complete, isFalse);
+      final pointFails =
+          await NwsProvider(client(failPointAlerts: true), clock: () => kWxNow)
+              .alerts(at);
+      expect(pointFails.complete, isFalse);
+      expect(pointFails.alerts, hasLength(2), reason: 'the zone query found');
+      final marineFails =
+          await NwsProvider(client(failZones: true), clock: () => kWxNow)
+              .alerts(at);
+      expect(marineFails.complete, isFalse);
+      expect(marineFails.alerts.map((a) => a.event),
+          contains('Coastal Flood Advisory'));
+      await expectLater(
+          NwsProvider(client(failPointAlerts: true, failZoneAlerts: true),
+              clock: () => kWxNow).alerts(at),
+          throwsA(anything));
+    });
+
     test('forecast: User-Agent, rounded point, one report', () async {
       final nws = NwsProvider(client(), clock: () => kWxNow);
       final at = GeoPoint.rounded(24.55512, -81.78034);
@@ -219,7 +370,9 @@ void main() {
     test('alerts: point query plus land zone and nearby marine zones',
         () async {
       final nws = NwsProvider(client(), clock: () => kWxNow);
-      final a = await nws.alerts(const GeoPoint(24.56, -81.78));
+      final r = await nws.alerts(const GeoPoint(24.56, -81.78));
+      expect(r.complete, isTrue);
+      final a = r.alerts;
       expect(
           requests.where((q) =>
               q.url.queryParameters['point'] != null &&

@@ -125,7 +125,9 @@ class _Glance extends StatelessWidget {
     final t = context.type;
     final dash = context.dash;
     final w = dash.weather;
-    final report = w.report;
+    // Current weather only (a last report is not shown as now).
+    final cur = w.current;
+    final report = cur != null && cur.live ? cur.now : null;
     final alerts = w.active.where((a) => a.level >= AlertLevel.advisory);
     final alert = alerts.isEmpty ? null : alerts.first;
     final now = dash.now();
@@ -156,18 +158,16 @@ class _Glance extends StatelessWidget {
             child: Row(children: [
               if (report != null) ...[
                 WeatherArt(
-                    condition: report.now.condition,
-                    isDay: report.now.isDay,
-                    size: 40),
+                    condition: report.condition, isDay: report.isDay, size: 40),
                 const SizedBox(width: 10),
-                Text(w.units.deg(report.now.tempC),
+                Text(w.units.deg(report.tempC),
                     style: t.numberL.copyWith(fontWeight: FontWeight.w800)),
                 const SizedBox(width: 12),
               ],
               Flexible(
                 child: Text.rich(
                   TextSpan(children: [
-                    if (report != null) TextSpan(text: report.now.text),
+                    if (report != null) TextSpan(text: report.text),
                     if (report == null && alert == null)
                       const TextSpan(text: 'Weather'),
                     if (alert != null) ...[

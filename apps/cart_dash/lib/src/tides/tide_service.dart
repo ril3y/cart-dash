@@ -59,14 +59,19 @@ class TideService extends ChangeNotifier {
 
   /// The app's one service: predictions under app support `tides/`,
   /// NOAA over `http`. Tests set their own.
-  static TideService get shared => _shared ??= TideService(
+  static TideService get shared => _shared ??= TideService.onDisk();
+  static TideService? _shared;
+
+  /// Predictions under app support `tides/`, NOAA over `http`; [now] is
+  /// the real time (the app passes `ClockCheck.now`).
+  factory TideService.onDisk({DateTime Function()? now}) => TideService(
         store: DiskTideStore(getApplicationSupportDirectory()
             .then((d) => Directory('${d.path}/tides'))),
         api: NoaaTideApi(),
+        now: now,
       );
-  static TideService? _shared;
 
-  @visibleForTesting
+  /// Sets the app's one service (main, before the first use; tests).
   static set shared(TideService? s) => _shared = s;
 
   final TideStore store;
@@ -95,6 +100,9 @@ class TideService extends ChangeNotifier {
   Timer? _tick;
 
   DateTime now() => _now();
+
+  /// The real time moved (a clock correction): redraw.
+  void clockChanged() => _notify();
 
   /// Completes when the cache has been read.
   Future<void> get ready => _ready;
@@ -307,21 +315,35 @@ class TideService extends ChangeNotifier {
           if (i > 0 && chunkPause > Duration.zero) {
             await Future<void>.delayed(chunkPause);
           }
-          for (final e in await api.hiLo(s.id, spans[i].$1, spans[i].$2)) {
+          final chunk = await api.hiLo(s.id, spans[i].$1, spans[i].$2);
+          // Every chunk must have predictions: a hole would leave days
+          // with no tide while the table looks fresh. Keep the old table.
+          if (chunk.isEmpty) {
+            throw TideDataException(
+                'NOAA sent no predictions for ${_ymd(spans[i].$1)} to '
+                '${_ymd(spans[i].$2)}');
+          }
+          for (final e in chunk) {
             got[e.at] = e;
           }
         }
         if (got.length < 2) {
           throw TideDataException('no predictions for ${s.displayName}');
         }
-        _table = TideTable(
+        final fresh = TideTable(
           station: s,
           extremes: got.values.toList(),
           from: spans.first.$1,
           to: spans.last.$2.add(const Duration(days: 1)),
           fetchedAt: t,
         );
-        await store.writeTable(_table!);
+        // A truncated download never replaces a working table.
+        final problem = tideTableProblem(fresh, t);
+        if (problem != null) {
+          throw TideDataException('NOAA sent incomplete data: $problem');
+        }
+        _table = fresh;
+        await store.writeTable(fresh);
       }
       _sync = TideSync.ok;
       _error = null;
@@ -380,3 +402,6 @@ class TideService extends ChangeNotifier {
     super.dispose();
   }
 }
+
+String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';

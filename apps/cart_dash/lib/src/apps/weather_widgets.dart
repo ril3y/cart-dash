@@ -2,6 +2,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../dash_controller.dart';
+import '../format.dart';
 import '../time/wall_clock.dart';
 import '../weather/weather_alerts.dart';
 import '../weather/weather_art.dart';
@@ -48,8 +49,13 @@ class WeatherWidget extends StatelessWidget {
   }
 
   Widget _body(BuildContext context, WeatherService w, WeatherReport r) {
-    final now =
-        _NowGlance(report: r, units: w.units, stale: w.stale, now: w.now);
+    final now = _NowGlance(
+        report: r,
+        current: w.current!,
+        units: w.units,
+        stale: w.stale,
+        failed: w.updateFailed,
+        now: w.now);
     if (span.cols == 1) return now;
     final hours = r.hoursFrom(w.now);
     final top = Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -84,10 +90,14 @@ class WeatherWidget extends StatelessWidget {
 class _NowGlance extends StatelessWidget {
   const _NowGlance(
       {required this.report,
+      required this.current,
       required this.units,
       required this.stale,
+      required this.failed,
       required this.now});
   final WeatherReport report;
+  final CurrentWeather current;
+  final bool failed;
   final WeatherUnits units;
   final bool stale;
   final DateTime now;
@@ -96,8 +106,9 @@ class _NowGlance extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final t = context.type;
-    final n = report.now;
+    final n = current.now;
     final rain = n.rainNextHourPct;
+    final faint = stale || !current.live;
     return LayoutBuilder(builder: (context, box) {
       // Short cells (an alert strip above): drop the condition line.
       final roomy = box.maxHeight >= 120;
@@ -116,27 +127,43 @@ class _NowGlance extends StatelessWidget {
                   style: t.numberXL.copyWith(
                       fontSize: figure,
                       fontWeight: FontWeight.w800,
-                      color: stale ? p.textFaint : p.text)),
+                      color: faint ? p.textFaint : p.text)),
             ),
             const SizedBox(width: 8),
-            WeatherArt(
-                condition: n.condition, isDay: n.isDay, size: figure + 8),
+            if (current.live)
+              WeatherArt(
+                  condition: n.condition, isDay: n.isDay, size: figure + 8)
+            else
+              Icon(Icons.history_rounded,
+                  key: const Key('weather.widget.art.none'),
+                  size: figure,
+                  color: p.textFaint),
           ]),
           if (roomy)
-            Text(n.text,
+            Text(
+                current.live
+                    ? n.text
+                    : currentKindText(current, (at) => shortDateText(at, now)),
+                key: const Key('weather.widget.condition'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.small
                     .copyWith(color: p.text, fontWeight: FontWeight.w600)),
           Text(
-              stale || rain == null
-                  ? 'Updated ${agoText(report.fetchedAt, now)}'
-                  : 'Rain ${rain.round()}% next hr',
+              failed
+                  ? 'Update failed'
+                  : stale || rain == null || !current.live
+                      ? 'Updated ${agoText(report.fetchedAt, now)}'
+                      : 'Rain ${rain.round()}% next hr',
               key: const Key('weather.widget.rain'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: t.small.copyWith(
-                  color: rain != null && rain >= 30 ? p.accent : null)),
+                  color: failed
+                      ? p.warn
+                      : rain != null && rain >= 30 && current.live
+                          ? p.accent
+                          : null)),
         ],
       );
     });

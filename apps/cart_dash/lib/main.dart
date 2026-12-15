@@ -46,6 +46,8 @@ import 'src/relay/relay_store.dart';
 import 'src/settings.dart';
 import 'src/sky/sky_context.dart';
 import 'src/system/home_key.dart';
+import 'src/tides/tide_service.dart';
+import 'src/time/clock_check.dart';
 import 'src/trip/trip_tracker.dart';
 import 'src/weather/weather_providers.dart';
 import 'src/weather/weather_service.dart';
@@ -172,13 +174,25 @@ Future<void> main() async {
   // last forecast, alerts and fix cached under app support. Any online
   // network, the hotspot included (docs/specs/2026-10-26-weather-app.md).
   final weatherHttp = http.Client();
+  // The real time for weather and tides: the K706's system clock stops
+  // while the cart is off; its hardware clock does not.
+  final clockCheck = ClockCheck(unit.systemTime());
+  // Before anything picks "now" (bounded: 2 s at most).
+  await clockCheck.first();
+  final tides = TideService.shared = TideService.onDisk(now: clockCheck.now);
   final weather = WeatherService(
+      clock: clockCheck.now,
       primary: NwsProvider(weatherHttp),
       fallback: OpenMeteoProvider(weatherHttp),
       store: support == null
           ? null
           : FileWeatherStore(File('$support/weather/cache.json')));
   await weather.load();
+  // A clock correction changes which forecast hour and tide are "now".
+  clockCheck.addListener(() {
+    weather.clockChanged();
+    tides.clockChanged();
+  });
 
   final gps = unit.locationSourceFactory();
   final liveGps = _gpsSource.isEmpty
@@ -237,6 +251,7 @@ Future<void> main() async {
     // Simulated data gets its own throwaway trip and the media simulator.
     simTrip: TripTracker.memory(tripConfigFor(profile)),
     headUnit: unit,
+    clockCheck: clockCheck,
     // Sends nothing until the owner turns on Settings › Sound.
     sound: switch (unit.audio()) {
       final a? => SoundSync(a, settings)..start(),

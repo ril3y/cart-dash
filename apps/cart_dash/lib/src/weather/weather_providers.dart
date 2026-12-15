@@ -51,9 +51,10 @@ abstract class WeatherProvider {
   /// The forecast at [at] (already rounded), with hours from [now] on.
   Future<WeatherReport> forecast(GeoPoint at, DateTime now);
 
-  /// Alerts for [at] (in force or not; the caller filters by time).
-  /// Throws [UnsupportedError] when [source] has none.
-  Future<List<WeatherAlert>> alerts(GeoPoint at);
+  /// Alerts for [at] (in force or not; the caller filters by time), and
+  /// whether every part of the check answered. Throws when nothing did,
+  /// and [UnsupportedError] when [source] has none.
+  Future<AlertFetch> alerts(GeoPoint at);
 }
 
 /// GETs JSON with the Cart Dash User-Agent and a timeout. `http`'s IO
@@ -264,7 +265,9 @@ abstract final class NwsParse {
         d['cond'] ??= ic?.$1;
         d['text'] ??= p['shortForecast'];
       }
-      d['pop'] = math.max((d['pop'] as double?) ?? 0, pop);
+      // Doubles throughout: max(0, 0.0) would keep the int 0, and the next
+      // period's read would fail the whole forecast.
+      d['pop'] = math.max((d['pop'] as double?) ?? 0.0, pop);
     }
     return [
       for (final e in days.entries.take(max))
@@ -523,23 +526,60 @@ class NwsProvider implements WeatherProvider {
     return _marine[at] = ids.toList()..sort();
   }
 
+  /// The point query, the zone lookups and the zone query each may fail
+  /// alone: what did answer is returned (a warning found is never held
+  /// back for another part's error), marked incomplete.
   @override
-  Future<List<WeatherAlert>> alerts(GeoPoint at) async {
-    final byPoint = NwsParse.alerts(
-        await _http.getJson(_u('/alerts/active', {'point': at.query})));
-    final p = await point(at);
-    List<String> marine;
+  Future<AlertFetch> alerts(GeoPoint at) async {
+    Object? firstError;
+    List<(WeatherAlert, List<String>)>? byPoint;
+    try {
+      byPoint = NwsParse.alerts(
+          await _http.getJson(_u('/alerts/active', {'point': at.query})));
+    } on OutsideCoverage {
+      rethrow;
+    } on Object catch (e) {
+      firstError = e;
+    }
+    var complete = byPoint != null;
+    String? forecastZone;
+    try {
+      forecastZone = (await point(at)).forecastZone;
+    } on OutsideCoverage {
+      rethrow;
+    } on Object catch (e) {
+      firstError ??= e;
+      complete = false;
+    }
+    var marine = const <String>[];
     try {
       marine = await marineZones(at);
-    } on Object {
-      marine = const [];
+    } on Object catch (e) {
+      firstError ??= e;
+      complete = false;
     }
-    final zones = [if (p.forecastZone != null) p.forecastZone!, ...marine];
-    final byZone = zones.isEmpty
-        ? const <(WeatherAlert, List<String>)>[]
-        : NwsParse.alerts(await _http
+    final zones = [if (forecastZone != null) forecastZone, ...marine];
+    List<(WeatherAlert, List<String>)>? byZone;
+    if (zones.isEmpty) {
+      byZone = const [];
+    } else {
+      try {
+        byZone = NwsParse.alerts(await _http
             .getJson(_u('/alerts/active', {'zone': zones.join(',')})));
-    return mergeNwsAlerts(byPoint, byZone, marineZones: marine.toSet());
+      } on Object catch (e) {
+        firstError ??= e;
+        complete = false;
+      }
+    }
+    if (byPoint == null && (byZone == null || zones.isEmpty)) {
+      // Nothing answered (a zone list with no zones is no answer).
+      // ignore: only_throw_errors
+      throw firstError ?? StateError('no alert source answered');
+    }
+    return AlertFetch(
+        mergeNwsAlerts(byPoint ?? const [], byZone ?? const [],
+            marineZones: marine.toSet()),
+        complete: complete);
   }
 }
 
@@ -613,8 +653,10 @@ WeatherReport composeNws({
       if (h.start.add(const Duration(hours: 1)).isAfter(now)) h
   ];
   final h0 = upcoming.firstOrNull ?? hours.firstOrNull;
+  // A recent observation, never one from the future (a clock behind).
   final o = observation != null &&
-          now.difference(observation.at) < const Duration(hours: 2)
+          now.difference(observation.at) < const Duration(hours: 2) &&
+          !observation.at.isAfter(now.add(kObservationAhead))
       ? observation
       : null;
   double? g(String layer, double Function(double, String) c) =>
@@ -641,6 +683,9 @@ WeatherReport composeNws({
       gustKmh: o?.gustKmh ?? g('windGust', NwsParse.gridSpeedKmh),
       humidityPct: o?.humidityPct ?? g('relativeHumidity', (v, _) => v),
       rainNextHourPct: h0?.popPct,
+      // From the station only when there is a recent observation; else
+      // the forecast hour (or grid), which is not an observation.
+      observed: o != null,
     ),
     hourly: upcoming.isEmpty ? hours : upcoming,
     daily: days,
@@ -691,7 +736,7 @@ class OpenMeteoProvider implements WeatherProvider {
           fetchedAt: _clock());
 
   @override
-  Future<List<WeatherAlert>> alerts(GeoPoint at) =>
+  Future<AlertFetch> alerts(GeoPoint at) =>
       throw UnsupportedError('Open-Meteo has no alerts');
 }
 

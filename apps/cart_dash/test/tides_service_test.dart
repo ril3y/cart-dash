@@ -107,6 +107,50 @@ void main() {
     expect(store.tableWrites, 1);
   });
 
+  test(
+      'review 2026-12-14: NOAA sends nothing for one chunk: the fetch fails '
+      'and the old table stays', () async {
+    final old = syntheticTable(now, ahead: 40);
+    store
+      ..stations = StationList(sampleStations(), now)
+      ..table = old
+      ..prefs = TidePrefs(lastLat: kHarbor.lat, lastLon: kHarbor.lon);
+    api.emptyChunks = {1};
+    final s = await make(); // offline: no fetch yet
+    online = true;
+    await s.syncNow();
+    expect(api.calls, ['hilo ${kHarbor.id}', 'hilo ${kHarbor.id}']);
+    expect(s.sync, TideSync.failed);
+    expect(s.error, startsWith('NOAA sent no predictions for '));
+    expect(
+        identical(s.table, old) || s.table!.fetchedAt == old.fetchedAt, isTrue);
+    expect(store.tableWrites, 0);
+    expect(s.current, isNotNull, reason: 'the old table still serves now');
+  });
+
+  test(
+      'review 2026-12-14 (Codex probe): a truncated download (one '
+      'prediction per chunk) never replaces a working table', () async {
+    final old = syntheticTable(now, ahead: 40);
+    store
+      ..stations = StationList(sampleStations(), now)
+      ..table = old
+      ..prefs = TidePrefs(lastLat: kHarbor.lat, lastLon: kHarbor.lon);
+    api.truncate = true;
+    final s = await make(); // offline: no fetch yet
+    online = true;
+    await s.syncNow();
+    expect(s.sync, TideSync.failed);
+    expect(s.error, startsWith('NOAA sent incomplete data'));
+    expect(store.tableWrites, 0);
+    expect(s.table!.fetchedAt, old.fetchedAt);
+    expect(s.current, isNotNull);
+    // Reloaded from the store: still the old table.
+    final again = await make();
+    expect(again.table!.fetchedAt, old.fetchedAt);
+    expect(again.current, isNotNull);
+  });
+
   test("the owner's station sticks wherever the cart goes", () async {
     online = true;
     final s = await make();

@@ -34,6 +34,7 @@ import 'registry.dart';
 import 'relay/relay_store.dart';
 import 'settings.dart';
 import 'sky/sky_context.dart';
+import 'time/clock_check.dart';
 import 'time/wall_clock.dart';
 import 'time/zone_sync.dart';
 import 'trip/trip_tracker.dart';
@@ -46,6 +47,12 @@ import 'wifi/wifi_source.dart';
 typedef BackendFactory = DashBackend Function(SourceConfig config);
 
 /// The one built-in app that receives the charger command port.
+/// Import charges the cart's devices recorded themselves (the charger's
+/// own history). Off in builds until the charger-clock check is in
+/// (2026-12-14): its times cannot yet be trusted to match the dash's own
+/// charges. Tests switch it on.
+bool kChargeHistoryImport = false;
+
 const String kChargingAppId = 'builtin.charging';
 
 /// The one built-in app (with its Home widget) that receives the accessory
@@ -94,6 +101,7 @@ class DashController extends ChangeNotifier {
     HomeLayout? homeLayout,
     SkyContext? sky,
     WeatherService? weather,
+    ClockCheck? clockCheck,
     NoticeCenter? notices,
     PrefsRelayStore? relayStore,
     LightingAutoSettings? lightingAuto,
@@ -131,6 +139,8 @@ class DashController extends ChangeNotifier {
         homeLayout =
             homeLayout ?? HomeLayout.memory(registry, defaultHomeLayout()),
         weather = weather ?? WeatherService.none(),
+        clockCheck =
+            clockCheck ?? ClockCheck(headUnit?.systemTime(), systemNow: clock),
         notices = notices ?? NoticeCenter.memory(clock: clock),
         now = clock ?? DateTime.now,
         sky = sky ?? SkyContext(clock: clock),
@@ -161,6 +171,7 @@ class DashController extends ChangeNotifier {
     settings.addListener(_syncClock);
     settings.addListener(notifyListeners);
     homeKey?.addListener(goHome);
+    _followClock();
     zoneSync = ZoneSync(
       settings: settings,
       weather: this.weather,
@@ -185,7 +196,8 @@ class DashController extends ChangeNotifier {
     trip.attach(_bus, profile);
     faultLog.attach(backend, _bus);
     // Charges and trips are recorded whichever screen is open.
-    sessionLog.attach(backend.bus);
+    sessionLog.attach(backend.bus,
+        history: kChargeHistoryImport ? backend.historySources : const []);
     controllerStore.attach(backend, _bus);
     powerMonitor.attach(_bus, profile);
   }
@@ -350,6 +362,53 @@ class DashController extends ChangeNotifier {
   /// Forecast and official alerts for where the cart is (Weather app, its
   /// widgets, the status-bar alert and the alert banner).
   final WeatherService weather;
+
+  /// Whether the system clock is right (against the unit's hardware
+  /// clock), and the real time for weather and tides.
+  final ClockCheck clockCheck;
+  AppLifecycleListener? _clockLife;
+
+  void _followClock() {
+    clockCheck
+      ..addListener(_clockChanged)
+      ..start();
+    // Back from the background (or the screen off): check again.
+    _clockLife = AppLifecycleListener(onResume: clockCheck.resumed);
+  }
+
+  /// A notice while the system clock is off, removed once it is right.
+  void _clockChanged() {
+    const key = 'clock.off';
+    if (clockCheck.quality != ClockQuality.off) {
+      if (clockCheck.lost) {
+        // Right at the last check, but not checked since (a unit with a
+        // hardware clock that has stopped answering).
+        notices.post(
+          kind: 'clock',
+          severity: NoticeSeverity.attention,
+          title: 'Clock not checked',
+          body: "The head unit's hardware clock hasn't answered lately, so "
+              'the time weather and tides use may be off.',
+          dedupeKey: key,
+        );
+      } else if (notices.byKey(key) != null) {
+        notices.removeKey(key);
+      }
+      return;
+    }
+    final d = clockCheck.skew;
+    notices.post(
+      kind: 'clock',
+      severity: NoticeSeverity.attention,
+      title: 'Clock is ${skewText(d)} ${d.isNegative ? 'behind' : 'ahead'}',
+      body: "The head unit's clock stopped while the cart was off. Weather "
+          'and tides use its hardware clock meanwhile; connect to Wi-Fi '
+          'with internet to set it.'
+          '${clockCheck.verified ? '' : " The hardware clock hasn't "
+              'answered lately, so their time may be off too.'}',
+      dedupeKey: key,
+    );
+  }
 
   /// Cart Dash's own notifications (the Control Center's list and the
   /// top-bar badge), posted by [NoticeProducers] from the sources above.
@@ -658,6 +717,10 @@ class DashController extends ChangeNotifier {
     sensedLights.settings.removeListener(notifyListeners);
     lightingAuto.dispose();
     messageAlerts.dispose();
+    _clockLife?.dispose();
+    clockCheck
+      ..removeListener(_clockChanged)
+      ..dispose();
     notices.dispose();
     _bus.dispose();
     _media.dispose();

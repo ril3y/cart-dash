@@ -5,6 +5,7 @@ import 'package:cart_dash/src/weather/weather_alerts.dart';
 import 'package:cart_dash/src/weather/weather_model.dart';
 import 'package:cart_dash/src/weather/weather_providers.dart';
 import 'package:cart_dash/src/weather/weather_service.dart';
+import 'package:location_source/location_source.dart' show simLoop;
 
 /// Weather test data. The NWS and Open-Meteo samples in
 /// test/fixtures/weather were recorded on 2026-10-26 for public example
@@ -24,7 +25,8 @@ Object? wxFixture(String name) =>
     jsonDecode(File('test/fixtures/weather/$name').readAsStringSync());
 
 /// The recorded Key West report, built as NwsProvider builds it.
-WeatherReport sampleWeather({DateTime? now, DateTime? fetchedAt}) {
+WeatherReport sampleWeather(
+    {DateTime? now, DateTime? fetchedAt, bool station = true}) {
   final t = now ?? kWxNow;
   return composeNws(
     at: GeoPoint.rounded(kKeyWest.lat, kKeyWest.lon),
@@ -34,7 +36,9 @@ WeatherReport sampleWeather({DateTime? now, DateTime? fetchedAt}) {
     hours: NwsParse.hourly(wxFixture('nws_hourly_keywest.json')),
     days: NwsParse.daily(wxFixture('nws_forecast_keywest.json')),
     grid: wxFixture('nws_grid_keywest.json'),
-    observation: NwsParse.observation(wxFixture('nws_observation_keyw.json')),
+    observation: station
+        ? NwsParse.observation(wxFixture('nws_observation_keyw.json'))
+        : null,
   );
 }
 
@@ -51,6 +55,7 @@ WeatherAlert wxAlert(
   List<String> references = const [],
   bool marine = false,
   String? vtec,
+  bool noEnd = false,
 }) =>
     WeatherAlert(
       id: id,
@@ -62,7 +67,8 @@ WeatherAlert wxAlert(
       certainty: certainty,
       messageType: messageType,
       effective: kWxNow.subtract(const Duration(minutes: 18)),
-      expires: expires ?? kWxNow.add(const Duration(minutes: 45)),
+      expires:
+          noEnd ? null : expires ?? kWxNow.add(const Duration(minutes: 45)),
       ends: ends,
       description: 'At 7:10 PM EDT, a severe thunderstorm was located over '
           'Key West, moving northeast at 20 mph.\n\nHAZARD...60 mph wind '
@@ -92,6 +98,18 @@ class FakeWeatherProvider implements WeatherProvider {
 
   /// Throw this on the next calls (an outage).
   Object? fail;
+
+  /// Thrown by forecasts only (alerts still answer).
+  Object? failForecastOnly;
+
+  /// Alert checks answer only in part ([AlertFetch.complete] false).
+  bool partial = false;
+
+  /// Added to the fetch time it reports (a provider on a skewed clock).
+  Duration clockSkew = Duration.zero;
+
+  /// Runs before an alert check answers (the cart moving meanwhile).
+  void Function()? beforeAlertsAnswer;
   int forecasts = 0;
   int alertCalls = 0;
   final points = <GeoPoint>[];
@@ -104,9 +122,11 @@ class FakeWeatherProvider implements WeatherProvider {
     // Rethrows whatever the test injects, Errors and Exceptions alike.
     // ignore: only_throw_errors
     if (fail != null) throw fail!;
+    // ignore: only_throw_errors
+    if (failForecastOnly != null) throw failForecastOnly!;
     return WeatherReport(
       source: source,
-      fetchedAt: now,
+      fetchedAt: now.add(clockSkew),
       at: at,
       now: report.now,
       hourly: report.hourly,
@@ -117,14 +137,15 @@ class FakeWeatherProvider implements WeatherProvider {
   }
 
   @override
-  Future<List<WeatherAlert>> alerts(GeoPoint at) async {
+  Future<AlertFetch> alerts(GeoPoint at) async {
     alertCalls++;
     if (outside) throw const OutsideCoverage('test');
     // Rethrows whatever the test injects, Errors and Exceptions alike.
     // ignore: only_throw_errors
     if (fail != null) throw fail!;
     if (!source.alerts) throw UnsupportedError('no alerts');
-    return alertList;
+    beforeAlertsAnswer?.call();
+    return AlertFetch(alertList, complete: !partial);
   }
 }
 
@@ -146,7 +167,9 @@ WeatherService fakeWeather({
       autoPoll: false,
     );
 
-/// A ready service at Key West with [alerts] fetched at [kWxNow].
+/// A ready service with [alerts] fetched at [kWxNow], for the test bus's
+/// simulated GPS position (alerts follow where the cart is; the forecast
+/// is still the Key West fixture).
 Future<WeatherService> readyWeather(
     {List<WeatherAlert> alerts = const [],
     DateTime Function()? clock,
@@ -154,7 +177,8 @@ Future<WeatherService> readyWeather(
   final w = fakeWeather(
       clock: clock ?? () => kWxNow,
       primary: FakeWeatherProvider(source: source, alertList: alerts));
-  w.setFix(kKeyWest.lat, kKeyWest.lon);
+  final (lat, lon) = simLoop()[4];
+  w.setFix(lat, lon);
   await w.tick();
   return w;
 }

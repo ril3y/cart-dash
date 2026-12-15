@@ -115,10 +115,15 @@ class WeatherNow {
     this.windDir,
     this.humidityPct,
     this.rainNextHourPct,
+    this.observed = false,
   });
 
   /// When it was observed (or the forecast hour it came from).
   final DateTime at;
+
+  /// A station observation; false for a forecast or model value (only an
+  /// observation is ever shown as "Observed").
+  final bool observed;
   final WeatherCondition condition;
 
   /// The service's words ("Chance Showers And Thunderstorms").
@@ -148,6 +153,7 @@ class WeatherNow {
         'windDir': windDir,
         'humidityPct': humidityPct,
         'rainNextHourPct': rainNextHourPct,
+        'observed': observed,
       };
 
   static WeatherNow fromJson(Map<Object?, Object?> j) => WeatherNow(
@@ -162,6 +168,9 @@ class WeatherNow {
         windDir: j['windDir'] as String?,
         humidityPct: _num(j['humidityPct']),
         rainNextHourPct: _num(j['rainNextHourPct']),
+        // Saved before provenance was kept: not known to be an observation
+        // (the forecast hour is chosen instead).
+        observed: j['observed'] == true,
       );
 }
 
@@ -254,6 +263,38 @@ enum WeatherSource {
   final bool alerts;
 }
 
+/// An observation newer than this counts as "now".
+const Duration kObservationMaxAge = Duration(minutes: 90);
+
+/// An observation (or forecast hour) this far ahead of the dash's clock is
+/// still believed; further ahead means the clock is behind.
+const Duration kObservationAhead = Duration(minutes: 10);
+
+/// Where the conditions shown as "now" come from.
+enum CurrentKind {
+  /// A station observation from the last [kObservationMaxAge].
+  observed,
+
+  /// The forecast for the hour that contains now (no recent observation).
+  forecast,
+
+  /// Neither: the report's own "now", from [WeatherNow.at]. Shown as the
+  /// last report, not as current weather.
+  lastKnown,
+}
+
+/// The conditions to show for a moment, and what they are.
+@immutable
+class CurrentWeather {
+  const CurrentWeather(this.now, this.kind);
+  final WeatherNow now;
+  final CurrentKind kind;
+
+  /// Current weather (observed or forecast for this hour), not a last
+  /// report.
+  bool get live => kind != CurrentKind.lastKnown;
+}
+
 /// A forecast as fetched: now, the next hours and the next days.
 @immutable
 class WeatherReport {
@@ -283,6 +324,48 @@ class WeatherReport {
   /// The place's IANA zone (NWS and Open-Meteo both report it).
   final String? timeZone;
 
+  /// What to show as the weather at [t]: the observation while it is
+  /// recent (and not from the future), else this hour's forecast, else the
+  /// last report as such. Chosen at display time, so a report kept through
+  /// failed updates moves on to the right forecast hour, and stops being
+  /// shown as current when it runs out.
+  CurrentWeather current(DateTime t) {
+    final o = now;
+    final age = t.difference(o.at);
+    if (o.observed && age <= kObservationMaxAge && age >= -kObservationAhead) {
+      return CurrentWeather(o, CurrentKind.observed);
+    }
+    for (final h in hourly) {
+      final end = h.start.add(const Duration(hours: 1));
+      if (!h.start.isAfter(t) && end.isAfter(t)) {
+        return CurrentWeather(
+            WeatherNow(
+              at: h.start,
+              condition: h.condition,
+              text: h.condition.label,
+              isDay: h.isDay,
+              tempC: h.tempC,
+              rainNextHourPct: h.popPct,
+            ),
+            CurrentKind.forecast);
+      }
+    }
+    return CurrentWeather(o, CurrentKind.lastKnown);
+  }
+
+  /// This report as received at [at] (the service stamps receipt on its
+  /// own clock, whatever clock the provider used).
+  WeatherReport receivedAt(DateTime at) => WeatherReport(
+        source: source,
+        fetchedAt: at,
+        at: this.at,
+        now: now,
+        hourly: hourly,
+        daily: daily,
+        place: place,
+        timeZone: timeZone,
+      );
+
   /// Hours from the one containing [now] on.
   List<HourlyPoint> hoursFrom(DateTime now) => [
         for (final h in hourly)
@@ -297,7 +380,9 @@ class WeatherReport {
 
   Map<String, Object?> toJson() => {
         'source': source.name,
-        'fetchedAt': fetchedAt.toIso8601String(),
+        // UTC with its zone ("...Z"): a saved local time with no zone is
+        // read back as local, which is right for the caches written so.
+        'fetchedAt': fetchedAt.toUtc().toIso8601String(),
         'at': at.toJson(),
         'now': now.toJson(),
         'hourly': [for (final h in hourly) h.toJson()],
@@ -390,6 +475,17 @@ double? _num(Object? v) => v is num ? v.toDouble() : null;
 
 WeatherCondition _condition(Object? name) =>
     WeatherCondition.values.asNameMap()[name] ?? WeatherCondition.cloudy;
+
+/// "Observed 7:35 PM", "Forecast for this hour", "Last report Dec 13":
+/// what [c] is, in words ([dateText] formats a past instant for the
+/// display, e.g. `shortDateText`).
+String currentKindText(
+        CurrentWeather c, String Function(DateTime at) dateText) =>
+    switch (c.kind) {
+      CurrentKind.observed => 'Observed ${dateText(c.now.at)}',
+      CurrentKind.forecast => 'Forecast for this hour',
+      CurrentKind.lastKnown => 'Last report ${dateText(c.now.at)}',
+    };
 
 /// "updated 4 min ago", "updated 2 h ago", "updated just now".
 String agoText(DateTime then, DateTime now) {

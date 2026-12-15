@@ -6,13 +6,26 @@ import 'package:flutter/services.dart';
 /// channel: `cartdash/time`, TimeChannel.kt); elsewhere there is none.
 class SystemTimeStatus {
   const SystemTimeStatus(
-      {this.zone, this.utc, this.autoTime, this.autoTimeZone});
+      {this.zone,
+      this.utc,
+      this.rtc,
+      this.elapsed,
+      this.autoTime,
+      this.autoTimeZone});
 
   /// IANA id of the system zone (`persist.sys.timezone`).
   final String? zone;
 
   /// The system clock, as UTC.
   final DateTime? utc;
+
+  /// The unit's hardware clock (UTC, whole seconds), read with [utc]; null
+  /// where the unit has none or it cannot be read. On the K706 it keeps
+  /// time while the cart is off, when the system clock stops.
+  final DateTime? rtc;
+
+  /// Time since boot, sleep included, read with [utc].
+  final Duration? elapsed;
   final bool? autoTime;
   final bool? autoTimeZone;
 }
@@ -45,11 +58,17 @@ class AndroidSystemTime implements SystemTime {
     try {
       final m = (await _ch.invokeMapMethod<String, Object?>('status')) ?? {};
       final ms = (m['utcMillis'] as num?)?.toInt();
+      final rtc = (m['rtcMillis'] as num?)?.toInt();
+      final up = (m['elapsedMillis'] as num?)?.toInt();
       return SystemTimeStatus(
         zone: m['zone'] as String?,
         utc: ms == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
+        rtc: rtc == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(rtc, isUtc: true),
+        elapsed: up == null ? null : Duration(milliseconds: up),
         autoTime: m['autoTime'] as bool?,
         autoTimeZone: m['autoTimeZone'] as bool?,
       );

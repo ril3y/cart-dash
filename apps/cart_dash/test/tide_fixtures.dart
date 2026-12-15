@@ -84,6 +84,13 @@ class FakeTideApi implements TideApi {
 
   /// Thrown by every call when set.
   Object? fail;
+
+  /// Chunks (by request order, 0-based) answered with no predictions.
+  Set<int> emptyChunks = {};
+
+  /// Each chunk answered with only its first prediction (truncated).
+  bool truncate = false;
+  int _hilo = 0;
   final calls = <String>[];
 
   @override
@@ -102,6 +109,8 @@ class FakeTideApi implements TideApi {
     // Rethrows whatever the test injects, Errors and Exceptions alike.
     // ignore: only_throw_errors
     if (fail != null) throw fail!;
-    return syntheticExtremes(from, to.add(const Duration(days: 1)));
+    if (emptyChunks.contains(_hilo++)) return const [];
+    final all = syntheticExtremes(from, to.add(const Duration(days: 1)));
+    return truncate ? all.take(1).toList() : all;
   }
 }
