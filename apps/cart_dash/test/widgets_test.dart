@@ -1959,7 +1959,10 @@ void main() {
         settings: DashSettings.memory(),
         registry: AppRegistry.memory(builtInApps()),
         profile: loadProfile(),
-        clock: () => DateTime(2026, 10, 17, 21),
+        // parked() carries a GPS fix, so the real sun decides: name the
+        // instant (21:00 EDT) rather than a wall time, which would be
+        // 17:00 EDT, still daylight, on a machine set to UTC (CI).
+        clock: () => DateTime.utc(2026, 10, 18, 1),
       );
       await pumpDash(tester, c);
       final ctx = tester.element(find.byType(StatusBar));
