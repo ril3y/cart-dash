@@ -163,9 +163,12 @@ Future<void> main() async {
       debugPrint('map: offline areas unreadable ($e)');
     }
     // Charge sessions and curves (cart_log); charges are otherwise only
-    // kept in memory.
+    // kept in memory. Its own file (cart_log2.db), made from the older
+    // builds' cart_log.db on the first start and never shared with them.
     try {
-      sessionLog = SessionLog(SqliteLogStore.open('$support/cart_log.db'),
+      final opened = openCartLog(support);
+      if (opened.note != null) debugPrint('cart_log: ${opened.note}');
+      sessionLog = SessionLog(opened.store,
           invertPackCurrent: profile.invertPackCurrent,
           // Unconfirmed until the clock check below exists and confirms.
           clockConfirmed: () => clockCheckRef?.confirmed ?? false);

@@ -35,6 +35,7 @@ export 'src/history.dart'
 export 'src/history_sync.dart';
 export 'src/legacy.dart';
 export 'src/model.dart';
+export 'src/pack_epoch.dart' show PackEpoch, PackEpochReason;
 export 'src/recorder.dart';
 export 'src/store.dart';
 export 'src/trip_detector.dart';

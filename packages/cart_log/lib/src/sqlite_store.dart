@@ -5,6 +5,7 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'history.dart';
 import 'model.dart';
+import 'pack_epoch.dart';
 import 'store.dart';
 
 /// [LogStore] on SQLite (package:sqlite3, synchronous FFI).
@@ -18,28 +19,55 @@ import 'store.dart';
 /// older than N days to one per minute (session metrics are kept forever),
 /// e.g. on start-up while no session is open.
 class SqliteLogStore implements LogStore {
-  SqliteLogStore._(this._db) {
-    _migrate();
+  SqliteLogStore._(this._db, {bool staging = false, DateTime Function()? clock})
+      : _clock = clock ?? DateTime.now {
+    try {
+      _migrate(staging: staging);
+    } on Object {
+      _db.dispose();
+      rethrow;
+    }
   }
 
-  /// Opens (or creates) the database at [path].
-  factory SqliteLogStore.open(String path) =>
-      SqliteLogStore._(sqlite3.open(path));
+  /// Opens (or creates) the database at [path]. The app opens its log
+  /// through `openCartLog` (log_file.dart), which never touches a file an
+  /// older build uses.
+  factory SqliteLogStore.open(String path, {DateTime Function()? clock}) =>
+      SqliteLogStore._(sqlite3.open(path), clock: clock);
+
+  /// Migrates a staging copy (rollback journal, so the file is complete
+  /// on its own when closed: no WAL to publish alongside it).
+  factory SqliteLogStore.staging(String path) =>
+      SqliteLogStore._(sqlite3.open(path), staging: true);
 
   /// A throwaway in-memory database (tests).
-  factory SqliteLogStore.memory() => SqliteLogStore._(sqlite3.openInMemory());
+  factory SqliteLogStore.memory({DateTime Function()? clock}) =>
+      SqliteLogStore._(sqlite3.openInMemory(), clock: clock);
 
-  static const schemaVersion = 4;
+  /// Brings [db] (owned by the caller) to this build's schema: the shape a
+  /// published log is checked against.
+  static void migrateForShape(Database db) =>
+      SqliteLogStore._(db, staging: true);
+
+  /// 5: the separate log file (cart_log2.db): pack epochs, sample
+  /// segments, owned replay claims, setup log and saved state.
+  static const schemaVersion = 5;
+
+  final DateTime Function() _clock;
 
   final Database _db;
   final _signalIds = <String, int>{};
   bool _closed = false;
 
-  void _migrate() {
-    _db.execute('PRAGMA journal_mode=WAL');
-    _db.execute('PRAGMA synchronous=NORMAL');
-    _db.execute('PRAGMA foreign_keys=ON');
+  void _migrate({bool staging = false}) {
     final v = _db.userVersion;
+    // A file from a newer build is never migrated down or written.
+    if (v > schemaVersion) throw LogTooNewException(v, schemaVersion);
+    _db.execute(
+        staging ? 'PRAGMA journal_mode=DELETE' : 'PRAGMA journal_mode=WAL');
+    _db.execute(
+        staging ? 'PRAGMA synchronous=FULL' : 'PRAGMA synchronous=NORMAL');
+    _db.execute('PRAGMA foreign_keys=ON');
     if (v < 1) {
       _db.execute('BEGIN');
       _db.execute('''
@@ -107,7 +135,7 @@ class SqliteLogStore implements LogStore {
         _db.userVersion = 2;
         _db.execute('COMMIT');
       } on Object {
-        _db.execute('ROLLBACK');
+        _rollback();
         rethrow;
       }
     }
@@ -147,7 +175,7 @@ class SqliteLogStore implements LogStore {
         _db.userVersion = 3;
         _db.execute('COMMIT');
       } on Object {
-        _db.execute('ROLLBACK');
+        _rollback();
         rethrow;
       }
     }
@@ -184,10 +212,113 @@ class SqliteLogStore implements LogStore {
         _db.userVersion = 4;
         _db.execute('COMMIT');
       } on Object {
-        _db.execute('ROLLBACK');
+        _rollback();
         rethrow;
       }
     }
+    if (v < 5) {
+      _db.execute('BEGIN IMMEDIATE');
+      try {
+        _migrateTo5(fresh: v == 0);
+        _db.userVersion = 5;
+        _db.execute('COMMIT');
+      } on Object {
+        _rollback();
+        rethrow;
+      }
+    }
+  }
+
+  /// The separate log file. Everything already recorded is the first
+  /// epoch and segment 1 (read by time, as before: its ambiguity is kept,
+  /// not hidden).
+  void _migrateTo5({required bool fresh}) {
+    void add(String table, String column, String decl) {
+      final have = {
+        for (final r in _db.select('PRAGMA table_info($table)'))
+          r['name'] as String
+      };
+      if (!have.contains(column)) {
+        _db.execute('ALTER TABLE $table ADD COLUMN $column $decl');
+      }
+    }
+
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)''');
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS pack_epochs(
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        install INTEGER NOT NULL, rev INTEGER NOT NULL,
+        binding INTEGER NOT NULL, history_key TEXT NOT NULL,
+        calibration TEXT, setup_rev INTEGER, reason TEXT NOT NULL,
+        wall_us INTEGER, wall_trusted INTEGER NOT NULL DEFAULT 0)''');
+    _db.execute(
+        'INSERT OR IGNORE INTO pack_epochs(seq, install, rev, binding, '
+        "history_key, reason) VALUES(1, 1, 0, 1, ?, 'migrated')",
+        [mainPack]);
+    // A run of logging under one epoch with a wall clock that only goes
+    // forward: a new one at every start, epoch change and clock jump back.
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS segments(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        epoch_seq INTEGER NOT NULL REFERENCES pack_epochs(seq),
+        reason TEXT NOT NULL, started_us INTEGER)''');
+    _db.execute('INSERT OR IGNORE INTO segments(id, epoch_seq, reason) '
+        "VALUES(1, 1, 'migrated')");
+    add('sessions', 'epoch_seq', 'INTEGER NOT NULL DEFAULT 1');
+    add('sessions', 'segment', 'INTEGER NOT NULL DEFAULT 1');
+    add('samples', 'segment', 'INTEGER NOT NULL DEFAULT 1');
+    _db.execute('CREATE INDEX IF NOT EXISTS samples_segment_signal_t '
+        'ON samples(segment, signal, t)');
+    // Which part of which segment a session read (resumed sessions span
+    // segments). Migrated sessions have none: read by time in segment 1.
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS session_segments(
+        session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        segment INTEGER NOT NULL REFERENCES segments(id),
+        from_t INTEGER NOT NULL, to_t INTEGER NOT NULL,
+        PRIMARY KEY(session, segment))''');
+    // Replay claims, owned by the installation and charger binding that
+    // produced the outcome (a recalibration keeps both, so a retained
+    // outcome stays claimed; another pack or charger is another owner).
+    // Sim: owner 0/0.
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS charge_claims(
+        install INTEGER NOT NULL, binding INTEGER NOT NULL,
+        sim INTEGER NOT NULL, outcome_us INTEGER NOT NULL,
+        session INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        PRIMARY KEY(install, binding, sim, outcome_us))''');
+    final hasOld = _db
+        .select('SELECT 1 FROM sqlite_master WHERE type = '
+            "'table' AND name = 'charge_outcomes'")
+        .isNotEmpty;
+    if (hasOld) {
+      _db.execute('INSERT OR IGNORE INTO charge_claims(install, binding, sim, '
+          'outcome_us, session) SELECT CASE sim WHEN 1 THEN 0 ELSE 1 END, '
+          'CASE sim WHEN 1 THEN 0 ELSE 1 END, sim, outcome_us, session '
+          'FROM charge_outcomes');
+      _db.execute('DROP TABLE charge_outcomes');
+    }
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS setup_log(
+        rev INTEGER PRIMARY KEY AUTOINCREMENT,
+        op_id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
+        request_sha TEXT NOT NULL, base_rev INTEGER NOT NULL,
+        setup TEXT NOT NULL, changes TEXT NOT NULL,
+        epoch_seq INTEGER NOT NULL REFERENCES pack_epochs(seq),
+        projection TEXT NOT NULL, wall_us INTEGER)''');
+    // Saved state lives with the log, so a restored snapshot is whole:
+    // per pack generation (estimate, trip since charge, Wh/mi, watering)
+    // and cart-wide (odometer, lifetime totals).
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS pack_state(
+        gen TEXT NOT NULL, name TEXT NOT NULL, value TEXT,
+        saved_us INTEGER, PRIMARY KEY(gen, name))''');
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS cart_state(
+        name TEXT PRIMARY KEY, value TEXT, saved_us INTEGER)''');
+    _db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('origin', ?)",
+        [fresh ? 'fresh' : 'migrated']);
   }
 
   int _signal(String key) {
@@ -213,19 +344,55 @@ class SqliteLogStore implements LogStore {
     if (rows.isEmpty || _closed) return;
     // Resolve ids before the transaction (an insert may be needed).
     final ids = {for (final r in rows) r.key: _signal(r.key)};
-    _db.execute('BEGIN');
-    final st = _db.prepare(
-        'INSERT INTO samples(t, signal, value, text) VALUES(?, ?, ?, ?)');
-    try {
-      for (final r in rows) {
-        st.execute([r.at.millisecondsSinceEpoch, ids[r.key], r.value, r.text]);
+    _segmentWrite('BEGIN', () {
+      final st = _db.prepare('INSERT INTO samples(t, signal, value, text, '
+          'segment) VALUES(?, ?, ?, ?, ?)');
+      try {
+        final segment = _writeSegment();
+        for (final r in rows) {
+          st.execute([
+            r.at.millisecondsSinceEpoch,
+            ids[r.key],
+            r.value,
+            r.text,
+            segment
+          ]);
+        }
+      } finally {
+        st.dispose();
       }
-      _db.execute('COMMIT');
-    } on Object {
+    });
+  }
+
+  /// [body] in a transaction begun with [begin], which may start a
+  /// segment. On any failure the run's segment state is put back first (a
+  /// segment begun in it was rolled back too: its id is never reused),
+  /// then the transaction is rolled back if SQLite has not already ended
+  /// it (RAISE(ROLLBACK), a failed COMMIT), and the original error is
+  /// rethrown.
+  /// Rolls back after a failure, unless SQLite already ended the
+  /// transaction (RAISE(ROLLBACK), a failed COMMIT): the caller rethrows
+  /// the original error, never a "no transaction is active" in its place.
+  void _rollback() {
+    if (_db.autocommit) return;
+    try {
       _db.execute('ROLLBACK');
+    } on SqliteException {
+      // Ended meanwhile: the original error is the one to report.
+    }
+  }
+
+  T _segmentWrite<T>(String begin, T Function() body) {
+    final kept = _segmentState;
+    _db.execute(begin);
+    try {
+      final result = body();
+      _db.execute('COMMIT');
+      return result;
+    } on Object {
+      _segmentState = kept;
+      _rollback();
       rethrow;
-    } finally {
-      st.dispose();
     }
   }
 
@@ -249,14 +416,17 @@ class SqliteLogStore implements LogStore {
       ];
 
   @override
-  SessionRecord insertSession(SessionRecord s) {
-    _db.execute(
-        'INSERT INTO sessions(type, sim, source, started_at, start_known, '
-        'last_seen_at, ended_at, end_reason, start_soc, outcome_us, end_soc, '
-        'clock_ok) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        _cols(s));
-    return s.copyWith(id: _db.lastInsertRowId);
-  }
+  SessionRecord insertSession(SessionRecord s) =>
+      _segmentWrite('BEGIN IMMEDIATE', () {
+        final segment = _writeSegment();
+        _db.execute(
+            'INSERT INTO sessions(type, sim, source, started_at, start_known, '
+            'last_seen_at, ended_at, end_reason, start_soc, outcome_us, '
+            'end_soc, clock_ok, epoch_seq, segment) '
+            'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [..._cols(s), currentPack().seq, segment]);
+        return s.copyWith(id: _db.lastInsertRowId);
+      });
 
   @override
   void updateSession(SessionRecord s) {
@@ -272,17 +442,27 @@ class SqliteLogStore implements LogStore {
   @override
   SessionRecord closeWithOutcome(SessionRecord closed, DateTime outcomeAt,
       {double? endSoc}) {
-    final key = [closed.sim ? 1 : 0, outcomeAt.microsecondsSinceEpoch];
     _db.execute('BEGIN IMMEDIATE');
     try {
+      // Owned by the installation and binding the session was recorded on.
+      final own = closed.sim
+          ? (install: 0, binding: 0)
+          : epochOfSession(closed.id!).owner;
+      final key = [
+        own.install,
+        own.binding,
+        closed.sim ? 1 : 0,
+        outcomeAt.microsecondsSinceEpoch
+      ];
       _db.execute(
-          'INSERT OR IGNORE INTO charge_outcomes '
-          '(sim, outcome_us, session) VALUES (?, ?, ?)',
+          'INSERT OR IGNORE INTO charge_claims '
+          '(install, binding, sim, outcome_us, session) '
+          'VALUES (?, ?, ?, ?, ?)',
           [...key, closed.id]);
       final owner = _db
           .select(
-              'SELECT session FROM charge_outcomes '
-              'WHERE sim = ? AND outcome_us = ?',
+              'SELECT session FROM charge_claims WHERE install = ? AND '
+              'binding = ? AND sim = ? AND outcome_us = ?',
               key)
           .single['session'];
       final result = owner == closed.id
@@ -292,7 +472,7 @@ class SqliteLogStore implements LogStore {
       _db.execute('COMMIT');
       return result;
     } on Object {
-      _db.execute('ROLLBACK');
+      _rollback();
       rethrow;
     }
   }
@@ -397,7 +577,7 @@ class SqliteLogStore implements LogStore {
       st.dispose();
       _db.execute('COMMIT');
     } on Object {
-      _db.execute('ROLLBACK');
+      _rollback();
       rethrow;
     }
   }
@@ -551,7 +731,7 @@ class SqliteLogStore implements LogStore {
       _db.execute('COMMIT');
       return result;
     } on Object {
-      _db.execute('ROLLBACK');
+      _rollback();
       rethrow;
     }
   }
@@ -678,10 +858,113 @@ class SqliteLogStore implements LogStore {
     );
   }
 
+  PackEpoch _epochRow(Row r) => PackEpoch(
+        seq: r['seq'] as int,
+        install: r['install'] as int,
+        rev: r['rev'] as int,
+        binding: r['binding'] as int,
+        historyKey: r['history_key'] as String,
+        calibration: decodeJsonOrNull(r['calibration']),
+        setupRev: r['setup_rev'] as int?,
+        reason: PackEpochReason.parse(r['reason'] as String),
+        wallAt: switch (r['wall_us']) {
+          final int us => DateTime.fromMicrosecondsSinceEpoch(us, isUtc: true),
+          _ => null,
+        },
+        wallTrusted: r['wall_trusted'] == 1,
+      );
+
+  @override
+  List<PackEpoch> packEpochs() => _db
+      .select('SELECT * FROM pack_epochs ORDER BY seq')
+      .map(_epochRow)
+      .toList();
+
+  @override
+  PackEpoch currentPack() => _epochRow(
+      _db.select('SELECT * FROM pack_epochs ORDER BY seq DESC LIMIT 1').first);
+
+  @override
+  PackEpoch epochOfSession(int sessionId) {
+    final rows = _db.select(
+        'SELECT e.* FROM sessions s JOIN pack_epochs e ON e.seq = s.epoch_seq '
+        'WHERE s.id = ?',
+        [sessionId]);
+    if (rows.isEmpty) throw ArgumentError('No session $sessionId');
+    return _epochRow(rows.first);
+  }
+
+  @override
+  bool fillPackCalibration(Map<String, Object?> calibration) {
+    _db.execute(
+        'UPDATE pack_epochs SET calibration = ? WHERE calibration IS NULL '
+        'AND seq = (SELECT MAX(seq) FROM pack_epochs)',
+        [jsonEncode(calibration)]);
+    return _db.updatedRows == 1;
+  }
+
+  /// Where the log came from ('migrated' or 'fresh').
+  String? get origin => _db
+      .select("SELECT value FROM meta WHERE key = 'origin'")
+      .firstOrNull?['value'] as String?;
+
+  int? _segment;
+  int? _lastWriteUs;
+
+  /// The run's segment and last write time, kept back by a write and put
+  /// back if its transaction rolls back.
+  (int?, int?) get _segmentState => (_segment, _lastWriteUs);
+  set _segmentState((int?, int?) v) {
+    _segment = v.$1;
+    _lastWriteUs = v.$2;
+  }
+
+  /// How far the dash clock may step back between writes before it counts
+  /// as a jump (sample rows carry device times, which need not be in
+  /// order: the dash clock at write time is what is checked).
+  static const clockBackTolerance = Duration(seconds: 1);
+
+  /// The segment for a write now: this run's (begun on the first write; a
+  /// store opened only to read starts none), or a new one when the dash
+  /// clock has gone back since the last write, so no time range in a
+  /// segment spans two clock eras.
+  int _writeSegment() {
+    final now = _clock().microsecondsSinceEpoch;
+    final last = _lastWriteUs;
+    _lastWriteUs = now;
+    final current = _segment;
+    if (current == null) return _startSegment('start');
+    if (last != null && now < last - clockBackTolerance.inMicroseconds) {
+      return _startSegment('clock_back');
+    }
+    return current;
+  }
+
+  int _startSegment(String reason) {
+    _db.execute(
+        'INSERT INTO segments(epoch_seq, reason, started_us) VALUES(?, ?, ?)',
+        [currentPack().seq, reason, _clock().microsecondsSinceEpoch]);
+    return _segment = _db.lastInsertRowId;
+  }
+
+  /// The segment samples are being written to now (tests, diagnostics).
+  int? get currentSegment => _segment;
+
   @override
   void close() {
     if (_closed) return;
     _closed = true;
     _db.dispose();
   }
+}
+
+/// The file is from a newer build: it is never migrated down or written.
+class LogTooNewException implements Exception {
+  const LogTooNewException(this.version, this.supported);
+  final int version;
+  final int supported;
+
+  @override
+  String toString() =>
+      'Log schema $version is newer than this build reads ($supported)';
 }

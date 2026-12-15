@@ -4,6 +4,7 @@ import 'package:vehicle_bus/vehicle_bus.dart';
 
 import 'history.dart';
 import 'model.dart';
+import 'pack_epoch.dart';
 
 /// Where samples, sessions and metrics live. Synchronous: SQLite through
 /// FFI is synchronous, writes are a few rows every few seconds, and a
@@ -74,6 +75,20 @@ abstract interface class LogStore {
   /// Row counts (diagnostics).
   ({int samples, int sessions, int signals}) counts();
 
+  /// The pack epoch in force now (the newest).
+  PackEpoch currentPack();
+
+  /// Every pack epoch, oldest first; never empty.
+  List<PackEpoch> packEpochs();
+
+  /// The pack epoch session [sessionId] was recorded in.
+  PackEpoch epochOfSession(int sessionId);
+
+  /// Records the calibration of the current epoch if none is recorded yet
+  /// (the first launch with epochs fills in what the old build ran with).
+  /// Returns whether it wrote. Never starts a new epoch.
+  bool fillPackCalibration(Map<String, Object?> calibration);
+
   void close();
 }
 
@@ -81,7 +96,8 @@ abstract interface class LogStore {
 class MemoryLogStore implements LogStore {
   final _samples = <SampleRow>[];
   final _sessions = <int, SessionRecord>{};
-  final _outcomes = <(bool, int), int>{};
+  final _sessionEpoch = <int, int>{};
+  final _outcomes = <(int, int, bool, int), int>{};
   final _metrics = <int, Map<String, double>>{};
   int _nextId = 1;
   final units = <String, String?>{};
@@ -97,6 +113,7 @@ class MemoryLogStore implements LogStore {
   SessionRecord insertSession(SessionRecord s) {
     final r = s.copyWith(id: _nextId++);
     _sessions[r.id!] = r;
+    _sessionEpoch[r.id!] = currentPack().seq;
     return r;
   }
 
@@ -106,7 +123,15 @@ class MemoryLogStore implements LogStore {
   @override
   SessionRecord closeWithOutcome(SessionRecord closed, DateTime outcomeAt,
       {double? endSoc}) {
-    final key = (closed.sim, outcomeAt.microsecondsSinceEpoch);
+    final own = closed.sim
+        ? (install: 0, binding: 0)
+        : epochOfSession(closed.id!).owner;
+    final key = (
+      own.install,
+      own.binding,
+      closed.sim,
+      outcomeAt.microsecondsSinceEpoch
+    );
     final owner = _outcomes.putIfAbsent(key, () => closed.id!);
     final result = owner == closed.id
         ? closed.copyWith(outcomeAt: outcomeAt, endSoc: endSoc)
@@ -303,6 +328,29 @@ class MemoryLogStore implements LogStore {
         sessions: _sessions.length,
         signals: _samples.map((s) => s.key).toSet().length
       );
+
+  final _epochs = <PackEpoch>[PackEpoch.first];
+
+  @override
+  PackEpoch currentPack() => _epochs.last;
+
+  @override
+  List<PackEpoch> packEpochs() => List.unmodifiable(_epochs);
+
+  @override
+  PackEpoch epochOfSession(int sessionId) {
+    final seq = _sessionEpoch[sessionId];
+    if (seq == null) throw ArgumentError('No session $sessionId');
+    return _epochs.firstWhere((e) => e.seq == seq);
+  }
+
+  @override
+  bool fillPackCalibration(Map<String, Object?> calibration) {
+    if (_epochs.last.calibration != null) return false;
+    _epochs[_epochs.length - 1] =
+        _epochs.last.copyWith(calibration: Map.unmodifiable(calibration));
+    return true;
+  }
 
   @override
   void close() {}
