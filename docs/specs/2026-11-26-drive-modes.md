@@ -1,6 +1,14 @@
 # Drive modes (Chill / Standard / Sport / Ludicrous): options, findings, plan
 
-**Status:**
+> **Status: partly built, off by default.** Last checked against code: 2026-12-14, `feature/live-data` at `b3c5d7c`.
+> - Built: the read-only launch capture, the guarded mode writer, the parked-test probe and the pedal offset (sections 12–14). Three write paths, each compiled in only with `CARTDASH_CONTROLLER_WRITES`:
+>   - drive modes (presets and a baseline restore) from the Controller app;
+>   - the parked-test probe (section 13), an operator command, which also needs `CARTDASH_PROBE_TEST`;
+>   - the pedal offset (section 14), an operator command on the same file, which also needs `CARTDASH_PROBE_TEST`. Section 10's "only from the mode selector" predates it.
+> - The current inventory of every write path is `docs/safety.md`.
+> - "Nothing has been written to the controller" below dates from 2026-11-26 and is out of date. The owner reports that, later and with the owner present, the parked-test probe and real Chill and Sport drives were run (an owner record, not something the code shows). Their results are not written up in this doc yet.
+
+**Status (2026-11-26):**
 
 - **Design, revision 3** (Codex r3: "acceptable to start write-path development, disabled by default"; not approval for live writes, the parked test or the candidate tunes). Revised after Codex's reviews: `.claude/reviews/2026-11-26-drive-modes-review.txt` (verdict "revise before implementing the write-enabled path; read-only logging can proceed") and `.claude/reviews/2026-11-26-drive-modes-r2-launch-review.txt` (baseline provenance, proof of reset, explicit policy; recorder lifecycle findings C1–C3).
 - **Nothing has been written to the controller.**
@@ -30,7 +38,8 @@ The cart is driven only on a private island, never on public streets.
 ## 3. The controller and how it is tuned
 
 - **Controller:** a Tercel motor controller (firmware table TFW-P0301), talked to over the EXCAR FTDI cable.
-- **Our tools are read-only by construction.** The opcode allowlist is {C0, C8, 01, 04}. WRITEVAR and WRITEMEM (E3/E4/F0, 02/05) cannot be built.
+- **Our tools are read-only by construction.** The read opcode allowlist is exactly {C0, 01, 04} (`packages/excar_protocol/assets/opcode_whitelist.json`; C8 is refused and the bridge self-test checks it). WRITEVAR and WRITEMEM (E3/E4/F0, 02/05) cannot be built through it. *(Corrected 2026-12-14: this line used to list C8.)*
+  - The one exception is the reviewed tuning write of sections 10–14: WRITEMEM_EX (0x05) to the targets in `kTuningTargets` only, compiled in only with `CARTDASH_CONTROLLER_WRITES`.
 - **How the vendor tool writes** (ICONLive / ExCarLIVE, decompiled; paths are under `bintelli-excar/reversing/decompiled/ilspy/iconlive/TERCEL_LIVE_V13/`):
   - **An ordinary write** (`FmstrProtocol.cs:314-339`) is `McbWriteVar` to the parameter's RAM address, then `McbReadVar`. It writes no checksum and no dirty flag.
   - **The EEPROM save is a separate control-register command.** `StoreEEReqFunc` (`InfoProcess.cs:2274-2282`) writes 1 to `InterfaceParameterRetain`, and `FmstrStoreParValueToEE` (274-302) polls for 0xAA. It does not write each parameter's `ee_addr`. **That register stays unreachable.**
@@ -235,7 +244,7 @@ A different speed demand and throttle curve can still change how the cart slows 
 
 **Policy (fixed; changing any of it needs a new review):**
 
-- **The writable set is exactly four names:** `ThroMap1`, `ThroMap`, `SpdRefLowAccTime` and `FwdSpeedLimit`.
+- **The writable set is exactly five names:** `ThroMap1`, `ThroMap`, `SpdRefLowAccTime` and `FwdSpeedLimit` for the modes, plus `ThroOffset` (0–5 %) for the pedal offset of section 14. The code's list is `kTuningTargets` in `packages/excar_protocol/lib/src/tuning_write.dart`. *(Corrected 2026-12-14: this said four; `ThroOffset` was added with section 14.)*
 - **Only the exact mode vectors in section 7,** plus a restore of the recorded baseline. No freely chosen targets. (A batch of single writes necessarily passes through intermediate vectors; section 10's ordering and states handle those.)
 - **`FwdSpeedLimit` is capped at 6271 rpm.**
 - **Writes only from the mode selector,** with a confirmed intent from the owner.

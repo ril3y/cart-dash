@@ -1,8 +1,8 @@
 name: cart_log
 description: >-
   Cart Dash sessions and telemetry: a recorder that samples the vehicle bus
-  (read-only) while a session is open, session detectors (charge; trips and
-  BMS later), analyzers that sum a session up, and the store they share.
+  (read-only) while a session is open, session detectors (charges and
+  trips), analyzers that sum a session up, and the store they share.
   Pure Dart; the SQLite adapter is a separate library (package:cart_log/sqlite.dart).
 version: 0.1.0
 publish_to: none

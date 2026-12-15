@@ -1,5 +1,12 @@
 # Cart Dash: design draft for owner approval
 
+> **Status: superseded (historical record).** Last checked against code: 2026-12-14, `feature/live-data` at `b3c5d7c`.
+> This was the first design draft. Much of it was never built as written; do not use it as a map of the code.
+> - The packages in its section 3 (`cart_platform`, `miniapp_host`, `serial_link`, `serial_link_android`, `lester_ble_fbp`, `lester_services`) do not exist. For the real packages see the root `README.md`.
+> - "No writes to the motor controller, ever" no longer holds: a reviewed drive-mode write path exists, compiled in only with `CARTDASH_CONTROLLER_WRITES` (see `docs/specs/2026-11-26-drive-modes.md`, section 10).
+> - Charger commands are Start and Stop only. There is no Equalize command and no clock sync (`packages/cart_core/lib/src/confirmed_intent.dart`).
+> - The scope table in section 5.4 is not what was built; the real scopes are in `packages/vehicle_bus`.
+
 **Status:** draft for your approval. No product code has been written, no repo created, no hardware touched.
 **Base:** the "platform-first" proposal, which two of three judges ranked first. It has grafts from the "risk-first" proposal (hardware probe with measurable exits, risk register) and the "MVP" proposal (early real dash on the cart, `showWhileMoving`, two-step serial plan). The judges' fixes are applied: a single opcode whitelist, a single import-allowlist package, the crash-loop guard, and clock sync behind a setting.
 **Inputs:** `research-{headunit,chargerdrivers,excardriver,pluginarch,comfyui,devenv,speed}.md`, `architecture-mvp.md`, `proposal-riskfirst.md`, all in this folder.

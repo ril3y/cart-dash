@@ -66,10 +66,10 @@ Validated by `ReadScope.parse`. Anything else fails the manifest loudly.
 | Capability | Grants |
 |---|---|
 | `bus.read` | Every readable bus key. |
-| `bus.read.<namespace>` | Every key in a bus namespace: `drive`, `pack`, `charger`, `ctrl`, `body`, `fault`, `gps`. e.g. `bus.read.pack`. |
+| `bus.read.<namespace>` | Every key in a bus namespace: `drive`, `pack`, `charger`, `ctrl`, `body`, `fault`, `gps`, `battery`, `accessory`, `relay`, `mesh`. e.g. `bus.read.battery`. Prefer `battery.*` for anything about the pack: it is the same on every cart, whatever measures the pack (a BMS, a shunt, the charger or the controller), while `pack.*` is the controller's own view and `charger.*` is one charger's. |
 | `bus.read.<namespace>.<name>` | One exact key, e.g. `bus.read.pack.voltage`. |
 
-The keys and namespaces are those in `packages/vehicle_bus/.../keys.dart`.
+The keys and namespaces are those in `packages/vehicle_bus/lib/src/keys.dart`; the full key list is `docs/reference/bus-keys.md`.
 
 ## Folder layout
 
@@ -109,7 +109,8 @@ Permitted values arrive under `data.bus.<namespace>.<name>`:
 
 - `.value` — the raw value (numbers normalised to double; good for gauges)
 - `.text` — formatted string with unit, e.g. `50.4 V`, `96 %`, `—` when absent
-- `.unit`, `.stale` (bool), `.present` (bool)
+- `.unit` (left out for a key without one, such as `accessory.*`), `.stale` (bool), `.present` (bool)
+- `.value` is left out while the key has no value (RFW data cannot hold null)
 
 `data.host.{id,name,version}` is also available.
 

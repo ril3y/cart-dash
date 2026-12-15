@@ -316,8 +316,8 @@ DashBackend makeBackend(SourceConfig c, CartAssets assets,
     DateTime? Function()? trustedClock,
     TuningBaselineStore? tuningStore}) {
   if (c.excar == SourceMode.replay) {
-    throw UnsupportedError('Controller replay: captures are not bundled '
-        'in the app yet (use dart run tool/watch_bus.dart for replay)');
+    throw UnsupportedError(
+        'Controller replay: captures are not bundled in the app yet');
   }
   if (c.charger != SourceMode.sim && c.charger != SourceMode.live) {
     throw UnsupportedError('Charger ${c.charger.name} is not wired yet');

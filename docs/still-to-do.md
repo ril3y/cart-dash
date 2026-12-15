@@ -3,7 +3,8 @@
 The one list of open work for Cart Dash on the owner's cart.
 - Updated as items land; a done item moves to "Recently done" with its commit.
 - The details live in the linked specs; this page is the index.
-- Last updated **2026-11-07** (branch `feature/live-data`).
+- Last updated **2026-12-14** (branch `feature/live-data`). The sections below
+  "Since 2026-11-07" were last reviewed on 2026-11-07 and may be out of date.
 
 Legend:
 - 🧑 needs the owner or the cart;
@@ -11,7 +12,60 @@ Legend:
 - 📐 designed, not built;
 - 🔒 hardening/safety.
 
-## Next up (agreed order)
+## Since 2026-11-07 (added 2026-12-14)
+
+**Landed** (merged to `main` in `18e2504` unless noted):
+
+- 🛠 Drive modes (Chill / Standard / Sport): a guarded writer, compiled in only with
+  `CARTDASH_CONTROLLER_WRITES`. The parked-test probe and the pedal offset are operator commands
+  that also need `CARTDASH_PROBE_TEST`. The default build stays read-only.
+  [spec](specs/2026-11-26-drive-modes.md)
+- 🛠 Trip range, weather and tides on real data; scoped alerts; fresh-only charging status;
+  Wi-Fi network details; the pedal test tool.
+- 🛠 Charge history from the charger (missed charges), **with the import switched off**
+  (`kChargeHistoryImport`).
+- 🛠 Mini apps, slice 1: loader, manifest, catalog and a sample ([doc](mini-apps.md)). The
+  "Nothing built" under Apps below is out of date.
+
+**On `feature/live-data`, not merged yet** (all cleared by Codex review):
+
+- 🔒 The charger clock check: each history read **attempts** to measure the Lester's clock.
+  It gets one only when the head unit's hardware clock is verified, the charger is idle, its
+  elapsed-time reading is supported, and the snapshot holds still while it is read
+  (`lester_history.dart`); otherwise that read has no clock evidence. Records keep the
+  charger's raw times; one is matched to a dash session only when a check from the same log
+  era covers it closely enough, otherwise it stays unresolved. Dash sessions record whether
+  the dash clock was confirmed. Database v4. The import is on since 2026-12-15 (owner),
+  installed on the dash.
+- 🔒 Controller USB port ownership: a port is never reopened while an earlier one may still
+  hold it, and a stop reports a port it could not release.
+- 🛠 Messages read state (heard / read) through `MessageStore.markMessageRead`.
+
+**Open:**
+
+1. 🧑 Confirm on the cart that a real clock check gets logged now that the import is on:
+   a stored check for the Lester and the main pack in the current era
+   (`SqliteLogStore.clockChecks`), or a dated "from charger history" row whose time the
+   app corrected. A missing "charger clock not checked" note is not proof: "Date unsure"
+   and "Time unknown" rows leave it out too.
+2. 🛠 TripAnalyzer fix (review item 15): waiting for the owner's direct confirmation.
+3. 📐 Modularity plan, slices 0–7: a charge lifecycle contract, an always-on battery state
+   publisher, a cart setup page with chemistry and installed devices, capabilities and device
+   apps, analytics coverage, real charge level, and the controller boundary.
+   **Landed (slices 0–1, reviewed):** the charge contract on the bus (`battery.charge_phase`,
+   `battery.charge_outcome`), per-field observation times in pack fusion
+   (`packages/cart_core/lib/src/pack_fusion.dart`), the Lester adapter that turns the
+   charger's stages into that contract, the estimator and the charge detector reading the
+   contract instead of stage names (`packages/cart_log/lib/src/detector.dart`).
+   **Still open:** the full always-on publisher, the setup page, device apps, and adding a
+   new kind of device. Until slices 2–3 and 7 land, another cart's charger, battery monitor
+   or controller cannot be added without code changes in `cart_core`.
+4. 📐 Docs: the index (`docs/README.md`), reference pages generated from the code
+   (`docs/reference/`), architecture, safety, glossary and `AGENTS.md` are written (in review).
+   Still to come: task guides, one per extension point as each slice creates it, and
+   a "port to a new cart" guide.
+
+## Next up (agreed order, as of 2026-11-07)
 
 1. 🧑 **Pack model on the cart** (`feature/pack-model`, installed 2026-11-06 21:40). Seen so far:
    the arch SOC held 99 % and "To full" was sane; a drive (trip 73) recorded `battery.*` with
@@ -27,7 +81,7 @@ Legend:
 2. 🛠 **Pack health from the dash's own sessions**, so the live cart gets a grade without the
    Lester's history. Today it says "needs the charge history".
 3. 🛠 **BMS support with scan-and-pick setup** (Settings › Battery › Add a battery):
-   - `packages/battery_bms` over the owner's `bms_core` drivers, pushing `PackReading`s into a
+   - a new `battery_bms` package over the owner's `bms_core` drivers, pushing `PackReading`s into a
      `PushedPackAdapter(PackRole.bms)`;
    - bench-tested on the Lossigy (JBD BMS).
 
@@ -117,7 +171,8 @@ Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
 ## Apps
 
 - 📐 **Mini apps and the app store (M6)** ([design](specs/2026-10-17-cart-dash-design.md) §5, M6;
-  [research](research/research-pluginarch.md)). Nothing built.
+  [research](research/research-pluginarch.md)). Slice 1 is built (see `docs/mini-apps.md`);
+  the store is not.
   - Apps are data, not code: `manifest.json` + a Remote Flutter Widgets UI, drawn with Cart Dash's
     own widgets.
   - They can only read the bus within their granted scopes (`vehicle.pack.read`, …), and can never
@@ -139,7 +194,7 @@ Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
     or head unit is off) and the head unit's ILL input to the headlight feed;
   - USB-only (owner, 2026-10-27): set the box's `ble mode off` on the bench once BM2's
     reboot-on-`ble mode off` bug is fixed;
-  - `tools/bm2_tcp_bridge.py` (relay `bridge` mode); close the USB port before head-unit sleep.
+  - a `bm2_tcp_bridge.py` tool (relay `bridge` mode); close the USB port before head-unit sleep.
 - 📐 **Control Center:** optional tide and supermoon notices.
 - 📐 **Location and ambient:** the slices not yet built.
   [spec](specs/2026-10-26-location-and-ambient-design.md)

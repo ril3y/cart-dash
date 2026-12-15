@@ -1,9 +1,16 @@
 # cart_dash
 
-The Cart Dash launcher/dash (M0: UI mock at head-unit resolution, fed by
-simulators). Flutter, macOS + Android. It reads only the vehicle bus;
-`cart_core` is the one package that touches drivers (checked by
-`packages/cart_core/test/import_boundary_test.dart`).
+The Cart Dash launcher and dashboard. Flutter, macOS (development) and
+Android (the head unit). It runs on simulators or on the real cart: the
+controller over the FTDI cable, the Lester over Bluetooth, the relay box
+over USB. Vehicle data comes only from the vehicle bus; drivers stay in
+`cart_core`, `cart_ble` and `cart_mesh` (checked by
+`packages/cart_core/test/import_boundary_test.dart`). Overview:
+`docs/architecture.md`.
+
+> Last reviewed 2026-12-14 for the intro, data sources, apps, SOC,
+> lighting, power sign and trip energy. Sections not named there may be
+> older.
 
 ## Run (Mac)
 
@@ -18,9 +25,10 @@ flutter run -d macos --dart-define=EXCAR_SOURCE=bridge --dart-define=EXCAR_BRIDG
 - `HeadUnitFrame` gives the app a 1280x720 canvas with
   `devicePixelRatio: 1.0` on any host (scaled and letterboxed if the
   window differs), so layouts and 1x art match the head unit.
-- Settings > Data sources switches per bus at runtime. In M0 only the
-  simulators and the EXCAR TCP bridge are wired; controller replay/live and
-  the live BLE charger refuse with a reason.
+- Settings > Data sources switches each source at runtime. The app runs
+  controller `sim`, `bridge` and `live`, charger `sim` and `live`, relay
+  box `off`, `sim` and `live`; an unsupported choice falls back to the
+  simulators (`docs/architecture.md`, "Sources and source modes").
 
 ## Layout (UI redesign brief, `docs/specs/2026-10-17-ui-redesign-brief.md`)
 
@@ -59,9 +67,10 @@ test counts them on every pane.
 
 ## Apps and the registry
 
-Built-ins register through the same API mini apps will use (`AppEntry`:
-id, label, icon, `pane`, optional `glance`, optional `HomeTile`, optional
-`status` widget, `rail`, `locked`). `AppRegistry` keeps enable/disable and
+Built-ins register as `AppEntry` records (`lib/src/registry.dart`): id,
+label, icon, `pane`, home `widgets` (`WidgetSpec`), an optional `status`
+widget, `topBarStats`, `rail`/`railWhen`, `badge`, `focus`, `fullScreen`
+and `locked`. Mini apps are a separate, data-only path (`docs/mini-apps.md`). `AppRegistry` keeps enable/disable and
 order (shared_preferences, `registry.v1`); Home, Apps and Settings are
 locked on, and Settings is always on the rail.
 
@@ -70,8 +79,9 @@ after 1 s under 0.3 mph). Home, Media, Charging and Lighting have glance
 views; Battery, Apps and Settings show "... is available when parked". A
 test checks that everything on screen while moving keeps text >= 24 px.
 
-One SOC everywhere (`BusModel.displaySoc`): the charger's estimate while
-charging or plugged in, the controller's pack SOC otherwise.
+One SOC everywhere (`BusModel.displaySoc`): `battery.soc_pct` (the pack
+model's estimate, never a charger's own percentage) when it is fresh and
+something live backs it; otherwise the controller's `pack.soc_pct`.
 
 - **Home:** registry-ordered tiles (Media wide, Charging, Battery, Trip,
   Lighting), three rows a page, paged with dots when needed. Settings has
@@ -99,8 +109,9 @@ charging or plugged in, the controller's pack SOC otherwise.
   while moving, moving time, when each started; the range basis (SOC x
   usable kWh / Wh/mi, learned or default); "Reset this drive" with a
   confirmation. Home tile: this drive's miles and Wh/mi. See "Trip meter".
-- **Lighting:** the headlights (`body.lights`) with the simulator toggle
-  standing in for the head unit's ILL input.
+- **Lighting:** the headlights (`body.lights`, from the head unit's light
+  input chosen in Lighting settings, or a toggle with the simulated
+  controller), the relay box's accessories, and lighting automation.
 - **Map:** the cart on raster tiles with this drive's trail; see "Map and
   GPS" below.
 - **Apps:** tiles for every enabled app; Edit for on/off and order.
@@ -196,9 +207,10 @@ assumed draw positive and regen negative. That sign is unverified on the
 real cart: every capture so far was parked. If the first real drive shows
 regen as draw (the line grows up and the number stays ink while coasting
 downhill or braking), set `"invertPackCurrent": true` under `limits` in
-`assets/cart/cart_profile.json`. `CartProfile.packSign` is the one place
-it is applied; it flips both the stage power (kW number and line) and the
-Battery pane's pack current. No code change needed.
+`assets/cart/cart_profile.json`. `cart_core` applies it once, where the
+controller's readings enter the bus (`pack.current`, `drive.power_kw`), so
+the stage, the Battery pane and the pack model (`battery.current`) agree.
+No code change needed.
 
 ## Trip meter (`lib/src/trip/`)
 
@@ -213,13 +225,11 @@ only: it never sends anything to the charger or controller.
   dropped samples; speed is integrated between odometer steps and each
   step replaces the speed estimate. Stale/stuck odometer: speed alone.
   Backwards steps or steps faster than 65 km/h are not believed.
-- **Energy:** `pack.voltage` x `pack.current` (through
-  `CartProfile.packSign`, like the stage) x dt, draw as out, regen as in,
-  Ah and Wh separately. Not integrated: stale values, gaps over 2 s,
-  currents outside -500..700 A (the DCCurrent plausibility gate), and
-  anything while `charger.charging` or `charger.ac_present` is fresh-true.
-  Stale charger flags do not block (after an unplug the charger's BLE goes
-  quiet and its last values go stale).
+- **Energy:** `battery.voltage` x the draw from `battery.current` x dt
+  (`lib/src/trip/trip_tracker.dart`), draw as out, regen as in, Ah and Wh
+  separately. Not integrated: stale values, gaps over 2 s, implausible
+  currents, and anything while the pack reads charging (`battery.state`)
+  or plugged in (`battery.plugged`).
 - **Auto-reset rules (assumptions):**
   - *This drive* starts over after 30 min without controller data (key
     off), when a charge completes, or by hand.

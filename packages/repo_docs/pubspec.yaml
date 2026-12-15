@@ -1,0 +1,22 @@
+name: repo_docs
+description: >-
+  Keeps docs/reference honest: generates the bus key and scope tables from
+  the vehicle_bus registry and the package table from the pubspecs and
+  import_boundary_test, and checks the dart-define list and the repo paths
+  the docs name. Pure Dart; tests only, nothing ships in the app.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  # The recorder's detectors: which keys a session logs.
+  cart_log:
+    path: ../cart_log
+  vehicle_bus:
+    path: ../vehicle_bus
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0

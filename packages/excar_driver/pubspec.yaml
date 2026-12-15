@@ -1,9 +1,11 @@
 name: excar_driver
 description: >-
-  Read-only EXCAR / Bintelli controller driver: serial link abstraction,
-  FreeMASTER controller with fallbacks/latches/retries/chunking, telemetry
-  lanes with plausibility gates, fault decoding, and simulated / replay / TCP
-  links. Pure Dart.
+  EXCAR / Bintelli controller driver that reads, plus one reviewed tuning
+  write (RAM only, to the parameters in excar_protocol's kTuningTargets)
+  that the app builds in only with CARTDASH_CONTROLLER_WRITES: serial link
+  abstraction, FreeMASTER controller with fallbacks/latches/retries/chunking,
+  telemetry lanes with plausibility gates, fault decoding, and simulated /
+  replay / TCP links. Pure Dart.
 version: 0.1.0
 publish_to: none
 
