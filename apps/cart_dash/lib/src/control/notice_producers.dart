@@ -65,6 +65,7 @@ class NoticeProducers {
 
   BusModel? _bus;
   bool _liveControllerCable = false;
+  bool _hasChargerLink = true;
   WeatherService? _weather;
   FaultLog? _faultLog;
   SessionLog? _sessionLog;
@@ -78,6 +79,7 @@ class NoticeProducers {
   void attach({
     required BusModel bus,
     bool liveControllerCable = false,
+    bool hasChargerLink = true,
     required WeatherService weather,
     required FaultLog faultLog,
     required SessionLog sessionLog,
@@ -86,6 +88,8 @@ class NoticeProducers {
   }) {
     if (_disposed) return;
     _liveControllerCable = liveControllerCable;
+    _hasChargerLink = hasChargerLink;
+    if (!hasChargerLink) _link = null;
     if (!liveControllerCable) reportControllerCableSelection(center, null);
     if (!identical(bus, _bus)) {
       _bus?.removeListener(_onBus);
@@ -232,7 +236,7 @@ class NoticeProducers {
 
     // The charger handed to the phone app (Charging › Release).
     final link = bus.text(Keys.chargerLink);
-    if (link != null && !bus.stale(Keys.chargerLink)) {
+    if (_hasChargerLink && link != null && !bus.stale(Keys.chargerLink)) {
       final was = _link;
       _link = link;
       if (was != null && was != link && link == 'released') {

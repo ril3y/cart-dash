@@ -31,6 +31,7 @@ Future<CartStartup> prepareCartStartup({
   required SourceConfig sources,
   required LegacySettings settings,
   required Future<LegacyLogState> Function() readLegacy,
+  AccWiring defaultAccWiring = AccWiring.unknown,
   Duration busyWait = defaultBusyWait,
   bool Function()? clockConfirmed,
   void Function(LeasedLogStore)? attachWatering,
@@ -53,7 +54,8 @@ Future<CartStartup> prepareCartStartup({
         readLegacy: () => legacy ?? const LegacyLogState()).store;
     final durable = store;
     return durable.duringStartup<CartStartup>(() {
-      final setup = loadCartSetup(durable, bundled, settings);
+      final setup = loadCartSetup(durable, bundled, settings,
+          defaultAccWiring: defaultAccWiring);
       final reason = setupCompositionIssue(setup);
       if (reason != null) throw SetupBlocked(reason);
       final profile = cartProfileForSetup(bundledProfile, setup);
@@ -101,6 +103,8 @@ Future<CartStartup> prepareCartStartup({
     }
     CartSetup setup;
     try {
+      // The durable owner choice could be Unknown or Constant. Only a
+      // verified setup can enable key-following ACC.
       setup = loadCartSetup(memory, bundled, settings);
     } on Object {
       // A malformed legacy field may have been the initial failure. Keep

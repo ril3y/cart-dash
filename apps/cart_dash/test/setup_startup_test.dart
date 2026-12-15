@@ -5,6 +5,9 @@ import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/cart_profile.dart';
 import 'package:cart_dash/src/dash_controller.dart';
+import 'package:cart_dash/src/head_unit/head_unit.dart';
+import 'package:cart_dash/src/head_unit/units/generic_android.dart';
+import 'package:cart_dash/src/head_unit/units/qf.dart';
 import 'package:cart_dash/src/log/cart_setup_defaults.dart';
 import 'package:cart_dash/src/log/pack_state_carry.dart';
 import 'package:cart_dash/src/map/map_tiles.dart';
@@ -30,12 +33,14 @@ void main() {
     LegacySettings settings = const LegacySettings(relayMode: 'off'),
     SourceConfig sources = const SourceConfig(),
     Duration busyWait = const Duration(milliseconds: 10),
+    AccWiring defaultAccWiring = AccWiring.unknown,
     Map<String, dynamic>? bundled,
     Future<Directory> Function()? location,
     Future<LegacyLogState> Function()? legacy,
   }) =>
       prepareCartStartup(
           supportDirectory: location ?? () async => dir,
+          defaultAccWiring: defaultAccWiring,
           bundled:
               bundled ?? jsonDecode(loadProfileJson()) as Map<String, Object?>,
           bundledProfile:
@@ -96,6 +101,27 @@ void main() {
       await tester.pump();
     }
   }
+
+  test(
+      'only the QF profile seeds key-following ACC; an unreadable DB cannot enable it',
+      () async {
+    const identity = HeadUnitIdentity(host: HostPlatform.android);
+    final qf = QfHeadUnit(identity);
+    const generic = GenericAndroidHeadUnit(identity);
+    expect(generic.defaultAccWiring, AccWiring.unknown);
+    expect(qf.defaultAccWiring, AccWiring.followsKey);
+    final qfBoot = await start(defaultAccWiring: qf.defaultAccWiring);
+    expect(qfBoot.setup.accWiring, AccWiring.followsKey);
+    expect(qfBoot.storageIssue, isNull);
+    qfBoot.trip.dispose();
+    qfBoot.log.dispose();
+    File('${dir.path}/$cartLogFile').writeAsBytesSync([4, 3, 2]);
+    final temporary = await start(defaultAccWiring: qf.defaultAccWiring);
+    expect(temporary.storageIssue, isNotNull);
+    expect(temporary.setup.accWiring, AccWiring.unknown);
+    temporary.trip.dispose();
+    temporary.log.dispose();
+  });
 
   testWidgets('missing support keeps the dash and speed live and blocks Apply',
       (tester) async {

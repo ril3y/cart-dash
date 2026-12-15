@@ -22,6 +22,8 @@ class SetupRequest {
     required this.baseRev,
     required this.setup,
     this.calibration,
+    this.explicitFields = const {},
+    this.profileDefault = false,
     this.wallAt,
     this.wallTrusted = false,
   });
@@ -40,6 +42,13 @@ class SetupRequest {
   /// ratedAh, usableFraction, currentSign), recorded on a new epoch.
   final Map<String, Object?>? calibration;
 
+  /// Fields the owner selected or imported even if the value stayed the same.
+  /// This intent stays local to the receipt and is never exported with a setup.
+  final Set<String> explicitFields;
+
+  /// An automatic profile default leaves the owner’s edit history unchanged.
+  final bool profileDefault;
+
   /// When, by the dash clock: display only.
   final DateTime? wallAt;
   final bool wallTrusted;
@@ -51,6 +60,9 @@ class SetupRequest {
         'baseRev': baseRev,
         'setup': setup,
         'calibration': calibration,
+        if (explicitFields.isNotEmpty)
+          'explicitFields': explicitFields.toList()..sort(),
+        if (profileDefault) 'profileDefault': true,
       });
 }
 

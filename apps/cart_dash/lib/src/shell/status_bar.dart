@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:media_source/media_source.dart';
 
 import '../apps/weather_app.dart' show kWeatherAppId;
+import '../backend.dart';
 import '../bus_model.dart';
 import '../control/notice_dot.dart';
 import '../dash_controller.dart';
@@ -71,7 +72,10 @@ class StatusBar extends StatelessWidget {
     final dash = context.dash;
     final moving = bus.moving;
     final soc = bus.displaySoc;
-    final charging = bus.flag(Keys.chargerCharging) ?? false;
+    final charging = dash.backend.hasChargerLink
+        ? bus.flag(Keys.chargerCharging) ?? false
+        : !bus.stale(Keys.batteryState) &&
+            bus.text(Keys.batteryState) == 'charging';
     final side = dash.settings.infoSide;
     // The owner's pinned figures from the apps that offer them, minus any
     // shown elsewhere right now or with nothing to show (no tide data, not
@@ -79,7 +83,11 @@ class StatusBar extends StatelessWidget {
     final stats = [
       for (final id in dash.settings.topBar)
         if (dash.registry.topBarStat(id) case final o?
-            when !o.stat.shownElsewhere(dash))
+            when !o.stat.shownElsewhere(dash) &&
+                (o.app.id != 'builtin.controller' ||
+                    dash.backend.deviceFor(DashDeviceRole.controller)?.state !=
+                        DashDeviceState.absent) &&
+                (o.stat.id != 'charger.status' || dash.backend.hasChargerLink))
           if (o.stat.figure(context) != null) o
     ];
     final socPinned = stats.any((o) => o.stat.id == 'pack.soc');
@@ -250,42 +258,47 @@ class StatusBar extends StatelessWidget {
     const pump = Icons.ev_station_rounded,
         board = Icons.developer_board_rounded;
     // Charger link: nothing while it is ready.
-    if (bus.flag(Keys.chargerOtherClient) ?? false) {
-      add('status.charger', pump, Icons.smartphone_rounded, 'Charger: phone',
-          p.warn);
-    } else {
-      switch (bus.text(Keys.chargerLink)) {
-        case 'ready':
-          break;
-        case 'connecting' || 'reconnecting':
-          add('status.charger', pump, Icons.sync_rounded, 'Charger connecting',
-              p.textFaint);
-        case 'released':
-          add('status.charger', pump, Icons.pause_rounded, 'Charger released',
-              p.textDim);
-        default:
-          add('status.charger', pump, Icons.close_rounded, 'No charger',
-              p.textFaint);
+    if (dash.backend.hasChargerLink) {
+      if (bus.flag(Keys.chargerOtherClient) ?? false) {
+        add('status.charger', pump, Icons.smartphone_rounded, 'Charger: phone',
+            p.warn);
+      } else {
+        switch (bus.text(Keys.chargerLink)) {
+          case 'ready':
+            break;
+          case 'connecting' || 'reconnecting':
+            add('status.charger', pump, Icons.sync_rounded,
+                'Charger connecting', p.textFaint);
+          case 'released':
+            add('status.charger', pump, Icons.pause_rounded, 'Charger released',
+                p.textDim);
+          default:
+            add('status.charger', pump, Icons.close_rounded, 'No charger',
+                p.textFaint);
+        }
       }
     }
     // Controller link: nothing while connected.
-    switch (bus.text(Keys.ctrlLink)) {
-      case 'connected':
-        break;
-      case 'connecting':
-        add('status.controller', board, Icons.sync_rounded,
-            'Controller connecting', p.textFaint);
-      case 'lost':
-        add('status.controller', board, Icons.close_rounded, 'Controller lost',
-            p.warn);
-      // Cable there, controller silent: the key is off (ACC). Calm, not
-      // an alarm.
-      case 'off':
-        add('status.controller', board, Icons.key_off_rounded, 'Cart off',
-            p.textDim);
-      default:
-        add('status.controller', board, Icons.close_rounded, 'No controller',
-            p.textFaint);
+    if (dash.backend.deviceFor(DashDeviceRole.controller)?.state !=
+        DashDeviceState.absent) {
+      switch (bus.text(Keys.ctrlLink)) {
+        case 'connected':
+          break;
+        case 'connecting':
+          add('status.controller', board, Icons.sync_rounded,
+              'Controller connecting', p.textFaint);
+        case 'lost':
+          add('status.controller', board, Icons.close_rounded,
+              'Controller lost', p.warn);
+        // Cable there, controller silent: the key is off (ACC). Calm, not
+        // an alarm.
+        case 'off':
+          add('status.controller', board, Icons.key_off_rounded, 'Cart off',
+              p.textDim);
+        default:
+          add('status.controller', board, Icons.close_rounded, 'No controller',
+              p.textFaint);
+      }
     }
     // The relay box, only once one is bound (spec §8): green when ready
     // (with its USB mark), amber while reconnecting or yielded, red
@@ -370,17 +383,21 @@ class DriveTelltales extends StatelessWidget {
     final lamp = !low && (bus.flag(Keys.bodyLights) ?? false);
     void lights() => context.dashRead.open('builtin.lighting');
     void controller() => context.dashRead.open('builtin.controller');
+    final controllerPresent =
+        context.dash.backend.deviceFor(DashDeviceRole.controller)?.state !=
+            DashDeviceState.absent;
     final items = [
-      StatusTap(
-          key: const Key('status.gear.tap'),
-          label: 'Controller',
-          onTap: controller,
-          child: GearCircle(
-              key: const Key('status.gear'),
-              size: gearSize,
-              gear: bus.text(Keys.gear),
-              stale: bus.stale(Keys.gear))),
-      if (park)
+      if (controllerPresent)
+        StatusTap(
+            key: const Key('status.gear.tap'),
+            label: 'Controller',
+            onTap: controller,
+            child: GearCircle(
+                key: const Key('status.gear'),
+                size: gearSize,
+                gear: bus.text(Keys.gear),
+                stale: bus.stale(Keys.gear))),
+      if (park && controllerPresent)
         StatusTap(
             key: const Key('status.park_brake.tap'),
             label: 'Controller',
@@ -390,7 +407,7 @@ class DriveTelltales extends StatelessWidget {
                 size: iconSize,
                 color: p.fault,
                 label: 'Parking brake')),
-      if (pedal)
+      if (pedal && controllerPresent)
         StatusTap(
             key: const Key('status.brake.tap'),
             label: 'Controller',
@@ -628,15 +645,15 @@ class _Alert extends StatelessWidget {
 
 /// SIM / REPLAY / LIVE (bridge counts as live); mixed sources show both,
 /// controller first. Live-live shows nothing.
-String? sourceMarker(SourceConfig c) {
+String? sourceMarker(SourceConfig c,
+    {bool controller = true, bool charger = true}) {
   String word(SourceMode m) => switch (m) {
         SourceMode.sim => 'SIM',
         SourceMode.replay => 'REPLAY',
         SourceMode.bridge || SourceMode.live => 'LIVE',
       };
-  final a = word(c.excar), b = word(c.charger);
-  if (a == 'LIVE' && b == 'LIVE') return null;
-  return a == b ? a : '$a · $b';
+  final modes = {if (controller) word(c.excar), if (charger) word(c.charger)};
+  return modes.any((mode) => mode != 'LIVE') ? modes.join(' · ') : null;
 }
 
 /// Tap -> Settings › Data sources.
@@ -646,7 +663,11 @@ class _DevMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = sourceMarker(config);
+    final backend = context.dash.backend;
+    final m = sourceMarker(config,
+        controller:
+            backend.deviceFor(DashDeviceRole.controller)?.supported ?? true,
+        charger: backend.hasChargerLink);
     if (m == null) return const SizedBox.shrink();
     return StatusTap(
       key: const Key('status.source.tap'),

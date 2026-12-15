@@ -4,6 +4,7 @@ import 'package:cart_core/cart_core.dart' show AccessoryHold, Keys;
 import 'package:flutter/material.dart';
 import 'package:media_source/media_source.dart';
 
+import '../backend.dart';
 import '../bus_model.dart';
 import '../charge_stage.dart';
 import '../dash_controller.dart';
@@ -73,7 +74,11 @@ List<ControlTile> controlTiles({
   final wifi = dash.wifi?.state.value;
   final phone = hasMedia ? media.state.value.source : null;
   final soundApp = dash.sound != null && dash.registry.isEnabled(kSoundAppId);
-  final charging = bus.flag(Keys.chargerCharging) ?? false;
+  final charger = dash.backend.deviceFor(DashDeviceRole.charger);
+  final charging = dash.backend.hasChargerLink
+      ? bus.flag(Keys.chargerCharging) ?? false
+      : !bus.stale(Keys.batteryState) &&
+          bus.text(Keys.batteryState) == 'charging';
   final gpsFix = bus.flag(Keys.gpsFix);
   final acc = bus.number(Keys.gpsAccuracyM);
   return [
@@ -174,12 +179,15 @@ List<ControlTile> controlTiles({
             : NoticeRoute.app(kMediaAppId),
         whileMoving: true,
       ),
-    if (dash.registry.isEnabled(kChargingAppId))
+    if (dash.registry.isEnabled(kChargingAppId) &&
+        charger?.state != DashDeviceState.absent)
       ControlTile(
         id: 'charger',
         icon: Icons.ev_station_rounded,
         label: 'Charger',
-        state: chargerTileState(bus),
+        state: charger?.state == DashDeviceState.unsupported
+            ? 'Unsupported'
+            : chargerTileState(bus),
         active: charging,
         page: NoticeRoute.app(kChargingAppId),
       ),

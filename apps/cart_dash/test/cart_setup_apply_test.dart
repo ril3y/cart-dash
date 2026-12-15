@@ -158,6 +158,31 @@ void main() {
     expect(store.currentPack().install, 1);
   });
 
+  test(
+      'explicitly choosing the existing Unknown ACC is durable and retry-specific',
+      () async {
+    expect(setup.accWiring, AccWiring.unknown);
+    final explicit = await dash.applyCartSetup(SetupCommitKind.edit, setup,
+        opId: 'choose-unknown', baseRev: 1, accWiringExplicit: true);
+    expect(explicit.status, SetupApplyStatus.applied);
+    expect(explicit.receipt!.changes, isEmpty);
+    final replay = await dash.applyCartSetup(SetupCommitKind.edit, setup,
+        opId: 'choose-unknown', baseRev: 1, accWiringExplicit: true);
+    expect(replay.receipt!.replayed, isTrue);
+    final different = await dash.applyCartSetup(SetupCommitKind.edit, setup,
+        opId: 'choose-unknown', baseRev: 1);
+    expect(different.receipt, isNull);
+    final reader = SqliteLogStore.open(path);
+    try {
+      final loaded = loadCartSetup(reader, const {}, const LegacySettings(),
+          defaultAccWiring: AccWiring.followsKey);
+      expect(loaded.accWiring, AccWiring.unknown);
+      expect(reader.committedSetup()!.rev, 2);
+    } finally {
+      reader.close();
+    }
+  });
+
   test('pinning a controller cable rebuilds with its exact match', () async {
     const match = UsbCable(vid: 0x0403, pid: 0x6001, product: 'Workshop');
     final result = await apply(setup.copyWith(

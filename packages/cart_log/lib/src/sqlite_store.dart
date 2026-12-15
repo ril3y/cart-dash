@@ -1200,6 +1200,23 @@ class SqliteLogStore implements LogStore {
         kind: SetupCommitKind.values.byName(r['kind'] as String));
   }
 
+  @override
+  ({bool edited, Set<String> fields}) setupEditHistory() {
+    final rows = _db.select(
+        "SELECT changes,json_extract(request,'\$.explicitFields') AS explicit "
+        "FROM setup_log WHERE kind != 'initialize' AND "
+        "coalesce(json_extract(request,'\$.profileDefault'),0) = 0");
+    final fields = <String>{};
+    for (final row in rows) {
+      for (final key in ['changes', 'explicit']) {
+        if (row[key] case final String text) {
+          fields.addAll((jsonDecode(text) as List).cast<String>());
+        }
+      }
+    }
+    return (edited: rows.isNotEmpty, fields: fields);
+  }
+
   static final _random = math.Random.secure();
 
   static String _token() => [
