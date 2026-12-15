@@ -50,9 +50,23 @@ void main() {
       'linkMbps': 144,
       'connecting': null,
       'internet': true,
+      'ip': '192.168.1.57',
+      'prefix': 24,
+      'gateway': '192.168.1.1',
+      'dns': ['192.168.1.1', '8.8.8.8'],
+      'frequencyMhz': 2437,
+      'bssid': 'aa:bb:cc:dd:ee:ff',
+      'mac': '8a:72:f9:56:88:f1',
     });
     await pumpEventQueue();
     final s = w.state.value;
+    expect(s.ip, '192.168.1.57');
+    expect(s.prefix, 24);
+    expect(s.gateway, '192.168.1.1');
+    expect(s.dns, ['192.168.1.1', '8.8.8.8']);
+    expect(s.band, '2.4 GHz');
+    expect(s.bssid, 'aa:bb:cc:dd:ee:ff');
+    expect(s.mac, '8a:72:f9:56:88:f1');
     expect(s.enabled, isTrue);
     expect(s.ssid, 'Garage');
     expect(s.rssi, -55);
@@ -65,6 +79,70 @@ void main() {
     expect(w.state.value.enabled, isFalse);
     expect(w.state.value.ssid, isNull);
     expect(w.state.value.error, 'auth');
+  });
+
+  test('a malformed optional field does not keep the old address', () async {
+    final w = await open();
+    sink.success({
+      'type': 'state',
+      'enabled': true,
+      'ssid': 'Garage',
+      'ip': '192.168.1.57',
+      'prefix': 24,
+      'dns': ['192.168.1.1'],
+    });
+    await pumpEventQueue();
+    expect(w.state.value.ip, '192.168.1.57');
+    sink.success({
+      'type': 'state',
+      'enabled': true,
+      'ssid': 'Garage',
+      'ip': '192.168.1.80',
+      'prefix': '24',
+      'dns': '192.168.1.1',
+      'frequencyMhz': 'x',
+      'mac': 5,
+    });
+    await pumpEventQueue();
+    final s = w.state.value;
+    expect(s.ip, '192.168.1.80');
+    expect(s.prefix, isNull);
+    expect(s.dns, isEmpty);
+    expect(s.frequencyMhz, isNull);
+    expect(s.mac, isNull);
+  });
+
+  test('unknown internet and link speed are not shown as facts', () async {
+    final w = await open();
+    sink.success({
+      'type': 'state',
+      'enabled': true,
+      'ssid': 'Garage',
+      'internet': null,
+      'linkMbps': -1,
+      'prefix': double.nan,
+    });
+    await pumpEventQueue();
+    expect(w.state.value.internet, isNull, reason: 'ambiguous, not "No"');
+    expect(w.state.value.linkMbps, isNull, reason: 'Android -1 = unknown');
+    expect(w.state.value.prefix, isNull, reason: 'NaN must not throw');
+    sink.success({'type': 'state', 'enabled': true, 'internet': true});
+    await pumpEventQueue();
+    expect(w.state.value.internet, isTrue);
+    sink.success({'type': 'state', 'enabled': true});
+    await pumpEventQueue();
+    expect(w.state.value.internet, isFalse, reason: 'not connected');
+  });
+
+  test('a refused scan arrives as an empty list', () async {
+    final w = await open();
+    sink.success({
+      'type': 'scan',
+      'results': <Object?>[],
+      'error': 'Scan results unavailable (SecurityException)',
+    });
+    await pumpEventQueue();
+    expect(w.networks.value, isEmpty);
   });
 
   test(
@@ -110,7 +188,9 @@ void main() {
         reason: 'WPA2/WPA3 transition joins as WPA2');
     expect(byName['WPA3']!.security, WifiSecurity.sae);
     expect(byName['Old']!.security, WifiSecurity.wep);
-    expect(byName['Office']!.security, WifiSecurity.wpa);
+    expect(byName['Office']!.security, WifiSecurity.enterprise,
+        reason: 'EAP needs more than a password');
+    expect(byName['Office']!.joinable, isFalse);
     expect(byName['Clubhouse Guest']!.security, WifiSecurity.open);
     expect(byName['Clubhouse Guest']!.secured, isFalse);
     expect(byName.containsKey(''), isFalse);
@@ -166,8 +246,17 @@ void main() {
           WifiSecurity.wpa);
       expect(securityOf('[RSN-SAE-CCMP][ESS][MFPR]'), WifiSecurity.sae);
       expect(securityOf('[WEP]'), WifiSecurity.wep);
-      // Enhanced Open (OWE) has no password: it maps to open.
-      expect(securityOf('[RSN-OWE-CCMP][ESS]'), WifiSecurity.open);
+      // Enhanced Open needs OWE key management, not an open profile.
+      expect(securityOf('[RSN-OWE-CCMP][ESS]'), WifiSecurity.owe);
+      // Enterprise unless a pre-shared key is offered too.
+      expect(securityOf('[WPA2-EAP-CCMP][ESS]'), WifiSecurity.enterprise);
+      expect(securityOf('[WPA2-EAP+PSK-CCMP][ESS]'), WifiSecurity.wpa);
+      const saved = WifiNetwork(
+          ssid: 'Work',
+          rssi: -60,
+          security: WifiSecurity.enterprise,
+          saved: true);
+      expect(saved.joinable, isTrue, reason: "Android's own profile joins");
     });
   });
 }

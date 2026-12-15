@@ -11,11 +11,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.SupplicantState
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -48,6 +53,22 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
         EventChannel(messenger, "cartdash/wifi/events").setStreamHandler(this)
     }
 
+    private val main = Handler(Looper.getMainLooper())
+
+    // A DHCP renewal or a new address changes only the link properties; no
+    // Wi-Fi broadcast follows, so watch the Wi-Fi networks themselves too.
+    // Callbacks arrive on a connectivity thread; the event sink is main-only.
+    private val netCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = post()
+        override fun onLost(network: Network) = post()
+        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = post()
+        override fun onCapabilitiesChanged(network: Network, nc: NetworkCapabilities) = post()
+        private fun post() {
+            main.post { sendState() }
+        }
+    }
+    private var netCallbackOn = false
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
@@ -75,6 +96,17 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
             addAction(WifiManager.RSSI_CHANGED_ACTION)
         }
         context.registerReceiver(receiver, f)
+        if (!netCallbackOn) {
+            runCatching {
+                connectivity.registerNetworkCallback(
+                    NetworkRequest.Builder()
+                        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                        .build(),
+                    netCallback,
+                )
+                netCallbackOn = true
+            }
+        }
         sendState()
         sendScan()
     }
@@ -84,6 +116,11 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
             context.unregisterReceiver(receiver)
         } catch (_: IllegalArgumentException) {
         }
+        if (netCallbackOn) {
+            runCatching { connectivity.unregisterNetworkCallback(netCallback) }
+            netCallbackOn = false
+        }
+        main.removeCallbacksAndMessages(null)
         sink = null
     }
 
@@ -127,6 +164,14 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
     private fun connect(ssid: String, password: String?, security: String) {
         error = null
         var id = configured(ssid)?.networkId ?: -1
+        // Enterprise (EAP) needs more than a password and Enhanced Open
+        // (OWE) a key management API 28 lacks: only a profile Android
+        // already has can join them.
+        if (id == -1 && (security == "enterprise" || security == "owe")) {
+            error = "$ssid needs settings Cart Dash can't make; join it in Android's Wi-Fi settings"
+            sendState()
+            return
+        }
         if (password != null || id == -1) {
             val conf = WifiConfiguration().apply {
                 SSID = quoted(ssid)
@@ -164,25 +209,44 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
             sendState()
             return
         }
+        // enableNetwork(id, true) itself moves the radio to this network;
+        // nothing is disconnected until Android has accepted it, and a
+        // refusal is reported instead of leaving "Connecting…" forever.
+        if (!wifi.enableNetwork(id, true) || !wifi.reconnect()) {
+            error = "Android refused to join $ssid"
+            connecting = null
+            sendState()
+            return
+        }
         connecting = ssid
-        wifi.disconnect()
-        wifi.enableNetwork(id, true)
-        wifi.reconnect()
         sendState()
     }
 
     @SuppressLint("MissingPermission")
     private fun forget(ssid: String) {
         configured(ssid)?.let {
-            wifi.removeNetwork(it.networkId)
-            wifi.saveConfiguration()
+            if (wifi.removeNetwork(it.networkId)) {
+                wifi.saveConfiguration()
+            } else {
+                error = "Android refused to forget $ssid"
+            }
         }
         sendState()
         sendScan()
     }
 
-    @SuppressLint("MissingPermission")
+    // Called from the broadcast receiver and the network callback, outside
+    // any try: a failed read is logged, never thrown into the main thread.
     private fun sendState() {
+        try {
+            sendStateOrThrow()
+        } catch (e: Exception) {
+            android.util.Log.w("WifiChannel", "state unavailable", e)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendStateOrThrow() {
         val s = sink ?: return
         val info = wifi.connectionInfo
         val net = connectivity.getNetworkInfo(ConnectivityManager.TYPE_WIFI)
@@ -190,19 +254,53 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
             info.supplicantState == SupplicantState.COMPLETED
         val ssid = if (up) info!!.ssid.removeSurrounding("\"") else null
         if (up && ssid == connecting) connecting = null
-        val caps = connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
-        val internet = up && caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        // The physical Wi-Fi network behind this association. A VPN running
+        // over Wi-Fi also reports the Wi-Fi transport, with its own tunnel
+        // address, routes and DNS: leave VPNs out. If more than one physical
+        // Wi-Fi network is left, which one is this SSID's is unknown, so no
+        // details are shown rather than possibly wrong ones.
+        val wifiNets = if (!up) emptyList() else connectivity.allNetworks.mapNotNull { n ->
+            val c = connectivity.getNetworkCapabilities(n) ?: return@mapNotNull null
+            if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            ) n to c else null
+        }
+        val wifiNet = wifiNets.singleOrNull()
+        // Internet is this Wi-Fi network's own validation, whichever network
+        // (Ethernet, say) happens to be the default.
+        // Null (unknown) when connected but the network can't be told apart.
+        val internet: Boolean? = when {
+            !up -> false
+            wifiNet == null -> null
+            else -> wifiNet.second.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+        // Connection details for the Wi-Fi pane (Settings > Wi-Fi > tap the
+        // connected network): that same network's link properties.
+        val link: LinkProperties? = wifiNet?.let { connectivity.getLinkProperties(it.first) }
+        val ipv4 = link?.linkAddresses
+            ?.firstOrNull { it.address is java.net.Inet4Address }
+        val gateway = link?.routes
+            ?.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address }
+            ?.gateway?.hostAddress
+        val dns = link?.dnsServers?.mapNotNull { it.hostAddress } ?: emptyList()
         s.success(
             mapOf(
                 "type" to "state",
                 "enabled" to wifi.isWifiEnabled,
                 "ssid" to ssid,
                 "rssi" to if (up) info!!.rssi else null,
-                "linkMbps" to if (up) info!!.linkSpeed else null,
+                "linkMbps" to if (up && info!!.linkSpeed > 0) info.linkSpeed else null,
                 "connecting" to connecting,
                 "internet" to internet,
                 "error" to error,
+                "ip" to ipv4?.address?.hostAddress,
+                "prefix" to ipv4?.prefixLength,
+                "gateway" to gateway,
+                "dns" to dns,
+                "frequencyMhz" to if (up) info!!.frequency else null,
+                "bssid" to if (up) info!!.bssid else null,
+                "mac" to if (up) info!!.macAddress else null,
             )
         )
     }
@@ -210,21 +308,31 @@ class WifiChannel(private val context: Context, messenger: BinaryMessenger) :
     @SuppressLint("MissingPermission")
     private fun sendScan() {
         val s = sink ?: return
-        val saved = wifi.configuredNetworks?.map { it.SSID.removeSurrounding("\"") }?.toSet()
-            ?: emptySet()
-        s.success(
-            mapOf(
-                "type" to "scan",
-                "results" to wifi.scanResults.map {
-                    mapOf(
-                        "ssid" to it.SSID,
-                        "rssi" to it.level,
-                        "caps" to it.capabilities,
-                        "freq" to it.frequency,
-                        "saved" to saved.contains(it.SSID),
-                    )
-                },
+        // Android 10 refuses scan results (SecurityException) without
+        // location permission or with location services off. This runs from
+        // the broadcast receiver, outside any try: report it, never throw.
+        val results = try {
+            val saved = wifi.configuredNetworks
+                ?.map { it.SSID.removeSurrounding("\"") }?.toSet() ?: emptySet()
+            wifi.scanResults.map {
+                mapOf(
+                    "ssid" to it.SSID,
+                    "rssi" to it.level,
+                    "caps" to it.capabilities,
+                    "freq" to it.frequency,
+                    "saved" to saved.contains(it.SSID),
+                )
+            }
+        } catch (e: Exception) {
+            s.success(
+                mapOf(
+                    "type" to "scan",
+                    "results" to emptyList<Any>(),
+                    "error" to "Scan results unavailable (${e.javaClass.simpleName})",
+                )
             )
-        )
+            return
+        }
+        s.success(mapOf("type" to "scan", "results" to results))
     }
 }

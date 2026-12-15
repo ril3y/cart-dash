@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-/// How a network is secured, as the Wi-Fi pane needs it.
-enum WifiSecurity { open, wep, wpa, sae }
+/// How a network is secured, as the Wi-Fi pane needs it. [enterprise]
+/// (EAP) and [owe] (Enhanced Open) can't be set up from the pane: it only
+/// joins them through a profile Android already has.
+enum WifiSecurity { open, wep, wpa, sae, enterprise, owe }
 
 /// One network from a scan (strongest access point per name).
 @immutable
@@ -28,6 +30,11 @@ class WifiNetwork {
 
   bool get secured => security != WifiSecurity.open;
 
+  /// The pane can join it (a saved profile joins whatever its type).
+  bool get joinable =>
+      saved ||
+      (security != WifiSecurity.enterprise && security != WifiSecurity.owe);
+
   /// 0..4 bars.
   int get bars => wifiBars(rssi);
 }
@@ -41,6 +48,12 @@ int wifiBars(int rssi) => switch (rssi) {
       _ => 0,
     };
 
+/// [mac] unless it is the placeholder Android reports when it will not
+/// give an app the real address (02:00:00:00:00:00); randomized addresses
+/// are real and kept.
+String? realMac(String? mac) =>
+    mac == null || mac.toLowerCase() == '02:00:00:00:00:00' ? null : mac;
+
 /// What the radio is doing right now.
 @immutable
 class WifiState {
@@ -52,7 +65,35 @@ class WifiState {
     this.connecting,
     this.internet = false,
     this.error,
+    this.ip,
+    this.prefix,
+    this.gateway,
+    this.dns = const [],
+    this.frequencyMhz,
+    this.bssid,
+    this.mac,
   });
+
+  /// Connection details (null or empty when not connected or not known):
+  /// the IPv4 address and its prefix length, the default router, the DNS
+  /// servers, the channel frequency, the access point and the radio's MAC
+  /// (Android may report a randomized or placeholder MAC).
+  final String? ip;
+  final int? prefix;
+  final String? gateway;
+  final List<String> dns;
+  final int? frequencyMhz;
+  final String? bssid;
+  final String? mac;
+
+  /// "2.4 GHz", "5 GHz" or "6 GHz" from [frequencyMhz]; null for a
+  /// frequency outside those bands (0, negative, 60 GHz, ...).
+  String? get band => switch (frequencyMhz) {
+        final f? when f >= 2400 && f <= 2500 => '2.4 GHz',
+        final f? when f >= 4900 && f <= 5900 => '5 GHz',
+        final f? when f >= 5925 && f <= 7125 => '6 GHz',
+        _ => null,
+      };
 
   final bool enabled;
 
@@ -64,8 +105,9 @@ class WifiState {
   /// A network being joined, null when idle.
   final String? connecting;
 
-  /// The connection reaches the internet (Android's validated flag).
-  final bool internet;
+  /// The connection reaches the internet (Android's validated flag); null
+  /// when connected but Android's view of this network is ambiguous.
+  final bool? internet;
 
   /// The last join failure ("Wrong password"), cleared by the next attempt.
   final String? error;
@@ -81,11 +123,31 @@ class WifiState {
       other.linkMbps == linkMbps &&
       other.connecting == connecting &&
       other.internet == internet &&
-      other.error == error;
+      other.error == error &&
+      other.ip == ip &&
+      other.prefix == prefix &&
+      other.gateway == gateway &&
+      listEquals(other.dns, dns) &&
+      other.frequencyMhz == frequencyMhz &&
+      other.bssid == bssid &&
+      other.mac == mac;
 
   @override
-  int get hashCode =>
-      Object.hash(enabled, ssid, rssi, linkMbps, connecting, internet, error);
+  int get hashCode => Object.hash(
+      enabled,
+      ssid,
+      rssi,
+      linkMbps,
+      connecting,
+      internet,
+      error,
+      ip,
+      prefix,
+      gateway,
+      Object.hashAll(dns),
+      frequencyMhz,
+      bssid,
+      mac);
 }
 
 /// The head unit's Wi-Fi, run by Cart Dash's own Wi-Fi pane.
@@ -144,9 +206,11 @@ WifiSecurity securityOf(String capabilities) {
   // also take plain WPA2, which every head unit's Wi-Fi supports; only a
   // WPA3-only network is joined as SAE.
   if (c.contains('SAE') && !c.contains('PSK')) return WifiSecurity.sae;
-  if (c.contains('WPA') || c.contains('PSK') || c.contains('EAP')) {
-    return WifiSecurity.wpa;
-  }
+  if (c.contains('PSK')) return WifiSecurity.wpa;
+  // EAP without a pre-shared key is enterprise (user name, certificates).
+  if (c.contains('EAP')) return WifiSecurity.enterprise;
+  if (c.contains('OWE')) return WifiSecurity.owe;
+  if (c.contains('WPA')) return WifiSecurity.wpa;
   if (c.contains('WEP')) return WifiSecurity.wep;
   return WifiSecurity.open;
 }
@@ -161,7 +225,18 @@ class SimWifiSource implements WifiSource {
   final Map<String, String> _passwords;
   final _saved = <String>{'Garage'};
   final _state = ValueNotifier(const WifiState(
-      enabled: true, ssid: 'Garage', rssi: -52, linkMbps: 144, internet: true));
+      enabled: true,
+      ssid: 'Garage',
+      rssi: -52,
+      linkMbps: 144,
+      internet: true,
+      ip: '192.168.1.101',
+      prefix: 24,
+      gateway: '192.168.1.1',
+      dns: ['192.168.1.1'],
+      frequencyMhz: 5180,
+      bssid: '00:11:22:33:44:55',
+      mac: '02:00:00:00:00:00'));
   final _networks = ValueNotifier<List<WifiNetwork>>(const []);
 
   @override
@@ -198,18 +273,35 @@ class SimWifiSource implements WifiSource {
             _saved.contains(ssid) ||
             (password != null && password == _passwords[ssid]));
     if (!ok) {
+      final c = _state.value;
       _state.value = WifiState(
           enabled: true,
-          ssid: _state.value.ssid,
-          rssi: _state.value.rssi,
-          linkMbps: _state.value.linkMbps,
-          internet: _state.value.internet,
+          ssid: c.ssid,
+          rssi: c.rssi,
+          linkMbps: c.linkMbps,
+          internet: c.internet,
+          ip: c.ip,
+          prefix: c.prefix,
+          gateway: c.gateway,
+          dns: c.dns,
+          frequencyMhz: c.frequencyMhz,
+          bssid: c.bssid,
+          mac: c.mac,
           error: 'Wrong password for $ssid');
       return;
     }
     _saved.add(ssid);
     _state.value = WifiState(
-        enabled: true, ssid: ssid, rssi: n.rssi, linkMbps: 72, internet: true);
+        enabled: true,
+        ssid: ssid,
+        rssi: n.rssi,
+        linkMbps: 72,
+        internet: true,
+        ip: '192.168.1.120',
+        prefix: 24,
+        gateway: '192.168.1.1',
+        dns: const ['192.168.1.1'],
+        frequencyMhz: 2437);
     await scan();
   }
 

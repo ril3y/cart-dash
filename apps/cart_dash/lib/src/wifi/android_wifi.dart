@@ -31,14 +31,37 @@ class AndroidWifiSource implements WifiSource {
     final m = e.cast<String, Object?>();
     switch (m['type']) {
       case 'state':
+        // Type-checked: one malformed optional field must not throw and
+        // leave the previous state (and its address) on screen.
+        String? str(Object? v) => v is String ? v : null;
+        int? integer(Object? v) => v is num && v.isFinite ? v.toInt() : null;
+        final dns = m['dns'];
         _state.value = WifiState(
           enabled: m['enabled'] == true,
-          ssid: m['ssid'] as String?,
-          rssi: (m['rssi'] as num?)?.toInt(),
-          linkMbps: (m['linkMbps'] as num?)?.toInt(),
-          connecting: m['connecting'] as String?,
-          internet: m['internet'] == true,
-          error: m['error'] as String?,
+          ssid: str(m['ssid']),
+          rssi: integer(m['rssi']),
+          // Android reports an unknown speed as -1.
+          linkMbps: switch (integer(m['linkMbps'])) {
+            final n? when n > 0 => n,
+            _ => null,
+          },
+          connecting: str(m['connecting']),
+          internet: switch (m['internet']) {
+            final bool b => b,
+            _ => m['ssid'] is String ? null : false,
+          },
+          error: str(m['error']),
+          ip: str(m['ip']),
+          prefix: integer(m['prefix']),
+          gateway: str(m['gateway']),
+          dns: [
+            if (dns is List)
+              for (final d in dns)
+                if (d is String) d
+          ],
+          frequencyMhz: integer(m['frequencyMhz']),
+          bssid: str(m['bssid']),
+          mac: str(m['mac']),
         );
       case 'scan':
         _networks.value = strongestPerName([

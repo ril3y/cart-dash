@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cart_ui/cart_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../shell/pane.dart';
@@ -40,6 +41,7 @@ class _WifiPageState extends State<WifiPage> {
 
   Future<void> _join(WifiNetwork n) async {
     final w = widget.wifi;
+    if (!n.joinable) return;
     if (!n.secured || n.saved) {
       await w.connect(n.ssid, security: n.security);
       return;
@@ -51,6 +53,13 @@ class _WifiPageState extends State<WifiPage> {
   }
 
   Future<void> _forget(WifiNetwork n) => widget.wifi.forget(n.ssid);
+
+  static bool _securedNow(String ssid, List<WifiNetwork> nets) {
+    for (final n in nets) {
+      if (n.ssid == ssid) return n.secured;
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -102,11 +111,16 @@ class _WifiPageState extends State<WifiPage> {
           key: const Key('wifi.current'),
           ssid: s.ssid!,
           bars: s.rssi == null ? 0 : wifiBars(s.rssi!),
-          secured: true,
+          // The padlock only when the scan says how it is secured.
+          secured: _securedNow(s.ssid!, nets),
           detail: [
-            s.internet ? 'Internet' : 'No internet',
+            if (s.internet != null) s.internet! ? 'Internet' : 'No internet',
+            if (s.ip != null) s.ip!,
             if (s.linkMbps != null) '${s.linkMbps} Mbps',
           ].join(' · '),
+          onTap: () => showDialog<void>(
+              context: context,
+              builder: (_) => WifiDetailsDialog(widget.wifi.state, s.ssid!)),
           trailing: TextButton(
             key: const Key('wifi.current.forget'),
             onPressed: () => widget.wifi.forget(s.ssid!),
@@ -136,6 +150,7 @@ class _WifiPageState extends State<WifiPage> {
               else if (n.saved)
                 'Saved',
               if (!n.secured) 'Open',
+              if (!n.joinable) 'Not supported here',
             ].where((x) => x.isNotEmpty).join(' · '),
             onTap: () => _join(n),
             trailing: n.saved
@@ -253,4 +268,91 @@ class _PasswordDialogState extends State<_PasswordDialog> {
               child: const Text('Join')),
         ],
       );
+}
+
+/// The connected network's details (tap the connected network).
+class WifiDetailsDialog extends StatelessWidget {
+  const WifiDetailsDialog(this.state, this.ssid, {super.key});
+
+  /// Live: an address change updates the dialog, and a disconnect (or a
+  /// switch to another network) clears it rather than leaving an old
+  /// address on screen to copy.
+  final ValueListenable<WifiState> state;
+
+  /// The network the dialog was opened for.
+  final String ssid;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<WifiState>(
+      valueListenable: state, builder: (context, s, _) => _build(context, s));
+
+  Widget _build(BuildContext context, WifiState s) {
+    // A dialog route sits above the dash's CartTheme: use the app theme,
+    // like the password dialog.
+    final t = Theme.of(context).textTheme;
+    final here = s.enabled && s.ssid == ssid;
+    final rows = <(String, String?)>[
+      ('Network', ssid),
+      if (here) ...[
+        (
+          'IP address',
+          s.ip == null
+              ? null
+              : '${s.ip}${s.prefix == null ? '' : '/${s.prefix}'}'
+        ),
+        ('Router', s.gateway),
+        ('DNS', s.dns.isEmpty ? null : s.dns.join(', ')),
+        ('Signal', s.rssi == null ? null : '${s.rssi} dBm'),
+        ('Link speed', s.linkMbps == null ? null : '${s.linkMbps} Mbps'),
+        ('Band', s.band == null ? null : '${s.band} (${s.frequencyMhz} MHz)'),
+        (
+          'Internet',
+          switch (s.internet) {
+            true => 'Yes',
+            false => 'No',
+            null => null,
+          }
+        ),
+        ('Access point', realMac(s.bssid)),
+        ("This unit's MAC", realMac(s.mac)),
+      ],
+    ];
+    return AlertDialog(
+      key: const Key('wifi.details'),
+      title: const Text('Connection details'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!here)
+              Padding(
+                key: const Key('wifi.details.gone'),
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text('No longer connected to this network.',
+                    style: t.bodyLarge),
+              ),
+            for (final (label, value) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                          width: 170, child: Text(label, style: t.bodyMedium)),
+                      Expanded(
+                        child: SelectableText(value ?? '—', style: t.bodyLarge),
+                      ),
+                    ]),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close')),
+      ],
+    );
+  }
 }
