@@ -135,7 +135,6 @@ class ChargerConnectionView extends StatefulWidget {
 }
 
 class _ChargerConnectionViewState extends State<ChargerConnectionView> {
-  bool _showAll = false;
   bool _choosing = false;
   String? _selectionError;
 
@@ -186,15 +185,6 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
       chargerName: ble.chosenName,
       note: ble.note,
     );
-    final chargers = [
-      for (final d in ble.nearby)
-        if (d.isCharger) d
-    ];
-    final others = [
-      for (final d in ble.nearby)
-        if (!d.isCharger) d
-    ];
-
     Future<void> choose(NearbyDevice? d) async {
       if (_choosing) return;
       setState(() {
@@ -249,12 +239,7 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
         ),
       const SizedBox(height: 14),
       Wrap(spacing: 10, runSpacing: 10, children: [
-        FilledButton.icon(
-          key: const Key('connection.scan'),
-          onPressed: ble.scanning ? ble.stopScan : () => ble.scan(),
-          icon: Icon(ble.scanning ? Icons.stop_rounded : Icons.search_rounded),
-          label: Text(ble.scanning ? 'Stop scan' : 'Scan'),
-        ),
+        ChargerScanButton(ble: ble),
         if (!simulated)
           OutlinedButton.icon(
             key: const Key('connection.retry'),
@@ -280,6 +265,62 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
           ),
       ]),
       const SizedBox(height: 18),
+      NearbyChargerChoices(ble: ble, chosenId: ble.chosenId, onChoose: choose),
+    ]);
+  }
+
+  static String _adapterText(BleAdapter a) => switch (a) {
+        BleAdapter.ready => 'on',
+        BleAdapter.off => 'off',
+        BleAdapter.unauthorized => 'not allowed',
+        BleAdapter.unsupported => 'not available',
+        BleAdapter.locationOff => 'needs Location',
+        BleAdapter.unknown => 'starting (allow it if macOS asks)',
+      };
+}
+
+/// Discovery controls shared by the live connection screen and the draft picker.
+class ChargerScanButton extends StatelessWidget {
+  const ChargerScanButton({super.key, required this.ble});
+  final ChargerBle ble;
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+        key: const Key('connection.scan'),
+        onPressed: ble.scanning ? ble.stopScan : ble.scan,
+        icon: Icon(ble.scanning ? Icons.stop_rounded : Icons.search_rounded),
+        label: Text(ble.scanning ? 'Stop scan' : 'Scan'),
+      );
+}
+
+class NearbyChargerChoices extends StatefulWidget {
+  const NearbyChargerChoices(
+      {super.key,
+      required this.ble,
+      required this.chosenId,
+      required this.onChoose});
+  final ChargerBle ble;
+  final String? chosenId;
+  final ValueChanged<NearbyDevice> onChoose;
+  @override
+  State<NearbyChargerChoices> createState() => _NearbyChargerChoicesState();
+}
+
+class _NearbyChargerChoicesState extends State<NearbyChargerChoices> {
+  bool _showAll = false;
+  @override
+  Widget build(BuildContext context) {
+    final ble = widget.ble;
+    final t = context.type, p = context.palette;
+    final chargers = [
+      for (final d in ble.nearby)
+        if (d.isCharger) d
+    ];
+    final others = [
+      for (final d in ble.nearby)
+        if (!d.isCharger) d
+    ];
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SectionLabel(ble.scanning
           ? 'Scanning…'
           : ble.nearby.isEmpty
@@ -292,7 +333,8 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
             key: const Key('connection.nocharger'),
             style: t.small.copyWith(color: p.warn)),
       for (final d in chargers)
-        _DeviceRow(d, chosen: d.id == ble.chosenId, onTap: () => choose(d)),
+        _DeviceRow(d,
+            chosen: d.id == widget.chosenId, onTap: () => widget.onChoose(d)),
       if (others.isNotEmpty) ...[
         TextButton(
           key: const Key('connection.showAll'),
@@ -304,19 +346,12 @@ class _ChargerConnectionViewState extends State<ChargerConnectionView> {
         ),
         if (_showAll)
           for (final d in others)
-            _DeviceRow(d, chosen: d.id == ble.chosenId, onTap: () => choose(d)),
+            _DeviceRow(d,
+                chosen: d.id == widget.chosenId,
+                onTap: () => widget.onChoose(d)),
       ],
     ]);
   }
-
-  static String _adapterText(BleAdapter a) => switch (a) {
-        BleAdapter.ready => 'on',
-        BleAdapter.off => 'off',
-        BleAdapter.unauthorized => 'not allowed',
-        BleAdapter.unsupported => 'not available',
-        BleAdapter.locationOff => 'needs Location',
-        BleAdapter.unknown => 'starting (allow it if macOS asks)',
-      };
 }
 
 class _DeviceRow extends StatelessWidget {

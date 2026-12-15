@@ -8,20 +8,24 @@ import '../controller/controller_cables.dart';
 
 /// Returns the draft choice. Only the backend opens ports, after Apply.
 Future<CableChoice?> showControllerCablePicker(
-        BuildContext context, CableChoice selected) =>
+        BuildContext context, CableChoice selected,
+        {Widget Function(Widget child)? wrap}) =>
     showDialog<CableChoice>(
         context: context,
-        builder: (context) => Dialog(
-              child: SizedBox(
-                width: 540,
-                height: 450,
-                child: ControllerCablePicker(
-                    selected: selected,
-                    loadDevices: CartUsb.instance.devices,
-                    attachments: CartUsb.instance.attachments,
-                    onSelected: (c) => Navigator.pop(context, c)),
-              ),
-            ));
+        builder: (context) {
+          final dialog = Dialog(
+            child: SizedBox(
+              width: 540,
+              height: 450,
+              child: ControllerCablePicker(
+                  selected: selected,
+                  loadDevices: CartUsb.instance.devices,
+                  attachments: CartUsb.instance.attachments,
+                  onSelected: (c) => Navigator.pop(context, c)),
+            ),
+          );
+          return wrap?.call(dialog) ?? dialog;
+        });
 
 class ControllerCablePicker extends StatefulWidget {
   const ControllerCablePicker(

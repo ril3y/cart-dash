@@ -20,6 +20,7 @@ import '../info_side.dart';
 import '../registry.dart';
 import '../relay/relay_box_page.dart';
 import '../settings.dart';
+import '../setup/cart_setup_page.dart';
 import '../shell/car_stage.dart' show sceneLightFor;
 import '../shell/pane.dart';
 import '../shell/top_bar_stats.dart';
@@ -86,6 +87,7 @@ class SettingsPane extends StatelessWidget {
           _Page(title: 'Charger', onBack: back, child: const _ChargerSection()),
         'trips' =>
           _Page(title: 'Trips', onBack: back, child: const _TripsSection()),
+        'cartsetup' => CartSetupPage(onBack: back),
         'sources' => _Page(
             title: 'Data sources',
             onBack: back,
@@ -185,6 +187,10 @@ class _Root extends StatelessWidget {
                   : null),
         _Entry('trips', Icons.route_rounded, 'Trips',
             value: 'Kept past ${tripKeepLabel(dash.settings.tripKeepMeters)}'),
+        _Entry('cartsetup', Icons.build_outlined, 'Cart setup',
+            value: dash.activeSetup == null
+                ? 'Unavailable'
+                : cartSetupSummary(dash.activeSetup!)),
         _Entry('sources', Icons.sensors_rounded, 'Data sources',
             value: c.excar == c.charger
                 ? _mode(c.excar)

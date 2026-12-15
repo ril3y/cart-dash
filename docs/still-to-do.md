@@ -59,8 +59,9 @@ Legend:
    contract instead of stage names (`packages/cart_log/lib/src/detector.dart`).
    **Cart setup:** the saved setup now supplies pack calibration and selects
    the installed controller, charger, monitor and relay. Absent and unsupported
-   devices leave the other roles running. The setup editor, full always-on
-   publisher, device apps and live drivers for new device families remain open.
+   devices leave the other roles running. Settings › Cart setup edits and transfers
+   the portable configuration. The full always-on publisher, device apps and
+   live drivers for new device families remain open.
 4. 📐 Docs: the index (`docs/README.md`), reference pages generated from the code
    (`docs/reference/`), architecture, safety, glossary and `AGENTS.md` are written (in review).
    Still to come: task guides, one per extension point as each slice creates it, and
@@ -165,7 +166,7 @@ Legend:
 | 9 | Relay box channels in the profile | 🛠 board flashed with BM2 (bench, 2026-10-27); Cart Dash side built in sim on `feature/relay-box` (accessory map in Settings › Relay box, not yet in the cart profile) |
 | 10 | Battery health from the profile's chemistry | ✅ `7b90124` |
 
-Also: a **cart setup page** (model, tire size, pack) instead of editing JSON.
+Settings › Cart setup covers the pack and installed devices. Cart model and tire size remain open.
 
 ## Apps
 

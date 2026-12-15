@@ -950,6 +950,21 @@ class DashController extends ChangeNotifier {
     return displacement < .8 * distance;
   }
 
+  /// Motion that hides the parked setup editor. A cart without a controller
+  /// can still report travel through a fresh, real GPS observation.
+  bool get setupMoving {
+    if (_bus.moving) return true;
+    final fix = _backend.bus.latest(Keys.gpsSpeedMph);
+    if (fix == null || fix.quality != SignalQuality.live || fix.isStale) {
+      return false;
+    }
+    final age = now().difference(fix.timestamp);
+    final limit = Keys.spec(Keys.gpsSpeedMph)!.maxAge;
+    return !age.isNegative &&
+        (limit == null || age <= limit) &&
+        (fix.asDouble?.abs() ?? 0) > kMovingAboveMph;
+  }
+
   void _requireStationary() {
     final bus = _backend.bus;
     final speed = bus.latest(Keys.speedMph);
