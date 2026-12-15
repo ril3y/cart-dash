@@ -27,6 +27,21 @@ enum TuningParam {
   final String varName;
 }
 
+/// The pedal calibration settings Cart Dash may write: only the throttle
+/// offset (the pedal-offset setting). Separate from [TuningParam] so the
+/// modes' vectors, orders and loops never include it.
+enum CalibrationParam {
+  throOffset('ThroOffset');
+
+  const CalibrationParam(this.varName);
+  final String varName;
+}
+
+/// The pedal-offset setting's one value: 4 % output as the pedal leaves the
+/// dead band (the vendor's remedy for heavy vehicles). The only offsets
+/// Cart Dash accepts are the baseline's (0) and this.
+const int kPedalOffset = 400;
+
 /// Raw values of the four tuning targets (signed Word16; all positive here).
 class TuningVector {
   const TuningVector({
@@ -343,7 +358,12 @@ class TuningInterlock {
     this.maxAge = const Duration(milliseconds: 100),
     this.forward,
     this.reverse,
+    this.stillGap,
   });
+
+  /// The sample gap that last restarted the standstill, if one did (shown
+  /// in the refusal, to tell a gap from motion).
+  final Duration? stillGap;
 
   /// The direction inputs (`FwdDI`, `RevDI`), or null when not read.
   final bool? forward, reverse;
@@ -388,7 +408,12 @@ class TuningInterlock {
       return 'the interlock samples are older than one poll cycle';
     }
     if (motorRpmRaw != 0) return 'the cart is moving';
-    if (stillFor < minStill) return 'not stopped long enough';
+    if (stillFor < minStill) {
+      final g = stillGap;
+      return 'not stopped long enough (still ${stillFor.inMilliseconds} ms'
+          '${g == null ? '' : '; a ${g.inMilliseconds} ms gap in the motor '
+              'samples restarted it'})';
+    }
     if (throttleRaw != 0) return 'the pedal is pressed';
     if (throttleSwitch == null) return 'the throttle switch cannot be read';
     if (throttleSwitch!) return 'the throttle switch is on';
@@ -422,11 +447,19 @@ class StandstillTracker {
         lastReq == null ||
         _lastReq == null ||
         done - lastReq > maxGap) {
+      if (lastReq != null && _lastReq != null) lastGap = done - lastReq;
       _firstDone = done;
     }
-    _lastReq = requested;
+    // The newest moment a still motor is proven: the latest request seen.
+    // A sample requested earlier but finishing later (a poll queued behind
+    // a write) proves nothing newer and must not move it back.
+    final r = _lastReq;
+    _lastReq = r == null || requested > r ? requested : r;
     _lastDone = done;
   }
+
+  /// The gap that last restarted the standstill (for the refusal text).
+  Duration? lastGap;
 
   /// The standstill at [now]: zero when the newest sample is older than
   /// [maxGap].
@@ -443,6 +476,7 @@ class StandstillTracker {
     _firstDone = null;
     _lastReq = null;
     _lastDone = null;
+    lastGap = null; // a restart for another reason: not a gap
   }
 }
 
@@ -481,6 +515,7 @@ class TuningSnapshot {
     required this.calibration,
     required this.retain,
     required this.interlock,
+    this.earlier = const [],
   });
 
   /// The session it was read in.
@@ -490,7 +525,27 @@ class TuningSnapshot {
 
   /// `InterfaceParameterRetain` (must be 0: RAM only).
   final int retain;
+
+  /// The newest interlock observation.
   final TuningInterlock interlock;
+
+  /// Earlier interlock observations made by the same read. Every one is
+  /// judged ([observations]): a failure seen at any point counts, even if
+  /// the newest looks fine.
+  final List<TuningInterlock> earlier;
+
+  /// All interlock observations of this read, oldest first.
+  List<TuningInterlock> get observations => [...earlier, interlock];
+}
+
+/// The first refusal among every interlock observation in [s] (null: all
+/// pass).
+String? judgeAll(TuningSnapshot s, String? Function(TuningInterlock) refusal) {
+  for (final i in s.observations) {
+    final r = refusal(i);
+    if (r != null) return r;
+  }
+  return null;
 }
 
 /// How one write ended.
@@ -556,6 +611,11 @@ abstract interface class TuningIo {
   /// (a non-null refusal sends nothing).
   Future<TuningWriteOutcome> write(TuningSession s, TuningParam p, int raw,
       {required String? Function(TuningInterlock) guard});
+
+  /// The same, for a pedal calibration setting ([CalibrationParam]).
+  Future<TuningWriteOutcome> writeCalibration(
+      TuningSession s, CalibrationParam p, int raw,
+      {required String? Function(TuningInterlock) guard});
 }
 
 /// A [TuningIo] with no controller (simulators without a writer, tests).
@@ -569,6 +629,11 @@ class NoTuningIo implements TuningIo {
       Future.error(const TuningSessionLost('no controller'));
   @override
   Future<TuningWriteOutcome> write(TuningSession s, TuningParam p, int raw,
+          {required String? Function(TuningInterlock) guard}) async =>
+      const TuningWriteOutcome(TuningWriteResult.sessionLost);
+  @override
+  Future<TuningWriteOutcome> writeCalibration(
+          TuningSession s, CalibrationParam p, int raw,
           {required String? Function(TuningInterlock) guard}) async =>
       const TuningWriteOutcome(TuningWriteResult.sessionLost);
 }
@@ -854,7 +919,11 @@ class DriveModeService {
     }
     final off = _writeBlocked(s);
     if (off != null) return DriveModeUnavailable(off, mode: m);
-    return DriveModeVerified(m);
+    return DriveModeVerified(m,
+        note: snap.calibration.offset == kPedalOffset &&
+                b.calibration.offset != kPedalOffset
+            ? 'pedal offset ${kPedalOffset ~/ 100} %'
+            : null);
   }
 
   /// [v] is the probe vector, against a baseline that is the reference.
@@ -891,11 +960,26 @@ class DriveModeService {
           '${snap.retain}); writes are RAM-only';
     }
     if (!snap.calibration.valid) return 'throttle calibration out of range';
-    if (snap.calibration != b.calibration) {
+    final c = snap.calibration, bc = b.calibration;
+    // The dead band and max must match the baseline exactly; the offset may
+    // be the baseline's or the pedal-offset setting's, nothing else.
+    if (c.deadband != bc.deadband ||
+        c.max != bc.max ||
+        (c.offset != bc.offset && c.offset != kPedalOffset)) {
       return 'throttle calibration differs from the baseline';
     }
     return null;
   }
+
+  /// Inside one operation the calibration must stay exactly what it was at
+  /// the start ([cal]); a change between two admitted values (0 and the
+  /// pedal offset) is still unexplained.
+  static String? _calibrationMoved(
+          TuningSnapshot snap, TuningCalibration cal) =>
+      snap.calibration == cal
+          ? null
+          : 'the throttle calibration changed during the operation '
+              '(${snap.calibration.toJson()})';
 
   Future<DriveModeState> _apply(DriveMode target) async {
     final s = io.session;
@@ -916,7 +1000,7 @@ class DriveModeService {
     final from = modeOf(s0.vector, b.vector);
     if (from == null) return DriveModeUnknownTune(s0.vector);
     if (from == target) {
-      final pre = _tuneProblem(s0, b) ?? s0.interlock.refusal;
+      final pre = _tuneProblem(s0, b) ?? judgeAll(s0, (i) => i.refusal);
       return DriveModeVerified(from,
           note: pre == null ? null : 'not changed: $pre');
     }
@@ -950,7 +1034,7 @@ class DriveModeService {
     String? Function(TuningInterlock)? extra,
   }) async {
     String? refusal(TuningInterlock i) => i.refusal ?? extra?.call(i);
-    final pre = _tuneProblem(s0, b) ?? refusal(s0.interlock);
+    final pre = _tuneProblem(s0, b) ?? judgeAll(s0, refusal);
     if (pre != null) return unchanged('not changed: $pre');
     if (!TuningWriteProfile.allowed(goal)) {
       return unchanged('not changed: $label is outside the writable range');
@@ -977,7 +1061,8 @@ class DriveModeService {
     });
     _set(DriveModeApplying(label, target: target));
     _log('drive modes: -> $label ${order.map((p) => p.varName)}');
-    final run = await _writeAll(s, b, s0.vector, order, goal, refusal);
+    final run =
+        await _writeAll(s, b, s0.vector, s0.calibration, order, goal, refusal);
     final stop = run.stop;
     if (stop == null) {
       final TuningSnapshot end;
@@ -986,8 +1071,12 @@ class DriveModeService {
       } on Object catch (e) {
         return DriveModeMixed('final read failed ($e)');
       }
-      _note({'step': 'final', 'vector': end.vector.toJson()});
-      if (end.vector == goal) {
+      _note({
+        'step': 'final',
+        'vector': end.vector.toJson(),
+        'calibration': end.calibration.toJson()
+      });
+      if (end.vector == goal && end.calibration == s0.calibration) {
         _log('drive modes: verified $label');
         return done();
       }
@@ -1013,7 +1102,8 @@ class DriveModeService {
       }
       return DriveModeMixed('${stop.reason}; stopped with no rollback');
     }
-    return _rollback(s, b, s0.vector, run.known, unchanged, stop, refusal);
+    return _rollback(
+        s, b, s0.vector, s0.calibration, run.known, unchanged, stop, refusal);
   }
 
   // ---- the parked-test probe (section 13) --------------------------------
@@ -1057,6 +1147,183 @@ class DriveModeService {
       _evidence = null;
     }
     return ProbeCommandResult(started: true, state: _state, evidence: evidence);
+  }
+
+  /// The pedal-offset setting (design section 14; a test command for now,
+  /// built in only with [probeTest]): one write of `ThroOffset`, exactly
+  /// from the baseline's offset to [kPedalOffset] ([on]) or back, with the
+  /// controller in a known mode, neutral, and every interlock (judged on
+  /// every observation, in the slot and at the read-back). The four mode
+  /// settings are never touched. The result attributes the outcome and
+  /// carries the step evidence, like [probeCommand].
+  Future<ProbeCommandResult> pedalOffsetCommand(String token,
+      {required bool on, required int generation}) async {
+    if (generation != _opGen) {
+      return ProbeCommandResult(
+          started: false,
+          state: _state,
+          reason: 'another operation ran since the arming',
+          evidence: const []);
+    }
+    if (!_enter()) {
+      return ProbeCommandResult(
+          started: false, state: _state, reason: 'busy', evidence: const []);
+    }
+    final evidence = _evidence = <Map<String, Object?>>[];
+    try {
+      _set(await _offset(token, on: on));
+    } on Object catch (e) {
+      _set(DriveModeMixed('unexpected error: $e'));
+    } finally {
+      _leave();
+      _evidence = null;
+    }
+    return ProbeCommandResult(started: true, state: _state, evidence: evidence);
+  }
+
+  Future<DriveModeState> _offset(String token, {required bool on}) async {
+    if (!probeTest) {
+      return const DriveModeUnavailable(
+          'the pedal-offset test is not built in');
+    }
+    final s = io.session;
+    if (s == null) {
+      return const DriveModeUnavailable('controller not connected');
+    }
+    if (s.token != token) {
+      return const DriveModeUnavailable(
+          'the command names another controller connection');
+    }
+    final off = _writeBlocked(s);
+    if (off != null) return DriveModeUnavailable(off);
+    final TuningSnapshot s0;
+    try {
+      s0 = await io.read(s);
+    } on Object catch (e) {
+      return DriveModeUnavailable('controller not readable ($e)');
+    }
+    String? why;
+    final b = _baseline(s0, (w) => why = w);
+    if (b == null) return DriveModeUnavailable(why!);
+    if (b.calibration != profile.referenceCalibration) {
+      return const DriveModeUnavailable(
+          'the pedal offset needs the reference calibration baseline');
+    }
+    final mode = modeOf(s0.vector, b.vector);
+    if (mode == null) return DriveModeUnknownTune(s0.vector);
+    final from = on ? b.calibration.offset : kPedalOffset;
+    final to = on ? kPedalOffset : b.calibration.offset;
+    final label = on ? 'pedal offset on' : 'pedal offset off';
+    DriveModeState stay(String? note) => DriveModeVerified(mode, note: note);
+    if (s0.calibration.offset != from) {
+      return stay('not changed: the pedal offset is '
+          '${s0.calibration.offset}, not $from');
+    }
+    String? refusal(TuningInterlock i) =>
+        i.refusal ?? (i.neutral ? null : 'the direction is not neutral');
+    final pre = _tuneProblem(s0, b) ?? judgeAll(s0, refusal);
+    if (pre != null) return stay('not changed: $pre');
+    if (to > s0.vector.map1) {
+      return stay('not changed: the offset would exceed the first map point');
+    }
+    try {
+      store.markWritten(); // durable before the frame
+    } on Object catch (e) {
+      return stay('not changed: could not record the write ($e)');
+    }
+    _note({
+      'step': 'start',
+      'label': label,
+      'session': s.token,
+      'generation': s.generation,
+      'identity': s.key.toJson(),
+      'vector': s0.vector.toJson(),
+      'calibration': s0.calibration.toJson(),
+      'retain': s0.retain,
+      'goalOffset': to,
+    });
+    final out = await io.writeCalibration(s, CalibrationParam.throOffset, to,
+        guard: refusal);
+    _log('drive modes: ThroOffset <- $to: ${out.result.name}');
+    _note({
+      'step': 'frame',
+      'param': 'ThroOffset',
+      'value': to,
+      'result': out.result.name,
+      'sent': out.sent,
+      'detail': out.detail,
+    });
+    switch (out.result) {
+      case TuningWriteResult.interlocked:
+        return stay('not changed: ${out.detail ?? 'interlock'}');
+      case TuningWriteResult.sessionLost:
+        return const DriveModeUnavailable(
+            'the controller connection changed before the frame');
+      case TuningWriteResult.ok ||
+            TuningWriteResult.refused ||
+            TuningWriteResult.unknown:
+        break;
+    }
+    final TuningSnapshot back;
+    try {
+      back = await io.read(s);
+    } on Object catch (e) {
+      return DriveModeMixed(
+          'no read-back after the pedal-offset frame ($e); writes stay '
+          'blocked until a read matches');
+    }
+    _note({
+      'step': 'readback',
+      'vector': back.vector.toJson(),
+      'calibration': back.calibration.toJson(),
+      'retain': back.retain,
+    });
+    final after = judgeAll(back, refusal);
+    if (after != null) {
+      return DriveModeMixed('stopped after the pedal-offset frame ($after)');
+    }
+    final bc = back.calibration, c0 = s0.calibration;
+    if (back.vector != s0.vector ||
+        bc.deadband != c0.deadband ||
+        bc.max != c0.max ||
+        back.retain != 0) {
+      return const DriveModeMixed(
+          'an unexplained change after the pedal-offset '
+          'frame; writes stay blocked until a read matches');
+    }
+    final detail = out.detail == null ? '' : ' (${out.detail})';
+    switch (out.result) {
+      case TuningWriteResult.refused:
+        // INVCMD: the controller did not execute it, so nothing may have
+        // changed; a changed offset contradicts the reply.
+        if (bc.offset == from) return stay('not changed: refused$detail');
+        return DriveModeMixed('the controller refused the pedal-offset '
+            'frame, but the offset reads ${bc.offset}; writes stay blocked '
+            'until a read matches');
+      case TuningWriteResult.unknown:
+        if (bc.offset == to) {
+          return stay('pedal offset ${on ? '${kPedalOffset ~/ 100} %' : 'off'}'
+              ' (frame outcome unknown$detail; the read-back verified it)');
+        }
+        if (bc.offset == from) {
+          return stay('not changed: frame outcome unknown$detail; the '
+              'read-back shows the offset unchanged');
+        }
+      case TuningWriteResult.ok:
+        if (bc.offset == to) {
+          _log('drive modes: verified $label');
+          return stay(on ? 'pedal offset ${kPedalOffset ~/ 100} %' : null);
+        }
+        if (bc.offset == from) {
+          // As for a mode write that does not stick: nothing changed.
+          return stay('not changed: the controller accepted the frame but '
+              'the offset still reads ${bc.offset}');
+        }
+      case TuningWriteResult.interlocked || TuningWriteResult.sessionLost:
+        break; // handled before the read-back
+    }
+    return DriveModeMixed('the pedal offset reads ${bc.offset}, neither '
+        '$from nor $to');
   }
 
   Future<DriveModeState> _probe(String token, {required bool toProbe}) async {
@@ -1131,6 +1398,7 @@ class DriveModeService {
           TuningSession s,
           TuningBaseline b,
           TuningVector start,
+          TuningCalibration cal,
           List<TuningParam> order,
           TuningVector goal,
           String? Function(TuningInterlock) refusal) async {
@@ -1157,7 +1425,9 @@ class DriveModeService {
       if (snap.vector != expected) {
         return latch('the tune changed unexpectedly (${snap.vector})');
       }
-      final pre = _tuneProblem(snap, b) ?? refusal(snap.interlock);
+      final pre = _tuneProblem(snap, b) ??
+          _calibrationMoved(snap, cal) ??
+          judgeAll(snap, refusal);
       if (pre != null) return latch(pre);
       final out = await io.write(s, p, goal[p], guard: refusal);
       _log('drive modes: ${p.varName} <- ${goal[p]}: ${out.result.name}');
@@ -1193,7 +1463,9 @@ class DriveModeService {
         'calibration': back.calibration.toJson(),
         'retain': back.retain,
       });
-      final after = _tuneProblem(back, b) ?? refusal(back.interlock);
+      final after = _tuneProblem(back, b) ??
+          _calibrationMoved(back, cal) ??
+          judgeAll(back, refusal);
       if (after != null) return latch(after);
       for (final q in TuningParam.values) {
         if (q != p && back.vector[q] != expected[q]) {
@@ -1246,6 +1518,7 @@ class DriveModeService {
       TuningSession s,
       TuningBaseline b,
       TuningVector snapshot,
+      TuningCalibration cal,
       TuningVector known,
       DriveModeState Function(String? note) unchanged,
       _Stop why,
@@ -1263,7 +1536,9 @@ class DriveModeService {
       return DriveModeMixed('${why.reason}; the tune changed before the '
           'rollback (${now.vector}); not rolled back');
     }
-    final r = _tuneProblem(now, b) ?? refusal(now.interlock);
+    final r = _tuneProblem(now, b) ??
+        _calibrationMoved(now, cal) ??
+        judgeAll(now, refusal);
     if (r != null) return DriveModeMixed('${why.reason}; not rolled back: $r');
     if (now.vector == snapshot) return unchanged(why.reason);
     final order =
@@ -1271,7 +1546,8 @@ class DriveModeService {
     if (order == null) {
       return DriveModeMixed('${why.reason}; no safe order to roll back');
     }
-    final run = await _writeAll(s, b, now.vector, order, snapshot, refusal);
+    final run =
+        await _writeAll(s, b, now.vector, cal, order, snapshot, refusal);
     if (run.stop != null) {
       return DriveModeMixed(
           '${why.reason}; rollback stopped: ${run.stop!.reason}');
@@ -1282,7 +1558,7 @@ class DriveModeService {
     } on Object catch (e) {
       return DriveModeMixed('${why.reason}; rollback unverified ($e)');
     }
-    if (end.vector != snapshot) {
+    if (end.vector != snapshot || end.calibration != cal) {
       return DriveModeMixed('${why.reason}; rollback did not read back');
     }
     return unchanged('${why.reason} (rolled back)');

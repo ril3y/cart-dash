@@ -173,7 +173,12 @@ class ExcarBusSource implements TuningIo {
 
   PollerConfig _planFor({required bool launch}) {
     final c = pollerConfig.withSlowVars(_selection?.map?.varNames ?? const {});
-    return launch ? c.withFastVars(LaunchCapture.extraFastVars) : c;
+    if (!launch) return c;
+    final park = _activeSource('park_brake');
+    return c.withFastVars([
+      ...LaunchCapture.extraFastVars,
+      if (park != null && park.isVerified) park.varName,
+    ]);
   }
 
   /// Bumped by every connect, loss and stop: an awaited step that started
@@ -315,6 +320,7 @@ class ExcarBusSource implements TuningIo {
           : null,
       activeFault: raw['ActiveFault']!,
       stillFor: _still.stillFor(now),
+      stillGap: _still.lastGap,
       sampleAge: now - t0,
       maxAge: pollerConfig.fastPeriod,
       forward: raw['FwdDI'] == null ? null : raw['FwdDI'] != 0,
@@ -338,6 +344,9 @@ class ExcarBusSource implements TuningIo {
       'ThroOffset',
       'InterfaceParameterRetain',
     ];
+    // Motor speed before and after the (slower, verified) settings read, so
+    // the operation's own standstill evidence stays dense.
+    final early = await _controller.inSlot(_readInterlock);
     final raw = await _controller
         .readMany([for (final n in names) t[n]], verified: true);
     final il = await _controller.inSlot(_readInterlock);
@@ -363,16 +372,29 @@ class ExcarBusSource implements TuningIo {
           offset: i16('ThroOffset')),
       retain: raw['InterfaceParameterRetain']!,
       interlock: il,
+      earlier: [early],
     );
   }
 
   @override
   Future<TuningWriteOutcome> write(TuningSession s, TuningParam p, int raw,
-      {required String? Function(TuningInterlock) guard}) async {
+          {required String? Function(TuningInterlock) guard}) =>
+      _writeTarget(s, p.varName, raw, guard);
+
+  @override
+  Future<TuningWriteOutcome> writeCalibration(
+          TuningSession s, CalibrationParam p, int raw,
+          {required String? Function(TuningInterlock) guard}) =>
+      _writeTarget(s, p.varName, raw, guard);
+
+  /// One guarded write of [raw] to the target named [varName] (one of
+  /// [kTuningTargets]; anything else is refused before a frame is built).
+  Future<TuningWriteOutcome> _writeTarget(TuningSession s, String varName,
+      int raw, String? Function(TuningInterlock) guard) async {
     if (!_current(s)) {
       return const TuningWriteOutcome(TuningWriteResult.sessionLost);
     }
-    final target = kTuningTargets[p.varName];
+    final target = kTuningTargets[varName];
     if (target == null) {
       return const TuningWriteOutcome.notSent('no write target');
     }
@@ -640,12 +662,33 @@ class ExcarBusSource implements TuningIo {
       } else {
         _captureRecords++;
         final keep = capture.record(LaunchCapture.recordOf(snap,
-            monoMs: monoMs, cycleMs: cycleMs, prevStepMs: _lastStepMs));
+            monoMs: monoMs,
+            cycleMs: cycleMs,
+            prevStepMs: _lastStepMs,
+            deliveryMs: _captureMs - monoMs,
+            inputs: _captureInputs(snap)));
         _lastStepMs = (_mono() - stepStart).inMilliseconds;
         if (!keep) _endCapture(capture.stopReason ?? 'sink ended');
       }
     }
     return snap;
+  }
+
+  /// The verified park brake input, decoded from a fresh reading:
+  /// `{'park_brake': [on, raw, updatedAge]}`; empty when it isn't.
+  Map<String, Object?> _captureInputs(ExcarSnapshot snap) {
+    final park = _activeSource('park_brake');
+    if (park == null || !park.isVerified) return const {};
+    final r = snap[park.varName];
+    final raw = r?.raw, at = r?.updatedAt;
+    if (r == null || !r.isFresh || raw == null || at == null) return const {};
+    return {
+      'park_brake': [
+        park.decode(raw),
+        raw,
+        snap.time.difference(at).inMilliseconds
+      ],
+    };
   }
 
   /// Polls until [stop] or until the link needs a reconnect (then

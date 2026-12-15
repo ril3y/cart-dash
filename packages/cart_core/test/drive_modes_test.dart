@@ -40,6 +40,10 @@ class FakeIo implements TuningIo {
 
   void reconnect() => _gen++;
 
+  /// After the first write, each read also reports this earlier
+  /// observation (the newest stays healthy).
+  TuningInterlock Function(TuningInterlock)? earlyAfterWrites;
+
   TuningInterlock get _il => TuningInterlock(
       motorRpmRaw: rpm,
       throttleRaw: throttle,
@@ -65,12 +69,14 @@ class FakeIo implements TuningIo {
     final i = reads++;
     beforeRead?.call(i);
     if (!_current(s)) throw const TuningSessionLost('reconnected');
+    final early = earlyAfterWrites;
     return TuningSnapshot(
         session: s,
         vector: vector,
         calibration: calibration,
         retain: retain,
-        interlock: _il);
+        interlock: _il,
+        earlier: early != null && writes.isNotEmpty ? [early(_il)] : const []);
   }
 
   @override
@@ -88,6 +94,28 @@ class FakeIo implements TuningIo {
     final r = result?.call(i) ?? TuningWriteResult.ok;
     if (r != TuningWriteResult.refused) {
       vector = vector.withValue(p, stored?.call(p, raw) ?? raw);
+    }
+    afterWrite?.call(i);
+    return TuningWriteOutcome(r);
+  }
+
+  @override
+  Future<TuningWriteOutcome> writeCalibration(
+      TuningSession s, CalibrationParam p, int raw,
+      {required String? Function(TuningInterlock) guard}) async {
+    if (!_current(s)) {
+      return const TuningWriteOutcome(TuningWriteResult.sessionLost);
+    }
+    final refusal = guard(_il);
+    if (refusal != null) {
+      return TuningWriteOutcome(TuningWriteResult.interlocked, refusal);
+    }
+    final i = writes.length;
+    writes.add((p.varName, raw));
+    final r = result?.call(i) ?? TuningWriteResult.ok;
+    if (r != TuningWriteResult.refused) {
+      calibration = TuningCalibration(
+          deadband: calibration.deadband, max: calibration.max, offset: raw);
     }
     afterWrite?.call(i);
     return TuningWriteOutcome(r);
@@ -495,6 +523,242 @@ void main() {
     });
   });
 
+  group('every interlock observation counts', () {
+    for (final (name, bad) in [
+      ('brake released', (TuningInterlock i) => alt(i, park: false)),
+      ('pedal pressed', (TuningInterlock i) => alt(i, throttle: 4)),
+      ('fault', (TuningInterlock i) => alt(i, fault: 3)),
+      ('moving', (TuningInterlock i) => alt(i, rpm: 9)),
+    ]) {
+      test('a read-back whose early observation shows $name latches', () async {
+        await svc.refresh();
+        io.earlyAfterWrites = bad;
+        final s = await svc.apply(DriveMode.sport);
+        expect(s, isA<DriveModeMixed>(), reason: '$s');
+        expect(io.writes, hasLength(1), reason: 'stopped after the first');
+      });
+    }
+
+    test('the probe: neutral lost only in an early observation latches',
+        () async {
+      final probe = DriveModeService(io, store, probeTest: true);
+      await probe.refresh();
+      io.earlyAfterWrites = (il) => alt(il, forward: true);
+      final s = await probe.applyProbe('fake-1');
+      expect(s, isA<DriveModeMixed>(), reason: '$s');
+    });
+  });
+
+  group('pedal offset (section 14)', () {
+    late DriveModeService po;
+    setUp(() {
+      po = DriveModeService(io, store, probeTest: true);
+    });
+    Future<ProbeCommandResult> cmd(bool on) => po.pedalOffsetCommand('fake-1',
+        on: on, generation: po.operationGeneration);
+    TuningCalibration withOffset(int o) => TuningCalibration(
+        deadband: _profile.referenceCalibration.deadband,
+        max: _profile.referenceCalibration.max,
+        offset: o);
+
+    test('off unless the test is built in', () async {
+      await svc.refresh();
+      final r = await svc.pedalOffsetCommand('fake-1',
+          on: true, generation: svc.operationGeneration);
+      expect((r.state as DriveModeUnavailable).reason, contains('not built'));
+      expect(io.writes, isEmpty);
+    });
+
+    test('on then off: exactly 0 -> 400 -> 0, one frame each, modes untouched',
+        () async {
+      await po.refresh();
+      final a = await cmd(true);
+      expect((a.state as DriveModeVerified).mode, DriveMode.standard);
+      expect((a.state as DriveModeVerified).note, 'pedal offset 4 %');
+      expect(io.calibration, withOffset(400));
+      expect(io.vector, _baseline, reason: 'the mode settings untouched');
+      expect(a.framesSent, 1);
+      final b = await cmd(false);
+      expect((b.state as DriveModeVerified).note, isNull);
+      expect(io.calibration, _profile.referenceCalibration);
+      expect(io.writes, [('ThroOffset', 400), ('ThroOffset', 0)]);
+    });
+
+    test('modes still change with the offset on, and keep it', () async {
+      await po.refresh();
+      await cmd(true);
+      final s = await po.apply(DriveMode.chill);
+      expect((s as DriveModeVerified).mode, DriveMode.chill);
+      expect(io.calibration.offset, 400);
+      expect(await po.refresh(), isA<DriveModeVerified>());
+      expect((po.state as DriveModeVerified).note, 'pedal offset 4 %');
+    });
+
+    test('only from the exact expected offset', () async {
+      await po.refresh();
+      final off = await cmd(false); // already 0
+      expect((off.state as DriveModeVerified).note, contains('not 400'));
+      io.calibration = withOffset(300);
+      final on = await cmd(true);
+      expect((on.state as DriveModeVerified).note, contains('not 0'));
+      expect(io.writes, isEmpty);
+    });
+
+    test('any other calibration change still blocks every write', () async {
+      await po.refresh();
+      io.calibration = withOffset(300);
+      final s = await po.apply(DriveMode.sport);
+      expect((s as DriveModeVerified).note, contains('calibration differs'));
+      io.calibration = TuningCalibration(
+          deadband: 3000, max: _profile.referenceCalibration.max, offset: 0);
+      expect(((await po.apply(DriveMode.sport)) as DriveModeVerified).note,
+          contains('calibration differs'));
+      expect(io.writes, isEmpty);
+    });
+
+    for (final (name, set) in [
+      ('forward selected', (FakeIo io) => io.forward = true),
+      ('park brake off', (FakeIo io) => io.park = false),
+      ('pedal pressed', (FakeIo io) => io.throttle = 5),
+      ('moving', (FakeIo io) => io.rpm = 3),
+    ]) {
+      test('refused, nothing sent: $name', () async {
+        await po.refresh();
+        set(io);
+        final r = await cmd(true);
+        expect(r.state, isA<DriveModeVerified>());
+        expect((r.state as DriveModeVerified).note, startsWith('not changed'));
+        expect(io.writes, isEmpty);
+      });
+    }
+
+    test('an unknown tune: refused', () async {
+      await po.refresh(); // the baseline recorded
+      io.vector = _baseline.withValue(TuningParam.throMap, 3333);
+      final r = await cmd(true);
+      expect(r.state, isA<DriveModeUnknownTune>());
+      expect(io.writes, isEmpty);
+    });
+
+    test('a read-back with another field changed: Mixed (latched)', () async {
+      await po.refresh();
+      io.afterWrite =
+          (_) => io.vector = _baseline.withValue(TuningParam.lowAccTime, 2900);
+      final r = await cmd(true);
+      expect(r.state, isA<DriveModeMixed>());
+    });
+
+    for (final (name, start, moved) in [
+      ('0 -> 400', 0, 400),
+      ('400 -> 0', 400, 0),
+    ]) {
+      test(
+          'a mode change: the offset moving on its own ($name) between frames '
+          'latches after one frame, no rollback', () async {
+        await po.refresh();
+        io.calibration = withOffset(start);
+        io.afterWrite = (i) {
+          if (i == 0) io.calibration = withOffset(moved);
+        };
+        final s = await po.apply(DriveMode.chill);
+        expect(s, isA<DriveModeMixed>(), reason: '$s');
+        expect(io.writes, hasLength(1));
+      });
+    }
+
+    test('a rollback that finds the offset moved does not roll back', () async {
+      await po.refresh();
+      // The second Chill frame is refused with nothing changed (an
+      // ordinary stop -> rollback). Read 6 (after the refresh, the
+      // operation's snapshot and the reads around both frames) is the
+      // rollback's own entry read: the offset has moved by then.
+      io.result =
+          (i) => i == 1 ? TuningWriteResult.refused : TuningWriteResult.ok;
+      io.beforeRead = (i) {
+        if (i == 6) io.calibration = withOffset(400);
+      };
+      final s = await po.apply(DriveMode.chill);
+      expect(s, isA<DriveModeMixed>(), reason: '$s');
+      expect((s as DriveModeMixed).reason, contains('not rolled back'));
+      expect(io.writes, hasLength(2), reason: 'no rollback frame');
+    });
+
+    test('refused (INVCMD) but the offset changed: Mixed, not verified',
+        () async {
+      await po.refresh();
+      io.result = (i) => TuningWriteResult.refused;
+      io.afterWrite = (_) => io.calibration = withOffset(400);
+      final r = await cmd(true);
+      expect(r.state, isA<DriveModeMixed>(), reason: '${r.state}');
+      expect(r.evidence.where((e) => e['step'] == 'frame').single['result'],
+          'refused');
+    });
+
+    test('refused and unchanged: not changed', () async {
+      await po.refresh();
+      io.result = (i) => TuningWriteResult.refused;
+      final r = await cmd(true);
+      expect((r.state as DriveModeVerified).note, startsWith('not changed'));
+      expect(io.calibration.offset, 0);
+    });
+
+    test('an unknown outcome stays distinct even when the read-back shows it',
+        () async {
+      await po.refresh();
+      io.result = (i) => TuningWriteResult.unknown;
+      final r = await cmd(true);
+      expect((r.state as DriveModeVerified).note, contains('outcome unknown'));
+      expect(io.calibration.offset, 400);
+    });
+
+    test('a stale generation or a busy service starts nothing', () async {
+      await po.refresh();
+      final r = await po.pedalOffsetCommand('fake-1',
+          on: true, generation: po.operationGeneration - 1);
+      expect(r.started, isFalse);
+      expect(io.writes, isEmpty);
+    });
+  });
+
+  group('standstill tracker', () {
+    Duration ms(int v) => Duration(milliseconds: v);
+
+    test(
+        'a poll queued behind a write (requested earlier, done later) does '
+        'not move the proof time back or restart the standstill', () {
+      final t = StandstillTracker();
+      for (var at = 0; at <= 2000; at += 100) {
+        t.note(0, requested: ms(at), done: ms(at + 20));
+      }
+      // In-slot read at 2100; a poll that started at 1950 finishes at 2500
+      // (queued behind the write); the read-back's read at 2450.
+      t.note(0, requested: ms(2100), done: ms(2120));
+      t.note(0, requested: ms(1950), done: ms(2500));
+      t.note(0, requested: ms(2450), done: ms(2520));
+      t.note(0, requested: ms(2800), done: ms(2820));
+      expect(t.stillFor(ms(2850)), greaterThan(ms(2000)));
+      expect(t.lastGap, isNull);
+    });
+
+    test('a real gap still restarts it, and says how long the gap was', () {
+      final t = StandstillTracker();
+      t.note(0, requested: ms(0), done: ms(20));
+      t.note(0, requested: ms(100), done: ms(120));
+      t.note(0, requested: ms(800), done: ms(820));
+      expect(t.lastGap, ms(720));
+      expect(t.stillFor(ms(900)), ms(80));
+    });
+
+    test('any non-zero sample resets, wherever it falls', () {
+      final t = StandstillTracker();
+      for (var at = 0; at <= 3000; at += 100) {
+        t.note(0, requested: ms(at), done: ms(at + 20));
+      }
+      t.note(5, requested: ms(2950), done: ms(3200));
+      expect(t.stillFor(ms(3250)), Duration.zero);
+    });
+  });
+
   group('parked-test probe (section 13)', () {
     late DriveModeService probe;
     setUp(() {
@@ -628,6 +892,12 @@ class _GuardMovesIo implements TuningIo {
     if (r != null) return TuningWriteOutcome(TuningWriteResult.interlocked, r);
     return inner.write(s, p, raw, guard: guard);
   }
+
+  @override
+  Future<TuningWriteOutcome> writeCalibration(
+          TuningSession s, CalibrationParam p, int raw,
+          {required String? Function(TuningInterlock) guard}) =>
+      inner.writeCalibration(s, p, raw, guard: guard);
 }
 
 class _FailingStore implements TuningBaselineStore {
@@ -672,4 +942,23 @@ class _NeutralLostInSlot implements TuningIo {
     if (r != null) return TuningWriteOutcome(TuningWriteResult.interlocked, r);
     return inner.write(s, p, raw, guard: guard);
   }
+
+  @override
+  Future<TuningWriteOutcome> writeCalibration(
+          TuningSession s, CalibrationParam p, int raw,
+          {required String? Function(TuningInterlock) guard}) =>
+      inner.writeCalibration(s, p, raw, guard: guard);
 }
+
+TuningInterlock alt(TuningInterlock i,
+        {bool? park, int? throttle, int? fault, int? rpm, bool? forward}) =>
+    TuningInterlock(
+        motorRpmRaw: rpm ?? i.motorRpmRaw,
+        throttleRaw: throttle ?? i.throttleRaw,
+        throttleSwitch: i.throttleSwitch,
+        parkBrake: park ?? i.parkBrake,
+        activeFault: fault ?? i.activeFault,
+        stillFor: i.stillFor,
+        sampleAge: i.sampleAge,
+        forward: forward ?? i.forward,
+        reverse: i.reverse);

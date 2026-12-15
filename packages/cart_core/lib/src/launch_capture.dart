@@ -42,10 +42,17 @@ abstract final class LaunchCapture {
     ...kLaunchVars,
     'FwdDI',
     'RevDI',
+    'ActiveFault',
   ];
 
-  /// Extra fast-lane variables while capturing.
-  static const List<String> extraFastVars = [...kLaunchVars, 'FwdDI', 'RevDI'];
+  /// Extra fast-lane variables while capturing (plus the verified park
+  /// brake input's variable, added by the source).
+  static const List<String> extraFastVars = [
+    ...kLaunchVars,
+    'FwdDI',
+    'RevDI',
+    'ActiveFault',
+  ];
 
   /// Read once (bulk lane, read only) into the header: the settings that
   /// decide the throttle-to-speed path, so a log carries the tune it was
@@ -96,8 +103,18 @@ abstract final class LaunchCapture {
   ///   and lastRaw is the newest sample even if the gates rejected it.
   ///   Values are the controller's own, before any dashboard handling (for
   ///   example DCCurrent keeps the controller's sign; see the header).
+  ///
+  /// [inputs]: decoded cart inputs, `{name: [on, raw, updatedAge]}` (only
+  /// fresh, verified ones; e.g. `park_brake`), recorded as `in`.
+  /// [deliveryMs]: monotonic time from the snapshot to this record being
+  /// handed to the sink (mask reads in between), recorded as `dms`; a
+  /// reading's age at delivery is its age plus this.
   static Map<String, Object?> recordOf(ExcarSnapshot s,
-      {required int monoMs, int? cycleMs, int? prevStepMs}) {
+      {required int monoMs,
+      int? cycleMs,
+      int? prevStepMs,
+      int? deliveryMs,
+      Map<String, Object?>? inputs}) {
     final t = s.time;
     int? age(DateTime? at) =>
         at == null ? null : t.difference(at).inMilliseconds;
@@ -125,7 +142,9 @@ abstract final class LaunchCapture {
       'c': s.cycle,
       if (cycleMs != null) 'cms': cycleMs,
       if (prevStepMs != null) 'pms': prevStepMs,
+      if (deliveryMs != null) 'dms': deliveryMs,
       'v': v,
+      if (inputs != null) 'in': inputs,
     };
   }
 }

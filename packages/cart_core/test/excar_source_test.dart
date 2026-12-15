@@ -646,6 +646,90 @@ void main() {
       expect(a.length, greaterThanOrEqualTo(16));
     });
 
+    test(
+        'a multi-frame mode change keeps its own standstill evidence: Chill '
+        '(three frames) on a slow link with no polls in between', () async {
+      final (src, clock, svc) = await modesRig();
+      await svc.refresh();
+      // About 20 ms per exchange, as on the cart: the in-slot reads fit one
+      // poll cycle, and the field log (2026-11-26 18:53) shows Chill frames
+      // about 690 ms apart, the third refused 'not stopped long enough'.
+      lastLink.onRead = () => clock.advance(const Duration(milliseconds: 20));
+      final s = await svc.apply(DriveMode.chill);
+      lastLink.onRead = null;
+      expect(s, isA<DriveModeVerified>(), reason: '$s');
+      expect((s as DriveModeVerified).mode, DriveMode.chill, reason: s.note);
+      expect(lastTarget.tuningWritesSeen, hasLength(3));
+    });
+
+    test(
+        'a multi-frame mode change with the poller running alongside (as on '
+        'the cart): Chill verified', () async {
+      final (src, clock, svc) = await modesRig();
+      await svc.refresh();
+      lastLink.onRead = () => clock.advance(const Duration(milliseconds: 20));
+      var done = false;
+      final polling = () async {
+        while (!done) {
+          await src.step();
+        }
+      }();
+      final s = await svc.apply(DriveMode.chill);
+      done = true;
+      await polling;
+      lastLink.onRead = null;
+      expect(s, isA<DriveModeVerified>(), reason: '$s');
+      expect((s as DriveModeVerified).mode, DriveMode.chill, reason: s.note);
+    });
+
+    test(
+        'the read keeps its early interlock observation: brake off during '
+        'the first interlock read, back on before the last', () async {
+      final (src, _, _) = await modesRig();
+      final ses = src.session!;
+      final park = lastTable['DISignal'].addr;
+      var n = 0;
+      lastTarget.setU16(park, 0x402D); // released for the early read
+      lastLink.onRead = () {
+        if (++n == 2) lastTarget.setU16(park, 0x002D); // on after it
+      };
+      final snap = await src.read(ses);
+      lastLink.onRead = null;
+      expect(snap.earlier, hasLength(1));
+      expect(snap.earlier.single.parkBrake, isFalse);
+      expect(snap.interlock.parkBrake, isTrue);
+      expect(judgeAll(snap, (i) => i.refusal), 'the park brake is off');
+    });
+
+    test(
+        'the pedal offset through the source: ThroOffset 0 -> 400 at 0x08FA '
+        'in RAM, the mode settings untouched, then back to 0', () async {
+      final (src, clock, _) = await modesRig();
+      lastTarget
+        ..setU16(lastTable['FwdDI'].addr, 0)
+        ..setU16(lastTable['RevDI'].addr, 0);
+      for (var i = 0; i < 3; i++) {
+        await src.step();
+        clock.advance(const Duration(milliseconds: 100));
+      }
+      final svc = DriveModeService(
+          src, MemoryTuningBaselineStore(durable: true),
+          probeTest: true, clock: clock.now);
+      await svc.refresh();
+      final tok = svc.sessionToken!;
+      final on = await svc.pedalOffsetCommand(tok,
+          on: true, generation: svc.operationGeneration);
+      expect((on.state as DriveModeVerified).note, 'pedal offset 4 %');
+      expect(i16(lastTable['ThroOffset'].addr), 400);
+      expect(lastTarget.tuningWritesSeen.single.target.addr, 0x08FA);
+      expect(i16(throMap.addr), 3500);
+      final off = await svc.pedalOffsetCommand(tok,
+          on: false, generation: svc.operationGeneration);
+      expect(off.state, isA<DriveModeVerified>());
+      expect(i16(lastTable['ThroOffset'].addr), 0);
+      expect(lastTarget.forbiddenSeen, isEmpty);
+    });
+
     test('a gap in the motor samples restarts the standstill time', () async {
       final (src, clock, _) = await modesRig();
       final s = src.session!;
@@ -654,7 +738,8 @@ void main() {
       clock.advance(const Duration(seconds: 3)); // nothing seen meanwhile
       final il = (await src.read(s)).interlock;
       expect(il.stillFor, Duration.zero);
-      expect(il.refusal, 'not stopped long enough');
+      expect(il.refusal, startsWith('not stopped long enough'));
+      expect(il.refusal, contains('gap in the motor samples'));
     });
   });
 
