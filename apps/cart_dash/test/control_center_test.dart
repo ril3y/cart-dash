@@ -14,9 +14,9 @@ import 'package:cart_dash/src/control/system_bars.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/faults/fault_log.dart';
 import 'package:cart_dash/src/head_unit/audio/sim_audio.dart';
-import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/head_unit/audio/sound_page.dart' show kSoundAppId;
 import 'package:cart_dash/src/head_unit/audio/sound_sync.dart';
+import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/system/home_key.dart';
@@ -874,9 +874,8 @@ void main() {
         expect(dot.width, NoticeDot.size);
         for (final other in const ['status.clock', 'status.battery']) {
           final r = tester.getRect(find.byKey(Key(other)));
-          final gap = dot.left >= r.right
-              ? dot.left - r.right
-              : r.left - dot.right;
+          final gap =
+              dot.left >= r.right ? dot.left - r.right : r.left - dot.right;
           expect(gap, greaterThanOrEqualTo(3),
               reason: '$side: the dot meets $other ($dot vs $r)');
         }
