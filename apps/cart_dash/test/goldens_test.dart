@@ -13,6 +13,7 @@ import 'package:cart_dash/src/controller/power_monitor.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
 import 'package:cart_dash/src/lighting/lighting_auto_settings.dart';
+import 'package:cart_dash/src/map/offline/offline_layer.dart';
 import 'package:cart_dash/src/map/offline/offline_maps.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -23,6 +24,11 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+// flutter_map's Tile widget (it holds the exported TileImage) is not
+// exported. flutter_map is pinned to one exact version in pubspec.yaml, so
+// a change here fails to compile instead of passing quietly.
+// ignore: implementation_imports
+import 'package:flutter_map/src/layer/tile_layer/tile.dart' show Tile;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:location_source/location_source.dart';
 
@@ -311,12 +317,13 @@ void main() {
           offlineMaps: maps,
           theme: night ? ThemeChoice.auto : ThemeChoice.day);
       await pumpDash(tester, c);
-      // Tiles load and rasterize asynchronously (real time, not fake). A
-      // fixed 3 s wait stopped being enough once the focus layout widened
-      // the map pane (more tiles in view): the corner tiles were still the
-      // grid placeholder and the golden differed run to run. Wait until
-      // the frame stops changing instead.
-      await settleTiles(tester);
+      // Tiles load and rasterize asynchronously (real time, not fake).
+      // Neither a fixed wait nor "the frame stopped changing" was enough:
+      // under load one tile could stay the grid placeholder for longer
+      // than the quiet window. Wait until every tile in view that the
+      // fixture has is loaded, then for the frame to stop changing.
+      await settleTiles(tester,
+          ready: () => offlineTilesReady(tester), quiet: _tileQuiet);
       await expectLater(find.byType(MaterialApp),
           matchesGoldenFile('goldens/map_offline_$mode.png'));
       await tester.pumpWidget(const SizedBox());
@@ -336,11 +343,24 @@ void main() {
           theme: night ? ThemeChoice.auto : ThemeChoice.day);
       driveTrail(c, upTo: 4);
       await pumpDash(tester, c);
+      // The online grid's tiles alone never count as offline tiles ready.
+      expect(find.byType(Tile), findsWidgets);
+      expect(await offlineTilesReady(tester), isFalse);
       await expectLater(
           find.byType(MaterialApp), matchesGoldenFile('goldens/map_$mode.png'));
       c.dispose();
     });
   }
+
+  testWidgets('settleTiles returns when the first frame is already final',
+      (tester) async {
+    await tester
+        .pumpWidget(const MaterialApp(home: ColoredBox(color: Colors.teal)));
+    await settleTiles(tester,
+        ready: () async => true,
+        quiet: const Duration(seconds: 1),
+        max: const Duration(seconds: 10));
+  });
 
   testWidgets('map without a fix: last position greyed (day)', (tester) async {
     final b = FakeBackend(
@@ -798,12 +818,32 @@ void driveTrail(DashController c, {required int upTo}) {
   c.trail.add(a, b, kNow.add(Duration(seconds: i)));
 }
 
-/// Pumps, in real time, until tiles have started to draw (the frame moved
-/// off the first one, the bare test grid) and the frame has then not
-/// changed for [quiet]: the offline map's vector tiles decode and
-/// rasterize off the fake clock. Fails after [max].
+/// Quiet time once every offline tile is ready: the last tiles paint
+/// within a few frames.
+const _tileQuiet = Duration(seconds: 2);
+
+/// Whether the offline layer's tiles are all on screen: at least one, and
+/// each one ready to display (faded in, or a terminal error such as a tile
+/// the offline area lacks, drawn transparent). Only tiles under
+/// [OfflineMapLayer] count: the online grid stacked beneath it has tiles of
+/// its own.
+Future<bool> offlineTilesReady(WidgetTester tester) async {
+  final tiles = tester
+      .widgetList<Tile>(find.descendant(
+          of: find.byType(OfflineMapLayer), matching: find.byType(Tile)))
+      .toList();
+  return tiles.isNotEmpty && tiles.every((t) => t.tileImage.readyToDisplay);
+}
+
+/// Pumps, in real time, until the tiles are drawn and the frame has then
+/// not changed for [quiet]: the offline map's vector tiles decode and
+/// rasterize off the fake clock. With [ready], drawn means ready() holds on
+/// each of those frames (the first frame may already be final). Without
+/// it, drawn means the frame moved off the first one (the bare test grid).
+/// Fails after [max].
 Future<void> settleTiles(WidgetTester tester,
-    {Duration quiet = const Duration(seconds: 5),
+    {Future<bool> Function()? ready,
+    Duration quiet = const Duration(seconds: 5),
     Duration max = const Duration(seconds: 60)}) async {
   final watch = Stopwatch()..start();
   final quietFor = Stopwatch();
@@ -820,8 +860,8 @@ Future<void> settleTiles(WidgetTester tester,
       return bytes!.buffer.asUint8List();
     });
     first ??= frame;
-    final drawing = !listEquals(first, frame);
-    if (drawing && last != null && listEquals(last, frame)) {
+    final drawn = ready != null ? await ready() : !listEquals(first, frame);
+    if (drawn && last != null && listEquals(last, frame)) {
       if (!quietFor.isRunning) quietFor.start();
       if (quietFor.elapsed >= quiet) return;
     } else {
