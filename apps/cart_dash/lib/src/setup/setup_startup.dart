@@ -19,6 +19,7 @@ typedef CartStartup = ({
   String? support,
   String? storageIssue,
   CartSetup setup,
+  int? activeSetupRevision,
   CartProfile profile,
   SessionLog log,
   TripTracker trip,
@@ -56,6 +57,7 @@ Future<CartStartup> prepareCartStartup({
     return durable.duringStartup<CartStartup>(() {
       final setup = loadCartSetup(durable, bundled, settings,
           defaultAccWiring: defaultAccWiring);
+      final activeSetupRevision = durable.committedSetup()!.rev;
       final reason = setupCompositionIssue(setup);
       if (reason != null) throw SetupBlocked(reason);
       final profile = cartProfileForSetup(bundledProfile, setup);
@@ -75,6 +77,7 @@ Future<CartStartup> prepareCartStartup({
         return (
           support: support,
           storageIssue: null,
+          activeSetupRevision: activeSetupRevision,
           setup: setup,
           profile: profile,
           log: log,
@@ -138,6 +141,7 @@ Future<CartStartup> prepareCartStartup({
     return (
       support: support,
       storageIssue: reason,
+      activeSetupRevision: null,
       setup: setup,
       profile: bundledProfile,
       log: log,

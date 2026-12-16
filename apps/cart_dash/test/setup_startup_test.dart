@@ -103,6 +103,31 @@ void main() {
   }
 
   test(
+      'startup captures the post-seed setup revision with its effective wiring',
+      () async {
+    final old = await start();
+    expect(old.activeSetupRevision, 1);
+    old.trip.dispose();
+    old.log.dispose();
+    final seeded = await start(defaultAccWiring: AccWiring.followsKey);
+    addTearDown(seeded.log.dispose);
+    addTearDown(seeded.trip.dispose);
+    expect(seeded.setup.accWiring, AccWiring.followsKey);
+    expect(seeded.activeSetupRevision, 2);
+    seeded.log.store.commitSetup(
+        SetupRequest(
+            opId: 'later',
+            kind: SetupCommitKind.edit,
+            baseRev: 2,
+            setup:
+                seeded.setup.copyWith(accWiring: AccWiring.constant).toJson()),
+        classifyPackSetup);
+    expect(seeded.log.store.committedSetup()!.rev, 3);
+    expect(seeded.activeSetupRevision, 2);
+    expect(seeded.setup.accWiring, AccWiring.followsKey);
+  });
+
+  test(
       'only the QF profile seeds key-following ACC; an unreadable DB cannot enable it',
       () async {
     const identity = HeadUnitIdentity(host: HostPlatform.android);
@@ -118,6 +143,7 @@ void main() {
     File('${dir.path}/$cartLogFile').writeAsBytesSync([4, 3, 2]);
     final temporary = await start(defaultAccWiring: qf.defaultAccWiring);
     expect(temporary.storageIssue, isNotNull);
+    expect(temporary.activeSetupRevision, isNull);
     expect(temporary.setup.accWiring, AccWiring.unknown);
     temporary.trip.dispose();
     temporary.log.dispose();

@@ -26,8 +26,15 @@ class _Bus extends ChangeNotifier implements BusModel {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _SetupStore extends MemoryLogStore {
+  CommittedSetup? saved;
+  @override
+  CommittedSetup? committedSetup() => saved;
+}
+
 class _Log extends SessionLog {
-  _Log() : super(MemoryLogStore());
+  _Log() : super(_SetupStore());
+  _SetupStore get setupStore => store as _SetupStore;
   HistoryPullResult syncResult = HistoryPullResult.synced;
   Completer<HistoryPullResult>? pending;
   int reads = 0;
@@ -51,6 +58,8 @@ class _Dash extends ChangeNotifier implements DashController {
   CartSetup activeSetup = setupFromLegacy({}).setup;
   @override
   int setupRevision = 3;
+  @override
+  bool sourceRestartRequired = false;
   @override
   DateTime Function() now = () => DateTime(2026, 12, 15, 10, 34);
   @override
@@ -155,6 +164,19 @@ void main() {
     expect(done(), isTrue);
   }
 
+  Future<void> assertExport(WidgetTester t, CartSetup expected) async {
+    await tap(t, 'Export file');
+    await waitFor(
+        t,
+        () => dir
+            .listSync()
+            .whereType<File>()
+            .any((f) => f.path.endsWith('.json')));
+    await waitFor(t, () => !editor.busy);
+    final file = dir.listSync().whereType<File>().single;
+    expect(jsonDecode(file.readAsStringSync()), expected.toJson());
+  }
+
   for (final status in SetupApplyStatus.values) {
     testWidgets(
         'an Apply result of ${status.name} preserves the expected draft and receipt',
@@ -184,6 +206,7 @@ void main() {
         expect(dash.requests.last.id, dash.requests.first.id);
       }
       if (status == SetupApplyStatus.stale) {
+        await assertExport(t, dash.activeSetup);
         dash.activeSetup = dash.activeSetup
             .copyWith(pack: dash.activeSetup.pack.copyWith(ratedAh: 300));
         dash.setupRevision++;
@@ -201,6 +224,44 @@ void main() {
         await tap(t, 'Review changes');
         expect(find.text('Apply cart setup?'), findsNothing);
       }
+    });
+  }
+
+  testWidgets('asset upgrade exports effective setup before the first edit',
+      (t) async {
+    final seed = dash.activeSetup;
+    dash.sessionLog.setupStore.saved = CommittedSetup(3, seed.toJson(), 'g', 1,
+        kind: SetupCommitKind.initialize);
+    dash.activeSetup = seed.copyWith(
+        pack: seed.pack
+            .copyWith(label: 'Updated main pack', defaultWhPerMile: 98));
+    editor.dispose();
+    editor = SetupEditor(dash, directory: () async => dir);
+    await open(t);
+    changeReserve();
+    await assertExport(t, dash.activeSetup);
+  });
+
+  for (final mismatch in [true, false]) {
+    testWidgets(
+        'saved setup exports while restart is required (rev mismatch $mismatch)',
+        (t) async {
+      final saved = dash.activeSetup
+          .copyWith(pack: dash.activeSetup.pack.copyWith(ratedAh: 311));
+      dash.sessionLog.setupStore.saved =
+          CommittedSetup(mismatch ? 4 : 3, saved.toJson(), 'g', 1);
+      dash.sourceRestartRequired = !mismatch;
+      editor.dispose();
+      editor = SetupEditor(dash, directory: () async => dir);
+      await open(t);
+      expect(editor.restartRequired, isTrue);
+      editor.reload();
+      expect(editor.restartRequired, isTrue);
+      changeReserve();
+      await tap(t, 'Review replacement');
+      expect(find.text('Replace the battery pack?'), findsNothing);
+      expect(dash.requests, isEmpty);
+      await assertExport(t, saved);
     });
   }
 

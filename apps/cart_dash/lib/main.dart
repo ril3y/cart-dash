@@ -131,7 +131,15 @@ Future<void> main() async {
     readLegacy: () => readLegacyState(prefs, tripConfigFor(bundledProfile)),
     clockConfirmed: () => clockCheckRef?.confirmed ?? false,
   );
-  final (:support, :log, :setup, :profile, :storageIssue, :trip) = startup;
+  final (
+    :support,
+    :log,
+    :setup,
+    :activeSetupRevision,
+    :profile,
+    :storageIssue,
+    :trip
+  ) = startup;
   // Discovered drop-in mini-apps register as AppEntrys alongside the
   // built-ins, so they appear in the Apps grid and can be enabled/ordered
   // like any other app (built-ins stay locked; mini-apps are user-toggleable).
@@ -344,6 +352,7 @@ Future<void> main() async {
     offlineMaps: offlineMaps,
     controllerStore: controllerStore,
     activeSetup: setup,
+    activeSetupRevision: activeSetupRevision,
     storageIssue: storageIssue,
     setupBackendFactory: make,
     setupCompatibility: packSetupCompatibility,

@@ -46,8 +46,10 @@ Part by part:
 | Charger | Optional | Lester or absent. Other chargers and BMS-managed charging can be declared, with no direct connection in this build. |
 | Battery monitor / BMS | Declaration only on hardware | A BMS or shunt can be bound to the pack. Live drivers are still planned. |
 
-The saved setup determines which devices the backend starts. The Settings
-editor for changing installed hardware is still planned. See the
+Use **Settings › Cart setup** to change the installed hardware. The saved setup
+determines which devices the backend starts. The editor is installed on the K706;
+using it there (editing, applying, export and import) is not yet verified on the
+unit. See the
 [architecture](architecture.md) and [remaining work](still-to-do.md).
 
 ## Three kinds of doc

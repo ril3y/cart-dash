@@ -20,6 +20,7 @@ class SetupEditor extends ChangeNotifier {
         _base = dash.activeSetup!,
         _revision = dash.setupRevision {
     _draft = _base;
+    _checkActiveSetup();
   }
 
   final DashController dash;
@@ -59,16 +60,27 @@ class SetupEditor extends ChangeNotifier {
     _explicitAcc |= explicit;
   }
 
-  void reload() {
-    if (!_parked || busy || restartRequired) return;
+  bool _checkActiveSetup() {
     try {
       final saved = dash.sessionLog.store.committedSetup();
-      _reset(
-          saved == null ? dash.activeSetup! : CartSetup.fromJson(saved.setup),
-          saved?.rev ?? dash.setupRevision);
-      _message = 'Loaded the saved setup.';
+      if (!dash.sourceRestartRequired &&
+          (saved == null || saved.rev == dash.setupRevision)) {
+        return true;
+      }
+      _message = 'Restart Cart Dash to load the saved setup before editing.';
     } on Object catch (e) {
-      _message = 'Could not reload the saved setup. $e';
+      _message =
+          'Could not verify the saved setup. Restart Cart Dash before editing. $e';
+    }
+    _restart = true;
+    return false;
+  }
+
+  void reload() {
+    if (!_parked || busy || restartRequired) return;
+    if (_checkActiveSetup()) {
+      _reset(dash.activeSetup!, dash.setupRevision);
+      _message = 'Loaded the saved setup.';
     }
     notifyListeners();
   }
@@ -87,8 +99,9 @@ class SetupEditor extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function() action) async {
-    if (!_parked || busy || stale || restartRequired) return;
+  Future<void> _run(Future<void> Function() action,
+      {bool readOnly = false}) async {
+    if (!_parked || busy || (!readOnly && (stale || restartRequired))) return;
     _busy = true;
     _message = null;
     notifyListeners();
@@ -115,10 +128,11 @@ class SetupEditor extends ChangeNotifier {
             'cart-setup-${DateTime.now().toUtc().toIso8601String().replaceAll(':', '-')}-${_id().substring(0, 8)}.json';
         final file = File('${dir.path}/$name');
         final saved = dash.sessionLog.store.committedSetup();
-        final setup = dash.activeSetup;
-        final json =
-            (saved == null ? setup! : CartSetup.fromJson(saved.setup)).toJson();
-        final text = const JsonEncoder.withIndent('  ').convert(json);
+        final setup = saved == null ||
+                (saved.rev == dash.setupRevision && !dash.sourceRestartRequired)
+            ? dash.activeSetup!
+            : CartSetup.fromJson(saved.setup);
+        final text = const JsonEncoder.withIndent('  ').convert(setup.toJson());
         // A partially written file never appears in the import list.
         final pending = File('${file.path}.partial');
         try {
@@ -129,7 +143,10 @@ class SetupEditor extends ChangeNotifier {
           if (await pending.exists()) await pending.delete();
         }
         _message = 'Exported the saved setup to ${file.path}';
-      });
+        if (restartRequired) {
+          _message = '$_message. Restart Cart Dash before editing.';
+        }
+      }, readOnly: true);
 
   Future<void> importSetup(BuildContext context) => _run(() async {
         final dir = await _directory();
