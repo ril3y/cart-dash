@@ -127,11 +127,16 @@ class DashController extends ChangeNotifier {
     this.setupCompatibility = packSetupCompatibility,
     this.storageIssue,
     CartSetup? activeSetup,
+    int? activeSetupRevision,
     DateTime Function()? clock,
     String? initialApp,
     String? initialSettingsPage,
   })  : _profile = profile,
         _activeSetup = activeSetup,
+        _activeRevision = activeSetupRevision ??
+            (activeSetup == null
+                ? 0
+                : sessionLog?.store.committedSetup()?.rev ?? 0),
         _backend = backend,
         _commands = backend.claimChargerCommands(),
         _accessories = backend.claimAccessoryCommands(),
@@ -347,7 +352,8 @@ class DashController extends ChangeNotifier {
   final String? storageIssue;
   CartSetup? _activeSetup;
   CartSetup? get activeSetup => _activeSetup;
-  int get setupRevision => sessionLog.store.committedSetup()?.rev ?? 0;
+  int _activeRevision;
+  int get setupRevision => _activeRevision;
   bool _applyingSetup = false;
   final BackendFactory? backendFactory;
 
@@ -771,6 +777,10 @@ class DashController extends ChangeNotifier {
       if (current == null || kind == SetupCommitKind.initialize) {
         throw const SetupBlocked('The current cart setup is unavailable.');
       }
+      if (baseRev != _activeRevision) {
+        return const SetupApplyResult(SetupApplyStatus.stale,
+            reason: 'Restart Cart Dash to load the saved setup.');
+      }
       final effect = classifyPackSetup(kind, current.toJson(), request.setup);
       final incompatible = setupCompatibility(current, candidate);
       if (incompatible != null) throw SetupBlocked(incompatible);
@@ -802,6 +812,7 @@ class DashController extends ChangeNotifier {
           receipt.epochSeq == oldLog.writer.held.epochSeq) {
         _profile = nextProfile;
         _activeSetup = candidate;
+        _activeRevision = receipt.rev;
         if (current.charger.bleName != candidate.charger.bleName) {
           await chargerBle?.activateCommittedTarget(
               candidate.charger.bleId, candidate.charger.bleName);
@@ -821,7 +832,8 @@ class DashController extends ChangeNotifier {
           log: nextLog,
           trip: nextTrip,
           profile: nextProfile,
-          setup: candidate
+          setup: candidate,
+          revision: receipt.rev
         ));
         if (_disposed ||
             sourcesDisconnected ||
@@ -1024,7 +1036,8 @@ class DashController extends ChangeNotifier {
         SessionLog log,
         TripTracker trip,
         CartProfile profile,
-        CartSetup setup
+        CartSetup setup,
+        int revision
       })? replacement}) async {
     if (_switching || _disposed || _restartRequired) return;
     final make = backendFactory;
@@ -1097,6 +1110,7 @@ class DashController extends ChangeNotifier {
         final previousLog = sessionLog;
         _profile = nextProfile;
         _activeSetup = replacement.setup;
+        _activeRevision = replacement.revision;
         _sessionLog = replacement.log;
         _trip = replacement.trip;
         _simTrip?.updateConfig(profile);

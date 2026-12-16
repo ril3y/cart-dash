@@ -219,7 +219,9 @@ class _CartSetupPageState extends State<CartSetupPage> {
           key: Key('setup.tile.${panel.name}'),
           semanticLabel: panel.title,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          onTap: () => setState(() => _panel = panel),
+          onTap: editor.restartRequired || editor.stale
+              ? null
+              : () => setState(() => _panel = panel),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 80),
             child: Column(
@@ -333,7 +335,7 @@ class _CartSetupPageState extends State<CartSetupPage> {
                 minimumSize: const Size(160, 52),
                 foregroundColor: context.palette.text,
                 textStyle: context.type.body),
-            onPressed: editor.busy || editor.restartRequired
+            onPressed: editor.busy || editor.restartRequired || editor.stale
                 ? null
                 : () => editor.importSetup(context),
             child: const Text('Import setup'),

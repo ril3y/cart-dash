@@ -7,10 +7,12 @@ import 'package:cart_dash/src/battery/battery_store.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/log/cart_setup_defaults.dart';
+import 'package:cart_dash/src/log/pack_state_carry.dart';
 import 'package:cart_dash/src/log/session_log.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
 import 'package:cart_dash/src/setup/apply_result.dart';
+import 'package:cart_dash/src/setup/setup_editor_actions.dart';
 import 'package:cart_dash/src/trip/trip_tracker.dart';
 import 'package:cart_log/cart_log.dart';
 import 'package:cart_log/sqlite.dart';
@@ -151,6 +153,35 @@ void main() {
           int rev = 1}) =>
       dash.applyCartSetup(kind, c, opId: op, baseRev: rev);
 
+  test('another writer cannot rebase the running setup onto its rename',
+      () async {
+    final other = SqliteLogStore.open(path);
+    try {
+      other.commitSetup(
+          SetupRequest(
+              opId: 'rename',
+              kind: SetupCommitKind.edit,
+              baseRev: 1,
+              setup: rename().toJson()),
+          classifyPackSetup);
+    } finally {
+      other.close();
+    }
+    expect(dash.setupRevision, 1);
+    expect(dash.activeSetup!.pack.label, setup.pack.label);
+    final editor = SetupEditor(dash);
+    addTearDown(editor.dispose);
+    expect(editor.restartRequired, isTrue);
+    expect(editor.message, contains('Restart Cart Dash'));
+    for (final rev in [1, 2]) {
+      expect((await apply(reserve(), rev: rev)).status, SetupApplyStatus.stale);
+    }
+    final saved = store.committedSetup()!;
+    expect(saved.rev, 2);
+    expect(CartSetup.fromJson(saved.setup).pack.label, rename().pack.label);
+    expect((log.flushes, backend.checkpoints, builds), (0, 0, 0));
+  });
+
   test('changing only ACC wiring activates the new input on Apply', () async {
     final result = await apply(setup.copyWith(accWiring: AccWiring.followsKey));
     expect(result.status, SetupApplyStatus.applied);
@@ -200,6 +231,7 @@ void main() {
     final r = await apply(rename());
     expect(r.status, SetupApplyStatus.applied);
     expect(r.receipt!.rev, 2);
+    expect(dash.setupRevision, r.receipt!.rev);
     expect(dash.activeSetup!.pack.label, 'Another pack name');
     expect(dash.sessionLog, same(log));
     expect(dash.trip, same(trip));
@@ -224,6 +256,7 @@ void main() {
     expect(r.status, SetupApplyStatus.applied, reason: r.reason);
     expect(builds, 1);
     expect(backend.disposed, isTrue);
+    expect(dash.setupRevision, r.receipt!.rev);
     expect(dash.sessionLog, isNot(same(log)));
     expect(dash.trip, isNot(same(trip)));
     expect(dash.profile.battery.usableFraction, 0.75);
