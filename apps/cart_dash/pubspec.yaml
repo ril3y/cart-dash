@@ -4,7 +4,7 @@ description: >-
   ratio 1.0), developed on macOS. Reads only the vehicle bus; cart_core is
   the one package that touches drivers.
 publish_to: none
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.6.0
