@@ -218,9 +218,12 @@ jobs:
         run: |
           certs="$("$BUILD_TOOLS/apksigner" verify --print-certs "signed/$OUT_NAME")"
           echo "$certs"
-          signers="$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' <<<"$certs")"
-          digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$certs")"
-          if [[ "$signers" != 1 || "$digest" != "$RELEASE_CERT_SHA256" ]]; then
+          # apksigner prints "Signer #1 certificate SHA-256 digest: ..." or,
+          # in newer build-tools, one "V3.0 Signer: certificate SHA-256
+          # digest: ..." line per scheme. Every certificate line must name the
+          # release certificate, and there must be at least one.
+          digests="$(sed -n 's/^.*[Ss]igner.* certificate SHA-256 digest: //p' <<<"$certs" | sort -u)"
+          if [[ -z "$digests" || "$digests" != "$RELEASE_CERT_SHA256" ]]; then
             echo "::error::the APK is not signed by exactly the Cart Dash release certificate"
             exit 1
           fi
