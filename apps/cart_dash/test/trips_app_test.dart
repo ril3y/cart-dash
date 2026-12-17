@@ -461,6 +461,32 @@ void main() {
     c.dispose();
   });
 
+  testWidgets(
+      'Trends beside the stage: one voltage trip shows its hint without '
+      'overflowing the title line', (tester) async {
+    final store = MemoryLogStore();
+    final start = kNow.subtract(const Duration(days: 2));
+    final s = store.insertSession(SessionRecord(
+        type: SessionTypes.trip,
+        sim: true,
+        startedAt: start,
+        startKnown: true,
+        lastSeenAt: start.add(const Duration(minutes: 20)),
+        endedAt: start.add(const Duration(minutes: 20)),
+        endReason: EndReasons.keyOff));
+    store.putMetrics(s.id!, {TripMetrics.minVLoad: 47.7},
+        version: const TripAnalyzer().version);
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: SessionLog(store, clock: () => kNow));
+    c.registry.setFocus('builtin.trip', false);
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    expect(tester.takeException(), isNull);
+    expect(find.text('1 trip so far: a trend needs two'), findsOneWidget);
+    expect(find.byKey(const Key('trips.trends.unit.V')), findsOneWidget);
+    c.dispose();
+  });
+
   test('median of an even count is the mean of the middle two', () {
     expect(medianOf([]), isNull);
     expect(medianOf([10]), 10);

@@ -1291,29 +1291,43 @@ class TripTrendsView extends StatelessWidget {
           );
         }
 
-        Widget title(String text, Color c, int n) => Padding(
+        // The unit rides on the title line, not on a line of its own
+        // above the axis. The one-trip hint wraps under it when the pane
+        // is narrow; the title and its unit stay together.
+        Widget title(String text, String unit, Color c, int n) => Padding(
               padding: const EdgeInsets.only(bottom: 2),
-              child: Row(children: [
-                Container(
-                    width: 10,
-                    height: 10,
-                    decoration:
-                        BoxDecoration(color: c, shape: BoxShape.circle)),
-                const SizedBox(width: 8),
-                Text(text,
-                    style: t.small.copyWith(fontWeight: FontWeight.w700)),
-                if (n == 1) ...[
-                  const SizedBox(width: 10),
-                  Text('1 trip so far: a trend needs two',
-                      style: t.caption.copyWith(color: p.textDim)),
-                ],
-              ]),
+              child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 2,
+                  children: [
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Container(
+                          width: 10,
+                          height: 10,
+                          decoration:
+                              BoxDecoration(color: c, shape: BoxShape.circle)),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(text,
+                            style:
+                                t.small.copyWith(fontWeight: FontWeight.w700)),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(unit,
+                          key: Key('trips.trends.unit.$unit'),
+                          style: t.small
+                              .copyWith(color: c, fontWeight: FontWeight.w700)),
+                    ]),
+                    if (n == 1)
+                      Text('1 trip so far: a trend needs two',
+                          style: t.caption.copyWith(color: p.textDim)),
+                  ]),
             );
         final energy = chart(
             'whmi',
             ChartLine(
                 label: 'Wh/mi',
-                unit: 'Wh/mi',
                 color: p.accent,
                 minSpan: 40,
                 dots: true,
@@ -1324,7 +1338,6 @@ class TripTrendsView extends StatelessWidget {
             'volts',
             ChartLine(
                 label: 'Low V',
-                unit: 'V',
                 color: p.warn,
                 minSpan: 2,
                 decimals: 1,
@@ -1362,9 +1375,10 @@ class TripTrendsView extends StatelessWidget {
             style: t.caption);
         final span =
             trips.length == 1 ? 'Last trip' : 'Last ${trips.length} trips';
-        final energyTitle = title('Energy use per trip', p.accent, whmi.length);
-        final sagTitle =
-            title('Lowest voltage under load per trip', p.warn, volts.length);
+        final energyTitle =
+            title('Energy use per trip', 'Wh/mi', p.accent, whmi.length);
+        final sagTitle = title(
+            'Lowest voltage under load per trip', 'V', p.warn, volts.length);
         return LayoutBuilder(builder: (context, box) {
           if (box.maxWidth >= kWidePane) {
             return Row(
