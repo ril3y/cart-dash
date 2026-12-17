@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:sky/sky.dart';
 
@@ -105,20 +108,32 @@ class CarStage extends StatelessWidget {
     final archLeft = archLeftFor(side);
     final centre = archLeft + archWidth / 2;
 
-    return ClipRect(
+    return _ArchGapScope(
+        child: ClipRect(
       child: Stack(clipBehavior: Clip.none, children: [
         Positioned(
           left: archLeft,
           top: archTop,
           width: archWidth,
           height: archHeight,
-          child: _Arch(
-            key: const Key('stage.arch'),
-            color: archColor,
-            gap: chargeMode ? 64 : (range == null ? 176 : 316),
-            fill: chargeMode ? (soc.value ?? 0) / 100 : null,
-            surge: surge,
-            breathe: pulse,
+          // Driving, the gap opens to the SOC / range label as laid out
+          // (it widens with "100%" and two-digit miles) plus a margin, so
+          // the line never runs under the bolt or "mi".
+          child: Builder(
+            builder: (context) => ValueListenableBuilder<double?>(
+              valueListenable: _ArchGapScope.of(context),
+              builder: (context, label, _) => _Arch(
+                key: const Key('stage.arch'),
+                color: archColor,
+                gap: chargeMode
+                    ? 64
+                    : math.max(range == null ? 176 : 316,
+                        label == null ? 0 : label + 2 * _labelMargin),
+                fill: chargeMode ? (soc.value ?? 0) / 100 : null,
+                surge: surge,
+                breathe: pulse,
+              ),
+            ),
           ),
         ),
         // The cart, seated on the grid by a soft contact shadow; the
@@ -196,7 +211,10 @@ class CarStage extends StatelessWidget {
                   ? _OpenCharging(
                       key: const Key('stage.openCharging.glyph'),
                       child: _ChargeGlyph(color: chargeColor))
-                  : _ArchSoc(soc: soc, rangeMiles: range)),
+                  : Builder(
+                      builder: (context) => _ReportWidth(
+                          to: _ArchGapScope.of(context),
+                          child: _ArchSoc(soc: soc, rangeMiles: range)))),
         ),
         Positioned(
           left: archLeft,
@@ -227,7 +245,75 @@ class CarStage extends StatelessWidget {
               height: 48,
               child: const Center(child: _OdoReadout())),
       ]),
-    );
+    ));
+  }
+}
+
+/// Clear space (px) each side of the SOC / range label in the arch's top.
+const double _labelMargin = 14;
+
+/// Holds the arch label's laid-out width for the arch's gap.
+class _ArchGapScope extends StatefulWidget {
+  const _ArchGapScope({required this.child});
+  final Widget child;
+
+  static ValueNotifier<double?> of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ArchGapInherited>()!.width;
+
+  @override
+  State<_ArchGapScope> createState() => _ArchGapScopeState();
+}
+
+class _ArchGapScopeState extends State<_ArchGapScope> {
+  final _width = ValueNotifier<double?>(null);
+
+  @override
+  void dispose() {
+    _width.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _ArchGapInherited(width: _width, child: widget.child);
+}
+
+class _ArchGapInherited extends InheritedWidget {
+  const _ArchGapInherited({required this.width, required super.child});
+  final ValueNotifier<double?> width;
+
+  @override
+  bool updateShouldNotify(_ArchGapInherited old) => old.width != width;
+}
+
+/// Reports [child]'s laid-out width to [to] after the frame (a listener
+/// may not rebuild during layout). The last width stays when the label is
+/// gone (charging uses its own gap).
+class _ReportWidth extends SingleChildRenderObjectWidget {
+  const _ReportWidth({required this.to, super.child});
+  final ValueNotifier<double?> to;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderReportWidth(to);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderReportWidth r) =>
+      r.to = to;
+}
+
+class _RenderReportWidth extends RenderProxyBox {
+  _RenderReportWidth(this.to);
+  ValueNotifier<double?> to;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final w = size.width;
+    if (to.value == w) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (attached) to.value = w;
+    });
   }
 }
 

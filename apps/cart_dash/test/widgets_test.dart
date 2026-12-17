@@ -1195,6 +1195,28 @@ void main() {
       c.dispose();
     });
 
+    testWidgets(
+        "the arch's top gap clears the SOC and range label, even at 100 % "
+        'with two-digit miles', (tester) async {
+      final b = FakeBackend(values: {...cruising(), Keys.packSocPct: 100.0});
+      final c = await pumpDash(tester, controllerFor(b, trip: sampleTrip()));
+      await tester.pump();
+      final arch = find.byType(StageArch);
+      final gap = tester.widget<StageArch>(arch).gap;
+      final cx = tester.getCenter(arch).dx;
+      final bolt = find.ancestor(
+          of: find.byIcon(Icons.bolt_rounded),
+          matching: find.byType(Container));
+      final left = tester.getTopLeft(bolt.first).dx;
+      final right = tester.getTopRight(find.byKey(const Key('stage.range'))).dx;
+      expect(valueText(tester, 'stage.soc'), '100');
+      expect(cx - gap / 2, lessThanOrEqualTo(left - 10),
+          reason: 'the line stops clear of the bolt');
+      expect(cx + gap / 2, greaterThanOrEqualTo(right + 10),
+          reason: 'and clear of "mi"');
+      c.dispose();
+    });
+
     testWidgets('no learned Wh/mi yet: the profile default', (tester) async {
       final c = await pumpDash(
           tester, controllerFor(FakeBackend(values: cruising())));
