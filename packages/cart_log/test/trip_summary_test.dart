@@ -111,6 +111,46 @@ void main() {
     expect(m[TripMetrics.vRestEnd], 50.8);
   });
 
+  test('minVLoadAt: when the sag was, by the same rule as minVLoad', () {
+    final rec = {
+      Keys.packVoltage: series(
+          [(0, 51.0), (1, 47.2), (2, 46.1), (3, 45.8), (4, 50.6), (10, 50.8)]),
+      Keys.packCurrent: series(
+          [(0, 0.0), (1, 80.0), (2, 120.0), (3, 10.0), (4, 2.0), (10, 0.0)]),
+    };
+    expect(a.summarize(trip(10), rec)[TripMetrics.minVLoad], 46.1);
+    // 46.1 V at 2 s; 45.8 V at 3 s came with only 10 A.
+    expect(a.minVLoadAt(rec), (at: at(2), part: 0));
+    // Never under load, or no current: no moment.
+    expect(
+        a.minVLoadAt({
+          Keys.packVoltage: series([(0, 51.0), (1, 50.0)]),
+          Keys.packCurrent: series([(0, 0.0), (1, 5.0)]),
+        }),
+        isNull);
+    expect(
+        a.minVLoadAt({
+          Keys.packVoltage: series([(0, 51.0)])
+        }),
+        isNull);
+    // A tie keeps the earliest moment.
+    expect(
+        a.minVLoadAt({
+          Keys.packVoltage: series([(0, 47.0), (5, 47.0)]),
+          Keys.packCurrent: series([(0, 90.0), (5, 90.0)]),
+        }),
+        (at: at(0), part: 0));
+    // The part comes with it: a second recording part's sag is in part 1.
+    SamplePoint inPart(num t, double v, int part) =>
+        SamplePoint(at(t), value: v, part: part);
+    expect(
+        a.minVLoadAt({
+          Keys.packVoltage: [inPart(0, 48.0, 0), inPart(0, 46.5, 1)],
+          Keys.packCurrent: [inPart(0, 90.0, 0), inPart(0, 90.0, 1)],
+        }),
+        (at: at(0), part: 1));
+  });
+
   test('resistance: median −ΔV/ΔI over current steps, only with enough', () {
     // A 25 mΩ pack: V = 51 − 0.025·I, current stepping 0 ↔ 100 A each
     // second, one odd step (a reading lag) in the middle.
