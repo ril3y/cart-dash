@@ -1053,10 +1053,17 @@ int _band(double? mph) {
 }
 
 /// The route on the dash's tiles, coloured by speed (slow grey, cruising
-/// blue, fast amber), fitted to the trip; not draggable (the detail list
-/// scrolls under a finger).
-class TripRouteMap extends StatelessWidget {
-  const TripRouteMap({super.key, required this.route, this.pin, this.pinColor});
+/// blue, fast amber), fitted to the trip. One finger never moves it (the
+/// list around it scrolls under a finger); with [zoomable], two fingers
+/// pinch-zoom and pan it, a double tap zooms in, and once moved a button
+/// fits the whole trip again.
+class TripRouteMap extends StatefulWidget {
+  const TripRouteMap(
+      {super.key,
+      required this.route,
+      this.pin,
+      this.pinColor,
+      this.zoomable = false});
   final List<RoutePoint> route;
 
   /// A spot to mark on the route (Trends: where the lowest voltage under
@@ -1064,8 +1071,38 @@ class TripRouteMap extends StatelessWidget {
   final LatLng? pin;
   final Color? pinColor;
 
+  /// Pinch zoom, two-finger pan and double-tap zoom.
+  final bool zoomable;
+
+  /// What [zoomable] allows: nothing a single finger drags.
+  static const zoomFlags = InteractiveFlag.pinchZoom |
+      InteractiveFlag.pinchMove |
+      InteractiveFlag.doubleTapZoom;
+
+  @override
+  State<TripRouteMap> createState() => _TripRouteMapState();
+}
+
+class _TripRouteMapState extends State<TripRouteMap> {
+  final _map = MapController();
+
+  /// The user moved the camera off the trip's fit.
+  bool _moved = false;
+
+  CameraFit _fit(List<LatLng> pts) => CameraFit.coordinates(
+      coordinates: pts, padding: const EdgeInsets.all(24), maxZoom: 18);
+
+  @override
+  void dispose() {
+    _map.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final route = widget.route;
+    final pin = widget.pin;
+    final pinColor = widget.pinColor;
     final dash = context.dash;
     final p = context.palette;
     final lines = <Polyline>[];
@@ -1089,12 +1126,17 @@ class TripRouteMap extends StatelessWidget {
     return Stack(children: [
       FlutterMap(
         key: const Key('trips.route'),
+        mapController: _map,
         options: MapOptions(
-          initialCameraFit: CameraFit.coordinates(
-              coordinates: pts, padding: const EdgeInsets.all(24), maxZoom: 18),
+          initialCameraFit: _fit(pts),
           backgroundColor: p.surface,
-          interactionOptions:
-              const InteractionOptions(flags: InteractiveFlag.none),
+          interactionOptions: InteractionOptions(
+              flags: widget.zoomable
+                  ? TripRouteMap.zoomFlags
+                  : InteractiveFlag.none),
+          onPositionChanged: (_, gesture) {
+            if (gesture && !_moved) setState(() => _moved = true);
+          },
         ),
         children: [
           DashTileLayer(tiles: dash.mapTiles, filter: mapTileFilter(p)),
@@ -1133,6 +1175,26 @@ class TripRouteMap extends StatelessWidget {
             style: context.type.caption
                 .copyWith(fontSize: 11, color: p.textFaint)),
       ),
+      if (_moved)
+        Positioned(
+          top: 6,
+          right: 6,
+          child: Material(
+            color: p.surface.withValues(alpha: .85),
+            shape: const CircleBorder(),
+            child: IconButton(
+              key: const Key('trips.route.fit'),
+              tooltip: 'Show the whole trip',
+              iconSize: 22,
+              color: p.text,
+              icon: const Icon(Icons.fit_screen_rounded),
+              onPressed: () {
+                _map.fitCamera(_fit(pts));
+                setState(() => _moved = false);
+              },
+            ),
+          ),
+        ),
     ]);
   }
 }
@@ -1653,7 +1715,11 @@ class _TrendTripCardState extends State<TrendTripCard> {
                           route.isEmpty
                               ? 'No route: GPS had no fix on this trip'
                               : 'No route: GPS had only one fix on this trip')
-                      : TripRouteMap(route: route, pin: pin, pinColor: p.warn),
+                      : TripRouteMap(
+                          route: route,
+                          pin: pin,
+                          pinColor: p.warn,
+                          zoomable: true),
             ),
           ),
           const SizedBox(height: 8),

@@ -255,6 +255,87 @@ void main() {
   }
 
   testWidgets(
+      "trends: the trip's map pinch-zooms, one finger does not move it, and "
+      'the fit button brings the whole trip back', (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: sampleTripLog());
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    final id = tester
+        .widget<TimeSeriesChart>(find.byKey(const Key('trips.trends.volts')))
+        .lines
+        .single
+        .points
+        .last
+        .id!;
+    await tapDot(tester, 'volts', id);
+    final map = find.byKey(const Key('trips.route'));
+    double zoom() => MapCamera.of(tester.element(
+            find.descendant(of: map, matching: find.byType(PolylineLayer))))
+        .zoom;
+    final fitted = zoom();
+    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+    // One finger: nothing moves.
+    await tester.drag(map, const Offset(60, 0));
+    await tester.pumpAndSettle();
+    expect(zoom(), fitted);
+    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+    // Pinch out.
+    final mid = tester.getCenter(map);
+    final a = await tester.startGesture(mid - const Offset(20, 0));
+    final b = await tester.startGesture(mid + const Offset(20, 0));
+    for (var i = 1; i <= 8; i++) {
+      await a.moveTo(mid - Offset(20.0 + i * 10, 0));
+      await b.moveTo(mid + Offset(20.0 + i * 10, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    expect(zoom(), greaterThan(fitted + .5));
+    await tapKey(tester, 'trips.route.fit');
+    await tester.pumpAndSettle();
+    expect(zoom(), closeTo(fitted, .01));
+    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+    c.dispose();
+  });
+
+  testWidgets(
+      'trends beside the stage: a one-finger swipe on the trip map scrolls '
+      'the list, not the map', (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: sampleTripLog());
+    c.registry.setFocus('builtin.trip', false);
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    final id = tester
+        .widget<TimeSeriesChart>(find.byKey(const Key('trips.trends.volts')))
+        .lines
+        .single
+        .points
+        .last
+        .id!;
+    await tapDot(tester, 'volts', id);
+    final map = find.byKey(const Key('trips.route'));
+    double zoom() => MapCamera.of(tester.element(
+            find.descendant(of: map, matching: find.byType(PolylineLayer))))
+        .zoom;
+    final fitted = zoom();
+    final list = find
+        .descendant(
+            of: find.byType(TripTrendsView), matching: find.byType(Scrollable))
+        .first;
+    final pos = tester.state<ScrollableState>(list).position;
+    expect(pos.pixels, 0);
+    await tester.dragFrom(tester.getCenter(map), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(pos.pixels, greaterThan(0), reason: 'the list scrolled');
+    expect(zoom(), fitted);
+    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+    c.dispose();
+  });
+
+  testWidgets(
       'trends: tapping a dot shows that trip on a map with the lowest-voltage '
       'pin, rings it on both charts, and opens it', (tester) async {
     final c = controllerFor(FakeBackend(values: parked()),
