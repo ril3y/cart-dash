@@ -238,3 +238,34 @@ means MAP through the vendor stack is closed for good.
 - **An app-level OBEX MAP client** on the Android radio. This is hard. Dashwheel reports that classic
   `BluetoothSocket.connect()` on QF firmware is diverted to the goc daemon. It would also need a
   second classic pairing of the iPhone.
+
+## Update 2026-12-18: the driver program (`gocsdk_zj`) does have MAP
+
+The open question above was settled read-only: `/system/bin/gocsdk_zj` (and `gocsdk_lt`) were
+copied off the unit with `adb pull` and searched with `strings`. Nothing on the unit was changed.
+
+- The service `gocsdk_zj` runs as root (init service `gocsdk_zj`), drives the Realtek chip and
+  serves clients.
+- It has a message (MAP client) side that the QF app never uses:
+  - commands `MSG_LIST_INBOX`, `MSG_LIST_SENT`, `MSG_LIST_DELETED`, `MSG_GET` and
+    `SET_PROFILE_ENABLED`;
+  - events `IND_MSG_LIST`, `IND_MSG_TEXT`, `IND_PROFILE_ENABLED`;
+  - the state `BT_STATE_DISABLING_MAP` and the bMessage marker `BMSG`.
+- Each of these named commands is parsed with a pattern like `^NAME[ ]*=[ ]*([^ ]+)`, so it is a
+  text command protocol (`NAME=arg`). That is separate from the `AT#xx` codes the QF app sends on
+  `/dev/goc_serial`.
+- Clients reach it on two Unix sockets: `/dev/socket/goc_control` and `/dev/socket/goc_data`.
+  Both are `srw-rw-rw-`, labelled `u:object_r:socket_device:s0`, and both are listening.
+- SELinux on this unit is **Permissive**, so an ordinary app could connect to them.
+- `/data/goc/bt_conf.ini` holds only the pair list and the last device. There is no profile
+  switch in it.
+
+Verdict: **likely feasible, unproven.** The chip driver can probably list and read messages over
+MAP. Whether it can also send is unknown: no send-message command name was found. The iPhone
+will only offer message access once the car side opens a MAP connection. A `MSG_LIST_INBOX`
+request (or enabling the profile with `SET_PROFILE_ENABLED`) should be what triggers that.
+
+The next experiment touches the device: connect to `/dev/socket/goc_control` and send one
+harmless query, then `MSG_LIST_INBOX`. Run it with the phone connected and parked, and watch the
+driver's replies and the phone. This needs the owner's go-ahead, because it talks to the live
+Bluetooth driver and could drop the phone's link until Bluetooth restarts.
