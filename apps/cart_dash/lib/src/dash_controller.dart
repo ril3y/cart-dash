@@ -14,6 +14,7 @@ import 'bus_model.dart';
 import 'cart_profile.dart';
 import 'control/notice_center.dart';
 import 'control/notice_producers.dart';
+import 'control/notice_route.dart';
 import 'controller/controller_store.dart';
 import 'controller/power_monitor.dart';
 import 'faults/fault_log.dart';
@@ -191,6 +192,10 @@ class DashController extends ChangeNotifier {
     if (!registry.isEnabled(_current)) _current = registry.enabled.first.id;
     _settingsPage = initialSettingsPage;
     registry.addListener(_registryChanged);
+    // A turned-off app is quiet: its notices are hidden and Messages
+    // alerts nothing.
+    this.notices.hide = _noticeHidden;
+    messageAlerts.appEnabled = registry.isEnabled(kMessagesAppId);
     // Before notifyListeners, so listeners see the new zone.
     _syncClock();
     settings.addListener(_syncClock);
@@ -726,7 +731,18 @@ class DashController extends ChangeNotifier {
 
   void _registryChanged() {
     if (!registry.isEnabled(_current)) _current = kHomeAppId;
+    messageAlerts.appEnabled = registry.isEnabled(kMessagesAppId);
+    notices.visibilityChanged();
     notifyListeners();
+  }
+
+  /// A notice that would open a turned-off app is hidden (the owner's
+  /// rule: off is off, weather warnings included). Settings and system
+  /// notices have no app and always show.
+  bool _noticeHidden(CartNotice n) {
+    final route = n.route;
+    final app = route == null ? null : NoticeRoute.appOf(route);
+    return app != null && registry[app] != null && !registry.isEnabled(app);
   }
 
   /// Commits a validated local draft. The preflight is read-only; the store

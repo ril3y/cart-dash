@@ -159,8 +159,25 @@ class NoticeCenter extends ChangeNotifier {
 
   DateTime get now => _now();
 
-  /// Newest first.
+  /// Newest first. Every notice, hidden ones too (producers keep their
+  /// bookkeeping on it); the Control Center lists [shown].
   List<CartNotice> get notices => List.unmodifiable(_list);
+
+  /// Notices kept but not shown: the shell hides those from a turned-off
+  /// app. They come back when the app is turned on again.
+  bool Function(CartNotice n) hide = _showAll;
+  static bool _showAll(CartNotice n) => false;
+
+  /// What the Control Center lists and badges, newest first.
+  List<CartNotice> get shown => [
+        for (final n in _list)
+          if (!hide(n)) n
+      ];
+
+  /// [hide]'s answer changed (an app was turned on or off).
+  void visibilityChanged() {
+    if (!_disposed) notifyListeners();
+  }
 
   CartNotice? byKey(String dedupeKey) {
     for (final n in _list) {
@@ -169,11 +186,11 @@ class NoticeCenter extends ChangeNotifier {
     return null;
   }
 
-  int get unseenCount => _list.where((n) => !n.seen).length;
+  int get unseenCount => shown.where((n) => !n.seen).length;
 
   NoticeBadge get badge {
     var any = false;
-    for (final n in _list) {
+    for (final n in shown) {
       if (n.seen) continue;
       if (n.severity == NoticeSeverity.safety) return NoticeBadge.safety;
       any = true;
@@ -255,15 +272,20 @@ class NoticeCenter extends ChangeNotifier {
   /// "Clear all": everything but the sticky ones.
   void clearAll() {
     final before = _list.length;
-    _list.removeWhere((n) => !n.sticky);
+    // Only what the panel lists: a turned-off app's notices stay.
+    _list.removeWhere((n) => !n.sticky && !hide(n));
     if (_list.length != before) _changed();
   }
 
   /// The panel opened: every listed notice has been seen.
   void markAllSeen() {
-    if (_list.every((n) => n.seen)) return;
+    // Only what the panel lists: a turned-off app's stay new for when it
+    // is turned on again.
+    if (_list.every((n) => n.seen || hide(n))) return;
     for (var i = 0; i < _list.length; i++) {
-      if (!_list[i].seen) _list[i] = _list[i].copyWith(seen: true);
+      if (!_list[i].seen && !hide(_list[i])) {
+        _list[i] = _list[i].copyWith(seen: true);
+      }
     }
     _changed();
   }

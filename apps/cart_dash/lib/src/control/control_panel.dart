@@ -2,6 +2,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:media_source/media_source.dart';
 
+import '../apps/weather_app.dart' show kWeatherAppId;
 import '../bus_model.dart';
 import '../dash_controller.dart';
 import '../format.dart';
@@ -125,10 +126,14 @@ class _Glance extends StatelessWidget {
     final t = context.type;
     final dash = context.dash;
     final w = dash.weather;
+    // Weather turned off: the glance shows no weather and opens nothing.
+    final weatherOn = dash.registry.isEnabled(kWeatherAppId);
     // Current weather only (a last report is not shown as now).
-    final cur = w.current;
+    final cur = weatherOn ? w.current : null;
     final report = cur != null && cur.live ? cur.now : null;
-    final alerts = w.active.where((a) => a.level >= AlertLevel.advisory);
+    final alerts = weatherOn
+        ? w.active.where((a) => a.level >= AlertLevel.advisory)
+        : const <WeatherAlert>[];
     final alert = alerts.isEmpty ? null : alerts.first;
     final now = dash.now();
     final wall = displayClock.wall(now);
@@ -144,7 +149,7 @@ class _Glance extends StatelessWidget {
 
     final weatherTap = alert != null
         ? () => go(NoticeRoute.weather(alert.id))
-        : moving
+        : moving || !weatherOn
             ? null
             : () => go(NoticeRoute.app('builtin.weather'));
     return SizedBox(
@@ -168,7 +173,7 @@ class _Glance extends StatelessWidget {
                 child: Text.rich(
                   TextSpan(children: [
                     if (report != null) TextSpan(text: report.text),
-                    if (report == null && alert == null)
+                    if (weatherOn && report == null && alert == null)
                       const TextSpan(text: 'Weather'),
                     if (alert != null) ...[
                       if (report != null) const TextSpan(text: '  ·  '),
@@ -456,8 +461,8 @@ class _Notices extends StatelessWidget {
     final center = dash.notices;
     // Sticky ones (an alert in force) pinned on top, then newest first.
     final all = [
-      ...center.notices.where((n) => n.sticky),
-      ...center.notices.where((n) => !n.sticky),
+      ...center.shown.where((n) => n.sticky),
+      ...center.shown.where((n) => !n.sticky),
     ];
     final shown = moving ? all.take(ControlPanel.drivingNotices).toList() : all;
     final hidden = all.length - shown.length;
