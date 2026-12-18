@@ -269,3 +269,29 @@ The next experiment touches the device: connect to `/dev/socket/goc_control` and
 harmless query, then `MSG_LIST_INBOX`. Run it with the phone connected and parked, and watch the
 driver's replies and the phone. This needs the owner's go-ahead, because it talks to the live
 Bluetooth driver and could drop the phone's link until Bluetooth restarts.
+
+## Update 2026-12-18 (on-device test): MAP is not implemented in this driver build
+
+The owner approved this test. It ran parked, with the iPhone connected.
+
+- `/system/suding_config.ini` maps each command name to its `AT#` code: `INQUIRY_VERSION_DATE = MY`,
+  `MSG_LIST_INBOX = YI`, `MSG_LIST_SENT = YS`, `MSG_LIST_DELETED = YD`. The file's header says
+  commands without a `:::` description are not supported, and the three MSG lines have none.
+  The file defines no message event (`IND_MSG_*`).
+- The sockets `/dev/socket/goc_control` and `goc_data` (reached with `adb forward ...
+  localfilesystem:`) accepted connections. They never answered, and `AT#` lines sent on them were
+  never logged as commands.
+- `/dev/goc_serial`, the app's channel, does work. The driver logs each command
+  (`D/sd [command:]AT#..`), and the QF app logs each reply (`SuDingBTModule8761 read from ext bt
+  module cmd = ..`).
+  - `AT#MY` was handled (`ON_INQUIRY_VERSION_DATE`). It answered `MWSD816_2026:05:29:15:21:58`,
+    then `OK`.
+  - `AT#YI` was received (`[command:]AT#YI`), then nothing: no handler, no reply, in 12 s.
+- The driver's handler list (131 `ON_*` names) has no MSG or profile-enable handler. The message
+  strings are leftovers.
+- The phone stayed connected throughout. The adb forwards were removed afterwards.
+
+**Verdict: not feasible.** Neither the vendor app nor this driver build can read or send phone texts.
+The remaining route is ANCS (iPhone notifications) over Bluetooth LE. That would use the head
+unit's own Android radio (`K706`), which is a separate controller from the phone-link chip and is
+already used for LE scans.
