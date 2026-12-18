@@ -58,8 +58,10 @@ class _TripsPaneState extends State<TripsPane> {
               padding: const EdgeInsets.only(top: 8),
               child:
                   TripHistoryList(onOpen: (e) => setState(() => _detail = e))),
-          TripsView.trends => const Padding(
-              padding: EdgeInsets.only(top: 8), child: TripTrendsView()),
+          TripsView.trends => Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child:
+                  TripTrendsView(onOpen: (e) => setState(() => _detail = e))),
         },
       ),
     ]);

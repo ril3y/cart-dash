@@ -46,6 +46,7 @@ class Shot {
       this.side = InfoSide.left,
       this.ended = false,
       this.beside = false,
+      this.pickTrend = false,
       this.taps = const []});
   final String app;
   final Values values;
@@ -69,6 +70,9 @@ class Shot {
 
   /// The app beside the stage (about 600 px), not full width.
   final bool beside;
+
+  /// After [taps]: tap the newest trip's dot on Trends' voltage chart.
+  final bool pickTrend;
 
   /// The driver-info side (Settings › Display).
   final InfoSide side;
@@ -115,6 +119,14 @@ void main() {
         taps: ['trips.view.history', 'trips.history.1']),
     'trip_trends_beside': Shot('builtin.trip', (l) => parked(lights: l),
         trips: true, beside: true, taps: ['trips.view.trends']),
+    // A trip picked on Trends: its route, the sag pinned, its figures.
+    'trip_trends_picked': Shot('builtin.trip', (l) => parked(lights: l),
+        trips: true, pickTrend: true, taps: ['trips.view.trends']),
+    'trip_trends_picked_beside': Shot('builtin.trip', (l) => parked(lights: l),
+        trips: true,
+        beside: true,
+        pickTrend: true,
+        taps: ['trips.view.trends']),
     'apps': Shot('builtin.apps', (l) => parked(lights: l)),
     'settings': const Shot('builtin.settings', withFault),
     'settings_faults': const Shot('builtin.settings', withFault,
@@ -195,6 +207,16 @@ void main() {
         for (final k in s.taps) {
           await tester.tap(find.byKey(Key(k)));
           await tester.pump();
+        }
+        if (s.pickTrend) {
+          final f = find.byKey(const Key('trips.trends.volts'));
+          final chart = tester.widget<TimeSeriesChart>(f);
+          final o = TimeSeriesChart.dotOffsetOf(
+              tester.state<State<TimeSeriesChart>>(f),
+              chart.lines.single.points.last.id!)!;
+          await tester.tapAt(tester.getTopLeft(f) + o);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
         }
         // The route map fits its camera on its first layout; tiles and the
         // route paint on the next frame.

@@ -112,6 +112,38 @@ class TripAnalyzer implements SessionAnalyzer {
         Keys.gpsLon,
       ]);
 
+  /// When [TripMetrics.minVLoad] was reached: the earliest paired reading
+  /// with the lowest voltage at a draw of at least [loadAmps], by the same
+  /// pairing as [summarize], and the recording part it is in (a part's
+  /// readings never pair with another's: the clock may have been reset
+  /// between them). Null when no reading was under load.
+  ({DateTime at, int part})? minVLoadAt(
+      Map<String, List<SamplePoint>> recorded) {
+    final samples = legacy.resolve(type, recorded);
+    List<SamplePoint> nums(String k) => [
+          for (final p in samples[k] ?? const <SamplePoint>[])
+            if (p.value != null) p,
+        ];
+    final volts = nums(Keys.batteryVoltage);
+    final amps = [
+      for (final p in nums(Keys.batteryCurrent)) p.withValue(-p.value!),
+    ];
+    if (volts.isEmpty || amps.isEmpty) return null;
+    (DateTime, double, int)? best;
+    for (final MapEntry(key: n, value: part)
+        in byPart({'v': volts, 'a': amps}).entries) {
+      for (final (at, v, a) in paired(part['v']!, part['a']!)) {
+        if (a < loadAmps) continue;
+        if (best == null ||
+            v < best.$2 ||
+            (v == best.$2 && best.$3 == n && at.isBefore(best.$1))) {
+          best = (at, v, n);
+        }
+      }
+    }
+    return best == null ? null : (at: best.$1, part: best.$3);
+  }
+
   @override
   Map<String, double> summarize(
     SessionRecord session,

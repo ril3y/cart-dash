@@ -19,6 +19,7 @@ import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'helpers.dart';
 
@@ -242,6 +243,387 @@ void main() {
     c.dispose();
   });
 
+  Future<void> tapDot(WidgetTester tester, String chart, Object id) async {
+    final f = find.byKey(Key('trips.trends.$chart'));
+    final o = TimeSeriesChart.dotOffsetOf(
+        tester.state<State<TimeSeriesChart>>(f), id)!;
+    await tester.tapAt(tester.getTopLeft(f) + o);
+    await tester.pump();
+    // The route map fits its camera on its first layout; the route and
+    // its markers paint on the next frame.
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+
+  testWidgets(
+      "trends: the trip's map pinch-zooms, one finger does not move it, and "
+      'the fit button brings the whole trip back', (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: sampleTripLog());
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    final id = tester
+        .widget<TimeSeriesChart>(find.byKey(const Key('trips.trends.volts')))
+        .lines
+        .single
+        .points
+        .last
+        .id!;
+    await tapDot(tester, 'volts', id);
+    final map = find.byKey(const Key('trips.route'));
+    double zoom() => MapCamera.of(tester.element(
+            find.descendant(of: map, matching: find.byType(PolylineLayer))))
+        .zoom;
+    final fitted = zoom();
+    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+    // One finger: nothing moves.
+    await tester.drag(map, const Offset(60, 0));
+    await tester.pumpAndSettle();
+    expect(zoom(), fitted);
+    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+    // Pinch out.
+    final mid = tester.getCenter(map);
+    final a = await tester.startGesture(mid - const Offset(20, 0));
+    final b = await tester.startGesture(mid + const Offset(20, 0));
+    for (var i = 1; i <= 8; i++) {
+      await a.moveTo(mid - Offset(20.0 + i * 10, 0));
+      await b.moveTo(mid + Offset(20.0 + i * 10, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    expect(zoom(), greaterThan(fitted + .5));
+    await tapKey(tester, 'trips.route.fit');
+    await tester.pumpAndSettle();
+    expect(zoom(), closeTo(fitted, .01));
+    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+    c.dispose();
+  });
+
+  testWidgets(
+      'trends beside the stage: a one-finger swipe on the trip map scrolls '
+      'the list, not the map', (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: sampleTripLog());
+    c.registry.setFocus('builtin.trip', false);
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    final id = tester
+        .widget<TimeSeriesChart>(find.byKey(const Key('trips.trends.volts')))
+        .lines
+        .single
+        .points
+        .last
+        .id!;
+    await tapDot(tester, 'volts', id);
+    final map = find.byKey(const Key('trips.route'));
+    double zoom() => MapCamera.of(tester.element(
+            find.descendant(of: map, matching: find.byType(PolylineLayer))))
+        .zoom;
+    final fitted = zoom();
+    final list = find
+        .descendant(
+            of: find.byType(TripTrendsView), matching: find.byType(Scrollable))
+        .first;
+    final pos = tester.state<ScrollableState>(list).position;
+    expect(pos.pixels, 0);
+    await tester.dragFrom(tester.getCenter(map), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(pos.pixels, greaterThan(0), reason: 'the list scrolled');
+    expect(zoom(), fitted);
+    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+    c.dispose();
+  });
+
+  testWidgets(
+      'trends: tapping a dot shows that trip on a map with the lowest-voltage '
+      'pin, rings it on both charts, and opens it', (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: sampleTripLog());
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    TimeSeriesChart chart(String id) =>
+        tester.widget<TimeSeriesChart>(find.byKey(Key('trips.trends.$id')));
+    expect(find.byKey(const Key('trips.trends.hint')), findsOneWidget);
+    expect(find.byKey(const Key('trips.trends.card')), findsNothing);
+    final newest = chart('volts').lines.single.points.last.id!;
+    await tapDot(tester, 'volts', newest);
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    expect(find.byKey(const Key('trips.trends.card')), findsOneWidget);
+    expect(find.byKey(const Key('trips.trends.hint')), findsNothing);
+    expect(chart('volts').selectedId, newest);
+    expect(chart('whmi').selectedId, newest, reason: 'same trip, both charts');
+    final card = find.byKey(const Key('trips.trends.card'));
+    expect(
+        find.descendant(
+            of: card, matching: find.byKey(const Key('trips.route'))),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: card, matching: find.byKey(const Key('trips.route.pin'))),
+        findsOneWidget,
+        reason: 'GPS and load: the sag is pinned');
+    expect(
+        tester
+            .widget<Text>(find.byKey(const Key('trips.trends.card.facts')))
+            .data,
+        allOf(contains('Wh/mi'), contains('lowest')));
+    // The same dot again puts it away.
+    await tapDot(tester, 'whmi', newest);
+    expect(find.byKey(const Key('trips.trends.card')), findsNothing);
+    // A tap away from every dot changes nothing.
+    final f = find.byKey(const Key('trips.trends.volts'));
+    await tester.tapAt(tester.getTopLeft(f) + const Offset(60, 10));
+    await tester.pump();
+    expect(find.byKey(const Key('trips.trends.card')), findsNothing);
+    // Beside the stage (the pane is rebuilt, so pick again) the card fits
+    // under the charts; Open trip goes to the detail.
+    c.registry.setFocus('builtin.trip', false);
+    await tester.pump();
+    await tapDot(tester, 'volts', newest);
+    expect(tester.takeException(), isNull, reason: 'no overflow beside');
+    expect(find.byKey(const Key('trips.trends.card')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('trips.trends.card.open')));
+    await tapKey(tester, 'trips.trends.card.open');
+    expect(find.byKey(const Key('trips.detail')), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('trends: a trip without GPS says so instead of a map',
+      (tester) async {
+    final store = MemoryLogStore();
+    for (final d in [3, 2]) {
+      final start = kNow.subtract(Duration(days: d));
+      final s = store.insertSession(SessionRecord(
+          type: SessionTypes.trip,
+          sim: true,
+          startedAt: start,
+          startKnown: true,
+          lastSeenAt: start.add(const Duration(minutes: 20)),
+          endedAt: start.add(const Duration(minutes: 20)),
+          endReason: EndReasons.keyOff));
+      store.putMetrics(s.id!, {TripMetrics.minVLoad: 47.0 + d / 10},
+          version: const TripAnalyzer().version);
+    }
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: SessionLog(store, clock: () => kNow));
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    final t = tester
+        .widget<TimeSeriesChart>(find.byKey(const Key('trips.trends.volts')))
+        .lines
+        .single
+        .points
+        .first
+        .id!;
+    await tapDot(tester, 'volts', t);
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('trips.trends.card.nomap')), findsOneWidget);
+    expect(find.byKey(const Key('trips.route.pin')), findsNothing);
+    await tapKey(tester, 'trips.trends.card.close');
+    expect(find.byKey(const Key('trips.trends.card')), findsNothing);
+    c.dispose();
+  });
+
+  testWidgets(
+      'trends: two trips with the same start time are told apart by id; '
+      'the one without Wh/mi is still picked and opened', (tester) async {
+    final store = MemoryLogStore();
+    final start = kNow.subtract(const Duration(days: 1));
+    final ids = <int>[];
+    for (final (v, wh) in [(48.2, 210.0), (46.5, null)]) {
+      final s = store.insertSession(SessionRecord(
+          type: SessionTypes.trip,
+          sim: true,
+          startedAt: start,
+          startKnown: true,
+          lastSeenAt: start.add(const Duration(minutes: 20)),
+          endedAt: start.add(const Duration(minutes: 20)),
+          endReason: EndReasons.keyOff));
+      ids.add(s.id!);
+      store.putMetrics(
+          s.id!,
+          {
+            TripMetrics.minVLoad: v,
+            if (wh != null) TripMetrics.whPerMi: wh,
+          },
+          version: const TripAnalyzer().version);
+    }
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: SessionLog(store, clock: () => kNow));
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    TimeSeriesChart chart(String id) =>
+        tester.widget<TimeSeriesChart>(find.byKey(Key('trips.trends.$id')));
+    // The second trip: the lower voltage, no Wh/mi dot.
+    await tapDot(tester, 'volts', ids[1]);
+    expect(tester.takeException(), isNull);
+    expect(chart('volts').selectedId, ids[1]);
+    expect(chart('whmi').lines.single.points.map((p) => p.id), [ids[0]],
+        reason: 'only the first trip has a Wh/mi dot, and it is not ringed');
+    expect(
+        tester
+            .widget<Text>(find.byKey(const Key('trips.trends.card.facts')))
+            .data,
+        'lowest 46.5 V');
+    await tapKey(tester, 'trips.trends.card.open');
+    expect(find.byKey(const Key('trips.detail')), findsOneWidget);
+    expect(
+        tester
+            .widget<TripDetailView>(find.byType(TripDetailView))
+            .entry
+            .session
+            .id,
+        ids[1]);
+    c.dispose();
+  });
+
+  testWidgets(
+      'trends beside the stage, reduced motion: picking a trip after '
+      'scrolling jumps to its card at the top', (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: sampleTripLog());
+    c.registry.setFocus('builtin.trip', false);
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    final list = find.descendant(
+        of: find.byType(TripTrendsView), matching: find.byType(Scrollable));
+    await tester.drag(list.first, const Offset(0, -150));
+    await tester.pump();
+    final pos = tester.state<ScrollableState>(list.first).position;
+    expect(pos.pixels, greaterThan(0));
+    final f = find.byKey(const Key('trips.trends.volts'));
+    final id = tester.widget<TimeSeriesChart>(f).lines.single.points.last.id!;
+    final o = TimeSeriesChart.dotOffsetOf(
+        tester.state<State<TimeSeriesChart>>(f), id)!;
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pump();
+    await tester.tapAt(tester.getTopLeft(f) + o);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(pos.pixels, 0);
+    expect(find.byKey(const Key('trips.trends.card')), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets(
+      "trends: a recording that can't be read says so, with Retry, not "
+      '"no GPS"', (tester) async {
+    final store = _FailingSamplesStore();
+    for (final d in [3, 2]) {
+      final start = kNow.subtract(Duration(days: d));
+      final s = store.insertSession(SessionRecord(
+          type: SessionTypes.trip,
+          sim: true,
+          startedAt: start,
+          startKnown: true,
+          lastSeenAt: start.add(const Duration(minutes: 20)),
+          endedAt: start.add(const Duration(minutes: 20)),
+          endReason: EndReasons.keyOff));
+      store.putMetrics(s.id!, {TripMetrics.minVLoad: 47.0 + d / 10},
+          version: const TripAnalyzer().version);
+    }
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: SessionLog(store, clock: () => kNow));
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    final id = tester
+        .widget<TimeSeriesChart>(find.byKey(const Key('trips.trends.volts')))
+        .lines
+        .single
+        .points
+        .first
+        .id!;
+    store.failSamples = true;
+    await tapDot(tester, 'volts', id);
+    expect(find.byKey(const Key('trips.trends.card.failed')), findsOneWidget);
+    expect(find.byKey(const Key('trips.trends.card.nomap')), findsNothing);
+    store.failSamples = false;
+    await tapKey(tester, 'trips.trends.card.retry');
+    expect(find.byKey(const Key('trips.trends.card.failed')), findsNothing);
+    expect(find.byKey(const Key('trips.trends.card.nomap')), findsOneWidget);
+    c.dispose();
+  });
+
+  group('lowestLoadSpot', () {
+    const a = TripAnalyzer();
+    final t0 = kNow;
+    SamplePoint pt(int s, double v, {int part = 0}) =>
+        SamplePoint(t0.add(Duration(seconds: s)), value: v, part: part);
+    test('the fix at the sag', () {
+      expect(
+          lowestLoadSpot({
+            Keys.batteryVoltage: [pt(0, 50), pt(10, 46)],
+            Keys.batteryCurrent: [pt(0, -60), pt(10, -90)],
+            Keys.gpsLat: [pt(0, 1), pt(10, 2)],
+            Keys.gpsLon: [pt(0, 3), pt(10, 4)],
+          }, a),
+          const LatLng(2, 4));
+    });
+    test('GPS only in another part: no pin', () {
+      expect(
+          lowestLoadSpot({
+            Keys.batteryVoltage: [pt(0, 46, part: 1)],
+            Keys.batteryCurrent: [pt(0, -90, part: 1)],
+            Keys.gpsLat: [pt(0, 2)],
+            Keys.gpsLon: [pt(0, 4)],
+          }, a),
+          isNull);
+    });
+    test('staggered axes: only a latitude and longitude that stood together',
+        () {
+      // Low at 0 s. lat A at -5 s, then B at +6 s; lon X at -20 s, then Y
+      // at +7 s. (A, Y) never stood together: A was gone when Y came.
+      SamplePoint q(int s, double v) =>
+          SamplePoint(t0.add(Duration(seconds: s)), value: v);
+      expect(
+          lowestLoadSpot({
+            Keys.batteryVoltage: [q(0, 46)],
+            Keys.batteryCurrent: [q(0, -90)],
+            Keys.gpsLat: [q(-5, 1), q(6, 2)],
+            Keys.gpsLon: [q(-20, 10), q(7, 20)],
+          }, a),
+          const LatLng(2, 20),
+          reason: '(B, Y): both within 7 s, beats (A, X) and (B, X) at 20 s');
+    });
+    test('a fix updating both axes at once is one position', () {
+      // Low at 0 s. lat 1 at -50 s, lon 10 at -1 s; both change at +1 s.
+      SamplePoint q(int s, double v) =>
+          SamplePoint(t0.add(Duration(seconds: s)), value: v);
+      final volts = {
+        Keys.batteryVoltage: [q(0, 46)],
+        Keys.batteryCurrent: [q(0, -90)],
+      };
+      expect(
+          lowestLoadSpot({
+            ...volts,
+            Keys.gpsLat: [q(-50, 1), q(1, 2)],
+            Keys.gpsLon: [q(-1, 10), q(1, 20)],
+          }, a),
+          const LatLng(2, 20));
+      // The same with the axes swapped.
+      expect(
+          lowestLoadSpot({
+            ...volts,
+            Keys.gpsLat: [q(-1, 1), q(1, 2)],
+            Keys.gpsLon: [q(-50, 10), q(1, 20)],
+          }, a),
+          const LatLng(2, 20));
+    });
+    test('a stale latitude never pairs with a fresh longitude', () {
+      expect(
+          lowestLoadSpot({
+            Keys.batteryVoltage: [pt(300, 46)],
+            Keys.batteryCurrent: [pt(300, -90)],
+            Keys.gpsLat: [pt(0, 2)],
+            Keys.gpsLon: [pt(0, 4), pt(300, 5)],
+          }, a),
+          isNull);
+    });
+  });
+
   testWidgets('Settings › Trips: the minimum length reaches the detector',
       (tester) async {
     final c =
@@ -461,6 +843,32 @@ void main() {
     c.dispose();
   });
 
+  testWidgets(
+      'Trends beside the stage: one voltage trip shows its hint without '
+      'overflowing the title line', (tester) async {
+    final store = MemoryLogStore();
+    final start = kNow.subtract(const Duration(days: 2));
+    final s = store.insertSession(SessionRecord(
+        type: SessionTypes.trip,
+        sim: true,
+        startedAt: start,
+        startKnown: true,
+        lastSeenAt: start.add(const Duration(minutes: 20)),
+        endedAt: start.add(const Duration(minutes: 20)),
+        endReason: EndReasons.keyOff));
+    store.putMetrics(s.id!, {TripMetrics.minVLoad: 47.7},
+        version: const TripAnalyzer().version);
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: SessionLog(store, clock: () => kNow));
+    c.registry.setFocus('builtin.trip', false);
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.trends');
+    expect(tester.takeException(), isNull);
+    expect(find.text('1 trip so far: a trend needs two'), findsOneWidget);
+    expect(find.byKey(const Key('trips.trends.unit.V')), findsOneWidget);
+    c.dispose();
+  });
+
   test('median of an even count is the mean of the middle two', () {
     expect(medianOf([]), isNull);
     expect(medianOf([10]), 10);
@@ -574,5 +982,16 @@ class _FlakyStore extends MemoryLogStore {
       throw StateError('store busy');
     }
     return super.sessions(type, sim: sim, limit: limit);
+  }
+}
+
+/// Fails every session-samples read while [failSamples] is set.
+class _FailingSamplesStore extends MemoryLogStore {
+  bool failSamples = false;
+
+  @override
+  SessionSamples sessionSamples(SessionRecord s, Iterable<String> keys) {
+    if (failSamples) throw StateError('store busy');
+    return super.sessionSamples(s, keys);
   }
 }

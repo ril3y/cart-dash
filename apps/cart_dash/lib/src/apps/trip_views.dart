@@ -1053,14 +1053,56 @@ int _band(double? mph) {
 }
 
 /// The route on the dash's tiles, coloured by speed (slow grey, cruising
-/// blue, fast amber), fitted to the trip; not draggable (the detail list
-/// scrolls under a finger).
-class TripRouteMap extends StatelessWidget {
-  const TripRouteMap({super.key, required this.route});
+/// blue, fast amber), fitted to the trip. One finger never moves it (the
+/// list around it scrolls under a finger); with [zoomable], two fingers
+/// pinch-zoom and pan it, a double tap zooms in, and once moved a button
+/// fits the whole trip again.
+class TripRouteMap extends StatefulWidget {
+  const TripRouteMap(
+      {super.key,
+      required this.route,
+      this.pin,
+      this.pinColor,
+      this.zoomable = false});
   final List<RoutePoint> route;
+
+  /// A spot to mark on the route (Trends: where the lowest voltage under
+  /// load was), drawn over the start and end dots in [pinColor].
+  final LatLng? pin;
+  final Color? pinColor;
+
+  /// Pinch zoom, two-finger pan and double-tap zoom.
+  final bool zoomable;
+
+  /// What [zoomable] allows: nothing a single finger drags.
+  static const zoomFlags = InteractiveFlag.pinchZoom |
+      InteractiveFlag.pinchMove |
+      InteractiveFlag.doubleTapZoom;
+
+  @override
+  State<TripRouteMap> createState() => _TripRouteMapState();
+}
+
+class _TripRouteMapState extends State<TripRouteMap> {
+  final _map = MapController();
+
+  /// The user moved the camera off the trip's fit.
+  bool _moved = false;
+
+  CameraFit _fit(List<LatLng> pts) => CameraFit.coordinates(
+      coordinates: pts, padding: const EdgeInsets.all(24), maxZoom: 18);
+
+  @override
+  void dispose() {
+    _map.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final route = widget.route;
+    final pin = widget.pin;
+    final pinColor = widget.pinColor;
     final dash = context.dash;
     final p = context.palette;
     final lines = <Polyline>[];
@@ -1084,12 +1126,17 @@ class TripRouteMap extends StatelessWidget {
     return Stack(children: [
       FlutterMap(
         key: const Key('trips.route'),
+        mapController: _map,
         options: MapOptions(
-          initialCameraFit: CameraFit.coordinates(
-              coordinates: pts, padding: const EdgeInsets.all(24), maxZoom: 18),
+          initialCameraFit: _fit(pts),
           backgroundColor: p.surface,
-          interactionOptions:
-              const InteractionOptions(flags: InteractiveFlag.none),
+          interactionOptions: InteractionOptions(
+              flags: widget.zoomable
+                  ? TripRouteMap.zoomFlags
+                  : InteractiveFlag.none),
+          onPositionChanged: (_, gesture) {
+            if (gesture && !_moved) setState(() => _moved = true);
+          },
         ),
         children: [
           DashTileLayer(tiles: dash.mapTiles, filter: mapTileFilter(p)),
@@ -1106,6 +1153,18 @@ class TripRouteMap extends StatelessWidget {
                         shape: BoxShape.circle,
                         border: Border.all(color: p.surface, width: 2))),
               ),
+            if (pin case final at?)
+              Marker(
+                key: const Key('trips.route.pin'),
+                point: at,
+                width: 22,
+                height: 22,
+                child: DecoratedBox(
+                    decoration: BoxDecoration(
+                        color: pinColor ?? p.warn,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: p.surface, width: 3))),
+              ),
           ]),
         ],
       ),
@@ -1116,6 +1175,26 @@ class TripRouteMap extends StatelessWidget {
             style: context.type.caption
                 .copyWith(fontSize: 11, color: p.textFaint)),
       ),
+      if (_moved)
+        Positioned(
+          top: 6,
+          right: 6,
+          child: Material(
+            color: p.surface.withValues(alpha: .85),
+            shape: const CircleBorder(),
+            child: IconButton(
+              key: const Key('trips.route.fit'),
+              tooltip: 'Show the whole trip',
+              iconSize: 22,
+              color: p.text,
+              icon: const Icon(Icons.fit_screen_rounded),
+              onPressed: () {
+                _map.fitCamera(_fit(pts));
+                setState(() => _moved = false);
+              },
+            ),
+          ),
+        ),
     ]);
   }
 }
@@ -1213,14 +1292,39 @@ double? medianOf(List<double> sorted) {
 /// match up, and each trip is a dot (no curve between trips). The figures
 /// show whatever was measured; each chart says on its own when it has
 /// nothing yet, or only one trip.
-class TripTrendsView extends StatelessWidget {
-  const TripTrendsView({super.key});
+///
+/// Tapping a dot picks that trip: both charts ring its dots and the left
+/// column shows its route with a pin where the lowest voltage under load
+/// was (when GPS had a fix), its figures, and a way into the trip.
+class TripTrendsView extends StatefulWidget {
+  const TripTrendsView({super.key, this.onOpen});
+
+  /// Opens a trip's detail (the Trips pane's detail view).
+  final void Function(TripEntry entry)? onOpen;
 
   /// Trips on the chart (the newest finished ones).
   static const count = 30;
 
   @override
+  State<TripTrendsView> createState() => _TripTrendsViewState();
+}
+
+class _TripTrendsViewState extends State<TripTrendsView> {
+  int? _selectedId;
+
+  /// The stacked layout's list: a picked trip's card is at its top, so
+  /// picking one scrolls up to it.
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    const count = TripTrendsView.count;
     final dash = context.dash;
     final p = context.palette;
     final t = context.type;
@@ -1235,13 +1339,34 @@ class TripTrendsView extends StatelessWidget {
         ];
         final trips = closed.take(count).toList().reversed.toList();
         double sec(TripEntry e) => _sec(e.session.startedAt);
+        final selected =
+            trips.where((e) => e.session.id == _selectedId).firstOrNull;
+        // Dots carry their trip's session id: two trips may share a start
+        // time (a clock reset), never an id.
+        void pick(ChartPoint p) {
+          final id = p.id;
+          if (id is! int) return;
+          setState(() => _selectedId = id == _selectedId ? null : id);
+          if (_selectedId != null && _scroll.hasClients) {
+            if (MediaQuery.disableAnimationsOf(context)) {
+              _scroll.jumpTo(0);
+            } else {
+              _scroll.animateTo(0,
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOut);
+            }
+          }
+        }
+
         final whmi = [
           for (final e in trips)
-            if (e.whPerMile != null) ChartPoint(sec(e), e.whPerMile!)
+            if (e.whPerMile != null)
+              ChartPoint(sec(e), e.whPerMile!, id: e.session.id)
         ];
         final volts = [
           for (final e in trips)
-            if (e.minVolts != null) ChartPoint(sec(e), e.minVolts!)
+            if (e.minVolts != null)
+              ChartPoint(sec(e), e.minVolts!, id: e.session.id)
         ];
         final rs = [
           for (final e in trips)
@@ -1288,32 +1413,48 @@ class TripTrendsView extends StatelessWidget {
             gapSeconds: double.infinity,
             xTicks: tripDayTicks,
             xLabel: dates ? tripTickText : (_) => '',
+            onDotTap: pick,
+            selectedId: _selectedId,
           );
         }
 
-        Widget title(String text, Color c, int n) => Padding(
+        // The unit rides on the title line, not on a line of its own
+        // above the axis. The one-trip hint wraps under it when the pane
+        // is narrow; the title and its unit stay together.
+        Widget title(String text, String unit, Color c, int n) => Padding(
               padding: const EdgeInsets.only(bottom: 2),
-              child: Row(children: [
-                Container(
-                    width: 10,
-                    height: 10,
-                    decoration:
-                        BoxDecoration(color: c, shape: BoxShape.circle)),
-                const SizedBox(width: 8),
-                Text(text,
-                    style: t.small.copyWith(fontWeight: FontWeight.w700)),
-                if (n == 1) ...[
-                  const SizedBox(width: 10),
-                  Text('1 trip so far: a trend needs two',
-                      style: t.caption.copyWith(color: p.textDim)),
-                ],
-              ]),
+              child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 2,
+                  children: [
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Container(
+                          width: 10,
+                          height: 10,
+                          decoration:
+                              BoxDecoration(color: c, shape: BoxShape.circle)),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(text,
+                            style:
+                                t.small.copyWith(fontWeight: FontWeight.w700)),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(unit,
+                          key: Key('trips.trends.unit.$unit'),
+                          style: t.small
+                              .copyWith(color: c, fontWeight: FontWeight.w700)),
+                    ]),
+                    if (n == 1)
+                      Text('1 trip so far: a trend needs two',
+                          style: t.caption.copyWith(color: p.textDim)),
+                  ]),
             );
         final energy = chart(
             'whmi',
             ChartLine(
                 label: 'Wh/mi',
-                unit: 'Wh/mi',
                 color: p.accent,
                 minSpan: 40,
                 dots: true,
@@ -1324,7 +1465,6 @@ class TripTrendsView extends StatelessWidget {
             'volts',
             ChartLine(
                 label: 'Low V',
-                unit: 'V',
                 color: p.warn,
                 minSpan: 2,
                 decimals: 1,
@@ -1362,9 +1502,20 @@ class TripTrendsView extends StatelessWidget {
             style: t.caption);
         final span =
             trips.length == 1 ? 'Last trip' : 'Last ${trips.length} trips';
-        final energyTitle = title('Energy use per trip', p.accent, whmi.length);
-        final sagTitle =
-            title('Lowest voltage under load per trip', p.warn, volts.length);
+        final card = selected == null
+            ? null
+            : TrendTripCard(
+                key: ValueKey('trips.trends.card.${selected.session.id}'),
+                entry: selected,
+                onOpen: widget.onOpen,
+                onClose: () => setState(() => _selectedId = null));
+        final hint = Text('Tap a dot to see that trip on the map',
+            key: const Key('trips.trends.hint'),
+            style: t.caption.copyWith(color: p.textDim));
+        final energyTitle =
+            title('Energy use per trip', 'Wh/mi', p.accent, whmi.length);
+        final sagTitle = title(
+            'Lowest voltage under load per trip', 'V', p.warn, volts.length);
         return LayoutBuilder(builder: (context, box) {
           if (box.maxWidth >= kWidePane) {
             return Row(
@@ -1379,12 +1530,21 @@ class TripTrendsView extends StatelessWidget {
                           children: [
                             Text(span,
                                 style: t.small.copyWith(color: p.textDim)),
-                            for (final f in figures) ...[
-                              const SizedBox(height: 22),
-                              f,
+                            // A picked trip's card takes the column; closing
+                            // it brings the figures back.
+                            if (card != null) ...[
+                              const SizedBox(height: 10),
+                              Expanded(child: card),
+                            ] else ...[
+                              for (final f in figures) ...[
+                                const SizedBox(height: 22),
+                                f,
+                              ],
+                              const Spacer(),
+                              hint,
+                              const SizedBox(height: 6),
+                              note,
                             ],
-                            const Spacer(),
-                            note,
                             const SizedBox(height: 12),
                           ]),
                     ),
@@ -1408,22 +1568,236 @@ class TripTrendsView extends StatelessWidget {
                 ]);
           }
           return HudAvoid(
-              child: ListView(padding: EdgeInsets.zero, children: [
-            Text(span, style: t.small.copyWith(color: p.textDim)),
-            const SizedBox(height: 10),
-            Row(children: [for (final f in figures) Expanded(child: f)]),
-            const SizedBox(height: 18),
-            energyTitle,
-            SizedBox(height: 180, child: energy),
-            const SizedBox(height: 10),
-            sagTitle,
-            SizedBox(height: 200, child: sag),
-            const SizedBox(height: 12),
-            note,
-            const SizedBox(height: 12),
-          ]));
+              child: ListView(
+                  controller: _scroll,
+                  padding: EdgeInsets.zero,
+                  children: [
+                Text(span, style: t.small.copyWith(color: p.textDim)),
+                const SizedBox(height: 10),
+                // A picked trip's card takes the figures' place, on top.
+                if (card != null)
+                  SizedBox(height: 280, child: card)
+                else
+                  Row(children: [for (final f in figures) Expanded(child: f)]),
+                const SizedBox(height: 18),
+                energyTitle,
+                SizedBox(height: 180, child: energy),
+                const SizedBox(height: 10),
+                sagTitle,
+                SizedBox(height: 200, child: sag),
+                const SizedBox(height: 12),
+                if (card == null) hint,
+                const SizedBox(height: 12),
+                note,
+                const SizedBox(height: 12),
+              ]));
         });
       },
     );
   }
+}
+
+/// The trip picked on Trends: when it was, a small route map with a pin
+/// where the lowest voltage under load was (when GPS had a fix), its Wh/mi
+/// and lowest voltage, and a way into the trip.
+class TrendTripCard extends StatefulWidget {
+  const TrendTripCard(
+      {super.key, required this.entry, required this.onClose, this.onOpen});
+  final TripEntry entry;
+  final VoidCallback onClose;
+  final void Function(TripEntry entry)? onOpen;
+
+  @override
+  State<TrendTripCard> createState() => _TrendTripCardState();
+}
+
+class _TrendTripCardState extends State<TrendTripCard> {
+  /// Read once when the trip is picked (and on Retry). Null: the store
+  /// failed to read it, which is not the same as "no GPS".
+  ({List<RoutePoint> route, LatLng? pin})? _read;
+  bool _loaded = false;
+
+  /// What the card needs (and their v1 aliases, added by the log): far
+  /// fewer rows than the detail's full set.
+  static const _keys = [
+    Keys.speedMph,
+    Keys.batteryVoltage,
+    Keys.batteryCurrent,
+    Keys.gpsLat,
+    Keys.gpsLon,
+  ];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_loaded) _load();
+  }
+
+  void _load() {
+    _loaded = true;
+    final log = context.dash.sessionLog;
+    final samples = log.trySamplesFor(widget.entry.session, keys: _keys);
+    _read = samples == null
+        ? null
+        : (
+            route: routeOf(samples),
+            pin: lowestLoadSpot(samples, log.tripAnalyzer)
+          );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dash = context.dash;
+    final p = context.palette;
+    final t = context.type;
+    final e = widget.entry;
+    final read = _read;
+    final route = read?.route ?? const <RoutePoint>[];
+    final mapShown = route.length >= 2;
+    final pin = mapShown ? read?.pin : null;
+    final open = widget.onOpen;
+    Widget box(Key key, String text, {Widget? action}) => Container(
+          key: key,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+              border: Border.all(color: p.line),
+              borderRadius: BorderRadius.circular(12)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(text,
+                textAlign: TextAlign.center,
+                style: t.caption.copyWith(color: p.textFaint)),
+            if (action != null) action,
+          ]),
+        );
+    final facts = [
+      if (e.whPerMile case final w?) '${w.round()} Wh/mi',
+      if (e.minVolts case final v?) 'lowest ${v.toStringAsFixed(1)} V',
+      if (e.miles case final m?) '${m.toStringAsFixed(1)} mi',
+    ].join(' · ');
+    return Column(
+        key: const Key('trips.trends.card'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(
+              child: Text(chargeDateText(e.session.startedAt, dash.now()),
+                  key: const Key('trips.trends.card.when'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.small.copyWith(fontWeight: FontWeight.w700)),
+            ),
+            IconButton(
+              key: const Key('trips.trends.card.close'),
+              tooltip: 'Close',
+              visualDensity: VisualDensity.compact,
+              onPressed: widget.onClose,
+              icon: Icon(Icons.close_rounded, color: p.textDim),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: read == null
+                  ? box(const Key('trips.trends.card.failed'),
+                      "Couldn't read this trip's recording",
+                      action: TextButton(
+                          key: const Key('trips.trends.card.retry'),
+                          onPressed: () => setState(_load),
+                          child: Text('Retry',
+                              style: t.small.copyWith(
+                                  color: p.accent,
+                                  fontWeight: FontWeight.w700))))
+                  : !mapShown
+                      ? box(
+                          const Key('trips.trends.card.nomap'),
+                          route.isEmpty
+                              ? 'No route: GPS had no fix on this trip'
+                              : 'No route: GPS had only one fix on this trip')
+                      : TripRouteMap(
+                          route: route,
+                          pin: pin,
+                          pinColor: p.warn,
+                          zoomable: true),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (facts.isNotEmpty)
+            Text(facts,
+                key: const Key('trips.trends.card.facts'),
+                style: t.caption.copyWith(color: p.text)),
+          if (pin != null) ...[
+            const SizedBox(height: 4),
+            Row(children: [
+              Container(
+                  width: 10,
+                  height: 10,
+                  decoration:
+                      BoxDecoration(color: p.warn, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+              Text('Lowest voltage under load',
+                  style: t.caption.copyWith(color: p.textDim)),
+            ]),
+          ],
+          if (open != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const Key('trips.trends.card.open'),
+                style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    minimumSize: const Size(0, 44)),
+                onPressed: () => open(e),
+                child: Text('Open trip ›',
+                    style: t.small.copyWith(
+                        color: p.accent, fontWeight: FontWeight.w700)),
+              ),
+            ),
+        ]);
+  }
+}
+
+/// Where the lowest voltage under load was. Positions are rebuilt in
+/// time order inside that moment's recording part, each axis held until
+/// its next reading and every reading at one instant applied together, so
+/// a position is only ever a latitude and longitude that stood together. A position counts when both of its readings are
+/// within [within] of the moment; the one whose older reading is nearest
+/// wins. Null without GPS, load, or a fresh enough position.
+LatLng? lowestLoadSpot(
+    Map<String, List<SamplePoint>> samples, TripAnalyzer analyzer,
+    {Duration within = const Duration(minutes: 1)}) {
+  final low = analyzer.minVLoadAt(samples);
+  if (low == null) return null;
+  final events = [
+    for (final (axis, key) in [(0, Keys.gpsLat), (1, Keys.gpsLon)])
+      for (final p in samples[key] ?? const <SamplePoint>[])
+        if (p.value != null && p.part == low.part) (axis, p),
+  ]..sort((a, b) => a.$2.at.compareTo(b.$2.at));
+  SamplePoint? lat, lon;
+  (Duration, LatLng)? best;
+  for (var i = 0; i < events.length; i++) {
+    // Every reading at one instant first: a fix that updates both axes
+    // together is one position, never half of it.
+    final now = events[i].$2.at;
+    for (; i < events.length && events[i].$2.at == now; i++) {
+      final (axis, p) = events[i];
+      if (axis == 0) {
+        lat = p;
+      } else {
+        lon = p;
+      }
+    }
+    i--;
+    final la = lat, lo = lon;
+    if (la == null || lo == null) continue;
+    final dLat = la.at.difference(low.at).abs();
+    final dLon = lo.at.difference(low.at).abs();
+    if (dLat > within || dLon > within) continue;
+    final d = dLat > dLon ? dLat : dLon;
+    if (best == null || d < best.$1) {
+      best = (d, LatLng(la.value!, lo.value!));
+    }
+  }
+  return best?.$2;
 }

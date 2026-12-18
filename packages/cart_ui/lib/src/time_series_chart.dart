@@ -7,9 +7,15 @@ import 'tokens.dart';
 
 /// One value at a time (epoch seconds).
 class ChartPoint {
-  const ChartPoint(this.t, this.v);
+  const ChartPoint(this.t, this.v, {this.id});
   final double t;
   final double v;
+
+  /// What the point stands for (a dot line's item: a trip, say), handed
+  /// back by [TimeSeriesChart.onDotTap] and matched by
+  /// [TimeSeriesChart.selectedId]. Two items may share a time; the id
+  /// tells them apart. Lost when points are bucket-averaged.
+  final Object? id;
 }
 
 enum ChartSide { left, right }
@@ -86,6 +92,8 @@ class TimeSeriesChart extends StatefulWidget {
     this.minSpanSeconds = 120,
     this.viewId,
     this.xTicks,
+    this.onDotTap,
+    this.selectedId,
   });
 
   /// The scale one side's [lines] get: its lowest and highest tick and the
@@ -135,6 +143,18 @@ class TimeSeriesChart extends StatefulWidget {
   /// The narrowest view a pinch reaches.
   final double minSpanSeconds;
 
+  /// Tapping near a dot of a [ChartLine.dots] line (within
+  /// [dotHitRadius]) reports that dot (with its [ChartPoint.id]). Ignored
+  /// while [zoomable].
+  final ValueChanged<ChartPoint>? onDotTap;
+
+  /// Dots whose [ChartPoint.id] is this are drawn ringed (the selected
+  /// item). Null rings none.
+  final Object? selectedId;
+
+  /// How close (px) a tap must land to a dot to pick it.
+  static const double dotHitRadius = 28;
+
   /// A new value drops the zoom (the owner picked another window). While
   /// [live], a view that ends at the newest reading keeps following it.
   final Object? viewId;
@@ -143,6 +163,25 @@ class TimeSeriesChart extends StatefulWidget {
   @visibleForTesting
   static (double, double) visibleRangeOf(State<TimeSeriesChart> state) =>
       (state as _TimeSeriesChartState)._current;
+
+  /// Where the dot with [id] is drawn, in the chart's own coordinates
+  /// (for tests that tap it); null when no dot line has that point.
+  @visibleForTesting
+  static Offset? dotOffsetOf(State<TimeSeriesChart> state, Object id) {
+    final st = state as _TimeSeriesChartState;
+    final (a, b) = st._current;
+    final m = _ChartModel.build(st.widget, a, b);
+    final r = m.plot(st.context.size!);
+    for (final l in m.lines) {
+      if (!l.line.dots) continue;
+      for (final seg in l.segments) {
+        for (final p in seg) {
+          if (p.id == id) return m.at(r, l.line.side, p);
+        }
+      }
+    }
+    return null;
+  }
 
   @override
   State<TimeSeriesChart> createState() => _TimeSeriesChartState();
@@ -316,6 +355,34 @@ class _TimeSeriesChartState extends State<TimeSeriesChart>
           ),
       ],
     );
+    final onDot = widget.onDotTap;
+    if (!widget.zoomable && onDot != null) {
+      return LayoutBuilder(builder: (context, box) {
+        final r = model.plot(box.biggest);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (d) {
+            ChartPoint? best;
+            var bestD = TimeSeriesChart.dotHitRadius;
+            for (final l in model.lines) {
+              if (!l.line.dots) continue;
+              for (final seg in l.segments) {
+                for (final p in seg) {
+                  final dist =
+                      (model.at(r, l.line.side, p) - d.localPosition).distance;
+                  if (dist <= bestD) {
+                    bestD = dist;
+                    best = p;
+                  }
+                }
+              }
+            }
+            if (best != null) onDot(best);
+          },
+          child: chart,
+        );
+      });
+    }
     if (!widget.zoomable) return chart;
     return LayoutBuilder(builder: (context, box) {
       _plotWidth = math.max(
@@ -490,8 +557,13 @@ class _ChartModel {
     final out = <ChartPoint>[];
     var b = -1;
     var st = 0.0, sv = 0.0, c = 0;
+    ChartPoint? last;
     void emit() {
-      if (c > 0) out.add(ChartPoint(st / c, sv / c));
+      if (c == 1) {
+        out.add(last!);
+      } else if (c > 0) {
+        out.add(ChartPoint(st / c, sv / c));
+      }
     }
 
     for (final p in pts) {
@@ -505,6 +577,7 @@ class _ChartModel {
       st += p.t;
       sv += p.v;
       c++;
+      last = p;
     }
     emit();
     if (out.isNotEmpty) out[out.length - 1] = pts.last;
@@ -755,7 +828,17 @@ class _ChartPainter extends CustomPainter {
             ..color = c.withValues(alpha: .4),
         );
       }
-      for (final o in pts) {
+      for (final (i, o) in pts.indexed) {
+        if (w.selectedId != null && seg[i].id == w.selectedId) {
+          canvas.drawCircle(o, 11, Paint()..color = c.withValues(alpha: .25));
+          canvas.drawCircle(
+              o,
+              9,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2.5
+                ..color = c);
+        }
         canvas.drawCircle(o, 5.5, Paint()..color = c);
       }
     }
