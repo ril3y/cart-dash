@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/builtins.dart';
 import 'package:cart_dash/src/control/control_center.dart';
+import 'package:cart_dash/src/control/notice_center.dart';
 import 'package:cart_dash/src/control/notice_route.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/info_side.dart';
@@ -518,6 +519,69 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(c.currentApp, kMessagesAppId);
       expect(b.mesh.reads, contains(dmMaria));
+      await done(tester, c);
+    });
+
+    testWidgets(
+        'Messages turned off: a DM alerts nothing and its notice is hidden; '
+        'turned on again, the notice is back', (tester) async {
+      final b = messagesBackend();
+      final speech = FakeSpeech();
+      final c = await open(tester, b, app: kHomeAppId, speech: speech);
+      final wakes = <String>[];
+      c.messageAlerts.wakes.listen(wakes.add);
+      c.registry.setEnabled(kMessagesAppId, false);
+      await tester.pump();
+      await arrive(tester, b, dmMaria, maria, 'Bring the cooler pls');
+      expect(find.byKey(const Key('messages.banner')), findsNothing);
+      expect(speech.chimes, 0);
+      expect(wakes, isEmpty);
+      expect(await c.messageAlerts.hear(dmMaria), 0, reason: 'no speech');
+      expect(c.notices.shown, isEmpty);
+      expect(c.notices.badge, NoticeBadge.none);
+      expect(b.mesh.store.unreadDms, 1, reason: 'still kept, still unread');
+      // Opening the Control Center and Clear all leave it alone.
+      c.notices.markAllSeen();
+      c.notices.clearAll();
+      c.registry.setEnabled(kMessagesAppId, true);
+      await tester.pump();
+      expect(c.notices.shown.single.title, contains('1 new message'));
+      expect(c.notices.badge, NoticeBadge.unseen);
+      await done(tester, c);
+    });
+
+    testWidgets(
+        'turned off while reading aloud: the message it was speaking stays '
+        'unread, also when turned on again before speech ends', (tester) async {
+      for (final reEnable in [false, true]) {
+        final b = messagesBackend();
+        final speech = FakeSpeech();
+        final c = await open(tester, b, app: kHomeAppId, speech: speech);
+        await arrive(tester, b, dmMaria, maria, 'Bring the cooler pls');
+        final spoken = Completer<bool>();
+        speech.playback = (_) => spoken.future;
+        final heard = c.messageAlerts.hear(dmMaria);
+        await tester.pump();
+        expect(speech.spoken, hasLength(1));
+        c.registry.setEnabled(kMessagesAppId, false);
+        if (reEnable) c.registry.setEnabled(kMessagesAppId, true);
+        spoken.complete(true);
+        expect(await heard, 0, reason: 'reEnable: $reEnable');
+        expect(b.mesh.store.unreadDms, 1, reason: 'reEnable: $reEnable');
+        await done(tester, c);
+      }
+    });
+
+    testWidgets('turning Messages off clears a banner on screen',
+        (tester) async {
+      final b = messagesBackend();
+      final c = await open(tester, b, app: kHomeAppId);
+      await arrive(tester, b, dmMaria, maria, 'hi');
+      expect(find.byKey(const Key('messages.banner')), findsOneWidget);
+      c.registry.setEnabled(kMessagesAppId, false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const Key('messages.banner')), findsNothing);
       await done(tester, c);
     });
 

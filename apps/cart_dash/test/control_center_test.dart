@@ -145,6 +145,42 @@ bool panelOpen(WidgetTester tester) =>
     byKey('control.panel').evaluate().isNotEmpty;
 
 void main() {
+  test(
+      "a turned-off app's notices are hidden until it is back on, safety "
+      'ones too; Settings ones always show; Clear all and seen leave the '
+      'hidden ones alone', () {
+    final c = controllerFor(FakeBackend(values: parked()));
+    final n = c.notices;
+    n.post(kind: 'charge', title: 'Charge done', route: 'app:$kChargingAppId');
+    n.post(
+        kind: 'weather',
+        title: 'Tornado warning',
+        severity: NoticeSeverity.safety,
+        route: 'weather:a1');
+    n.post(kind: 'weather', title: 'Rain soon', route: 'weather:a2');
+    n.post(kind: 'setup', title: 'Finish setup', route: 'settings:cart');
+    expect(n.shown, hasLength(4));
+    var told = 0;
+    n.addListener(() => told++);
+    c.registry.setEnabled(kChargingAppId, false);
+    c.registry.setEnabled(kWeatherAppId, false);
+    expect(told, greaterThan(0), reason: 'the Control Center redraws');
+    expect(n.shown.map((x) => x.title), ['Finish setup']);
+    expect(n.notices, hasLength(4), reason: 'kept, only hidden');
+    expect(n.unseenCount, 1);
+    n.markAllSeen();
+    n.clearAll();
+    expect(n.shown, isEmpty);
+    c.registry.setEnabled(kChargingAppId, true);
+    c.registry.setEnabled(kWeatherAppId, true);
+    expect(n.shown.map((x) => x.title),
+        unorderedEquals(['Charge done', 'Tornado warning', 'Rain soon']));
+    expect(n.shown.every((x) => !x.seen), isTrue,
+        reason: 'still new when turned back on');
+    expect(n.badge, NoticeBadge.safety);
+    c.dispose();
+  });
+
   late FakeBrightness brightness;
   setUp(() {
     brightness = FakeBrightness();

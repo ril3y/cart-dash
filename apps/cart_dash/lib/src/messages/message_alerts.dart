@@ -102,6 +102,21 @@ class MessageAlerts extends ChangeNotifier {
   /// The conversation the Messages pane shows now, or null.
   String? viewing;
 
+  /// Messages is turned on (Apps › Edit). Off, a message alerts nothing:
+  /// no banner, chime, wake or speech (its notices are hidden by the
+  /// shell). Turning it off clears a banner and stops reading aloud.
+  bool get appEnabled => _appEnabled;
+  bool _appEnabled = true;
+  set appEnabled(bool on) {
+    if (on == _appEnabled) return;
+    _appEnabled = on;
+    if (!on) {
+      _hearGeneration++;
+      unawaited(speech.stop());
+      _clearBanner();
+    }
+  }
+
   /// The screen is not dimmed (the dim layer keeps this current).
   bool screenAwake = true;
 
@@ -151,6 +166,7 @@ class MessageAlerts extends ChangeNotifier {
     if (view == null) return;
     final m = view.message(e.id);
     if (m == null) return;
+    if (!_appEnabled) return;
     final onScreen = viewing == e.conv && screenAwake;
     if (onScreen) return;
     if (!e.dm && !e.starred) return; // badge only
@@ -282,7 +298,7 @@ class MessageAlerts extends ChangeNotifier {
   /// Unknown broadcasters are never read aloud. Returns how many it spoke.
   Future<int> hear(String conv) async {
     final port = _port;
-    if (port == null || !speech.available.value) return 0;
+    if (port == null || !_appEnabled || !speech.available.value) return 0;
     final view = port.view;
     final generation = ++_hearGeneration;
     final pick = [...view.unreadForHear(conv, limit: kHearMax)];
@@ -304,7 +320,13 @@ class MessageAlerts extends ChangeNotifier {
     for (final m in pick) {
       if (generation != _hearGeneration) break;
       final ok = await speech.speak('${_spoken(view, m.peer)} says: ${m.body}');
-      if (!ok || !identical(port, _port)) break;
+      // Stopped, turned off or detached while it spoke: not heard.
+      if (!ok ||
+          generation != _hearGeneration ||
+          !_appEnabled ||
+          !identical(port, _port)) {
+        break;
+      }
       heard++;
       if (view.isUnread(m)) await port.markHeard(m.id);
     }

@@ -4,6 +4,7 @@
 import 'package:cart_core/cart_core.dart';
 import 'package:cart_dash/src/apps/weather_app.dart';
 import 'package:cart_dash/src/builtins.dart';
+import 'package:cart_dash/src/control/notice_route.dart';
 import 'package:cart_dash/src/dash_controller.dart';
 import 'package:cart_dash/src/registry.dart';
 import 'package:cart_dash/src/settings.dart';
@@ -474,6 +475,34 @@ void main() {
   });
 
   group('banner and takeover (driving safety)', () {
+    testWidgets(
+        'Weather turned off: no takeover, banner, glance alert or notice for '
+        'a warning or an advisory, and nothing opens; back on, the warning '
+        'takes over', (tester) async {
+      final w = await readyWeather(alerts: [
+        wxAlert('Tornado Warning', id: 't'),
+        wxAlert('Wind Advisory', id: 'a'),
+      ]);
+      final c = await _dash(tester, w, app: kHomeAppId);
+      expect(find.byKey(const Key('weather.takeover')), findsOneWidget);
+      c.registry.setEnabled(kWeatherAppId, false);
+      await tester.pump();
+      expect(find.byKey(const Key('weather.takeover')), findsNothing);
+      expect(find.byKey(const Key('weather.banner')), findsNothing);
+      expect(
+          c.notices.shown.where((n) => n.route?.startsWith('weather') ?? false),
+          isEmpty);
+      expect(c.notices.notices.where((n) => n.kind == 'weather'), isNotEmpty,
+          reason: 'kept, only hidden');
+      expect(NoticeRoute.open(c, NoticeRoute.weather('t')), isFalse);
+      expect(c.currentApp, kHomeAppId);
+      expect(w.pending?.id, 't', reason: 'still unseen, not acknowledged');
+      c.registry.setEnabled(kWeatherAppId, true);
+      await tester.pump();
+      expect(find.byKey(const Key('weather.takeover')), findsOneWidget);
+      c.dispose();
+    });
+
     testWidgets('parked: a dismissable takeover of the pane', (tester) async {
       final w =
           await readyWeather(alerts: [wxAlert('Tornado Warning', id: 't')]);

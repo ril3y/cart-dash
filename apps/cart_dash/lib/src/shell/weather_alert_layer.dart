@@ -33,6 +33,10 @@ class WeatherAlertLayer extends StatelessWidget {
     return ListenableBuilder(
       listenable: w,
       builder: (context, _) {
+        // Weather turned off: no banner or takeover (off is off).
+        if (!dash.registry.isEnabled(kWeatherAppId)) {
+          return const SizedBox.shrink();
+        }
         final a = w.pending;
         void details() {
           w.requestAlert(a!.id);

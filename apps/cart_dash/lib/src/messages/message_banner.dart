@@ -1,6 +1,7 @@
 import 'package:cart_ui/cart_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../apps/weather_app.dart' show kWeatherAppId;
 import '../bus_model.dart';
 import '../control/control_center.dart';
 import '../dash_controller.dart';
@@ -37,8 +38,12 @@ class MessageBannerLayer extends StatelessWidget {
           WidgetsBinding.instance.addPostFrameCallback((_) => alerts.dismiss());
           return const SizedBox.shrink();
         }
-        final weather = alertSurface(
-            moving: context.bus.moving, pending: dash.weather.pending?.level);
+        // Yields to a weather alert on screen (none while Weather is off).
+        final weather = dash.registry.isEnabled(kWeatherAppId)
+            ? alertSurface(
+                moving: context.bus.moving,
+                pending: dash.weather.pending?.level)
+            : AlertSurface.none;
         if (weather != AlertSurface.none) return const SizedBox.shrink();
         WidgetsBinding.instance
             .addPostFrameCallback((_) => alerts.bannerShown());
