@@ -28,6 +28,40 @@ Future<void> tapKey(WidgetTester tester, String key) async {
   await tester.pump();
 }
 
+/// The trip map on screen fits the trip; one finger does not move it,
+/// a pinch zooms in, and the fit button brings the whole trip back.
+Future<void> expectPinchZoom(WidgetTester tester) async {
+  final map = find.byKey(const Key('trips.route'));
+  double zoom() => MapCamera.of(tester.element(
+          find.descendant(of: map, matching: find.byType(PolylineLayer))))
+      .zoom;
+  await tester.pumpAndSettle();
+  final fitted = zoom();
+  expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+  // One finger: nothing moves.
+  await tester.drag(map, const Offset(60, 0));
+  await tester.pumpAndSettle();
+  expect(zoom(), fitted);
+  expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+  // Pinch out.
+  final mid = tester.getCenter(map);
+  final a = await tester.startGesture(mid - const Offset(20, 0));
+  final b = await tester.startGesture(mid + const Offset(20, 0));
+  for (var i = 1; i <= 8; i++) {
+    await a.moveTo(mid - Offset(20.0 + i * 10, 0));
+    await b.moveTo(mid + Offset(20.0 + i * 10, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await a.up();
+  await b.up();
+  await tester.pumpAndSettle();
+  expect(zoom(), greaterThan(fitted + .5));
+  await tapKey(tester, 'trips.route.fit');
+  await tester.pumpAndSettle();
+  expect(zoom(), closeTo(fitted, .01));
+  expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+}
+
 void main() {
   testWidgets(
       'Now: this drive and the recorded trip as a live chart, side by side '
@@ -254,6 +288,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   }
 
+  testWidgets('trip detail: the route map pinch-zooms too', (tester) async {
+    final c = controllerFor(FakeBackend(values: parked()),
+        app: 'builtin.trip', sessionLog: sampleTripLog());
+    await pumpDash(tester, c);
+    await tapKey(tester, 'trips.view.history');
+    await tester.tap(find.byKey(const Key('trips.history.0')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('trips.detail')), findsOneWidget);
+    await expectPinchZoom(tester);
+    c.dispose();
+  });
+
   testWidgets(
       "trends: the trip's map pinch-zooms, one finger does not move it, and "
       'the fit button brings the whole trip back', (tester) async {
@@ -269,34 +316,7 @@ void main() {
         .last
         .id!;
     await tapDot(tester, 'volts', id);
-    final map = find.byKey(const Key('trips.route'));
-    double zoom() => MapCamera.of(tester.element(
-            find.descendant(of: map, matching: find.byType(PolylineLayer))))
-        .zoom;
-    final fitted = zoom();
-    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
-    // One finger: nothing moves.
-    await tester.drag(map, const Offset(60, 0));
-    await tester.pumpAndSettle();
-    expect(zoom(), fitted);
-    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
-    // Pinch out.
-    final mid = tester.getCenter(map);
-    final a = await tester.startGesture(mid - const Offset(20, 0));
-    final b = await tester.startGesture(mid + const Offset(20, 0));
-    for (var i = 1; i <= 8; i++) {
-      await a.moveTo(mid - Offset(20.0 + i * 10, 0));
-      await b.moveTo(mid + Offset(20.0 + i * 10, 0));
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    await a.up();
-    await b.up();
-    await tester.pumpAndSettle();
-    expect(zoom(), greaterThan(fitted + .5));
-    await tapKey(tester, 'trips.route.fit');
-    await tester.pumpAndSettle();
-    expect(zoom(), closeTo(fitted, .01));
-    expect(find.byKey(const Key('trips.route.fit')), findsNothing);
+    await expectPinchZoom(tester);
     c.dispose();
   });
 
