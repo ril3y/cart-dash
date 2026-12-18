@@ -825,7 +825,7 @@ class _TripDetailViewState extends State<TripDetailView> {
           )
         : ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: TripRouteMap(route: route));
+            child: TripRouteMap(route: route, zoomable: true));
     final pickers = Row(children: [
       TripChartPicker(
           chart: _chart, onChanged: (c) => setState(() => _chart = c)),
@@ -1089,6 +1089,21 @@ class _TripRouteMapState extends State<TripRouteMap> {
   /// The user moved the camera off the trip's fit.
   bool _moved = false;
 
+  /// The map's size at the last fit; the map can lay out at one size and
+  /// settle at another (trip detail), so an untouched map fits again.
+  Size? _fitSize;
+  bool _ready = false;
+
+  void _refitFor(Size size, List<LatLng> pts) {
+    if (_fitSize == size) return;
+    final first = _fitSize == null;
+    _fitSize = size;
+    if (first || _moved || !_ready) return; // initialCameraFit did it
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_moved) _map.fitCamera(_fit(pts));
+    });
+  }
+
   CameraFit _fit(List<LatLng> pts) => CameraFit.coordinates(
       coordinates: pts, padding: const EdgeInsets.all(24), maxZoom: 18);
 
@@ -1101,8 +1116,6 @@ class _TripRouteMapState extends State<TripRouteMap> {
   @override
   Widget build(BuildContext context) {
     final route = widget.route;
-    final pin = widget.pin;
-    final pinColor = widget.pinColor;
     final dash = context.dash;
     final p = context.palette;
     final lines = <Polyline>[];
@@ -1123,6 +1136,16 @@ class _TripRouteMapState extends State<TripRouteMap> {
           Polyline(points: run, strokeWidth: 5, color: _bandColor(p, band)));
     }
     final pts = [for (final r in route) r.at];
+    return LayoutBuilder(builder: (context, box) {
+      _refitFor(box.biggest, pts);
+      return _stack(context, p, dash, lines, pts);
+    });
+  }
+
+  Widget _stack(BuildContext context, CartPalette p, DashController dash,
+      List<Polyline> lines, List<LatLng> pts) {
+    final pin = widget.pin;
+    final pinColor = widget.pinColor;
     return Stack(children: [
       FlutterMap(
         key: const Key('trips.route'),
@@ -1134,6 +1157,7 @@ class _TripRouteMapState extends State<TripRouteMap> {
               flags: widget.zoomable
                   ? TripRouteMap.zoomFlags
                   : InteractiveFlag.none),
+          onMapReady: () => _ready = true,
           onPositionChanged: (_, gesture) {
             if (gesture && !_moved) setState(() => _moved = true);
           },

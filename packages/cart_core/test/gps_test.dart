@@ -234,7 +234,9 @@ void main() {
     test(
         'review 2026-12-14 (Codex probe): no reconnect while an old link '
         'may still hold the port; it resumes once that one closes', () async {
-      final links = <_StubbornLink>[];
+      final first = _StubbornLink();
+      var opens = 0;
+      var openedBeforeClose = false;
       final core = CartCore.create(
           config: const SourceConfig(excar: SourceMode.live),
           assets: assets,
@@ -245,23 +247,29 @@ void main() {
           controllerConfig: const ExcarControllerConfig(
               responseTimeout: Duration(milliseconds: 5)),
           serialConnector: SerialConnector(() async {
-            final l = _StubbornLink();
-            links.add(l);
-            return l;
+            if (++opens == 1) return first;
+            if (!first.closed) openedBeforeClose = true;
+            return _StubbornLink()..busy = false;
           }));
+      addTearDown(() async {
+        first.busy = false;
+        await core.stop();
+      });
       core.start();
-      // The silent link fails to identify; its close fails too.
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      expect(links, hasLength(1), reason: 'held: no second open');
-      expect(links.single.closes, greaterThan(1), reason: 'close retried');
-      links.single.busy = false;
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      expect(links.first.closed, isTrue);
-      expect(links.length, greaterThan(1), reason: 'reconnecting again');
-      for (final l in links) {
-        l.busy = false;
-      }
-      await core.stop();
+      // Keep the port busy across several actual reconnect opportunities.
+      // An early second open is a failure even if retries then stop.
+      await waitFor(() => first.closes >= 4 || opens > 1,
+          timeout: const Duration(seconds: 10),
+          what: 'repeated attempts to release the busy port');
+      expect(opens, 1, reason: 'held: no second open');
+      expect(first.closed, isFalse);
+
+      first.busy = false;
+      await waitFor(() => opens > 1,
+          timeout: const Duration(seconds: 10),
+          what: 'reconnect after the port becomes available');
+      expect(first.closed, isTrue);
+      expect(openedBeforeClose, isFalse, reason: 'release precedes reopen');
     });
 
     test(
